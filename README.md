@@ -80,8 +80,8 @@ to exactly the range stated:
 | Claim | Measurement |
 | --- | --- |
 | The default feature set compiles | `cargo check --all-targets`, 0 errors |
-| The offline test suite passes | `cargo test`, 574 passed / 0 failed / 4 ignored |
-| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 697 passed / 0 failed / 17 ignored |
+| The offline test suite passes | `cargo test`, 590 passed / 0 failed / 4 ignored |
+| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 713 passed / 0 failed / 17 ignored |
 | Formatting is clean | `cargo fmt --check` passes |
 | No lint errors | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`, 0 errors, ~419 pre-existing style warnings |
 | The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, 15 executables including `realworld_demo.exe` (11,014,656 bytes) |
@@ -94,7 +94,7 @@ Reproduction details and the exact commands are in
 
 | Claim | Limitation |
 | --- | --- |
-| Real model calls through `ProviderPermit` exist and have run | Only against historical, separately authorized bounded batches; no authorization is in force for this release (evidence E0027, E0114) |
+| Real model calls through `ProviderPermit` exist and have run | Separately authorized runs reached the provider. The current product retest captured five HTTP responses, all with invalid decision content. |
 | G1 multi-NPC exploration reached 10/10 real POSTs once | A single exploratory batch, not a research verdict (E0206–E0208, E0212) |
 | G2 cognition cells and the C4D isomorphic comparison were run | Coverage is partial and model identity is unverified (E0070, E0098) |
 | Prompt-cache behaviour was measured | Provider-reported counters, different denominators across rounds (E0180, E0187, E0195) |
@@ -200,7 +200,7 @@ before drawing conclusions from this codebase. The short version:
 - The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
   unproven.
 - Real model verification is authorization-bound: `ProviderPermit` requires an
-  A3 or A4 approval, and none is granted for this release (E0027, E0114). The
+  A3 or A4 approval supplied by the operator. The release does not bundle an approval. The
   historical G3-C1R4-005 batch answered HTTP 200 with a provider payload that
   failed schema validation.
 - Model identity is `LABEL_VARIANT_UNVERIFIED`: the requested and reported model

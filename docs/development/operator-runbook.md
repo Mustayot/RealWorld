@@ -119,24 +119,15 @@ previously unusable because the frozen material set had not been shipped; the
 set is now packaged and all eight run for real (see the provenance section
 above).  Adding an `#[ignore]` there would have discarded real coverage.
 
-## Known residual defects (not test failures)
+## Ordered wire evidence tools
 
-These are reachable only from CLI runbooks, not from `cargo test`, so they do not
-produce a failing test.  They are recorded so they are not mistaken for working
-code.  All are leftovers of the `model-context/2` wire migration: they read the
-host research envelope back out of a *provider wire user message*, which no
-longer exists.
+The offline vertical slice reads the ordered model-context/2 wire. It rebuilds the visible source report from declared sections and history records, and inspects every message for internal protocol text.
 
-| Location | What breaks | Removal condition |
-| --- | --- | --- |
-| `src/research_multinpc.rs:14426` `causal_planned_kind` | `STORAGE_ERROR` (`CORRUPT_STATE`): envelope not found in the wire | derive the planned kind from the host envelope, or from the ordered history records |
-| `src/research_multinpc.rs:14772` `visible_source_report_from_provider` | same | build a wire-side report from `authorized_source` history records |
-| `src/research_multinpc.rs:14792` `provider_contract_report` | weaker check: its `actor_intent_action` scan only sees the last dynamic section, not the whole wire | scan every message section |
-| `tests/g2_offline_semantic_bridge.rs:287,623,694` | operator audits in the two ignored evidence tests | see those ignore reasons |
+    wp4ab_research run-g1-multinpc-vertical-slice --output <new-directory>
 
-`run_offline_vertical_slice_with_options` (`src/research_multinpc.rs:7288`) is
-the only caller of `causal_planned_kind`; it is a CLI runbook entry point
-(`wp4ab_research run-offline-vertical-slice`).
+The operator-only audits in the two ignored cases in tests/g2_offline_semantic_bridge.rs still expect the prior envelope layout. The ignore reasons above list the materials required to run them.
+
+The product CLI's recorded HTTP response count comes from transport captures in the session's research database. It includes rejected responses recorded since this instrumentation was added. The legacy real_post_count field in the slot ledger counts successfully processed external outcomes. Unknown deliveries without captured responses are tracked separately by the existing call and slot state.
 
 ## Ignored-test count
 

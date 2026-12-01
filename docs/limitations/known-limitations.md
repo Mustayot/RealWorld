@@ -2,7 +2,8 @@
 
 English abstract: this file lists every limitation that a reader must apply when
 interpreting the codebase. The research verdict is CONDITIONAL / NOT_READY. Real
-model verification is authorization-bound and none is in force. Model identity is
+model verification is authorization-bound. Phase 1.1 captured HTTP responses that
+were rejected for invalid decision content. Model identity is
 unverified. 17 tests are `#[ignore]`d behind an operator runbook. A few CLI
 runbook paths still parse the pre-product provider wire. None of these is hidden
 elsewhere; all of them are stated here with status and the action that would
@@ -34,12 +35,11 @@ fixed and regression-tested in this release: see L-07.
 - 含义：本仓库演示与测试中的合法提案由夹具或 mock 提供，证明的是门禁在起作用，不是模型的语义质量。
 - 解除动作：按 SEM 判据构造真实批次，逐项追溯。
 
-## L-04 真实模型验证受授权限制，当前无有效授权
+## L-04 真实模型输出与缓存口径
 
-- 状态：STILL OPEN
-- 事实：`ProviderPermit` 要求 `LiveApproval.stage` 为 A3 或 A4，且要求有效期、用户授权证据、复核见证、profile 摘要一致（`src/provider.rs`）。本轮 A3/A4/A5/A6 在门禁下均为 NOT_AUTHORIZED（E0027），最近回包明确 `new_live_authorized=false`（E0114）。历史授权不自动续期（E0125、E0234）。
-- 含义：本版本的 live 路径"可编译、可拒绝、不可通过"。未编译 `live-model` 时更早一步以 `LIVE_MODEL_UNAVAILABLE` 失败即停。任何"真实模型已验证"的说法都不成立。
-- 解除动作：签发新的 A3/A4，并明确 provider schema 契约。
+- 状态：STILL OPEN。发布包需要操作者提供与当前材料和 provider profile 匹配的 A3/A4 批准及进程内凭据。默认以离线夹具运行。
+- 2026-12-01 Phase 1.1 的授权运行记录了 22 份 HTTP 200 响应，合法 JSON 为 0 份。模型输出按协议拒绝。正式工程用相同授权接口再验证一轮，5 份响应均无合法 JSON，缓存 token 为 0 / 1,848。玩家显式交流、重启、恢复和重放有实测记录。
+- 这批响应的 provider 上报缓存率为 24.37%。同一字节请求在前一轮得到合法 JSON 并上报显著不同的输入 token 数。各次运行的样本范围和输入计量详见[实验台账](../../research/experiments/README.md)。
 
 ## L-05 历史真实批次的失败边界：HTTP 200 但内容无效
 
@@ -116,17 +116,15 @@ fixed and regression-tested in this release: see L-07.
 
 ## L-11 残余的 pre-product wire 解析点
 
-- 状态：STILL OPEN（CLI runbook 路径）
-- 事实：provider wire 已迁移为有序 `model-context/2` 布局（`src/product_wire.rs` 的 `build_ordered_product_messages`），但下列位置仍按"一条 user 消息 = 原始研究信封"读取，只能从 CLI runbook 触发，不会产生失败测试：
+- 状态：PARTIAL（Phase 1.1 已修 `src/research_multinpc.rs` 三处；`tests/g2_offline_semantic_bridge.rs` 两条证据用例内审计仍为旧形态）
+- 事实：provider wire 已迁移为有序 `model-context/2` 布局（`src/product_wire.rs` 的 `build_ordered_product_messages`）。Phase 1.1（FH-02）已把 `causal_planned_kind`、`visible_source_report_from_provider`、`provider_contract_report` 改为读有序 wire 的 section/history 记录，并新增负向回归（畸形/缺失/非字符串内容 fail-closed，不再静默跳过）。`run_offline_vertical_slice` 实测 10 步全通、`private_source_violations == 0`。
 
-| 位置 | 症状 | 解除动作 |
+| 位置 | 症状 | 状态 |
 | --- | --- | --- |
-| `src/research_multinpc.rs` 的 `causal_planned_kind` | `STORAGE_ERROR`（`CORRUPT_STATE`）：wire 里找不到信封 | 从宿主信封或有序历史记录推导 planned kind |
-| `src/research_multinpc.rs` 的 `visible_source_report_from_provider` | 同上 | 用 `authorized_source` 历史记录在 wire 侧重建报告 |
-| `src/research_multinpc.rs` 的 `provider_contract_report` | 检查偏弱：只扫最后一个动态段 | 扫描全部消息段 |
-| `tests/g2_offline_semantic_bridge.rs` 的两条证据用例内审计 | 断言针对旧形态 | 见 L-08 的 ignore 理由 |
-
-- `causal_planned_kind` 的唯一调用者是 `src/research_multinpc.rs` 的 `run_offline_vertical_slice_with_options`（`wp4ab_research run-offline-vertical-slice`），属 CLI runbook 入口。
+| `src/research_multinpc.rs` 的 `causal_planned_kind` | 旧信封解析 | FIXED（读 `authorized_world_delta` 记录） |
+| `src/research_multinpc.rs` 的 `visible_source_report_from_provider` | 同上 | FIXED（重建 wire 源面） |
+| `src/research_multinpc.rs` 的 `provider_contract_report` | 只扫首个 user 消息 | FIXED（扫全部消息段） |
+| `tests/g2_offline_semantic_bridge.rs` 的两条证据用例内审计 | 断言针对旧形态 | STILL OPEN（仅 `#[ignore]` 操作者工具，非生产路径，见 L-08） |
 
 ## L-12 两级账本语义不一致与输入字段命名污染
 
@@ -143,14 +141,14 @@ fixed and regression-tested in this release: see L-07.
 
 ## L-14 bundle 资源闭包与类型化引用解析未闭合
 
-- 状态：UNRESOLVED（CAP-033，verdict `UNRESOLVED`）
-- 事实：`src/bundle_import.rs` 的资源闭包与类型化引用解析仍有遗留。导出侧用 `resource_closure_status` 如实报告，不得当作已闭合。
+- 状态：UNRESOLVED（CAP-033，verdict `UNRESOLVED`；Phase 1.1 FH-04 复核未发现错误闭包声明）
+- 事实：`src/bundle_import.rs` 的资源闭包与类型化引用解析仍有遗留。导出侧用 `resource_closure_status` 如实报告：空 `resource_manifest` → `EMPTY_CLOSED` / `DATA_PORTABLE_CANDIDATE`，非空 → `UNRESOLVED` / `NOT_FULL_PORTABLE`；`validate_resource_paths` 拒绝绝对路径、`..`、盘符与源文件名字段。缺资源的包不会被声明为完全可移植。远端激活与客户端移交仍属未完成愿景。
 
 ## L-15 受管迁移 × 产品层没有联合证据
 
-- 状态：NOT RUN
-- 事实：在全部 185 个历史版本里，受管迁移（CAP-014…018）与产品层（CAP-022/023）**没有任何一个版本同时拥有**；二者是收官阶段才合并进同一棵树的（决策 D-003）。
-- 含义：`realworld_demo` 产生的世界能否走完整受管迁移链，没有真跑过的证据。两边的单元能力各自有证据，联合场景没有。
+- 状态：CONFIRMED UNSUPPORTED（Phase 1.1 FH-03 实测）
+- 事实：Phase 1.1 用 release 二进制实测：`r1_managed_transfer status` 对产品 `open.sqlite` 返回 `AUTHORITY_MISSING`（产品层不初始化 authority registry）；`wp5b2a_export` 对产品 `open.sqlite` 返回 `UNSUPPORTED_SCHEMA_VERSION`（产品世界 schema 为 `r1.open/1.0` + `open_v1_*` 表族，迁移协议只支持 `wp3c.protocol/0.1` + `meta/control/branch_registry` 表族）。二者持久化契约本质不兼容，接入需重写数据模型或实现新的产品迁移桥，超出最小修复范围。
+- 含义：`realworld_demo` 产生的世界目前不能走既有受管迁移链。迁移链自身在 wp3c 世界上是健康的（`tests/r1_managed_transfer_cli.rs` 黑盒测试全链通过）。本结论只限定"产品世界"，不得推广为"任意 wp3c 世界不可迁移"。
 
 ## L-16 G4 长期人格完全没有真实数据
 

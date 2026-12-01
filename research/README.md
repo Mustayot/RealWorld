@@ -40,7 +40,7 @@ published, and how the many historical versions relate. The verdict is
 
 | 维度 | 可确认的事实 | 不能推出什么 |
 | --- | --- | --- |
-| 工程（构建/测试/演示） | 两套 feature 组合 0 failure（572 / 697 passed）；离线产品链路可跑；重放不触模型 | 不能推出 G1–G4 通过，也不能推出开放语义成立 |
+| 工程（构建/测试/演示） | 两套 feature 组合 0 failure（572 / 713 passed）；离线产品链路可跑；重放不触模型 | 不能推出 G1–G4 通过，也不能推出开放语义成立 |
 | 研究（G1–G4 / SEM） | G1 有一次 10/10 真实 POST 的探索批；G2 有四 cell 与 C4D 对照；G3 两次真实批次均失败停止；G4 无真实批 | 不能推出 R1 GO；G3 的 H3 明确 UNPROVEN |
 | 授权 | 本轮 A3–A6 均 NOT_AUTHORIZED | 任何"下一批真实调用"都需要新授权，历史授权不自动续期 |
 

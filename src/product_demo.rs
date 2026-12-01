@@ -1021,6 +1021,7 @@ impl ProductSession {
                     "event_id": authority.as_ref().and_then(|item| item.event_id.clone()),
                     "player_view": read_product_player(&self.runtime, &self.fixture)?,
                     "real_post_count": self.slots.real_post_count,
+                    "http_response_count": self.host.http_response_count()?,
                 }))
             }
             Err(error) => {
@@ -1032,6 +1033,7 @@ impl ProductSession {
                     "input": text,
                     "intent": bounded_intent,
                     "model_failure": failure,
+                    "http_response_count": self.host.http_response_count()?,
                     "player_view": read_product_player(&self.runtime, &self.fixture)?,
                 }))
             }
@@ -1276,6 +1278,7 @@ impl ProductSession {
             "actor_outcomes": actor_outcomes,
             "researcher_trace": TRACE_FILE,
             "real_post_count": self.slots.real_post_count,
+            "http_response_count": self.host.http_response_count()?,
         }))
     }
 
@@ -1587,6 +1590,7 @@ impl ProductSession {
             "consumed_slots": self.slots.consumed_count(),
             "remaining_slots": self.mode.max_slots().saturating_sub(self.slots.attempted_count()),
             "real_post_count": self.slots.real_post_count,
+            "http_response_count": self.host.http_response_count()?,
             "open_seq": projection.seq,
             "open_head_digest": projection.head_digest,
             "open_run_epoch": self.runtime.run_epoch(),
@@ -2253,8 +2257,8 @@ fn render_console_output(input: &str, output: &Value) -> String {
             output.get("player_view").unwrap_or(&Value::Null),
         ));
         lines.push(format!(
-            "真实 POST：{}；研究证据：{}",
-            output["real_post_count"].as_u64().unwrap_or(0),
+            "已记录 HTTP 响应：{}；研究证据：{}",
+            output["http_response_count"].as_u64().unwrap_or(0),
             output["researcher_trace"].as_str().unwrap_or(TRACE_FILE)
         ));
         return lines.join("\n");
@@ -2465,12 +2469,12 @@ fn render_action(action: &Value) -> String {
 
 fn format_status(output: &Value) -> String {
     format!(
-        "[{}] {}；已用 slot {}/{}；真实 POST {}；下一步 {}；{}",
+        "[{}] {}；已用 slot {}/{}；已记录 HTTP 响应 {}；下一步 {}；{}",
         output["mode"].as_str().unwrap_or("PRODUCT"),
         output["research_state"].as_str().unwrap_or("unknown"),
         output["consumed_slots"].as_u64().unwrap_or(0),
         output["attempted_slots"].as_u64().unwrap_or(0),
-        output["real_post_count"].as_u64().unwrap_or(0),
+        output["http_response_count"].as_u64().unwrap_or(0),
         output["next_step"].as_u64().unwrap_or(0),
         if output["paused"].as_bool().unwrap_or(false) {
             "已暂停"
@@ -2685,19 +2689,7 @@ fn provider_exchange(
             reservation.consume_for_request(&request.request_digest)?;
             let decision = if request.role == ResearchRole::MindInterpreter {
                 let body = parse_json_persisted(&request.body)?;
-                let user_message = body["messages"]
-                    .as_array()
-                    .and_then(|messages| {
-                        messages.iter().find(|message| {
-                            message.get("role").and_then(Value::as_str) == Some("user")
-                        })
-                    })
-                    .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
-                let content = user_message["content"]
-                    .as_str()
-                    .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
-                let user_content = parse_json_persisted(content.as_bytes())?;
-                let task = user_content["context"]["product_mind_task"].clone();
+                let task = offline_mind_task_from_ordered_body(&body)?;
                 json!({
                     "schema": crate::product_mind::PRODUCT_MIND_UPDATE_SCHEMA,
                     "actor_id": task["actor_id"],
@@ -2819,6 +2811,26 @@ fn provider_exchange(
     }
 }
 
+fn offline_mind_task_from_ordered_body(body: &Value) -> Result<Value> {
+    body["messages"]
+        .as_array()
+        .and_then(|messages| {
+            messages.iter().find_map(|message| {
+                if message.get("role").and_then(Value::as_str) != Some("user") {
+                    return None;
+                }
+                let content = message.get("content")?.as_str()?;
+                let value = parse_json_persisted(content.as_bytes()).ok()?;
+                if value.get("section").and_then(Value::as_str) == Some("current_task") {
+                    value.get("task").cloned()
+                } else {
+                    None
+                }
+            })
+        })
+        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))
+}
+
 fn ensure_empty_directory(path: &Path) -> Result<()> {
     if path.exists() {
         if !path.is_dir() {
@@ -2934,6 +2946,42 @@ mod tests {
     }
 
     #[test]
+    fn rejected_http_response_is_counted_after_reopening() {
+        let (root, mut session) = test_session("http-response-count");
+        let pending = session
+            .host
+            .prepare_call(ResearchRole::ActorIntent, "rejected-http-response")
+            .unwrap();
+        let request_digest = crate::open_execution::digest_bytes(b"request");
+        session
+            .host
+            .reserve_provider_send_with_body(&pending.call_id, &request_digest, b"request")
+            .unwrap();
+        let response = crate::provider::TransportResponseCapture::new(
+            &pending.call_id,
+            &request_digest,
+            200,
+            "application/json",
+            b"invalid JSON".to_vec(),
+        );
+        session
+            .host
+            .capture_transport_response_body(&response)
+            .unwrap();
+        session
+            .host
+            .classify_transport_response(&response, "INVALID_PROVIDER_RESPONSE")
+            .unwrap();
+        assert_eq!(session.status().unwrap()["http_response_count"], 1);
+        assert_eq!(session.status().unwrap()["real_post_count"], 0);
+        drop(session);
+        let reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.status().unwrap()["http_response_count"], 1);
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn player_identity_is_stable_and_separate_from_npcs() {
         let (root, session) = test_session("identity");
         let banner = session.banner();
@@ -2973,6 +3021,26 @@ mod tests {
             3
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn offline_mind_fixture_reads_the_ordered_current_task_message() {
+        let body = json!({
+            "messages": [
+                {
+                    "role": "user",
+                    "content": r#"{"section":"dynamic_state","fields":[]}"#
+                },
+                {
+                    "role": "user",
+                    "content": r#"{"section":"current_task","task":{"actor_id":"npc-a","source_receipt_refs":["receipt-1"]}}"#
+                }
+            ]
+        });
+
+        let task = offline_mind_task_from_ordered_body(&body).expect("ordered task");
+        assert_eq!(task["actor_id"], "npc-a");
+        assert_eq!(task["source_receipt_refs"][0], "receipt-1");
     }
 
     #[test]

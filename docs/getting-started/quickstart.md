@@ -106,4 +106,4 @@ cargo test
 cargo test --features r1-research-pilot,g2-admission-offline
 ```
 
-预期：前两条无错误；`cargo test` 为 574 passed / 0 failed / 4 ignored；带 feature 的组合为 697 passed / 0 failed / 17 ignored。命令细节、feature 矩阵与单组测试的跑法见 [../development/build-and-test.md](../development/build-and-test.md)。
+预期：前两条无错误；`cargo test` 为 590 passed / 0 failed / 4 ignored；带 feature 的组合为 713 passed / 0 failed / 17 ignored。命令细节、feature 矩阵与单组测试的跑法见 [../development/build-and-test.md](../development/build-and-test.md)。

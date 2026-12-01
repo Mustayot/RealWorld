@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning with a research suffix.
 
+## R1 closeout changes
+
+- Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
+- Restored offline NPC mind persistence by reading the current-task section of the product wire.
+- Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.
+- Reconciled the historical prompt-cache numbers with the Phase 1.1 transport evidence and kept the existing R1 research verdict.
+
 ## [0.1.0-research] - 2026-12-01
 
 First public research release. This is a prototype snapshot of an engineering

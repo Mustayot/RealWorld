@@ -27,33 +27,33 @@ Files covered: 87
      70134  src/action.rs
      14498  src/authority_fence.rs
     137671  src/authority_registry.rs
-      4362  src/bin/crash_probe.rs
-       540  src/bin/g3_c0_offline.rs
-     10323  src/bin/player_cli.rs
-     24974  src/bin/r1_managed_transfer.rs
-       230  src/bin/realworld_demo.rs
-      2698  src/bin/research_cli.rs
-     11906  src/bin/wp4ab_crash_probe.rs
-      7119  src/bin/wp4ab_g2_admission.rs
-     29002  src/bin/wp4ab_mock.rs
-    300804  src/bin/wp4ab_research.rs
-     25364  src/bin/wp5b0_bundle_guard.rs
-     28325  src/bin/wp5b1a_source_inventory.rs
-      1861  src/bin/wp5b2a_export.rs
-      1705  src/bin/wp5b2b_stage_import.rs
+      4358  src/bin/crash_probe.rs
+       536  src/bin/g3_c0_offline.rs
+     10312  src/bin/player_cli.rs
+     24962  src/bin/r1_managed_transfer.rs
+       226  src/bin/realworld_demo.rs
+      2694  src/bin/research_cli.rs
+     11847  src/bin/wp4ab_crash_probe.rs
+      7107  src/bin/wp4ab_g2_admission.rs
+     28978  src/bin/wp4ab_mock.rs
+    300482  src/bin/wp4ab_research.rs
+     25360  src/bin/wp5b0_bundle_guard.rs
+     28321  src/bin/wp5b1a_source_inventory.rs
+      1833  src/bin/wp5b2a_export.rs
+      1701  src/bin/wp5b2b_stage_import.rs
     140267  src/bundle.rs
-    281896  src/bundle_import.rs
+    281927  src/bundle_import.rs
      26289  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs
      41974  src/g2_admission.rs
-     13506  src/g2_live_admission.rs
+     13514  src/g2_live_admission.rs
      39502  src/g3_c0_offline.rs
     200486  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6060  src/implementation_manifest.rs
-     11775  src/lib.rs
-     10458  src/main.rs
+     11771  src/lib.rs
+     10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
     125270  src/mock_runtime.rs
@@ -81,7 +81,7 @@ Files covered: 87
      34321  src/open_study.rs
      18544  src/open_trusted.rs
      18004  src/open_wire.rs
-    118689  src/product_demo.rs
+    128383  src/product_demo.rs
      30785  src/product_mind.rs
      26178  src/product_view.rs
      59478  src/product_wire.rs
@@ -91,12 +91,12 @@ Files covered: 87
      35458  src/provider_http.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
-     86734  src/research_host.rs
+     96290  src/research_host.rs
       4954  src/research_mind.rs
-    938473  src/research_multinpc.rs
-     45582  src/research_pilot.rs
+    950861  src/research_multinpc.rs
+     45443  src/research_pilot.rs
       8417  src/research_scheduler.rs
-    106330  src/research_store.rs
+    107006  src/research_store.rs
      21901  src/retrieval.rs
     214316  src/runtime.rs
      20062  src/scheduler.rs
@@ -104,7 +104,7 @@ Files covered: 87
      82535  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
-    457333  src/study_runner.rs
+    457334  src/study_runner.rs
      10866  src/summary.rs
      16069  src/trusted_single_send.rs
      18253  src/view.rs

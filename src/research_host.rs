@@ -66,21 +66,46 @@ fn derived_receipt_is_valid_for_outcome(
     outcome: &RoleOutcome,
     binding: &crate::research_store::StoredCall,
 ) -> bool {
-    let standard_wire = matches!(
-        receipt["wire_schema"].as_str(),
-        Some("G1_MODEL_DECISION_V1" | "G1_MODEL_DECISION_V2")
-    ) && receipt["world_commit_permitted"] == true;
-    let belief_wire = outcome.role == ResearchRole::MindInterpreter
-        && outcome.output.kind == "mind_update"
-        && receipt["wire_schema"].as_str() == Some(crate::research_domain::G2_BELIEF_PROPOSAL_WIRE)
-        && receipt["world_commit_permitted"] == false;
-    receipt["kind"] == "MODEL_DECISION_DERIVED"
-        && receipt["call_id"] == outcome.call_id
-        && receipt["job_id"] == outcome.job_id
-        && (standard_wire || belief_wire)
-        && receipt["raw_content_unchanged"] == true
-        && receipt["original_content_sha"].as_str() == binding.content_digest.as_deref()
-        && receipt["normalized_sha"] == outcome.output_digest
+    // Structural identity is checked with exact types first: a receipt is only
+    // trustworthy when every identity field and the content binding match the
+    // stored call and the outcome being committed.
+    if receipt.get("kind").and_then(Value::as_str) != Some("MODEL_DECISION_DERIVED")
+        || receipt.get("call_id").and_then(Value::as_str) != Some(outcome.call_id.as_str())
+        || receipt.get("job_id").and_then(Value::as_str) != Some(outcome.job_id.as_str())
+        || receipt
+            .get("raw_content_unchanged")
+            .and_then(Value::as_bool)
+            != Some(true)
+        || receipt.get("original_content_sha").and_then(Value::as_str)
+            != binding.content_digest.as_deref()
+        || receipt.get("normalized_sha").and_then(Value::as_str)
+            != Some(outcome.output_digest.as_str())
+    {
+        return false;
+    }
+    // `world_commit_permitted` must be a strict JSON boolean.  A missing,
+    // null, string or numeric value is rejected, not treated as false.
+    let Some(world_commit_permitted) = receipt
+        .get("world_commit_permitted")
+        .and_then(Value::as_bool)
+    else {
+        return false;
+    };
+    match receipt.get("wire_schema").and_then(Value::as_str) {
+        Some("G1_MODEL_DECISION_V1" | "G1_MODEL_DECISION_V2") => {
+            // The host binds this flag to the output kind at receipt creation:
+            // `world_commit_permitted == (output.kind == "act")`.  act must be
+            // permitted, every non-act output must not be, and neither side may
+            // drift from the stored outcome.
+            world_commit_permitted == (outcome.output.kind == "act")
+        }
+        Some(schema) if schema == crate::research_domain::G2_BELIEF_PROPOSAL_WIRE => {
+            outcome.role == ResearchRole::MindInterpreter
+                && outcome.output.kind == "mind_update"
+                && !world_commit_permitted
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1179,6 +1204,10 @@ impl ResearchHost {
         })
     }
 
+    pub(crate) fn http_response_count(&self) -> Result<u64> {
+        self.store.http_response_count()
+    }
+
     pub fn capture_transport_response_body(
         &mut self,
         capture: &TransportResponseCapture,
@@ -2142,4 +2171,251 @@ fn is_sha256_digest(value: &str) -> bool {
     value.len() == 71
         && value.starts_with("sha256:")
         && value[7..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod derived_receipt_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn outcome(kind: &str, role: ResearchRole) -> RoleOutcome {
+        RoleOutcome {
+            call_id: "call-1".into(),
+            job_id: "job-1".into(),
+            role,
+            principal: "npc-a".into(),
+            request_digest: "sha256:req".into(),
+            context_digest: "sha256:ctx".into(),
+            output: crate::research_domain::RoleOutput {
+                version: crate::research_domain::RESEARCH_PROTOCOL_VERSION.into(),
+                job_id: "job-1".into(),
+                kind: kind.into(),
+                text: "text".into(),
+                requested_listener_ids: Vec::new(),
+            },
+            response_digest: "sha256:resp".into(),
+            output_digest: "sha256:out".into(),
+            run_epoch: "0".into(),
+            writer_generation: "0".into(),
+        }
+    }
+
+    fn binding() -> crate::research_store::StoredCall {
+        crate::research_store::StoredCall {
+            job_id: "job-1".into(),
+            role: "ActorIntent".into(),
+            attempt_id: "attempt-1".into(),
+            request_digest: "sha256:req".into(),
+            request_bytes: Vec::new(),
+            state: "response_stored".into(),
+            provider_request_digest: None,
+            provider_request_bytes: None,
+            material_digest: None,
+            response_digest: None,
+            raw_body: None,
+            content_digest: Some("sha256:content".into()),
+            content_body: None,
+        }
+    }
+
+    fn receipt(world_commit_permitted: Value, wire_schema: &str) -> Value {
+        json!({
+            "kind": "MODEL_DECISION_DERIVED",
+            "call_id": "call-1",
+            "job_id": "job-1",
+            "request_digest": "sha256:req",
+            "provider_request_digest": "sha256:preq",
+            "provider_request_id": "pid",
+            "original_content_sha": "sha256:content",
+            "original_raw_body_sha": "sha256:raw",
+            "normalized_sha": "sha256:out",
+            "decoder_version": "research-model-decision-wire-v2/1",
+            "wire_schema": wire_schema,
+            "mapping_result": json!({}),
+            "normalized_output": json!({}),
+            "raw_content_unchanged": true,
+            "world_effect_class": "NO_WORLD_EFFECT",
+            "world_commit_permitted": world_commit_permitted,
+        })
+    }
+
+    #[test]
+    fn standard_wire_accepts_act_true_and_non_act_false() {
+        for kind in ["act", "idle", "speak", "clarify"] {
+            let expected = kind == "act";
+            assert_eq!(
+                derived_receipt_is_valid_for_outcome(
+                    &receipt(Value::Bool(expected), "G1_MODEL_DECISION_V2"),
+                    &outcome(kind, ResearchRole::ActorIntent),
+                    &binding(),
+                ),
+                true,
+                "kind={kind} with world_commit_permitted={expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn standard_wire_rejects_missing_null_and_non_boolean_flag() {
+        let bad_flags = [
+            Value::Null,
+            Value::String("false".into()),
+            Value::String("true".into()),
+            json!(1),
+            json!(0),
+            json!([]),
+            json!({}),
+        ];
+        for kind in ["act", "idle"] {
+            for flag in &bad_flags {
+                assert_eq!(
+                    derived_receipt_is_valid_for_outcome(
+                        &receipt(flag.clone(), "G1_MODEL_DECISION_V2"),
+                        &outcome(kind, ResearchRole::ActorIntent),
+                        &binding(),
+                    ),
+                    false,
+                    "kind={kind} flag={flag}"
+                );
+            }
+        }
+        // Missing field entirely.
+        let mut no_flag = receipt(Value::Bool(false), "G1_MODEL_DECISION_V2");
+        no_flag
+            .as_object_mut()
+            .unwrap()
+            .remove("world_commit_permitted");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &no_flag,
+            &outcome("idle", ResearchRole::ActorIntent),
+            &binding(),
+        ));
+    }
+
+    #[test]
+    fn standard_wire_rejects_flag_drifting_from_output_kind() {
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(Value::Bool(false), "G1_MODEL_DECISION_V2"),
+            &outcome("act", ResearchRole::ActorIntent),
+            &binding(),
+        ));
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(Value::Bool(true), "G1_MODEL_DECISION_V2"),
+            &outcome("idle", ResearchRole::ActorIntent),
+            &binding(),
+        ));
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(Value::Bool(true), "G1_MODEL_DECISION_V2"),
+            &outcome("speak", ResearchRole::ActorIntent),
+            &binding(),
+        ));
+    }
+
+    #[test]
+    fn belief_wire_requires_mind_interpreter_mind_update_and_false() {
+        assert!(derived_receipt_is_valid_for_outcome(
+            &receipt(
+                Value::Bool(false),
+                crate::research_domain::G2_BELIEF_PROPOSAL_WIRE
+            ),
+            &outcome("mind_update", ResearchRole::MindInterpreter),
+            &binding(),
+        ));
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(
+                Value::Bool(false),
+                crate::research_domain::G2_BELIEF_PROPOSAL_WIRE
+            ),
+            &outcome("act", ResearchRole::MindInterpreter),
+            &binding(),
+        ));
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(
+                Value::Bool(true),
+                crate::research_domain::G2_BELIEF_PROPOSAL_WIRE
+            ),
+            &outcome("mind_update", ResearchRole::MindInterpreter),
+            &binding(),
+        ));
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(
+                Value::Bool(false),
+                crate::research_domain::G2_BELIEF_PROPOSAL_WIRE
+            ),
+            &outcome("mind_update", ResearchRole::ActorIntent),
+            &binding(),
+        ));
+    }
+
+    #[test]
+    fn identity_and_binding_tamper_is_rejected() {
+        let base = receipt(Value::Bool(true), "G1_MODEL_DECISION_V2");
+        let act = outcome("act", ResearchRole::ActorIntent);
+        let mut tampered = base.clone();
+        tampered["kind"] = json!("NOT_A_RECEIPT");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["call_id"] = json!("call-OTHER");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["job_id"] = json!("job-OTHER");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["normalized_sha"] = json!("sha256:OTHER");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["raw_content_unchanged"] = json!(false);
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["original_content_sha"] = json!("sha256:OTHER");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+
+        let mut tampered = base.clone();
+        tampered["wire_schema"] = json!("UNKNOWN_SCHEMA");
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &tampered,
+            &act,
+            &binding()
+        ));
+    }
+
+    #[test]
+    fn content_digest_mismatch_is_rejected() {
+        let mut other = binding();
+        other.content_digest = Some("sha256:OTHER".into());
+        assert!(!derived_receipt_is_valid_for_outcome(
+            &receipt(Value::Bool(true), "G1_MODEL_DECISION_V2"),
+            &outcome("act", ResearchRole::ActorIntent),
+            &other,
+        ));
+    }
 }

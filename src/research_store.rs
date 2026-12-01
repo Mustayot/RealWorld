@@ -1202,6 +1202,7 @@ impl ResearchStore {
             "content_bytes": null,
             "content_type": content_type,
             "transport_status": transport_status,
+            "http_response_received": true,
             "classification": "BODY_RECEIVED_BEFORE_PARSE",
             "parse_status": "UNPARSED",
             "retry_permitted": false,
@@ -1426,6 +1427,9 @@ impl ResearchStore {
                 return Err(Error::new("INVALID_REFERENCE"));
             }
             let mut completed_receipt = receipt.clone();
+            if existing["http_response_received"] == true {
+                completed_receipt["http_response_received"] = Value::Bool(true);
+            }
             completed_receipt["content_type"] = existing["content_type"].clone();
             completed_receipt["transport_status"] = existing["transport_status"].clone();
             let completed_json = serde_json::to_string(&completed_receipt)
@@ -1752,6 +1756,19 @@ impl ResearchStore {
                 row.get::<_, i64>(0)
             })
             .map(|count| count.max(0) as u64)
+            .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
+    pub(crate) fn http_response_count(&self) -> Result<u64> {
+        self.conn
+            .query_row(
+                "SELECT COUNT(*) FROM open_research_v2_audit
+                 WHERE audit_id GLOB 'provider-capture:*'
+                   AND json_extract(json, '$.http_response_received') = 1",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|count| count as u64)
             .map_err(|_| Error::new("STORAGE_ERROR"))
     }
 

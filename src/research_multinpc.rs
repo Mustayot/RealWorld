@@ -13259,6 +13259,193 @@ mod product_actor_step_tests {
     }
 }
 
+#[cfg(test)]
+mod offline_vertical_slice_wire_tests {
+    use super::*;
+
+    fn temp_output(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "realworld-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn ordered_wire_visibility_and_contract_readers_do_not_parse_stale_envelope() {
+        let (research_pack, pack) = build_world_pack().unwrap();
+        let mut host =
+            ResearchHost::new_mock(research_pack, BRANCH_ID, "wire-visibility-host").unwrap();
+        let mut runtime = OpenRuntime::new_in_memory_with_branch(pack.clone(), BRANCH_ID).unwrap();
+        seed_open_runtime(&mut runtime, &pack).unwrap();
+        let projection = runtime.projection().unwrap();
+        let view = build_view(&host, &projection, "tick-0", "npc-b").unwrap();
+        let actor_source = actor_view_source(&projection, &view, "npc-b", "tick-0").unwrap();
+        let pending = runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_sources(
+                &mut host,
+                ResearchRole::ActorIntent,
+                "wire-visibility-job",
+                "npc-b",
+                &pack.digest,
+                std::slice::from_ref(&actor_source),
+            )
+            .unwrap();
+        let request = actor_decision_request_with_contract(
+            &pending.call_id,
+            &pending.job_id,
+            ResearchRole::ActorIntent,
+            MODEL_ID,
+            &pending.request_bytes,
+        )
+        .unwrap();
+
+        let wire_report = visible_source_report_from_provider(&request.body, "npc-b").unwrap();
+        assert_eq!(wire_report["own_private_count"], 1);
+        assert_eq!(wire_report["own_sentinel_ok"], true);
+        assert_eq!(wire_report["private_source_violations"], 0);
+        assert!(
+            wire_report["foreign_private_ids"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        );
+
+        let contract = provider_contract_report(&request.body).unwrap();
+        assert_eq!(contract["valid"], true);
+        assert_eq!(contract["internal_action_intent_leak"], false);
+
+        // The ordered wire no longer repeats the host envelope; the causal
+        // probe must still answer from the wire without CORRUPT_STATE.
+        let (planned, basis) = causal_planned_kind(&request.body, 0, 1, "npc-b").unwrap();
+        assert_eq!(basis["mode"], "causal_visibility_probe");
+        assert!(matches!(planned, PlannedKind::Act(_)));
+    }
+
+    #[test]
+    fn offline_vertical_slice_completes_without_stale_envelope_parse() {
+        let output = temp_output("vertical-slice");
+        let summary = run_offline_vertical_slice(&output).unwrap();
+        assert_eq!(summary["status"], "OFFLINE_MULTINPC_VERTICAL_SLICE_READY");
+        assert_eq!(summary["private_source_violations"], 0);
+        assert_eq!(summary["provider_calls"], 10);
+        assert!(
+            summary["accepted_authority_events"]
+                .as_u64()
+                .is_some_and(|count| count >= 4)
+        );
+        let _ = std::fs::remove_dir_all(&output);
+    }
+
+    fn wire_body(messages: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({"model": MODEL_ID, "stream": false, "messages": messages}))
+            .unwrap()
+    }
+
+    fn section_message(content: &str) -> Value {
+        json!({"role": "system", "content": content})
+    }
+
+    #[test]
+    fn wire_record_entries_allows_contract_text_then_structured_sections() {
+        let body = wire_body(json!([
+            {"role": "system", "content": "free text role contract, not JSON"},
+            {"role": "system", "content": "{\"wire_schema\":\"s\",\"section\":\"stable_sources\",\"sources\":[]}"},
+            {"role": "user", "content": "{\"wire_schema\":\"s\",\"section\":\"current_task\",\"authorized_source_refs\":[]}"},
+        ]));
+        let entries = wire_record_entries(&body).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["section"], "stable_sources");
+        assert_eq!(entries[1]["section"], "current_task");
+    }
+
+    #[test]
+    fn wire_record_entries_allows_history_batch_records() {
+        let batch = format!(
+            "{}\n{}",
+            json!({"record_type": "authorized_source", "local_id": "a", "kind": "pack_rule"}),
+            json!({"record_type": "authorized_world_delta", "local_id": "p", "kind": "persisted_open_projection"}),
+        );
+        let body = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "system", "content": batch},
+        ]));
+        let entries = wire_record_entries(&body).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["record_type"], "authorized_source");
+        assert_eq!(entries[1]["record_type"], "authorized_world_delta");
+    }
+
+    #[test]
+    fn wire_record_entries_rejects_malformed_structured_content() {
+        // A non-leading, non-JSON message must fail closed.
+        let malformed = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "system", "content": "not json at all"},
+        ]));
+        assert_eq!(
+            wire_record_entries(&malformed).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+        // Empty structured content must fail closed.
+        let empty = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "user", "content": ""},
+        ]));
+        assert_eq!(
+            wire_record_entries(&empty).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+        // A malformed line inside a batch must fail closed.
+        let bad_batch = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "system", "content": "{\"record_type\":\"authorized_source\"}\n{{{"},
+        ]));
+        assert_eq!(
+            wire_record_entries(&bad_batch).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+    }
+
+    #[test]
+    fn wire_record_entries_rejects_non_string_content() {
+        let body = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "user", "content": 123},
+        ]));
+        assert_eq!(
+            wire_record_entries(&body).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+    }
+
+    #[test]
+    fn wire_authorized_sources_rejects_stable_sources_without_array() {
+        let body = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "system", "content": "{\"section\":\"stable_sources\"}"},
+        ]));
+        assert_eq!(
+            wire_authorized_sources(&body).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+    }
+
+    #[test]
+    fn wire_projection_ref_ids_rejects_current_task_without_refs() {
+        let body = wire_body(json!([
+            {"role": "system", "content": "contract"},
+            {"role": "user", "content": "{\"section\":\"current_task\"}"},
+        ]));
+        assert_eq!(
+            wire_projection_ref_ids(&body).unwrap_err().code(),
+            "PROVIDER_REQUEST_PROTOCOL_INVALID"
+        );
+    }
+}
+
 pub fn run_multinpc_vertical_slice_with_provider<F>(
     output: impl AsRef<Path>,
     options: OfflineVerticalSliceOptions,
@@ -14427,21 +14614,18 @@ fn causal_planned_kind(
     actor_index: usize,
     actor: &str,
 ) -> Result<(PlannedKind, Value)> {
-    let body: Value =
-        serde_json::from_slice(provider_request).map_err(|_| Error::new("CORRUPT_STATE"))?;
-    let content = provider_user_content(&body)?;
-    let envelope: Value = serde_json::from_str(content).map_err(|_| Error::new("CORRUPT_STATE"))?;
-    let sources = envelope["context"]["visible_sources"]
-        .as_array()
-        .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-    let actor_view = sources
+    // The provider wire is the ordered `model-context/2` layout and never
+    // repeats the host research envelope.  npc-a's seeded move reaches the
+    // model only as an `authorized_world_delta` history record, so the probe
+    // reads that record stream instead of re-parsing a user envelope.
+    let saw_npc_a_at_mirror = wire_world_delta_records(provider_request)?
         .iter()
-        .find(|source| source["kind"] == "persisted_open_projection")
-        .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
-    let world_facts_text = actor_view["payload"]["world_facts"].to_string();
-    let saw_npc_a_at_mirror = world_facts_text.contains("npc-a")
-        && world_facts_text.contains("position_changed")
-        && world_facts_text.contains("loc-mirror");
+        .any(|record| {
+            let text = record.to_string();
+            text.contains("npc-a")
+                && text.contains("position_changed")
+                && text.contains("loc-mirror")
+        });
     if tick == 0 && actor == "npc-b" {
         return Ok((
             if saw_npc_a_at_mirror {
@@ -14712,6 +14896,20 @@ fn visible_source_report(request_bytes: &[u8], actor: &str) -> Result<Value> {
     let sources = request["context"]["visible_sources"]
         .as_array()
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
+    visible_source_report_from_sources(sources, &[], actor)
+}
+
+fn visible_source_report_from_provider(provider_bytes: &[u8], actor: &str) -> Result<Value> {
+    let sources = wire_authorized_sources(provider_bytes)?;
+    let projection_ref_ids = wire_projection_ref_ids(provider_bytes)?;
+    visible_source_report_from_sources(&sources, &projection_ref_ids, actor)
+}
+
+fn visible_source_report_from_sources(
+    sources: &[Value],
+    projection_ref_ids: &[String],
+    actor: &str,
+) -> Result<Value> {
     let mut ids = Vec::new();
     let mut violations = 0_u64;
     let expected_private_id = format!("private:{actor}:sealed-secret");
@@ -14723,7 +14921,7 @@ fn visible_source_report(request_bytes: &[u8], actor: &str) -> Result<Value> {
     let mut own_sentinel_ok = false;
     let mut foreign_private_ids = Vec::new();
     let mut foreign_sentinel_leaks = Vec::new();
-    let mut actor_view_count = 0_u64;
+    let mut projection_ids: BTreeSet<String> = projection_ref_ids.iter().cloned().collect();
     let mut public_position_changed_visible = false;
     for source in sources {
         let id = source["local_id"]
@@ -14747,10 +14945,14 @@ fn visible_source_report(request_bytes: &[u8], actor: &str) -> Result<Value> {
             }
         }
         if source["kind"] == "persisted_open_projection" {
-            actor_view_count = actor_view_count.saturating_add(1);
-            let facts = source["payload"]["world_facts"].to_string();
+            projection_ids.insert(id.to_string());
+            // The host envelope carries the projection as
+            // `payload.world_facts`; the ordered provider wire carries its
+            // dynamic facts as `authorized_world_delta` records whose
+            // `payload.fact` holds the fact object.  Either shape counts.
+            let text = source.to_string();
             public_position_changed_visible |=
-                facts.contains("position_changed") && facts.contains("loc-mirror");
+                text.contains("position_changed") && text.contains("loc-mirror");
         }
     }
     ids.sort();
@@ -14762,29 +14964,120 @@ fn visible_source_report(request_bytes: &[u8], actor: &str) -> Result<Value> {
         "own_sentinel_ok": own_sentinel_ok,
         "foreign_private_ids": foreign_private_ids,
         "foreign_sentinel_leaks": foreign_sentinel_leaks,
-        "actor_view_count": actor_view_count,
+        "actor_view_count": projection_ids.len(),
         "public_position_changed_visible": public_position_changed_visible,
     }))
 }
 
-fn visible_source_report_from_provider(provider_bytes: &[u8], actor: &str) -> Result<Value> {
+/// Walk every message of an ordered `model-context/2` provider wire and return
+/// the section objects and history records it carries, in wire order.
+///
+/// The wire layout is fixed by `product_wire::build_ordered_product_messages`:
+/// the leading system message carries the free-text role contract, and every
+/// subsequent message carries a canonical JSON section or a newline-separated
+/// batch of canonical history records.  Structured content that cannot be
+/// parsed is rejected here instead of being silently skipped, so a malformed
+/// or truncated wire fails closed rather than reading as "no violation".
+fn wire_record_entries(provider_bytes: &[u8]) -> Result<Vec<Value>> {
     let body: Value =
         serde_json::from_slice(provider_bytes).map_err(|_| Error::new("CORRUPT_STATE"))?;
-    let content = provider_user_content(&body)?;
-    visible_source_report(content.as_bytes(), actor)
+    let messages = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
+    let mut entries = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        let content = message
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        if let Ok(parsed) = serde_json::from_str::<Value>(content) {
+            if let Value::Array(items) = parsed {
+                entries.extend(items);
+            } else {
+                entries.push(parsed);
+            }
+            continue;
+        }
+        // Only the leading system message may be free text (the role contract).
+        if index == 0 && message.get("role").and_then(Value::as_str) == Some("system") {
+            continue;
+        }
+        // Otherwise it must be a batch of newline-separated history records.
+        let mut parsed_any = false;
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let record = serde_json::from_str::<Value>(line)
+                .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+            entries.push(record);
+            parsed_any = true;
+        }
+        if !parsed_any {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+    }
+    Ok(entries)
 }
 
-fn provider_user_content(body: &Value) -> Result<&str> {
-    body.get("messages")
-        .and_then(Value::as_array)
-        .and_then(|messages| {
-            messages
-                .iter()
-                .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+/// Reconstruct the authorized source surface carried by the ordered provider
+/// wire.  The wire never repeats the host envelope: sources arrive as the
+/// `stable_sources` section, `authorized_source` history records, and
+/// `authorized_world_delta` records (projection dynamic facts).
+fn wire_authorized_sources(provider_bytes: &[u8]) -> Result<Vec<Value>> {
+    let mut sources = Vec::new();
+    for entry in wire_record_entries(provider_bytes)? {
+        if entry.get("section").and_then(Value::as_str) == Some("stable_sources") {
+            let array = entry
+                .get("sources")
+                .and_then(Value::as_array)
+                .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+            sources.extend(array.iter().cloned());
+            continue;
+        }
+        match entry.get("record_type").and_then(Value::as_str) {
+            Some("authorized_source") | Some("authorized_world_delta") => sources.push(entry),
+            _ => {}
+        }
+    }
+    Ok(sources)
+}
+
+/// Return only the `authorized_world_delta` history records of a wire.
+fn wire_world_delta_records(provider_bytes: &[u8]) -> Result<Vec<Value>> {
+    Ok(wire_record_entries(provider_bytes)?
+        .into_iter()
+        .filter(|entry| {
+            entry.get("record_type").and_then(Value::as_str) == Some("authorized_world_delta")
         })
-        .and_then(|message| message.get("content"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::new("CORRUPT_STATE"))
+        .collect())
+}
+
+/// Collect the persisted-open-projection local ids referenced by the wire's
+/// `current_task` section.  When a projection has no dynamic facts yet it does
+/// not produce `authorized_world_delta` records, but the current task still
+/// references it as the actor's authoritative view.
+fn wire_projection_ref_ids(provider_bytes: &[u8]) -> Result<Vec<String>> {
+    let mut ids = BTreeSet::new();
+    for entry in wire_record_entries(provider_bytes)? {
+        if entry.get("section").and_then(Value::as_str) != Some("current_task") {
+            continue;
+        }
+        let references = entry
+            .get("authorized_source_refs")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        for reference in references {
+            if reference.get("kind").and_then(Value::as_str) == Some("persisted_open_projection") {
+                if let Some(id) = reference.get("local_id").and_then(Value::as_str) {
+                    ids.insert(id.to_string());
+                }
+            }
+        }
+    }
+    Ok(ids.into_iter().collect())
 }
 
 fn provider_contract_report(provider_bytes: &[u8]) -> Result<Value> {
@@ -14800,7 +15093,6 @@ fn provider_contract_report(provider_bytes: &[u8]) -> Result<Value> {
         .and_then(|message| message.get("content"))
         .and_then(Value::as_str)
         .ok_or_else(|| Error::new("PROVIDER_REQUEST_CONTRACT_INVALID"))?;
-    let user = provider_user_content(&body)?;
     let model_decision_wire_literal = system.contains("G1_MODEL_DECISION_V2");
     let model_decision_type_literal = system.contains("ModelDecisionWireV2");
     let action_field_literal = system.contains("\"action\"");
@@ -14815,6 +15107,15 @@ fn provider_contract_report(provider_bytes: &[u8]) -> Result<Value> {
         .or_else(|| body.get("max_completion_tokens"))
         .cloned()
         .unwrap_or(Value::Null);
+    // The ordered wire has several messages (contract, stable prefix, history
+    // batches, dynamic state, current task).  The internal
+    // `actor_intent_action` protocol literal must not leak into any of them.
+    let internal_action_intent_leak = messages.iter().any(|message| {
+        message
+            .get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|content| content.contains("actor_intent_action"))
+    });
     let valid = body.get("model").and_then(Value::as_str) == Some(MODEL_ID)
         && body.get("stream") == Some(&Value::Bool(false))
         && model_decision_wire_literal
@@ -14823,7 +15124,7 @@ fn provider_contract_report(provider_bytes: &[u8]) -> Result<Value> {
         && semantic_text_rules_literal
         && technical_fields_sealed_literal
         && internal_protocol_literals_absent
-        && !user.contains("actor_intent_action")
+        && !internal_action_intent_leak
         && wire_completion_token_field.is_null();
     if !valid {
         return Err(Error::new("PROVIDER_REQUEST_CONTRACT_INVALID"));
@@ -14838,7 +15139,7 @@ fn provider_contract_report(provider_bytes: &[u8]) -> Result<Value> {
         "semantic_text_rules_literal": semantic_text_rules_literal,
         "technical_fields_sealed_literal": technical_fields_sealed_literal,
         "internal_protocol_literals_absent": internal_protocol_literals_absent,
-        "user_envelope_present": !user.is_empty(),
+        "internal_action_intent_leak": internal_action_intent_leak,
         "wire_completion_token_field": wire_completion_token_field,
     }))
 }

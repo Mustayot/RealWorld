@@ -64,8 +64,8 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 结论 | 实测 |
 | --- | --- |
 | 默认 feature 集可编译 | `cargo check --all-targets`，0 error |
-| 离线测试全通过 | `cargo test`，574 passed / 0 failed / 4 ignored |
-| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，697 passed / 0 failed / 17 ignored |
+| 离线测试全通过 | `cargo test`，590 passed / 0 failed / 4 ignored |
+| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，713 passed / 0 failed / 17 ignored |
 | 格式检查通过 | `cargo fmt --check` 通过 |
 | 无 lint 错误 | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`，0 error，约 419 条既有 style warning |
 | release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,014,656 字节） |
@@ -159,7 +159,7 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)。摘要：
 
 - 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
-- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，本版本无任何有效批准（E0027、E0114）。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
+- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，发布包不附带批准。12 月 1 日的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
 - 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
 - 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
 - 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
