@@ -1,0 +1,672 @@
+//! Product views grounded in the requested principal's persisted receipts.
+
+use crate::product_world::ProductWorldFixture;
+use crate::research_context::{AuthoritativePublicSource, ResearchSource};
+use crate::{
+    AuthContext, AuthorizedObservation, Error, OpenAcceptedEvent, OpenFact, OpenObjectKind,
+    OpenProjection, OpenRuntime, OpenUtterance, Result,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProductReceiptRef {
+    pub observation_id: String,
+    pub receipt_id: String,
+    pub event_id: String,
+    pub event_digest: String,
+    pub source_refs: Vec<String>,
+    pub seed_not_live: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProductMessage {
+    pub speaker_id: String,
+    pub channel: String,
+    pub text: String,
+    pub receipt: ProductReceiptRef,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProductAuthorizedView {
+    pub actor_id: String,
+    pub location_id: Option<String>,
+    pub location_receipt: Option<ProductReceiptRef>,
+    pub reachable_location_ids: Vec<String>,
+    /// Recent actions authored by this principal, derived only from its
+    /// receipt-backed events.  This is deliberately not a projection-wide
+    /// action log: another actor's private action history never enters the
+    /// product decision context.
+    pub recent_actions: Vec<Value>,
+    /// Receipt refs for this principal's own recent events.  These are useful
+    /// to the private mind interpreter and never contain another actor's
+    /// action history.
+    pub recent_action_receipts: Vec<ProductReceiptRef>,
+    pub received_messages: Vec<ProductMessage>,
+    pub public_material: Value,
+    pub blocked: Vec<&'static str>,
+}
+
+pub struct ProductActorSources {
+    pub view: ProductAuthorizedView,
+    pub authoritative_public_sources: Vec<AuthoritativePublicSource>,
+    pub scoped_sources: Vec<ResearchSource>,
+}
+
+fn product_scoped_source_payload(
+    runtime: &OpenRuntime,
+    actor_id: &str,
+    receipt: &ProductReceiptRef,
+    payload: Value,
+    open_seq: u64,
+    open_head_digest: &str,
+    projection_digest: &str,
+) -> Result<(String, Value)> {
+    let open_head = json!({
+        "seq": open_seq,
+        "head_digest": open_head_digest,
+        "projection_digest": projection_digest,
+    });
+    if receipt.event_digest.starts_with("fork-origin:") {
+        let fork_origin = runtime
+            .branch_origin()?
+            .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+        Ok((
+            "scoped_fork_retrieval".into(),
+            json!({
+                "schema": "g2.scoped.fork-retrieval/1",
+                "owner": actor_id,
+                "source_receipt_refs": [receipt.receipt_id],
+                "source_event_id": receipt.event_id,
+                "source_event_digest": receipt.event_digest,
+                "permitted_payload": payload,
+                "fork_origin": fork_origin,
+                "credibility": {
+                    "kind": "trusted_fork_visibility_receipt",
+                    "observer_id": actor_id,
+                    "source_event_ref": receipt.event_id,
+                    "exact_text_claim": true,
+                },
+                "open_head": open_head,
+            }),
+        ))
+    } else {
+        Ok((
+            "scoped_retrieval".into(),
+            json!({
+                "schema": "g2.scoped.retrieval/1",
+                "owner": actor_id,
+                "source_receipt_refs": [receipt.receipt_id],
+                "source_event_id": receipt.event_id,
+                "source_event_digest": receipt.event_digest,
+                "permitted_payload": payload,
+                "credibility": {
+                    "kind": "trusted_visibility_receipt",
+                    "observer_id": actor_id,
+                    "source_event_ref": receipt.event_id,
+                    "exact_text_claim": true,
+                },
+                "open_head": open_head,
+            }),
+        ))
+    }
+}
+
+pub fn read_product_player(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+) -> Result<ProductAuthorizedView> {
+    let projection = fixture.check_runtime(runtime)?;
+    let observations = runtime.read_player(&AuthContext::Player)?;
+    let events = runtime.events()?;
+    let initial_projection = runtime.initial_projection();
+    let fork_origin = runtime.branch_origin()?;
+    Ok(build_view(
+        &projection,
+        &events,
+        fixture,
+        "player",
+        observations,
+        Some(&initial_projection),
+        fork_origin.as_ref(),
+    )?
+    .0)
+}
+
+pub fn read_product_actor(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+) -> Result<ProductAuthorizedView> {
+    Ok(read_npc(runtime, fixture, actor_id)?.2.0)
+}
+
+/// Pass these two source vectors to OpenRuntime's combined guarded preparation
+/// for the same NPC. ResearchHost supplies the private pack rules by actor scope.
+pub fn product_actor_sources(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+) -> Result<ProductActorSources> {
+    let (projection, _events, (view, observations)) = read_npc(runtime, fixture, actor_id)?;
+    if !view.blocked.is_empty() || view.location_receipt.is_none() {
+        return Err(Error::new("OPEN_BLOCKED"));
+    }
+    let projection_digest = projection.semantic_digest()?;
+    let head_seq = projection.seq.to_string();
+    let head_digest = projection.head_digest.clone();
+    let public = AuthoritativePublicSource::from_persisted_projection(
+        ResearchSource::new_public(
+            &projection.world_id,
+            &projection.branch_id,
+            &format!("open-actor-view:{actor_id}:product"),
+            "persisted_open_projection",
+            json!({
+                "schema": "realworld-demo.authoritative-public/1",
+                "actor": actor_id,
+                "world_facts": [{
+                    "kind": "product_public_topology",
+                    "material": view.public_material,
+                }],
+                "source_provenance": {
+                    "world_id": projection.world_id,
+                    "branch_id": projection.branch_id,
+                    "event_head_seq": head_seq,
+                    "event_head_digest": head_digest,
+                    "projection_digest": projection_digest,
+                },
+                "open_head": {
+                    "seq": projection.seq,
+                    "head_digest": projection.head_digest,
+                    "projection_digest": projection_digest,
+                },
+            }),
+        )?,
+        &projection.world_id,
+        &projection.branch_id,
+        &projection.seq.to_string(),
+        &projection.head_digest,
+        &projection_digest,
+    )?;
+    let scoped_sources = observations
+        .into_iter()
+        .map(|(receipt, payload)| {
+            let (kind, source_payload) = product_scoped_source_payload(
+                runtime,
+                actor_id,
+                &receipt,
+                payload,
+                projection.seq,
+                &projection.head_digest,
+                &projection_digest,
+            )?;
+            ResearchSource::new_private(
+                &projection.world_id,
+                &projection.branch_id,
+                &format!("open-scoped:{actor_id}:retrieval:{}", receipt.receipt_id),
+                &kind,
+                actor_id,
+                source_payload,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(ProductActorSources {
+        view,
+        authoritative_public_sources: vec![public],
+        scoped_sources,
+    })
+}
+
+/// The player gets the same public projection source shape as an NPC, while
+/// retaining only the player's own receipt-backed observations.  This lets a
+/// natural-language player action use the existing ActorIntent/OpenProposal
+/// bridge without exposing any NPC-private context.
+pub fn product_player_sources(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+) -> Result<ProductActorSources> {
+    let projection = fixture.check_runtime(runtime)?;
+    let observations = runtime.read_player(&AuthContext::Player)?;
+    let events = runtime.events()?;
+    let initial_projection = runtime.initial_projection();
+    let fork_origin = runtime.branch_origin()?;
+    let (view, observations) = build_view(
+        &projection,
+        &events,
+        fixture,
+        "player",
+        observations,
+        Some(&initial_projection),
+        fork_origin.as_ref(),
+    )?;
+    if !view.blocked.is_empty() || view.location_receipt.is_none() {
+        return Err(Error::new("OPEN_BLOCKED"));
+    }
+    let projection_digest = projection.semantic_digest()?;
+    let public = AuthoritativePublicSource::from_persisted_projection(
+        ResearchSource::new_public(
+            &projection.world_id,
+            &projection.branch_id,
+            "open-actor-view:player:product",
+            "persisted_open_projection",
+            json!({
+                "schema": "realworld-demo.authoritative-public/1",
+                "actor": "player",
+                "world_facts": [{
+                    "kind": "product_public_topology",
+                    "material": view.public_material,
+                }],
+                "source_provenance": {
+                    "world_id": projection.world_id,
+                    "branch_id": projection.branch_id,
+                    "event_head_seq": projection.seq.to_string(),
+                    "event_head_digest": projection.head_digest,
+                    "projection_digest": projection_digest,
+                },
+                "open_head": {
+                    "seq": projection.seq,
+                    "head_digest": projection.head_digest,
+                    "projection_digest": projection_digest,
+                },
+            }),
+        )?,
+        &projection.world_id,
+        &projection.branch_id,
+        &projection.seq.to_string(),
+        &projection.head_digest,
+        &projection_digest,
+    )?;
+    let scoped_sources = observations
+        .into_iter()
+        .map(|(receipt, payload)| {
+            let (kind, source_payload) = product_scoped_source_payload(
+                runtime,
+                "player",
+                &receipt,
+                payload,
+                projection.seq,
+                &projection.head_digest,
+                &projection_digest,
+            )?;
+            ResearchSource::new_private(
+                &projection.world_id,
+                &projection.branch_id,
+                &format!("open-scoped:player:retrieval:{}", receipt.receipt_id),
+                &kind,
+                "player",
+                source_payload,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(ProductActorSources {
+        view,
+        authoritative_public_sources: vec![public],
+        scoped_sources,
+    })
+}
+
+type ViewAndReceipts = (ProductAuthorizedView, Vec<(ProductReceiptRef, Value)>);
+
+fn read_npc(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+) -> Result<(OpenProjection, Vec<OpenAcceptedEvent>, ViewAndReceipts)> {
+    if !fixture.npc_ids().contains(&actor_id) {
+        return Err(Error::new("UNAUTHORIZED"));
+    }
+    let projection = fixture.check_runtime(runtime)?;
+    let observations = runtime.read_actor(&AuthContext::Npc(actor_id.into()), actor_id)?;
+    let events = runtime.events()?;
+    let initial_projection = runtime.initial_projection();
+    let fork_origin = runtime.branch_origin()?;
+    let view = build_view(
+        &projection,
+        &events,
+        fixture,
+        actor_id,
+        observations,
+        Some(&initial_projection),
+        fork_origin.as_ref(),
+    )?;
+    Ok((projection, events, view))
+}
+
+fn build_view(
+    projection: &OpenProjection,
+    events: &[OpenAcceptedEvent],
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+    observations: Vec<AuthorizedObservation>,
+    initial_projection: Option<&OpenProjection>,
+    fork_origin: Option<&Value>,
+) -> Result<ViewAndReceipts> {
+    if events.last().is_some_and(|event| {
+        event.seq != projection.seq || event.event_digest != projection.head_digest
+    }) {
+        return Err(Error::new("STALE_READ_SET"));
+    }
+    let current_position = current_position_fact(projection, fixture, actor_id)?;
+    let mut view = ProductAuthorizedView {
+        actor_id: actor_id.into(),
+        location_id: None,
+        location_receipt: None,
+        reachable_location_ids: Vec::new(),
+        recent_actions: Vec::new(),
+        recent_action_receipts: Vec::new(),
+        received_messages: Vec::new(),
+        public_material: fixture.public_material(),
+        blocked: Vec::new(),
+    };
+    let mut scoped = Vec::new();
+    let mut ordered = Vec::new();
+    let mut authorized_event_ids = BTreeSet::new();
+    for observation in observations {
+        if observation.observer_id != actor_id
+            || observation.world_id != projection.world_id
+            || observation.branch_id != projection.branch_id
+        {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        let ([receipt_id], [event_id]) = (
+            observation.source_receipt_refs.as_slice(),
+            observation.source_event_refs.as_slice(),
+        ) else {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        };
+        let Some(event) = events.iter().find(|event| &event.event_id == event_id) else {
+            let Some(_origin) = fork_origin else {
+                view.blocked
+                    .push("OPEN_BLOCKED: receipt source event is outside this branch");
+                continue;
+            };
+            let Some(anchor) = initial_projection else {
+                return Err(Error::new("UNAUTHORIZED_SOURCE"));
+            };
+            let Some(anchor_receipt) = anchor.knowledge_receipts.get(receipt_id) else {
+                return Err(Error::new("UNAUTHORIZED_SOURCE"));
+            };
+            if anchor_receipt.observer_id != actor_id
+                || anchor_receipt.source_event_ref != *event_id
+                || anchor_receipt.permitted_payload != observation.permitted_payload
+            {
+                return Err(Error::new("UNAUTHORIZED_SOURCE"));
+            }
+            let payload = crate::wire::parse_json_strict(observation.permitted_payload.as_bytes())?;
+            if payload["observer_id"] != actor_id
+                || payload["source_event_ref"] != event_id.as_str()
+            {
+                return Err(Error::new("UNAUTHORIZED_SOURCE"));
+            }
+            let claims = payload["claims"]
+                .as_array()
+                .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+            let source_refs = serde_json::from_value(payload["source_refs"].clone())
+                .map_err(|_| Error::new("UNAUTHORIZED_SOURCE"))?;
+            let receipt = ProductReceiptRef {
+                observation_id: observation.observation_id,
+                receipt_id: receipt_id.to_owned(),
+                event_id: event_id.to_owned(),
+                event_digest: format!("fork-origin:{event_id}"),
+                source_refs,
+                seed_not_live: false,
+            };
+            let witnessed_position = current_position.is_some_and(|fact| {
+                claims.iter().any(|claim| {
+                    claim
+                        .as_str()
+                        .and_then(|text| serde_json::from_str::<OpenFact>(text).ok())
+                        .as_ref()
+                        == Some(fact)
+                })
+            });
+            if let Some(fact) = current_position.filter(|_| witnessed_position) {
+                view.location_id = Some(fact.object.value.clone());
+                view.location_receipt = Some(receipt.clone());
+            }
+            let mut heard = false;
+            for utterance in projection
+                .utterances
+                .values()
+                .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
+            {
+                if !claims.iter().any(|claim| claim == &utterance.exact_text) {
+                    continue;
+                }
+                view.received_messages.push(ProductMessage {
+                    speaker_id: utterance.speaker_ref.clone(),
+                    channel: utterance.channel.clone(),
+                    text: utterance.exact_text.clone(),
+                    receipt: receipt.clone(),
+                });
+                heard = true;
+            }
+            if witnessed_position || heard {
+                scoped.push((receipt, payload));
+            }
+            continue;
+        };
+        if event.world_id != projection.world_id
+            || event.branch_id != projection.branch_id
+            || event
+                .visibility_receipt_observers
+                .get(receipt_id)
+                .map(String::as_str)
+                != Some(actor_id)
+        {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        ordered.push((event, observation));
+        authorized_event_ids.insert(event.event_id.clone());
+    }
+    ordered.sort_by_key(|(event, _)| event.seq);
+    let mut recent_action_receipts = Vec::new();
+    for (event, observation) in ordered {
+        let payload = crate::wire::parse_json_strict(observation.permitted_payload.as_bytes())?;
+        let claims = payload["claims"]
+            .as_array()
+            .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+        if payload["observer_id"] != actor_id || payload["source_event_ref"] != event.event_id {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        let source_refs = serde_json::from_value(payload["source_refs"].clone())
+            .map_err(|_| Error::new("UNAUTHORIZED_SOURCE"))?;
+        let receipt = ProductReceiptRef {
+            observation_id: observation.observation_id,
+            receipt_id: observation.source_receipt_refs[0].clone(),
+            event_id: event.event_id.clone(),
+            event_digest: event.event_digest.clone(),
+            source_refs,
+            seed_not_live: fixture.is_seed_event(event),
+        };
+        if event.actor_ref_or_none.as_deref() == Some(actor_id) && !receipt.seed_not_live {
+            recent_action_receipts.push(receipt.clone());
+        }
+        let witnessed_position = current_position.is_some_and(|fact| {
+            event.actor_ref_or_none.as_deref() == Some(actor_id)
+                && claims.iter().any(|claim| {
+                    claim
+                        .as_str()
+                        .and_then(|text| serde_json::from_str::<OpenFact>(text).ok())
+                        .as_ref()
+                        == Some(fact)
+                })
+        });
+        if let Some(fact) = current_position.filter(|_| witnessed_position) {
+            view.location_id = Some(fact.object.value.clone());
+            view.location_receipt = Some(receipt.clone());
+        }
+        let mut heard = false;
+        for change in event
+            .normalized_changes
+            .iter()
+            .filter(|change| change.op == "utterance_record")
+        {
+            let utterance: OpenUtterance = serde_json::from_value(change.data.clone())
+                .map_err(|_| Error::new("CORRUPT_STATE"))?;
+            if !utterance.listener_refs.iter().any(|id| id == actor_id) {
+                continue;
+            }
+            if !claims.iter().any(|claim| claim == &utterance.exact_text) {
+                return Err(Error::new("UNAUTHORIZED_SOURCE"));
+            }
+            view.received_messages.push(ProductMessage {
+                speaker_id: utterance.speaker_ref,
+                channel: utterance.channel,
+                text: utterance.exact_text,
+                receipt: receipt.clone(),
+            });
+            heard = true;
+        }
+        if witnessed_position || heard || event.actor_ref_or_none.as_deref() == Some(actor_id) {
+            scoped.push((receipt, payload));
+        }
+    }
+    view.recent_actions =
+        recent_authorized_actions(events, fixture, actor_id, &authorized_event_ids);
+    let keep_from = recent_action_receipts.len().saturating_sub(8);
+    view.recent_action_receipts = recent_action_receipts.into_iter().skip(keep_from).collect();
+    if let Some(location) = &view.location_id {
+        view.reachable_location_ids = fixture
+            .routes()
+            .iter()
+            .filter(|(from, _)| location == from)
+            .map(|(_, to)| (*to).to_owned())
+            .collect();
+    } else {
+        view.blocked
+            .push("OPEN_BLOCKED: current position has no verified actor receipt");
+    }
+    Ok((view, scoped))
+}
+
+fn recent_authorized_actions(
+    events: &[OpenAcceptedEvent],
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+    authorized_event_ids: &BTreeSet<String>,
+) -> Vec<Value> {
+    let mut actions = Vec::new();
+    for event in events.iter().filter(|event| {
+        event.actor_ref_or_none.as_deref() == Some(actor_id)
+            && authorized_event_ids.contains(&event.event_id)
+            && !fixture.is_seed_event(event)
+    }) {
+        for change in &event.normalized_changes {
+            let kind = match change.op.as_str() {
+                "action_wait" => Some((
+                    "WAIT",
+                    json!({
+                        "duration_ms": change.data.get("duration_ms").cloned().unwrap_or(Value::Null),
+                        "reason_code": "WAIT_APPLIED",
+                    }),
+                )),
+                "utterance_record"
+                    if change.data.get("speaker_ref").and_then(Value::as_str) == Some(actor_id) =>
+                {
+                    Some((
+                        "COMMUNICATE",
+                        json!({
+                            "channel": change.data.get("channel").cloned().unwrap_or(Value::Null),
+                            "listener_refs": change.data.get("listener_refs").cloned().unwrap_or(Value::Null),
+                            "text": change.data.get("exact_text").cloned().unwrap_or(Value::Null),
+                            "reason_code": "COMMUNICATE_APPLIED",
+                        }),
+                    ))
+                }
+                "fact_assert" => match change.data.get("predicate").and_then(Value::as_str) {
+                    Some("position_changed") => Some((
+                        "MOVE",
+                        json!({
+                            "destination_id": change.data.get("object").and_then(|object| object.get("value")).cloned().unwrap_or(Value::Null),
+                            "reason_code": "MOVE_APPLIED",
+                        }),
+                    )),
+                    Some("ownership_transferred") => Some((
+                        "TRANSFER",
+                        json!({
+                            "item_id": change.data.get("subject_ref").cloned().unwrap_or(Value::Null),
+                            "recipient_id": change.data.get("object").and_then(|object| object.get("value")).cloned().unwrap_or(Value::Null),
+                            "reason_code": "TRANSFER_APPLIED",
+                        }),
+                    )),
+                    Some(predicate) if predicate != "position" => Some((
+                        "INTERACT",
+                        json!({
+                            "target_id": change.data.get("subject_ref").cloned().unwrap_or(Value::Null),
+                            "predicate": predicate,
+                            "object": change.data.get("object").cloned().unwrap_or(Value::Null),
+                            "reason_code": "INTERACT_APPLIED",
+                        }),
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some((kind, result)) = kind {
+                actions.push(json!({
+                    "event_id": event.event_id,
+                    "event_seq": event.seq,
+                    "sim_time_ms": event.sim_time_ms,
+                    "kind": kind,
+                    "status": "executed",
+                    "result": result,
+                }));
+            }
+        }
+    }
+    let keep_from = actions.len().saturating_sub(8);
+    actions.into_iter().skip(keep_from).collect()
+}
+
+fn current_position_fact<'a>(
+    projection: &'a OpenProjection,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+) -> Result<Option<&'a OpenFact>> {
+    let mut positions = projection.current_facts.values().filter(|fact| {
+        !fact.retired
+            && fact.subject_ref == actor_id
+            && matches!(fact.predicate.as_str(), "position" | "position_changed")
+            && fact.object.kind == OpenObjectKind::Ref
+            && fixture.location_ids().contains(&fact.object.value.as_str())
+    });
+    let result = positions.next();
+    if positions.next().is_some() {
+        return Err(Error::new("OPEN_BLOCKED"));
+    }
+    Ok(result)
+}
+
+/// Call immediately before submitting a product speech or whisper, under the
+/// session's serialized writer. OpenRuntime handles receipt audience scope.
+pub fn validate_product_communication(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    speaker: &str,
+    channel: &str,
+    recipients: &[String],
+) -> Result<()> {
+    if !fixture.is_actor(speaker)
+        || !matches!(channel, "speech" | "whisper")
+        || recipients.is_empty()
+    {
+        return Err(Error::new("UNSUPPORTED"));
+    }
+    let projection = fixture.check_runtime(runtime)?;
+    let speaker_position = current_position_fact(&projection, fixture, speaker)?
+        .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+    let mut unique = BTreeSet::new();
+    for recipient in recipients {
+        if !fixture.is_actor(recipient) || recipient == speaker || !unique.insert(recipient) {
+            return Err(Error::new("INVALID_PRODUCT_AUDIENCE"));
+        }
+        let position = current_position_fact(&projection, fixture, recipient)?
+            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+        if position.object != speaker_position.object {
+            return Err(Error::new("PRODUCT_AUDIENCE_OUT_OF_RANGE"));
+        }
+    }
+    Ok(())
+}

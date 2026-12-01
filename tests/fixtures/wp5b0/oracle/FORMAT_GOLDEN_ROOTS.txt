@@ -1,0 +1,4 @@
+FMT01 sha256:c4e501cd8f57cf043a96fbc42813fb17bbcb29c5e7f67fc67ac1330a4029b5c4
+FMT02 sha256:ab1335afa3d7127bc58a44207e87f11dc5825ee5da8a6a5dae42a88def586ea0
+
+These roots are for synthetic FORMAT_ONLY fixtures; never historical world roots.

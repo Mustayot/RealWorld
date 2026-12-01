@@ -1,0 +1,16 @@
+{
+  "schema": "r1.g123.template/1",
+  "template_id": "G123-01",
+  "gate": "G1",
+  "title": "player-free autonomy observer",
+  "design": "5 NPCs pursue legal goals without player dialogue; require two causal action chains from different NPCs within 12 rounds",
+  "positive_observables": [
+    "two distinct NPC-originated accepted causal chains"
+  ],
+  "negative_observables": [
+    "all-idle",
+    "player-dialogue-injected",
+    "incomplete-chain"
+  ],
+  "source": "WP4AB protocol-derived synthetic preparation material; owner review required"
+}

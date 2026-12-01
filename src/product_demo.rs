@@ -1,0 +1,3185 @@
+//! The user-facing RealWorld product prototype.
+//!
+//! This module is intentionally small at the boundary: the player can speak
+//! to actors in the same location, `/wait` advances one serialized NPC round,
+//! and all world changes still cross the existing OpenRuntime validator,
+//! reducer, and SQLite stores.  Offline mode is a truthful fixture mode; a
+//! live provider is reachable only when a caller supplies a complete,
+//! current A3/A4 authorization record.
+
+use crate::product_mind::{
+    ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
+    mind_interpreter_request_with_contract, normalize_mind_update_content,
+};
+use crate::product_view::{
+    ProductAuthorizedView, product_actor_sources, product_player_sources, read_product_actor,
+    read_product_player, validate_product_communication,
+};
+use crate::product_world::{
+    PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, ProductWorldFixture,
+    SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
+};
+use crate::provider_http::HttpModelTransport;
+use crate::research_domain::ResearchRole;
+use crate::research_multinpc::{
+    MultinpcProviderExchange, PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext,
+    ProductActorCallIdentity, run_product_actor_step,
+};
+use crate::wire::parse_json_persisted;
+use crate::{
+    Action, ActionIntent, ActionStep, AuthContext, CancellationToken, Error, LiveApproval,
+    ModelRequest, OpenRuntime, ProviderInvocationContext, ProviderPermit, ProviderProfile,
+    ProviderResult, ProviderSendReservation, ProviderUsage, ResearchCommitRequest, ResearchHost,
+    Result,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const PRODUCT_BRANCH_ID: &str = "product-demo-main";
+pub const PRODUCT_SESSION_SCHEMA: &str = "realworld-demo.session/1";
+pub const PRODUCT_MAX_LIVE_SLOTS: u64 = u64::MAX;
+pub const PRODUCT_LIVE_MAX_POSTS: u64 = PRODUCT_MAX_LIVE_SLOTS;
+pub const PRODUCT_DEFAULT_MAX_TOKENS: u32 = 32768;
+pub const PRODUCT_LIVE_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
+pub const PRODUCT_LIVE_PROVIDER_ALIAS: &str = "workbuddy2api-local-research";
+
+const PRODUCT_PLAYER_RUNTIME_PRINCIPAL: &str = "player";
+const PRODUCT_PLAYER_ID_PREFIX: &str = "player-";
+const META_FILE: &str = "session.json";
+const CURSOR_FILE: &str = "cursor.json";
+const SLOT_FILE: &str = "product_slots.json";
+const LIVE_LEDGER_FILE: &str = "product_live_ledger.json";
+const TRANSCRIPT_FILE: &str = "transcript.jsonl";
+const TRACE_FILE: &str = "trace.jsonl";
+const OPEN_DB: &str = "open.sqlite";
+const RESEARCH_DB: &str = "research.sqlite";
+const EVIDENCE_DIR: &str = "evidence";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionMeta {
+    schema_version: String,
+    session_id: String,
+    branch_id: String,
+    world_id: String,
+    pack_digest: String,
+    seed_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CursorFile {
+    schema_version: String,
+    next_step: usize,
+    paused: bool,
+    clean_stop: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlotRecord {
+    state: String,
+    actor_id: String,
+    job_id: String,
+    step_index: usize,
+    call_id: Option<String>,
+    provider_mode: Option<String>,
+    summary_digest: Option<String>,
+    external_request: bool,
+    error: Option<String>,
+    #[serde(default)]
+    nonce: Option<String>,
+    #[serde(default)]
+    request_digest: Option<String>,
+    #[serde(default)]
+    response_digest: Option<String>,
+    #[serde(default)]
+    provider_request_id: Option<String>,
+    #[serde(default)]
+    reported_model: Option<String>,
+    #[serde(default)]
+    authority_event_id: Option<String>,
+    #[serde(default)]
+    authority_status: Option<String>,
+    #[serde(default)]
+    execution_status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlotLedger {
+    schema_version: String,
+    max_slots: u64,
+    real_post_count: u64,
+    slots: BTreeMap<String, SlotRecord>,
+}
+
+impl SlotLedger {
+    fn fresh() -> Self {
+        Self {
+            schema_version: "realworld-demo.slots/1".into(),
+            max_slots: PRODUCT_MAX_LIVE_SLOTS,
+            real_post_count: 0,
+            slots: BTreeMap::new(),
+        }
+    }
+
+    fn attempted_count(&self) -> u64 {
+        self.slots
+            .values()
+            .filter(|slot| {
+                matches!(
+                    slot.state.as_str(),
+                    "in_flight" | "consumed" | "unknown" | "failed"
+                )
+            })
+            .count() as u64
+    }
+
+    fn consumed_count(&self) -> u64 {
+        self.slots
+            .values()
+            .filter(|slot| slot.state == "consumed")
+            .count() as u64
+    }
+
+    fn unknown_slots(&self) -> Vec<String> {
+        self.slots
+            .iter()
+            .filter(|(_, slot)| slot.state == "unknown")
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ProductActorFailureClass {
+    Known,
+    OutcomeUnknown,
+}
+
+impl ProductActorFailureClass {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Known => "known_failure",
+            Self::OutcomeUnknown => "outcome_unknown",
+        }
+    }
+
+    fn slot_state(self) -> &'static str {
+        match self {
+            Self::Known => "failed",
+            Self::OutcomeUnknown => "unknown",
+        }
+    }
+}
+
+fn classify_product_actor_error(code: &str) -> ProductActorFailureClass {
+    let upper = code.to_ascii_uppercase();
+    if upper.contains("TRANSPORT")
+        || upper.contains("HTTP")
+        || upper.contains("TIMEOUT")
+        || upper.contains("CANCEL")
+        || upper.contains("SEND")
+        || upper.contains("CONNECTION")
+    {
+        ProductActorFailureClass::OutcomeUnknown
+    } else {
+        ProductActorFailureClass::Known
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LiveConfigFile {
+    profile: ProviderProfile,
+    approval: LiveApproval,
+    review_catalog: Vec<String>,
+    #[serde(default)]
+    response_model_alias: Option<String>,
+}
+
+#[derive(Clone)]
+struct LiveConfig {
+    profile: ProviderProfile,
+    approval: LiveApproval,
+    review_catalog: Vec<String>,
+    response_model_alias: Option<String>,
+    credential: String,
+}
+
+#[derive(Clone)]
+enum ProductRunMode {
+    OfflineFixture,
+    Live(LiveConfig),
+}
+
+impl ProductRunMode {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::OfflineFixture => "OFFLINE_FIXTURE",
+            Self::Live(_) => "LIVE",
+        }
+    }
+
+    fn model_label(&self) -> &'static str {
+        match self {
+            Self::OfflineFixture => "EXACT_OFFLINE_PIN",
+            Self::Live(_) => PRODUCT_ACTOR_MODEL_ID,
+        }
+    }
+
+    fn max_slots(&self) -> u64 {
+        match self {
+            Self::OfflineFixture => PRODUCT_MAX_LIVE_SLOTS,
+            Self::Live(config) => config.approval.limits.max_calls.min(PRODUCT_LIVE_MAX_POSTS),
+        }
+    }
+
+    fn max_tokens(&self) -> u32 {
+        match self {
+            Self::OfflineFixture => PRODUCT_DEFAULT_MAX_TOKENS,
+            Self::Live(config) => config
+                .approval
+                .limits
+                .max_completion_tokens
+                .min(config.profile.limits.max_completion_tokens)
+                .min(u32::MAX as u64) as u32,
+        }
+    }
+
+    // The product-level cap is deliberately the type maximum (`u64::MAX`) as a
+    // "no product cap" sentinel: the refusal that matters is the approval's own
+    // limit, checked just below. The upper-bound comparisons are kept so that
+    // lowering the sentinel stays correct, which makes them trivially false
+    // today. `absurd_extreme_comparisons` is therefore silenced here on purpose.
+    #[allow(clippy::absurd_extreme_comparisons)]
+    fn from_config(path: Option<&Path>, material_digest: &str) -> Result<Self> {
+        let Some(path) = path else {
+            return Ok(Self::OfflineFixture);
+        };
+        let bytes = fs::read(path).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        let input: LiveConfigFile =
+            serde_json::from_slice(&bytes).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        input
+            .profile
+            .validate()
+            .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        let profile_digest = input
+            .profile
+            .digest()
+            .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        if input.profile.requested_model != PRODUCT_ACTOR_MODEL_ID
+            || input.profile.provider_alias != PRODUCT_LIVE_PROVIDER_ALIAS
+            || input.profile.endpoint_url != PRODUCT_LIVE_ENDPOINT
+            || !input
+                .profile
+                .allowed_model_ids
+                .iter()
+                .any(|model| model == PRODUCT_ACTOR_MODEL_ID)
+            || input.approval.provider_profile_digest != profile_digest
+            || input.approval.allowed_roles.len() != 2
+            || !input
+                .approval
+                .allowed_roles
+                .contains(&ResearchRole::ActorIntent)
+            || !input
+                .approval
+                .allowed_roles
+                .contains(&ResearchRole::MindInterpreter)
+            || !matches!(input.approval.stage.as_str(), "A3" | "A4")
+            || !input
+                .approval
+                .allowed_material_digests
+                .iter()
+                .any(|digest| digest == material_digest)
+            || input.approval.limits.max_calls == 0
+            || input.approval.limits.max_calls > PRODUCT_LIVE_MAX_POSTS
+            || input.approval.limits.max_completion_tokens == 0
+            || input.approval.valid_until <= now_seconds()?
+            || input.approval.user_authorization_evidence_ref.is_empty()
+            || input
+                .approval
+                .user_authorization_evidence_ref
+                .starts_with("PENDING_")
+            || input.review_catalog.iter().any(String::is_empty)
+            || input
+                .approval
+                .review_attestation_refs
+                .iter()
+                .any(|reference| !input.review_catalog.iter().any(|item| item == reference))
+            || input
+                .approval
+                .review_attestation_refs
+                .iter()
+                .any(|reference| reference.starts_with("PENDING_"))
+        {
+            return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
+        }
+        if let Some(alias) = &input.response_model_alias {
+            if alias.trim().is_empty() {
+                return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
+            }
+        }
+        let credential = std::env::var(&input.profile.credential_env_name)
+            .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        if credential.trim().is_empty() {
+            return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
+        }
+        Ok(Self::Live(LiveConfig {
+            profile: input.profile,
+            approval: input.approval,
+            review_catalog: input.review_catalog,
+            response_model_alias: input.response_model_alias,
+            credential,
+        }))
+    }
+}
+
+pub struct ProductSession {
+    root: PathBuf,
+    meta: SessionMeta,
+    fixture: ProductWorldFixture,
+    runtime: OpenRuntime,
+    host: ResearchHost,
+    cursor: CursorFile,
+    slots: SlotLedger,
+    mode: ProductRunMode,
+}
+
+pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
+    init_session_for_world(root, PRODUCT_WORLD_ID)
+}
+
+pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<Value> {
+    let root = root.as_ref();
+    ensure_empty_directory(root)?;
+    fs::create_dir_all(root.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let fixture = ProductWorldFixture::for_world_id(world_id)?;
+    let session_id = make_session_id(root)?;
+    let meta = SessionMeta {
+        schema_version: PRODUCT_SESSION_SCHEMA.into(),
+        session_id: session_id.clone(),
+        branch_id: PRODUCT_BRANCH_ID.into(),
+        world_id: fixture.world_id().into(),
+        pack_digest: fixture.open_pack().digest.clone(),
+        seed_mode: PRODUCT_SEED_MODE.into(),
+    };
+    let mut runtime = OpenRuntime::create_with_branch(
+        root.join(OPEN_DB),
+        fixture.open_pack().clone(),
+        PRODUCT_BRANCH_ID,
+    )?;
+    let seed = seed_open_runtime(&mut runtime, &fixture)?;
+    let _host = ResearchHost::create(
+        root.join(RESEARCH_DB),
+        fixture.research_pack().clone(),
+        PRODUCT_BRANCH_ID,
+        &session_id,
+    )?;
+    write_json(&root.join(META_FILE), &meta)?;
+    write_json(
+        &root.join(CURSOR_FILE),
+        &CursorFile {
+            schema_version: "realworld-demo.cursor/1".into(),
+            next_step: 0,
+            paused: false,
+            clean_stop: false,
+        },
+    )?;
+    let slots = SlotLedger::fresh();
+    write_json(&root.join(SLOT_FILE), &slots)?;
+    write_json(&root.join(LIVE_LEDGER_FILE), &slots)?;
+    write_json(
+        &root.join("world.json"),
+        &json!({
+            "schema_version": "realworld-demo.world/1",
+            "mode": PRODUCT_SEED_MODE,
+            "world_id": fixture.world_id(),
+            "branch_id": PRODUCT_BRANCH_ID,
+            "pack_digest": fixture.open_pack().digest,
+            "public_material": fixture.public_material(),
+            "unsupported": PRODUCT_UNSUPPORTED,
+        }),
+    )?;
+    write_json(&root.join("seed.json"), &seed)?;
+    Ok(json!({
+        "status": "initialized",
+        "mode": PRODUCT_SEED_MODE,
+        "world_id": fixture.world_id(),
+        "branch_id": PRODUCT_BRANCH_ID,
+        "session_id": session_id,
+        "open_db": OPEN_DB,
+        "research_db": RESEARCH_DB,
+    }))
+}
+
+/// Normalize one product CLI input line.
+///
+/// Windows text pipelines and editors routinely prefix the first line of a
+/// script with a UTF-8 byte-order mark (`U+FEFF`). That code point is *not*
+/// Unicode whitespace, so `str::trim` keeps it, `strip_prefix('/')` then fails,
+/// and the whole line silently falls through to the natural-language path: a
+/// piped `/resume` became "the player said /resume", which the paused world
+/// correctly refused with `WRITER_NOT_ACTIVE`. Stripping the mark here keeps
+/// command parsing identical to what a human typed, without touching any
+/// pause/resume authority check.
+fn normalize_input_line(line: &str) -> &str {
+    line.trim_start_matches(|value: char| value == '\u{feff}' || value.is_whitespace())
+        .trim_end()
+}
+
+impl ProductSession {
+    // Same reasoning as `ProductRunMode::from_config`: `PRODUCT_MAX_LIVE_SLOTS`
+    // is the `u64::MAX` "no product cap" sentinel, so the upper-bound check is
+    // false by construction but correct if the sentinel is ever lowered.
+    #[allow(clippy::absurd_extreme_comparisons)]
+    pub fn open(root: impl AsRef<Path>, config: Option<&Path>) -> Result<Self> {
+        let root = root.as_ref().to_path_buf();
+        let meta: SessionMeta = read_json(&root.join(META_FILE))?;
+        if meta.schema_version != PRODUCT_SESSION_SCHEMA || meta.branch_id.is_empty() {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
+        if fixture.open_pack().digest != meta.pack_digest {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        let mut runtime = OpenRuntime::open_with_branch(
+            root.join(OPEN_DB),
+            fixture.open_pack().clone(),
+            &meta.branch_id,
+        )?;
+        let cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
+        let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
+        let mut host = ResearchHost::open(root.join(RESEARCH_DB), &meta.session_id)?;
+        let mode = ProductRunMode::from_config(config, &meta.pack_digest)?;
+        if slots.max_slots == 0 || slots.max_slots > PRODUCT_MAX_LIVE_SLOTS {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if mode.max_slots() == 0 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        for slot in slots.slots.values_mut() {
+            if slot.state == "in_flight" {
+                slot.state = "unknown".into();
+                slot.error = Some("OPEN_BLOCKED: prior provider outcome is unknown".into());
+            }
+        }
+        if host.is_paused() && host.pause_reason() == Some("RECOVERY") {
+            host.resume(&meta.session_id)?;
+        }
+        synchronize_runtime_epoch(&mut runtime, &host)?;
+        if runtime.is_paused()? != host.is_paused() {
+            return Err(Error::new("OPEN_BLOCKED"));
+        }
+        if slots.max_slots > mode.max_slots() {
+            slots.max_slots = mode.max_slots();
+        }
+        let session = Self {
+            root,
+            meta,
+            fixture,
+            runtime,
+            host,
+            cursor,
+            slots,
+            mode,
+        };
+        session.persist_cursor_and_slots()?;
+        Ok(session)
+    }
+
+    pub fn banner(&self) -> Value {
+        json!({
+            "mode": self.mode.label(),
+            "model": self.mode.model_label(),
+            "world_id": self.meta.world_id,
+            "branch_id": self.meta.branch_id,
+            "player_identity": product_player_identity(&self.meta.session_id),
+            "player_input": "明确命令走快速路径；其他自然语言由真实模型理解为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
+            "commands": ["/look", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
+            "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
+        })
+    }
+
+    fn player_identity(&self) -> String {
+        product_player_identity(&self.meta.session_id)
+    }
+
+    pub fn handle_line(&mut self, line: &str) -> String {
+        let input = normalize_input_line(line);
+        if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "input", input) {
+            return format!("ERROR {}", error.code());
+        }
+        let output = match self.dispatch(input) {
+            Ok(value) => value,
+            Err(error) => json!({"error": error.code()}),
+        };
+        let rendered = serde_json::to_string_pretty(&output)
+            .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
+        let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
+        render_console_output(input, &output)
+    }
+
+    fn dispatch(&mut self, input: &str) -> Result<Value> {
+        let input = normalize_input_line(input);
+        if input.is_empty() {
+            return Ok(json!({"status": "ignored_empty_input"}));
+        }
+        if let Some(command) = input.strip_prefix('/') {
+            let mut parts = command.splitn(2, char::is_whitespace);
+            let name = parts.next().unwrap_or_default();
+            let argument = parts.next().unwrap_or_default().trim();
+            return match name {
+                "look" => self.look(),
+                "wait" => self.wait_round(),
+                "say" => self.player_speech(argument),
+                "pause" => self.pause(),
+                "resume" => self.resume(),
+                "status" => self.status(),
+                "quit" => self.quit(),
+                "fork" => self.fork(argument),
+                "help" => Ok(self.banner()),
+                _ => Err(Error::new("UNSUPPORTED")),
+            };
+        }
+        self.player_action_or_speech(input)
+    }
+
+    /// Create a sibling product session from one verified common-history
+    /// checkpoint.  ResearchHost owns the research lineage fork and
+    /// OpenRuntime owns the semantic projection fork; the child receives both
+    /// authorities before it is exposed as a playable session.
+    fn fork(&mut self, argument: &str) -> Result<Value> {
+        self.ensure_running()?;
+        let target = PathBuf::from(argument.trim());
+        if argument.trim().is_empty() {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        ensure_empty_directory(&target)?;
+        fs::create_dir_all(target.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
+
+        let checkpoint = self.host.checkpoint()?;
+        let parent_projection = self.runtime.projection()?;
+        let branch_digest = format!(
+            "{:x}",
+            Sha256::digest(
+                format!(
+                    "product-fork:{}:{}:{}",
+                    self.meta.session_id,
+                    self.meta.branch_id,
+                    target.display()
+                )
+                .as_bytes(),
+            )
+        );
+        let branch_id = format!("{}-fork-{}", self.meta.branch_id, &branch_digest[..16]);
+        let branch_ref = self.host.fork_at(
+            &checkpoint,
+            &branch_id,
+            "RealWorld product /fork common history",
+        )?;
+        let _child_runtime = OpenRuntime::create_fork_from_projection(
+            target.join(OPEN_DB),
+            self.fixture.open_pack().clone(),
+            &parent_projection,
+            &branch_id,
+            &checkpoint.checkpoint_id,
+        )?;
+        fs::copy(&branch_ref.target_path, target.join(RESEARCH_DB))
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+
+        let child_session_id = make_session_id(&target)?;
+        let child_meta = SessionMeta {
+            schema_version: PRODUCT_SESSION_SCHEMA.into(),
+            session_id: child_session_id.clone(),
+            branch_id: branch_id.clone(),
+            world_id: self.meta.world_id.clone(),
+            pack_digest: self.meta.pack_digest.clone(),
+            seed_mode: self.meta.seed_mode.clone(),
+        };
+        write_json(&target.join(META_FILE), &child_meta)?;
+        write_json(
+            &target.join(CURSOR_FILE),
+            &CursorFile {
+                schema_version: "realworld-demo.cursor/1".into(),
+                next_step: self.cursor.next_step,
+                paused: false,
+                clean_stop: false,
+            },
+        )?;
+        let child_slots = SlotLedger::fresh();
+        write_json(&target.join(SLOT_FILE), &child_slots)?;
+        write_json(&target.join(LIVE_LEDGER_FILE), &child_slots)?;
+        write_json(
+            &target.join("world.json"),
+            &json!({
+                "schema_version": "realworld-demo.world/1",
+                "mode": PRODUCT_SEED_MODE,
+                "world_id": self.fixture.world_id(),
+                "branch_id": branch_id,
+                "pack_digest": self.fixture.open_pack().digest,
+                "public_material": self.fixture.public_material(),
+                "fork_origin": {
+                    "source_session_id": self.meta.session_id,
+                    "source_branch_id": self.meta.branch_id,
+                    "source_checkpoint_id": checkpoint.checkpoint_id,
+                    "source_open_seq": parent_projection.seq,
+                    "source_open_head_digest": parent_projection.head_digest,
+                },
+                "unsupported": PRODUCT_UNSUPPORTED,
+            }),
+        )?;
+        write_json(
+            &target.join("seed.json"),
+            &json!({
+                "status": "forked",
+                "world_id": self.fixture.world_id(),
+                "branch_id": child_meta.branch_id,
+                "source_checkpoint_id": checkpoint.checkpoint_id,
+                "source_research_origin_digest": branch_ref.origin_digest,
+                "source_open_seq": parent_projection.seq,
+            }),
+        )?;
+        Ok(json!({
+            "status": "forked",
+            "target": target,
+            "session_id": child_session_id,
+            "world_id": self.fixture.world_id(),
+            "branch_id": child_meta.branch_id,
+            "source_branch_id": self.meta.branch_id,
+            "source_checkpoint_id": checkpoint.checkpoint_id,
+            "common_history_open_seq": parent_projection.seq,
+            "common_history_open_head_digest": parent_projection.head_digest,
+            "source_research_origin_digest": branch_ref.origin_digest,
+        }))
+    }
+
+    fn look(&self) -> Result<Value> {
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        Ok(json!({
+            "mode": self.mode.label(),
+            "view": view,
+            "private_npc_material": "not exposed",
+        }))
+    }
+
+    fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
+        self.ensure_running()?;
+        let bounded_intent = parse_bounded_player_intent(text)?;
+        // The fixed parser is a fast path only.  If the input contains a
+        // compound plan or a condition, never let it silently execute the
+        // first recognizable clause and discard the rest; the model path
+        // receives the original text plus the complete bounded plan.
+        if bounded_intent.steps.len() > 1 || !bounded_intent.conditions.is_empty() {
+            return self.player_model_action(text);
+        }
+        match parse_player_input(text)? {
+            ParsedPlayerInput::Action { label, intent } => {
+                self.player_typed_action(text, &label, intent)
+            }
+            ParsedPlayerInput::Clarify { prompt } => Ok(json!({
+                "mode": self.mode.label(),
+                "player_action": "CLARIFY",
+                "prompt": prompt,
+                "player_view": read_product_player(&self.runtime, &self.fixture)?,
+            })),
+            ParsedPlayerInput::NaturalLanguage => self.player_model_action(text),
+        }
+    }
+
+    fn player_typed_action(
+        &mut self,
+        command_text: &str,
+        label: &str,
+        intent: ActionIntent,
+    ) -> Result<Value> {
+        let intent_id = intent.intent_id.clone();
+        let submission = self.runtime.product_submit_actor_action(
+            AuthContext::Player,
+            command_text,
+            intent.clone(),
+            Some(ResearchCommitRequest {
+                record_id: format!("product-player-record:{intent_id}"),
+                scheduler_key: intent_id.clone(),
+                actor_id: "player".into(),
+                mind_update: None,
+            }),
+        )?;
+        let execution = self
+            .runtime
+            .research_action_intent_execution(&intent.intent_id)?;
+        let projection = self.runtime.projection()?;
+        let execution_summary = player_execution_summary(Some(&intent), execution.as_ref());
+        self.persist_cursor_and_slots()?;
+        Ok(json!({
+            "mode": self.mode.label(),
+            "player_identity": self.player_identity(),
+            "player_action": label,
+            "status": format!("{:?}", submission.status),
+            "event_id": submission.event.map(|event| event.event_id),
+            "intent_id": intent.intent_id,
+            "intent": {
+                "original_text": command_text,
+                "goal": command_text,
+                "conditions": [],
+                "steps": intent.steps,
+            },
+            "execution": execution,
+            "execution_summary": execution_summary,
+            "sim_time_ms": projection.sim_time_ms,
+            "player_view": read_product_player(&self.runtime, &self.fixture)?,
+        }))
+    }
+
+    fn player_speech(&mut self, text: &str) -> Result<Value> {
+        self.ensure_running()?;
+        if text.is_empty() || text.len() > 1024 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let player_view = read_product_player(&self.runtime, &self.fixture)?;
+        let location = player_view
+            .location_id
+            .clone()
+            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+        let mut recipients = Vec::new();
+        for actor in self.fixture.npc_ids().iter().copied() {
+            let view = read_product_actor(&self.runtime, &self.fixture, actor)?;
+            if view.location_id.as_deref() == Some(location.as_str()) {
+                recipients.push(actor.to_owned());
+            }
+        }
+        validate_product_communication(
+            &self.runtime,
+            &self.fixture,
+            "player",
+            "speech",
+            &recipients,
+        )?;
+        let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let intent = ActionIntent::with_id(
+            format!("product-player-intent-{digest}"),
+            vec![ActionStep {
+                step_id: format!("product-player-step-{digest}"),
+                depends_on: Vec::new(),
+                action: Action::Communicate {
+                    recipient_ids: recipients.clone(),
+                    channel: "speech".into(),
+                    speech_text: text.into(),
+                },
+            }],
+        )?;
+        let submission = self.runtime.product_submit_player_action(text, intent)?;
+        self.persist_cursor_and_slots()?;
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        Ok(json!({
+            "mode": self.mode.label(),
+            "player_identity": self.player_identity(),
+            "player_action": "COMMUNICATE",
+            "recipients": recipients,
+            "status": format!("{:?}", submission.status),
+            "event_id": submission.event.map(|event| event.event_id),
+            "player_view": view,
+        }))
+    }
+
+    /// Let the model interpret a non-command player utterance.  The model is
+    /// given only the player's public topology and receipt-backed observations;
+    /// the resulting typed intent still crosses the same OpenProposal and
+    /// authoritative reducer path as an explicit command.
+    fn player_model_action(&mut self, text: &str) -> Result<Value> {
+        self.ensure_running()?;
+        if text.is_empty() || text.len() > 4096 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        if self.slots.attempted_count() >= self.mode.max_slots() {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let bounded_intent = parse_bounded_player_intent(text)?;
+        let sources = product_player_sources(&self.runtime, &self.fixture).map_err(|error| {
+            if error.code() == "STORAGE_ERROR" {
+                Error::new("PLAYER_SOURCES_STORAGE_ERROR")
+            } else {
+                error
+            }
+        })?;
+        let player_view = sources.view.clone();
+        let location = player_view
+            .location_id
+            .clone()
+            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+        let mut recipients = Vec::new();
+        for actor in self.fixture.npc_ids().iter().copied() {
+            let view =
+                read_product_actor(&self.runtime, &self.fixture, actor).map_err(|error| {
+                    if error.code() == "STORAGE_ERROR" {
+                        Error::new("PLAYER_RECIPIENT_VIEW_STORAGE_ERROR")
+                    } else {
+                        error
+                    }
+                })?;
+            if view.location_id.as_deref() == Some(location.as_str()) {
+                recipients.push(actor.to_owned());
+            }
+        }
+        if !recipients.is_empty() {
+            validate_product_communication(
+                &self.runtime,
+                &self.fixture,
+                "player",
+                "speech",
+                &recipients,
+            )
+            .map_err(|error| {
+                if error.code() == "STORAGE_ERROR" {
+                    Error::new("PLAYER_RECIPIENT_VALIDATION_STORAGE_ERROR")
+                } else {
+                    error
+                }
+            })?;
+        }
+
+        let step_index = self.cursor.next_step;
+        let round = (step_index / self.fixture.npc_ids().len()) as u64;
+        let player_identity = self.player_identity();
+        let job_id = format!(
+            "product-demo-{}-player-r{}-s{}",
+            self.meta.session_id, round, step_index
+        );
+        let slot_id = format!("product-player-slot-r{}-s{}", round, step_index);
+        let identity = ProductActorCallIdentity {
+            session_id: self.meta.session_id.clone(),
+            branch_id: self.meta.branch_id.clone(),
+            round,
+            actor_id: "player".into(),
+            step_index,
+            job_id: job_id.clone(),
+            slot_id: slot_id.clone(),
+        };
+        self.slots.slots.insert(
+            slot_id.clone(),
+            SlotRecord {
+                state: "in_flight".into(),
+                // The runtime principal is deliberately the literal player
+                // actor.  `player_identity` is a separate stable product
+                // identity and must never masquerade as an NPC actor id.
+                actor_id: PRODUCT_PLAYER_RUNTIME_PRINCIPAL.into(),
+                job_id,
+                step_index,
+                call_id: None,
+                provider_mode: Some(self.mode.label().into()),
+                summary_digest: None,
+                external_request: false,
+                error: None,
+                nonce: Some(format!("product-live-{}-{}", self.meta.session_id, slot_id)),
+                request_digest: None,
+                response_digest: None,
+                provider_request_id: None,
+                reported_model: None,
+                authority_event_id: None,
+                authority_status: None,
+                execution_status: None,
+            },
+        );
+        self.persist_cursor_and_slots().map_err(|error| {
+            if error.code() == "STORAGE_ERROR" {
+                Error::new("PLAYER_SLOT_PERSIST_STORAGE_ERROR")
+            } else {
+                error
+            }
+        })?;
+        let product_actor_state = build_product_actor_state(
+            &self.runtime,
+            &self.fixture,
+            PRODUCT_PLAYER_RUNTIME_PRINCIPAL,
+            &player_view,
+            Some(text),
+        )
+        .map_err(|error| {
+            if error.code() == "STORAGE_ERROR" {
+                Error::new("PLAYER_STATE_BUILD_STORAGE_ERROR")
+            } else {
+                error
+            }
+        })?;
+        let mut product_actor_state = product_actor_state;
+        product_actor_state["player_identity"] = json!(player_identity);
+        product_actor_state["player_intent"] =
+            serde_json::to_value(&bounded_intent).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+        let mode = self.mode.clone();
+        let evidence_dir = self.root.join(EVIDENCE_DIR);
+        let material_digest = self.meta.pack_digest.clone();
+        let mut model_decision = Value::Null;
+        let result = run_product_actor_step(
+            &mut self.runtime,
+            &mut self.host,
+            &identity,
+            ProductActorCallContext {
+                material_digest: &material_digest,
+                authoritative_public_sources: &sources.authoritative_public_sources,
+                scoped_sources: &sources.scoped_sources,
+                product_actor_state: &product_actor_state,
+                communication_recipient_ids: &recipients,
+                mind_receipt_refs: &[],
+                max_tokens: mode.max_tokens(),
+            },
+            |step, actor_id, pending, request, reservation, host| {
+                let exchange = provider_exchange(
+                    &mode,
+                    &evidence_dir,
+                    &player_view,
+                    step,
+                    actor_id,
+                    pending,
+                    request,
+                    reservation,
+                    host,
+                )?;
+                model_decision =
+                    parse_json_persisted(&exchange.result.content_bytes).unwrap_or(Value::Null);
+                Ok(exchange)
+            },
+        );
+        match result {
+            Ok(summary) => {
+                let summary_digest = digest_json(&summary)?;
+                if let Some(slot) = self.slots.slots.get_mut(&slot_id) {
+                    slot.state = "consumed".into();
+                    slot.call_id = Some(summary.call_id.clone());
+                    slot.provider_mode = Some(summary.provider_mode.clone());
+                    slot.summary_digest = Some(summary_digest);
+                    slot.external_request = summary.external_request;
+                    slot.request_digest = Some(summary.provider_request_digest.clone());
+                    slot.response_digest = Some(summary.raw_body_digest.clone());
+                    slot.provider_request_id = Some(summary.provider_request_id.clone());
+                    slot.reported_model = Some(summary.reported_model.clone());
+                }
+                if summary.external_request {
+                    self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
+                }
+
+                // The normalized model result is the sole authority input for
+                // this path.  The bounded player intent remains request
+                // context and is returned for audit/UI purposes; it is not
+                // submitted a second time by the host.
+                let authority = summary.authority.clone();
+                let execution = authority
+                    .as_ref()
+                    .filter(|item| !item.intent_id.is_empty())
+                    .map(|item| {
+                        self.runtime
+                            .research_action_intent_execution(&item.intent_id)
+                    })
+                    .transpose()?
+                    .flatten();
+                if let Some(slot) = self.slots.slots.get_mut(&slot_id) {
+                    slot.authority_event_id =
+                        authority.as_ref().and_then(|item| item.event_id.clone());
+                    slot.authority_status = authority
+                        .as_ref()
+                        .map(|item| item.submission_status.clone());
+                    slot.execution_status = authority
+                        .as_ref()
+                        .and_then(|item| item.execution_status.clone());
+                }
+                self.cursor.next_step = self.cursor.next_step.saturating_add(1);
+                self.persist_cursor_and_slots()?;
+                append_jsonl(
+                    &self.root.join(TRACE_FILE),
+                    &json!({
+                        "kind": "product_player_model_step",
+                        "input": text,
+                        "player_identity": player_identity.clone(),
+                        "intent": bounded_intent.clone(),
+                        "model_decision": model_decision.clone(),
+                        "summary": summary.clone(),
+                        "authority": authority.clone(),
+                        "execution": execution.clone(),
+                    }),
+                )?;
+                let execution_summary =
+                    player_execution_summary_for_plan(&bounded_intent, execution.as_ref());
+                Ok(json!({
+                    "mode": self.mode.label(),
+                    "player_identity": self.player_identity(),
+                    "player_action": "MODEL_PROPOSED",
+                    "input": text,
+                    "decision": summary.decision.clone(),
+                    "model_decision": model_decision,
+                    "intent": bounded_intent,
+                    "authority": authority,
+                    "execution": execution,
+                    "execution_summary": execution_summary,
+                    "real_model_call": summary.real_model_call,
+                    "event_id": authority.as_ref().and_then(|item| item.event_id.clone()),
+                    "player_view": read_product_player(&self.runtime, &self.fixture)?,
+                    "real_post_count": self.slots.real_post_count,
+                }))
+            }
+            Err(error) => {
+                let failure = self.record_actor_failure(&slot_id, &player_identity, &error)?;
+                Ok(json!({
+                    "mode": self.mode.label(),
+                    "player_identity": player_identity,
+                    "player_action": "MODEL_PROPOSED",
+                    "input": text,
+                    "intent": bounded_intent,
+                    "model_failure": failure,
+                    "player_view": read_product_player(&self.runtime, &self.fixture)?,
+                }))
+            }
+        }
+    }
+
+    fn wait_round(&mut self) -> Result<Value> {
+        self.ensure_running()?;
+        if self.slots.attempted_count() >= self.mode.max_slots() {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let round = (self.cursor.next_step / self.fixture.npc_ids().len()) as u64;
+        let mut actors = 0usize;
+        let mut actor_outcomes = Vec::new();
+        let actor_ids = self.fixture.npc_ids().to_vec();
+        for actor in actor_ids.iter().copied() {
+            if self.slots.attempted_count() >= self.mode.max_slots() {
+                break;
+            }
+            let step_index = self.cursor.next_step;
+            let job_id = format!(
+                "product-demo-{}-r{}-s{}-{}",
+                self.meta.session_id, round, step_index, actor
+            );
+            let slot_id = format!("product-slot-r{}-s{}-{}", round, step_index, actor);
+            let identity = ProductActorCallIdentity {
+                session_id: self.meta.session_id.clone(),
+                branch_id: self.meta.branch_id.clone(),
+                round,
+                actor_id: actor.into(),
+                step_index,
+                job_id: job_id.clone(),
+                slot_id: slot_id.clone(),
+            };
+            self.slots.slots.insert(
+                slot_id.clone(),
+                SlotRecord {
+                    state: "in_flight".into(),
+                    actor_id: actor.into(),
+                    job_id,
+                    step_index,
+                    call_id: None,
+                    provider_mode: Some(self.mode.label().into()),
+                    summary_digest: None,
+                    external_request: false,
+                    error: None,
+                    nonce: Some(format!("product-live-{}-{}", self.meta.session_id, slot_id)),
+                    request_digest: None,
+                    response_digest: None,
+                    provider_request_id: None,
+                    reported_model: None,
+                    authority_event_id: None,
+                    authority_status: None,
+                    execution_status: None,
+                },
+            );
+            self.persist_cursor_and_slots()?;
+            let prepared = (|| {
+                let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
+                let actor_view = sources.view.clone();
+                let mut communication_recipient_ids = Vec::new();
+                let player_view = read_product_player(&self.runtime, &self.fixture)?;
+                if player_view.location_id == actor_view.location_id {
+                    communication_recipient_ids.push("player".to_owned());
+                }
+                for other in actor_ids.iter().copied() {
+                    if other != actor {
+                        let other_view = read_product_actor(&self.runtime, &self.fixture, other)?;
+                        if other_view.location_id == actor_view.location_id {
+                            communication_recipient_ids.push(other.to_owned());
+                        }
+                    }
+                }
+                if !communication_recipient_ids.is_empty() {
+                    validate_product_communication(
+                        &self.runtime,
+                        &self.fixture,
+                        actor,
+                        "speech",
+                        &communication_recipient_ids,
+                    )?;
+                }
+                let mut mind_receipt_refs = Vec::new();
+                if let Some(receipt) = actor_view.location_receipt.as_ref() {
+                    mind_receipt_refs.push(receipt.receipt_id.clone());
+                }
+                for message in &actor_view.received_messages {
+                    if !mind_receipt_refs.contains(&message.receipt.receipt_id) {
+                        mind_receipt_refs.push(message.receipt.receipt_id.clone());
+                    }
+                }
+                for receipt in &actor_view.recent_action_receipts {
+                    if !mind_receipt_refs.contains(&receipt.receipt_id) {
+                        mind_receipt_refs.push(receipt.receipt_id.clone());
+                    }
+                }
+                let product_actor_state = build_product_actor_state(
+                    &self.runtime,
+                    &self.fixture,
+                    actor,
+                    &actor_view,
+                    None,
+                )?;
+                let mut scoped_sources = sources.scoped_sources.clone();
+                if let Some(mind_source) =
+                    actor_mind_source(&self.runtime, &AuthContext::Npc(actor.into()))?
+                {
+                    scoped_sources.push(mind_source);
+                }
+                Ok((
+                    sources,
+                    actor_view,
+                    communication_recipient_ids,
+                    mind_receipt_refs,
+                    product_actor_state,
+                    scoped_sources,
+                ))
+            })();
+            let (
+                sources,
+                actor_view,
+                communication_recipient_ids,
+                mind_receipt_refs,
+                product_actor_state,
+                scoped_sources,
+            ) = match prepared {
+                Ok(value) => value,
+                Err(error) => {
+                    let actor_outcome = self.record_actor_failure(&slot_id, actor, &error)?;
+                    actor_outcomes.push(actor_outcome);
+                    actors += 1;
+                    continue;
+                }
+            };
+            let mode = self.mode.clone();
+            let evidence_dir = self.root.join(EVIDENCE_DIR);
+            let material_digest = self.meta.pack_digest.clone();
+            let result = run_product_actor_step(
+                &mut self.runtime,
+                &mut self.host,
+                &identity,
+                ProductActorCallContext {
+                    material_digest: &material_digest,
+                    authoritative_public_sources: &sources.authoritative_public_sources,
+                    scoped_sources: &scoped_sources,
+                    product_actor_state: &product_actor_state,
+                    communication_recipient_ids: &communication_recipient_ids,
+                    mind_receipt_refs: &mind_receipt_refs,
+                    max_tokens: mode.max_tokens(),
+                },
+                move |step, actor_id, pending, request, reservation, host| {
+                    provider_exchange(
+                        &mode,
+                        &evidence_dir,
+                        &actor_view,
+                        step,
+                        actor_id,
+                        pending,
+                        request,
+                        reservation,
+                        host,
+                    )
+                },
+            );
+            match result {
+                Ok(summary) => {
+                    let summary_digest = digest_json(&summary)?;
+                    let authority = summary.authority.as_ref();
+                    let mind_result = match self.run_mind_interpretation(actor, step_index) {
+                        Ok(result) => result,
+                        Err(error) => {
+                            append_jsonl(
+                                &self.root.join(TRACE_FILE),
+                                &json!({
+                                    "kind": "product_mind_step_error",
+                                    "actor_id": actor,
+                                    "step_index": step_index,
+                                    "error": error.code(),
+                                    "world_action_already_committed": true,
+                                    "recoverable_without_resend": true,
+                                }),
+                            )?;
+                            json!({
+                                "status": "failed",
+                                "error": error.code(),
+                                "world_action_already_committed": true,
+                            })
+                        }
+                    };
+                    let actor_outcome = json!({
+                        "actor_id": summary.identity.actor_id.clone(),
+                        "decision": summary.decision.clone(),
+                        "provider_mode": summary.provider_mode.clone(),
+                        "reported_model": summary.reported_model.clone(),
+                        "authority": authority,
+                        "mind_update": mind_result,
+                        "mind_state_version": self
+                            .runtime
+                            .mind_state(actor)?
+                            .and_then(|state| state["after_version"].as_str().map(str::to_owned)),
+                    });
+                    append_jsonl(
+                        &self.root.join(TRACE_FILE),
+                        &json!({"kind": "product_actor_step", "summary": summary}),
+                    )?;
+                    if let Some(slot) = self.slots.slots.get_mut(&slot_id) {
+                        slot.state = "consumed".into();
+                        slot.call_id = Some(summary.call_id.clone());
+                        slot.provider_mode = Some(summary.provider_mode.clone());
+                        slot.summary_digest = Some(summary_digest);
+                        slot.external_request = summary.external_request;
+                        slot.request_digest = Some(summary.provider_request_digest.clone());
+                        slot.response_digest = Some(summary.raw_body_digest.clone());
+                        slot.provider_request_id = Some(summary.provider_request_id.clone());
+                        slot.reported_model = Some(summary.reported_model.clone());
+                        slot.authority_event_id = authority.and_then(|item| item.event_id.clone());
+                        slot.authority_status =
+                            authority.map(|item| item.submission_status.clone());
+                        slot.execution_status =
+                            authority.and_then(|item| item.execution_status.clone());
+                    }
+                    if summary.external_request {
+                        self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
+                    }
+                    self.cursor.next_step = self.cursor.next_step.saturating_add(1);
+                    self.persist_cursor_and_slots()?;
+                    actor_outcomes.push(actor_outcome);
+                    actors += 1;
+                }
+                Err(error) => {
+                    actor_outcomes.push(self.record_actor_failure(&slot_id, actor, &error)?);
+                    actors += 1;
+                }
+            }
+        }
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        Ok(json!({
+            "mode": self.mode.label(),
+            "round": round,
+            "actors_stepped": actors,
+            "player_view": view,
+            "actor_outcomes": actor_outcomes,
+            "researcher_trace": TRACE_FILE,
+            "real_post_count": self.slots.real_post_count,
+        }))
+    }
+
+    /// Interpret the just-observed actor experience with the existing
+    /// receipt-bound MindInterpreter seam.  This is deliberately after the
+    /// world action: a rejection, transfer, message, or movement is itself
+    /// durable experience that can change the next decision.
+    fn run_mind_interpretation(&mut self, actor: &str, step_index: usize) -> Result<Value> {
+        match self.run_mind_interpretation_once(actor, step_index, 0, None) {
+            Ok(value) => Ok(value),
+            Err(error)
+                if matches!(
+                    error.code(),
+                    "INVALID_SCHEMA" | "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE"
+                ) =>
+            {
+                let retry_reason = error.code().to_owned();
+                append_jsonl(
+                    &self.root.join(TRACE_FILE),
+                    &json!({
+                        "kind": "product_mind_schema_retry",
+                        "actor_id": actor,
+                        "step_index": step_index,
+                        "first_error": retry_reason,
+                        "attempt": 2,
+                        "world_action_already_committed": true,
+                        "recoverable_without_resend": true,
+                    }),
+                )?;
+                let retry_instruction = format!(
+                    "上一份心智输出未通过 {retry_reason} 校验。只根据本次上下文重新生成完整 JSON；必须逐字使用 context.product_mind_task.source_receipt_refs 中的 receipt ID，补齐 schema、actor_id、interpretation、beliefs、relationships、current_goal、completed_items、unresolved_questions、strategy、personality、source_receipt_refs，不能添加新事实。"
+                );
+                let mut value = self.run_mind_interpretation_once(
+                    actor,
+                    step_index,
+                    1,
+                    Some(&retry_instruction),
+                )?;
+                if let Some(object) = value.as_object_mut() {
+                    object.insert("recovery".into(), json!("controlled_schema_retry"));
+                }
+                Ok(value)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn run_mind_interpretation_once(
+        &mut self,
+        actor: &str,
+        step_index: usize,
+        attempt: usize,
+        retry_instruction: Option<&str>,
+    ) -> Result<Value> {
+        let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
+        let actor_view = sources.view.clone();
+        let mut receipt_refs = Vec::new();
+        let mut refs = Vec::new();
+        let mut add_ref = |receipt_id: &str, event_id: &str| {
+            if !receipt_id.is_empty()
+                && !event_id.is_empty()
+                && !receipt_refs.iter().any(|id: &String| id == receipt_id)
+            {
+                receipt_refs.push(receipt_id.to_owned());
+                refs.push(ProductMindReceiptRef {
+                    receipt_id: receipt_id.to_owned(),
+                    event_id: event_id.to_owned(),
+                });
+            }
+        };
+        if let Some(receipt) = actor_view.location_receipt.as_ref() {
+            add_ref(&receipt.receipt_id, &receipt.event_id);
+        }
+        for receipt in &actor_view.recent_action_receipts {
+            add_ref(&receipt.receipt_id, &receipt.event_id);
+        }
+        for message in &actor_view.received_messages {
+            add_ref(&message.receipt.receipt_id, &message.receipt.event_id);
+        }
+        if refs.is_empty() {
+            return Ok(json!({
+                "status": "skipped",
+                "reason": "no_receipt_backed_experience",
+                "actor_id": actor,
+            }));
+        }
+        let mut actor_state =
+            build_product_actor_state(&self.runtime, &self.fixture, actor, &actor_view, None)?;
+        if let Some(instruction) = retry_instruction {
+            actor_state["mind_retry_instruction"] = json!(instruction);
+        }
+        let job_id = format!(
+            "product-mind-{}-s{}-{}{}",
+            self.meta.session_id,
+            step_index,
+            actor,
+            if attempt == 0 {
+                String::new()
+            } else {
+                format!("-schema-retry-{attempt}")
+            }
+        );
+        let material = ProductMindMaterial::from_receipts(
+            &self.runtime,
+            &AuthContext::Npc(actor.into()),
+            ProductMindOrigin::ProviderOutcome,
+            &refs,
+        )?;
+        let prepared = material.prepare(&self.runtime, &mut self.host, &job_id)?;
+        let mode = self.mode.clone();
+        let mut request = mind_interpreter_request_with_contract(
+            prepared.pending(),
+            PRODUCT_ACTOR_MODEL_ID,
+            &actor_state,
+            &receipt_refs,
+        )?;
+        let mut body = parse_json_persisted(&request.body)?;
+        body["max_tokens"] = json!(mode.max_tokens());
+        body["temperature"] = json!(0);
+        body["thinking"] = json!({"type": "disabled"});
+        request = ModelRequest::new(
+            &request.request_id,
+            &prepared.pending().job_id,
+            ResearchRole::MindInterpreter,
+            PRODUCT_ACTOR_MODEL_ID,
+            crate::canonical_json(&body)?,
+        )?;
+        let reservation = self.host.reserve_provider_send_with_body(
+            &prepared.pending().call_id,
+            &request.request_digest,
+            &request.body,
+        )?;
+        let exchange = provider_exchange(
+            &mode,
+            &self.root.join(EVIDENCE_DIR),
+            &actor_view,
+            step_index.saturating_add(attempt.saturating_mul(100_000)),
+            actor,
+            prepared.pending(),
+            &request,
+            &reservation,
+            &mut self.host,
+        )?;
+        let result = exchange.result;
+        if result.request_digest != request.request_digest {
+            return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
+        }
+        self.host.capture_provider_response(
+            &prepared.pending().call_id,
+            &prepared.pending().request_digest,
+            &result,
+        )?;
+        if result.finish_reason != "stop" || result.transport_status != 200 {
+            let error = Error::new("INVALID_PROVIDER_RESPONSE");
+            self.host.record_protocol_invalid_response(
+                &prepared.pending().call_id,
+                &prepared.pending().request_digest,
+                &result,
+                error.code(),
+            )?;
+            return Err(error);
+        }
+        let output = match normalize_mind_update_content(
+            &result.content_bytes,
+            &prepared.pending().job_id,
+            actor,
+            &receipt_refs,
+        ) {
+            Ok(output) => output,
+            Err(error) => {
+                // The provider response was received and captured, but its
+                // typed mind payload is invalid.  Reconcile it as a known
+                // protocol failure so this actor's mind call cannot poison
+                // the shared scheduler with `outcome_unknown`.  The world
+                // action was already committed before this interpretation
+                // step, and must never be resent.
+                self.host.record_protocol_invalid_response(
+                    &prepared.pending().call_id,
+                    &prepared.pending().request_digest,
+                    &result,
+                    error.code(),
+                )?;
+                return Err(error);
+            }
+        };
+        let outcome = self.host.accept_derived_role_output(
+            &prepared.pending().call_id,
+            &prepared.pending().request_digest,
+            result.clone(),
+            output,
+            "realworld-product-mind-normalizer/1",
+            // Keep the existing ResearchHost derived-output receipt contract.
+            // The product-specific schema is carried inside RoleOutput.text;
+            // this label is the already-authorized MindInterpreter wire seam
+            // used by the R1 belief/mind path.
+            crate::research_domain::G2_BELIEF_PROPOSAL_WIRE,
+            json!({
+                "host_generated_fields": [],
+                "receipt_refs_checked": true,
+                "personality_layers_persisted": true,
+            }),
+        )?;
+        let ticket = self.host.prepare_provider_commit(&outcome)?;
+        let commit = prepared.commit(&mut self.runtime, &mut self.host, &ticket, &outcome)?;
+        if exchange.external_request {
+            self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
+            self.persist_cursor_and_slots()?;
+        }
+        let after = self.runtime.mind_state(actor)?;
+        let result_value = json!({
+            "status": "committed",
+            "actor_id": actor,
+            "origin": commit.origin.label(),
+            "authority": format!("{:?}", commit.authority),
+            "call_id": prepared.pending().call_id,
+            "job_id": prepared.pending().job_id,
+            "provider_mode": exchange.provider_mode,
+            "real_model_call": exchange.real_model_call,
+            "source_receipt_refs": receipt_refs,
+            "mind_state": after,
+        });
+        append_jsonl(
+            &self.root.join(TRACE_FILE),
+            &json!({"kind": "product_mind_step", "actor_id": actor, "result": result_value}),
+        )?;
+        Ok(result_value)
+    }
+
+    fn record_actor_failure(&mut self, slot_id: &str, actor: &str, error: &Error) -> Result<Value> {
+        let failure_class = classify_product_actor_error(error.code());
+        if let Some(slot) = self.slots.slots.get_mut(slot_id) {
+            slot.state = failure_class.slot_state().into();
+            slot.error = Some(error.code().into());
+        }
+        append_jsonl(
+            &self.root.join(TRACE_FILE),
+            &json!({
+                "kind": "product_actor_step_error",
+                "slot_id": slot_id,
+                "actor_id": actor,
+                "error": error.code(),
+                "failure_class": failure_class.label(),
+                "recoverable_without_resend": true,
+            }),
+        )?;
+        self.cursor.next_step = self.cursor.next_step.saturating_add(1);
+        self.persist_cursor_and_slots()?;
+        Ok(json!({
+            "actor_id": actor,
+            "decision": {"kind": "error"},
+            "error": error.code(),
+            "failure_class": failure_class.label(),
+            "provider_mode": self.mode.label(),
+        }))
+    }
+
+    fn pause(&mut self) -> Result<Value> {
+        if !self.host.is_paused() {
+            self.host.pause("product_pause")?;
+        }
+        if !self.runtime.is_paused()? {
+            self.runtime.pause()?;
+        }
+        self.cursor.paused = true;
+        self.persist_cursor_and_slots()?;
+        Ok(json!({"status": "paused", "mode": self.mode.label()}))
+    }
+
+    fn resume(&mut self) -> Result<Value> {
+        if self.host.is_paused() {
+            self.host.resume(&self.meta.session_id)?;
+        }
+        if self.runtime.is_paused()? {
+            self.runtime.reopen()?;
+        }
+        self.cursor.paused = false;
+        self.cursor.clean_stop = false;
+        self.persist_cursor_and_slots()?;
+        Ok(json!({"status": "running", "mode": self.mode.label()}))
+    }
+
+    fn quit(&mut self) -> Result<Value> {
+        if !self.host.is_paused() {
+            self.host.pause("product_quit")?;
+        }
+        if !self.runtime.is_paused()? {
+            self.runtime.pause()?;
+        }
+        let state = self.host.run_outcome().state;
+        if state != "closed" {
+            self.host.close()?;
+        }
+        self.cursor.paused = true;
+        self.cursor.clean_stop = true;
+        self.persist_cursor_and_slots()?;
+        Ok(json!({"status": "closed", "mode": self.mode.label()}))
+    }
+
+    fn status(&self) -> Result<Value> {
+        let projection = self.runtime.projection()?;
+        let head = self.host.head();
+        Ok(json!({
+            "mode": self.mode.label(),
+            "model": self.mode.model_label(),
+            "world_id": self.meta.world_id,
+            "branch_id": self.meta.branch_id,
+            "next_step": self.cursor.next_step,
+            "attempted_slots": self.slots.attempted_count(),
+            "consumed_slots": self.slots.consumed_count(),
+            "remaining_slots": self.mode.max_slots().saturating_sub(self.slots.attempted_count()),
+            "real_post_count": self.slots.real_post_count,
+            "open_seq": projection.seq,
+            "open_head_digest": projection.head_digest,
+            "open_run_epoch": self.runtime.run_epoch(),
+            "research_record_seq": head.record_seq,
+            "research_record_digest": head.record_digest,
+            "research_run_epoch": head.run_epoch,
+            "paused": self.runtime.is_paused()?,
+            "research_state": self.host.run_outcome().state,
+            "unknown_slots": self.slots.unknown_slots(),
+        }))
+    }
+
+    fn ensure_running(&self) -> Result<()> {
+        if self.runtime.is_paused()? || self.host.is_paused() {
+            return Err(Error::new("WRITER_NOT_ACTIVE"));
+        }
+        Ok(())
+    }
+
+    fn persist_cursor_and_slots(&self) -> Result<()> {
+        write_json(&self.root.join(CURSOR_FILE), &self.cursor)?;
+        write_json(&self.root.join(SLOT_FILE), &self.slots)?;
+        write_json(&self.root.join(LIVE_LEDGER_FILE), &self.slots)
+    }
+}
+
+fn build_product_actor_state(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+    view: &ProductAuthorizedView,
+    natural_language_input: Option<&str>,
+) -> Result<Value> {
+    let mind_state = runtime.mind_state(actor_id)?;
+    let mind_payload = mind_state
+        .as_ref()
+        .and_then(|state| state["content"].as_str())
+        .and_then(|content| parse_json_persisted(content.as_bytes()).ok())
+        .unwrap_or(Value::Null);
+    let profile = fixture.npc_profile(actor_id).unwrap_or(Value::Null);
+    let recent_experiences = runtime.product_experience_memories(actor_id, 8)?;
+    let current_goal = mind_payload["current_goal"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .or_else(|| profile["initial_goal"].as_str().map(str::to_owned));
+    let completed_items = mind_payload["completed_items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let unresolved_questions = mind_payload["unresolved_questions"]
+        .as_array()
+        .cloned()
+        .or_else(|| {
+            profile["initial_knowledge"]
+                .as_str()
+                .map(|text| vec![Value::String(text.into())])
+        })
+        .unwrap_or_default();
+    let after_version = mind_state
+        .as_ref()
+        .and_then(|state| state["after_version"].as_str())
+        .unwrap_or("0");
+    Ok(json!({
+        "schema": "realworld-demo.product-actor-state/2",
+        "actor_id": actor_id,
+        "current_location": view.location_id,
+        "reachable_location_ids": view.reachable_location_ids,
+        "recent_action_results": view.recent_actions,
+        "received_messages": view.received_messages,
+        "current_goal": current_goal,
+        "completed_items": completed_items,
+        "unresolved_questions": unresolved_questions,
+        "known_beliefs": mind_payload.get("beliefs").cloned().unwrap_or_else(|| json!([])),
+        "known_relationships": mind_payload.get("relationships").cloned().unwrap_or_else(|| json!([])),
+        "strategy": mind_payload.get("strategy").cloned().unwrap_or(Value::Null),
+        "personality": mind_payload.get("personality").cloned().unwrap_or(Value::Null),
+        "mind_state_version": after_version,
+        "last_valid_mind": mind_state.clone().unwrap_or(Value::Null),
+        "recent_experiences": recent_experiences,
+        "actor_private_profile": if actor_id == "player" { Value::Null } else { profile },
+        "natural_language_input": natural_language_input,
+        "decision_rules": [
+            "Use only this actor's state and authorized sources.",
+            "Do not repeat a completed question or investigation without new evidence.",
+            "A legal action may still be rejected by authority; continue from the actual result."
+        ],
+    }))
+}
+
+enum ParsedPlayerInput {
+    NaturalLanguage,
+    Action { label: String, intent: ActionIntent },
+    Clarify { prompt: String },
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PlayerIntentStep {
+    step_id: String,
+    text: String,
+    target: Option<String>,
+    condition: Option<String>,
+    action: Option<Action>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PlayerIntentEnvelope {
+    original_text: String,
+    goal: Option<String>,
+    conditions: Vec<String>,
+    steps: Vec<PlayerIntentStep>,
+    action_intent: Option<ActionIntent>,
+}
+
+fn product_player_identity(session_id: &str) -> String {
+    format!(
+        "{}{:x}",
+        PRODUCT_PLAYER_ID_PREFIX,
+        Sha256::digest(session_id.as_bytes())
+    )
+}
+
+fn parse_bounded_player_intent(input: &str) -> Result<PlayerIntentEnvelope> {
+    if input.is_empty() || input.len() > 4096 {
+        return Err(Error::new("LIMIT_REACHED"));
+    }
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(format!("player-intent:{input}").as_bytes())
+    );
+    let clauses = split_player_intent_clauses(input);
+    let mut conditions = Vec::new();
+    let mut steps = Vec::new();
+    for (index, raw_clause) in clauses.into_iter().enumerate() {
+        let raw_clause = raw_clause.trim();
+        if raw_clause.is_empty() {
+            continue;
+        }
+        let conditional = player_clause_is_conditional(raw_clause);
+        if conditional {
+            conditions.push(raw_clause.to_owned());
+        }
+        let clause = normalize_player_clause(raw_clause);
+        let action_clause = conditional_action_clause(&clause).unwrap_or_else(|| clause.clone());
+        let action = match parse_player_input(&action_clause)? {
+            ParsedPlayerInput::Action { intent, .. } => {
+                intent.steps.into_iter().next().map(|step| step.action)
+            }
+            ParsedPlayerInput::NaturalLanguage | ParsedPlayerInput::Clarify { .. } => None,
+        };
+        // Preserve every clause, including a conditional step whose action
+        // cannot yet be executed.  The typed fast path is only a
+        // convenience; it must never erase the requested action or its
+        // condition from the model-facing plan.
+        steps.push(PlayerIntentStep {
+            step_id: format!("product-player-plan-step-{}-{index}", &digest[..32]),
+            text: raw_clause.to_owned(),
+            target: action
+                .as_ref()
+                .and_then(player_action_target)
+                .or_else(|| player_clause_target(&action_clause))
+                .or_else(|| player_clause_target(&clause)),
+            condition: conditional.then(|| raw_clause.to_owned()),
+            action,
+        });
+    }
+
+    let action_steps = steps
+        .iter()
+        .filter(|step| step.condition.is_none())
+        .filter_map(|step| {
+            step.action
+                .clone()
+                .map(|action| (step.step_id.clone(), action))
+        })
+        .enumerate()
+        .map(|(index, (step_id, action))| ActionStep {
+            step_id,
+            depends_on: if index == 0 {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "product-player-plan-step-{}-{}",
+                    &digest[..32],
+                    index - 1
+                )]
+            },
+            action,
+        })
+        .collect::<Vec<_>>();
+    let action_intent = if action_steps.is_empty() {
+        None
+    } else {
+        Some(ActionIntent::with_id(
+            format!("product-player-intent-{}", &digest[..32]),
+            action_steps,
+        )?)
+    };
+
+    Ok(PlayerIntentEnvelope {
+        original_text: input.to_owned(),
+        goal: bounded_player_goal(input),
+        conditions,
+        steps,
+        action_intent,
+    })
+}
+
+fn split_player_intent_clauses(input: &str) -> Vec<String> {
+    let mut clauses = vec![input.to_owned()];
+    for separator in ["然后", "接着", "并且", "以及", "；", ";", "。", "，", ","] {
+        let mut next = Vec::new();
+        for clause in clauses {
+            let mut rest = clause.as_str();
+            while let Some(index) = rest.find(separator) {
+                let before = rest[..index].trim();
+                if !before.is_empty() {
+                    next.push(before.to_owned());
+                }
+                rest = &rest[index + separator.len()..];
+            }
+            if !rest.trim().is_empty() {
+                next.push(rest.trim().to_owned());
+            }
+        }
+        clauses = next;
+    }
+    clauses
+}
+
+fn normalize_player_clause(input: &str) -> String {
+    let mut clause = input.trim();
+    for _ in 0..4 {
+        let Some(rest) = [
+            "我想",
+            "我希望",
+            "希望",
+            "计划",
+            "打算",
+            "请先",
+            "请",
+            "同时",
+            "先",
+            "然后",
+            "接着",
+            "并且",
+            "以及",
+            "再",
+        ]
+        .iter()
+        .find_map(|prefix| clause.strip_prefix(prefix)) else {
+            break;
+        };
+        clause = rest.trim_start();
+    }
+    clause.to_owned()
+}
+
+fn player_clause_is_conditional(clause: &str) -> bool {
+    [
+        "如果",
+        "若",
+        "只有",
+        "除非",
+        "否则",
+        "一旦",
+        "再决定",
+        "确认后",
+        "等",
+        "才",
+    ]
+    .iter()
+    .any(|marker| clause.contains(marker))
+}
+
+fn conditional_action_clause(clause: &str) -> Option<String> {
+    if !player_clause_is_conditional(clause) {
+        return None;
+    }
+    ["再", "则", "就", "便", "才"]
+        .iter()
+        .filter_map(|marker| clause.find(marker).map(|index| (index, marker.len())))
+        .max_by_key(|(index, _)| *index)
+        .and_then(|(index, marker_len)| {
+            let action = clause[index + marker_len..].trim();
+            (!action.is_empty()).then(|| action.to_owned())
+        })
+}
+
+fn player_clause_target(clause: &str) -> Option<String> {
+    [
+        "前往", "走到", "进入", "去", "到", "查看", "检查", "调查", "翻看", "阅读", "查阅", "打开",
+        "解锁", "交给", "询问", "告诉",
+    ]
+    .iter()
+    .find_map(|cue| {
+        clause.find(cue).and_then(|index| {
+            let target = clause[index + cue.len()..]
+                .trim()
+                .trim_matches(|character: char| {
+                    matches!(character, '。' | '！' | '!' | '？' | '?' | '，' | ',')
+                });
+            (!target.is_empty()).then(|| target.to_owned())
+        })
+    })
+}
+
+fn player_action_target(action: &Action) -> Option<String> {
+    match action {
+        Action::Move { destination_id } => Some(destination_id.clone()),
+        Action::Transfer {
+            item_id,
+            to_actor_id,
+        } => Some(format!("{item_id}->{to_actor_id}")),
+        Action::Communicate { recipient_ids, .. } => recipient_ids.first().cloned(),
+        Action::Interact { target_id, .. } => Some(target_id.clone()),
+        Action::Wait { .. } | Action::Clarify { .. } | Action::Unknown => None,
+    }
+}
+
+fn bounded_player_goal(input: &str) -> Option<String> {
+    let goal = input
+        .split_once(['；', ';'])
+        .map(|(first, _)| first)
+        .unwrap_or(input)
+        .trim();
+    (!goal.is_empty()).then(|| goal.to_owned())
+}
+
+fn parse_player_input(input: &str) -> Result<ParsedPlayerInput> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok(ParsedPlayerInput::Clarify {
+            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。".into(),
+        });
+    }
+
+    if let Some(rest) =
+        strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
+    {
+        let Some(destination_id) = canonical_location_id(rest) else {
+            return Ok(ParsedPlayerInput::Clarify {
+                prompt: "请指定门厅、阅览室或档案室。".into(),
+            });
+        };
+        return Ok(ParsedPlayerInput::Action {
+            label: "MOVE".into(),
+            intent: player_action_intent(
+                input,
+                "MOVE",
+                Action::Move {
+                    destination_id: destination_id.into(),
+                },
+            )?,
+        });
+    }
+
+    if let Some(rest) = strip_any_prefix(input, &["等待", "等", "休息", "wait "]) {
+        let duration_ms = parse_duration_ms(rest).unwrap_or(30_000);
+        return Ok(ParsedPlayerInput::Action {
+            label: "WAIT".into(),
+            intent: player_action_intent(input, "WAIT", Action::Wait { duration_ms })?,
+        });
+    }
+
+    if let Some(rest) =
+        strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
+    {
+        let Some((target_id, affordance_id)) = canonical_investigation_target(rest) else {
+            return Ok(ParsedPlayerInput::Clarify {
+                prompt: "请指定随身纸条、档案柜或封存档案。".into(),
+            });
+        };
+        return Ok(ParsedPlayerInput::Action {
+            label: "INVESTIGATE".into(),
+            intent: player_action_intent(
+                input,
+                "INVESTIGATE",
+                Action::Interact {
+                    target_id: target_id.into(),
+                    affordance_id: affordance_id.into(),
+                    arguments: BTreeMap::new(),
+                },
+            )?,
+        });
+    }
+
+    if input.contains("打开档案柜")
+        || input.contains("打开柜子")
+        || input.contains("解锁档案柜")
+        || input.contains("用钥匙打开")
+        || input.contains("unlock cabinet")
+    {
+        return Ok(ParsedPlayerInput::Action {
+            label: "INTERACT".into(),
+            intent: player_action_intent(
+                input,
+                "INTERACT",
+                Action::Interact {
+                    target_id: "archive-cabinet".into(),
+                    affordance_id: "use_lawful_key_on_established_lock".into(),
+                    arguments: BTreeMap::new(),
+                },
+            )?,
+        });
+    }
+
+    if let Some((item_text, recipient_text)) = input.split_once("交给") {
+        let item_id = if item_text.contains("钥匙") {
+            Some("archive-key")
+        } else if item_text.contains("纸条") {
+            Some("note-paper")
+        } else {
+            None
+        };
+        let recipient_id = if recipient_text.contains("林岑") || recipient_text.contains("npc-a")
+        {
+            Some("npc-a")
+        } else if recipient_text.contains("顾衡") || recipient_text.contains("npc-b") {
+            Some("npc-b")
+        } else if recipient_text.contains("唐沐") || recipient_text.contains("npc-c") {
+            Some("npc-c")
+        } else {
+            None
+        };
+        match (item_id, recipient_id) {
+            (Some(item_id), Some(recipient_id)) => {
+                return Ok(ParsedPlayerInput::Action {
+                    label: "TRANSFER".into(),
+                    intent: player_action_intent(
+                        input,
+                        "TRANSFER",
+                        Action::Transfer {
+                            item_id: item_id.into(),
+                            to_actor_id: recipient_id.into(),
+                        },
+                    )?,
+                });
+            }
+            _ => {
+                return Ok(ParsedPlayerInput::Clarify {
+                    prompt: "请明确要交接的物品和接收者。".into(),
+                });
+            }
+        }
+    }
+
+    Ok(ParsedPlayerInput::NaturalLanguage)
+}
+
+fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    prefixes
+        .iter()
+        .find_map(|prefix| input.strip_prefix(prefix))
+}
+
+fn canonical_location_id(target: &str) -> Option<&'static str> {
+    let target = target
+        .trim()
+        .trim_matches(|character: char| matches!(character, '。' | '！' | '!' | '？' | '?'));
+    match target {
+        "门厅" | "入口" | "大厅" | "loc-commons" | "commons" => Some("loc-commons"),
+        "阅览室" | "镜厅" | "loc-mirror" | "mirror" => Some("loc-mirror"),
+        "档案室" | "档案库" | "loc-archive" | "archive" => Some("loc-archive"),
+        "雪口" | "山口" | "雪岭" | "loc-snowpass" | "snowpass" => Some("loc-snowpass"),
+        "旅店" | "山间旅店" | "客栈" | "loc-inn" | "inn" => Some("loc-inn"),
+        "马厩" | "牲口棚" | "loc-stable" | "stable" => Some("loc-stable"),
+        _ => None,
+    }
+}
+
+fn canonical_investigation_target(target: &str) -> Option<(&'static str, &'static str)> {
+    let target = target.trim();
+    if target.contains("纸条") || target.contains("note-paper") || target.contains("note") {
+        Some(("note-paper", "inspect_note"))
+    } else if target.contains("档案柜") || target.contains("柜子") || target.contains("cabinet")
+    {
+        Some(("archive-cabinet", "inspect"))
+    } else if target.contains("封存档案")
+        || target.contains("sealed-record")
+        || target.contains("record")
+    {
+        Some(("sealed-record", "inspect"))
+    } else {
+        None
+    }
+}
+
+fn parse_duration_ms(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    let digits: String = trimmed
+        .chars()
+        .skip_while(|character| !character.is_ascii_digit())
+        .take_while(|character| character.is_ascii_digit())
+        .collect();
+    let amount = digits.parse::<u64>().ok()?;
+    let multiplier = if trimmed.contains("小时") || trimmed.contains("hour") {
+        3_600_000
+    } else if trimmed.contains("分钟") || trimmed.contains("分钟") || trimmed.contains("min") {
+        60_000
+    } else if trimmed.contains("毫秒") || trimmed.contains("ms") {
+        1
+    } else {
+        1_000
+    };
+    amount
+        .checked_mul(multiplier)
+        .filter(|duration| (1..=3_600_000).contains(duration))
+}
+
+fn player_action_intent(input: &str, label: &str, action: Action) -> Result<ActionIntent> {
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(format!("player:{label}:{input}").as_bytes())
+    );
+    ActionIntent::with_id(
+        format!("product-player-intent-{}", &digest[..32]),
+        vec![ActionStep {
+            step_id: format!("product-player-step-{}", &digest[..32]),
+            depends_on: Vec::new(),
+            action,
+        }],
+    )
+}
+
+fn player_execution_summary(intent: Option<&ActionIntent>, execution: Option<&Value>) -> Value {
+    let requested_steps = intent
+        .map(|intent| {
+            intent
+                .steps
+                .iter()
+                .map(|step| {
+                    json!({
+                        "step_id": step.step_id,
+                        "text": Value::Null,
+                        "status": Value::Null,
+                        "action": step.action,
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    player_execution_summary_with_requested_steps(requested_steps, execution)
+}
+
+fn player_execution_summary_for_plan(
+    plan: &PlayerIntentEnvelope,
+    execution: Option<&Value>,
+) -> Value {
+    let requested_steps = plan
+        .steps
+        .iter()
+        .map(|step| {
+            json!({
+                "step_id": step.step_id,
+                "text": step.text,
+                "target": step.target,
+                "condition": step.condition,
+                "status": Value::Null,
+                "action": step.action,
+            })
+        })
+        .collect::<Vec<_>>();
+    player_execution_summary_with_requested_steps(requested_steps, execution)
+}
+
+fn player_execution_summary_with_requested_steps(
+    requested_steps: Vec<Value>,
+    execution: Option<&Value>,
+) -> Value {
+    let mut completed = Vec::new();
+    let mut unfinished = Vec::new();
+    let execution_detail = execution.map(|value| value.get("execution").unwrap_or(value));
+    let actual_results = execution_detail
+        .and_then(|value| value["step_results"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let actual_ids = actual_results
+        .iter()
+        .filter_map(|result| result["step_id"].as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if !actual_results.is_empty() {
+        for result in &actual_results {
+            let status = result["status"].as_str().unwrap_or("unknown");
+            if status == "accepted" || status == "executed" {
+                completed.push(result.clone());
+            } else {
+                unfinished.push(result.clone());
+            }
+        }
+    }
+    let execution_status = execution_detail
+        .and_then(|value| value["status"].as_str())
+        .or_else(|| execution.and_then(|value| value["status"].as_str()))
+        .unwrap_or("not_recorded");
+    let mut requested_plan_complete = true;
+    let mut requested_plan_steps = Vec::new();
+    for mut requested in requested_steps {
+        let step_id = requested["step_id"].as_str().unwrap_or("").to_owned();
+        let actual = actual_results
+            .iter()
+            .find(|result| result["step_id"].as_str() == Some(step_id.as_str()));
+        let status = actual
+            .and_then(|result| result["status"].as_str())
+            .unwrap_or(if actual_results.is_empty() {
+                "not_recorded"
+            } else {
+                "not_attempted"
+            });
+        requested["status"] = json!(status);
+        requested_plan_steps.push(requested.clone());
+        if !matches!(status, "accepted" | "executed") {
+            requested_plan_complete = false;
+            // The authority result is already represented above when it has
+            // the same step id.  Only append a missing requested step here;
+            // a model-generated intent must not make an unexecuted player
+            // clause appear completed.
+            if !actual_ids.contains(step_id.as_str()) {
+                unfinished.push(json!({
+                    "step_id": step_id,
+                    "status": status,
+                    "source": "requested_player_plan",
+                    "action": requested["action"],
+                    "text": requested["text"],
+                    "target": requested["target"],
+                    "condition": requested["condition"],
+                }));
+            }
+        }
+    }
+    json!({
+        "status": execution_status,
+        "completed_steps": completed,
+        "unfinished_steps": unfinished,
+        "partial_failure": !unfinished.is_empty() && !completed.is_empty(),
+        "requested_plan_steps": requested_plan_steps,
+        "requested_plan_complete": requested_plan_complete,
+    })
+}
+
+fn render_console_output(input: &str, output: &Value) -> String {
+    if let Some(error) = output.get("error").and_then(Value::as_str) {
+        return format!("错误：{error}");
+    }
+    if input == "/look" {
+        return render_player_view(
+            output.get("view").unwrap_or(&Value::Null),
+            output["mode"].as_str(),
+        );
+    }
+    if input == "/wait" {
+        let mode = output["mode"].as_str().unwrap_or("UNKNOWN");
+        let round = output["round"].as_u64().unwrap_or(0);
+        let actors = output["actors_stepped"].as_u64().unwrap_or(0);
+        let mut lines = vec![format!(
+            "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
+        )];
+        if let Some(outcomes) = output["actor_outcomes"].as_array() {
+            for outcome in outcomes {
+                lines.push(render_actor_outcome(outcome));
+            }
+        }
+        lines.push(render_player_position(
+            output.get("player_view").unwrap_or(&Value::Null),
+        ));
+        lines.push(format!(
+            "真实 POST：{}；研究证据：{}",
+            output["real_post_count"].as_u64().unwrap_or(0),
+            output["researcher_trace"].as_str().unwrap_or(TRACE_FILE)
+        ));
+        return lines.join("\n");
+    }
+    if output.get("player_action").and_then(Value::as_str) == Some("COMMUNICATE") {
+        let recipients = output["recipients"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(actor_label)
+                    .collect::<Vec<_>>()
+                    .join("、")
+            })
+            .unwrap_or_else(|| "（无）".into());
+        return format!(
+            "你 → {recipients}：已发送\n状态：{}；事件：{}",
+            output["status"].as_str().unwrap_or("unknown"),
+            output["event_id"].as_str().unwrap_or("（无）")
+        );
+    }
+    if output.get("player_action").and_then(Value::as_str) == Some("MODEL_PROPOSED") {
+        let decision = output.get("decision").unwrap_or(&Value::Null);
+        let action = match decision["kind"].as_str() {
+            Some("act") => render_action(&decision["action"]),
+            Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
+            Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
+            Some("idle") => "等待".into(),
+            Some("open_proposal") => {
+                let changes = decision["proposal"]["changes"]
+                    .as_array()
+                    .map(|items| items.len())
+                    .unwrap_or(0);
+                format!("提出开放语义提案（{changes} 项变化，等待权威裁决）")
+            }
+            _ => "模型未提出可执行决定".into(),
+        };
+        return format!(
+            "自然语言已由真实模型理解为：{action}\n权威结果：{}；事件：{}",
+            output["authority"]["submission_status"]
+                .as_str()
+                .unwrap_or("无世界提交"),
+            output["event_id"].as_str().unwrap_or("（无）")
+        );
+    }
+    if let Some(action) = output.get("player_action").and_then(Value::as_str) {
+        if action != "CLARIFY" {
+            let execution = output["execution"]["status"].as_str().unwrap_or("unknown");
+            return format!(
+                "你执行 {action}：{}\n裁决：{}；模拟时间：{} ms；事件：{}",
+                if output["execution"].is_null() {
+                    "未生成执行记录"
+                } else {
+                    execution
+                },
+                output["status"].as_str().unwrap_or("unknown"),
+                output["sim_time_ms"].as_u64().unwrap_or(0),
+                output["event_id"].as_str().unwrap_or("（无）")
+            );
+        }
+        if let Some(prompt) = output["prompt"].as_str() {
+            return format!("需要澄清：{prompt}");
+        }
+    }
+    if input == "/status" {
+        return format_status(output);
+    }
+    if let Some(status) = output.get("status").and_then(Value::as_str) {
+        return format!(
+            "[{}] {status}",
+            output["mode"].as_str().unwrap_or("PRODUCT")
+        );
+    }
+    if input == "/help" {
+        return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由真实模型理解并交给权威裁决。"
+            .into();
+    }
+    serde_json::to_string_pretty(output).unwrap_or_else(|_| "输出序列化失败".into())
+}
+
+fn render_player_view(view: &Value, mode: Option<&str>) -> String {
+    let mut lines = vec![format!(
+        "[{}] 你在 {}；可去：{}",
+        mode.unwrap_or("PRODUCT"),
+        view["location_id"]
+            .as_str()
+            .map(location_label)
+            .unwrap_or_else(|| "未知位置".into()),
+        view["reachable_location_ids"]
+            .as_array()
+            .map(|items| {
+                let labels = items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(location_label)
+                    .collect::<Vec<_>>();
+                if labels.is_empty() {
+                    "无".into()
+                } else {
+                    labels.join("、")
+                }
+            })
+            .unwrap_or_else(|| "无".into())
+    )];
+    if let Some(messages) = view["received_messages"].as_array() {
+        for message in messages {
+            lines.push(format!(
+                "{}：{}",
+                actor_label(message["speaker_id"].as_str().unwrap_or("unknown")),
+                message["text"].as_str().unwrap_or("（空）")
+            ));
+        }
+    }
+    if let Some(actions) = view["recent_actions"].as_array() {
+        for action in actions.iter().rev().take(4) {
+            lines.push(format!(
+                "最近行动：{} / {}",
+                action["kind"].as_str().unwrap_or("unknown"),
+                action["result"]["reason_code"]
+                    .as_str()
+                    .unwrap_or("executed")
+            ));
+        }
+    }
+    lines.push("NPC 私有认知未向玩家公开。".into());
+    lines.join("\n")
+}
+
+fn render_player_position(view: &Value) -> String {
+    format!(
+        "玩家当前：{}",
+        view["location_id"]
+            .as_str()
+            .map(location_label)
+            .unwrap_or_else(|| "未知位置".into())
+    )
+}
+
+fn render_actor_outcome(outcome: &Value) -> String {
+    let actor = actor_label(outcome["actor_id"].as_str().unwrap_or("unknown"));
+    let decision = &outcome["decision"];
+    let action = match decision["kind"].as_str() {
+        Some("act") => render_action(&decision["action"]),
+        Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
+        Some("clarify") => format!("请求澄清：“{}”", decision["text"].as_str().unwrap_or("")),
+        Some("idle") => "等待".into(),
+        Some("open_proposal") => {
+            let changes = decision["proposal"]["changes"]
+                .as_array()
+                .map(|items| items.len())
+                .unwrap_or(0);
+            format!("提出开放语义提案（{changes} 项变化）")
+        }
+        _ => "返回了无法展示的决定".into(),
+    };
+    let authority = outcome.get("authority").unwrap_or(&Value::Null);
+    let status = authority["submission_status"]
+        .as_str()
+        .unwrap_or("semantic");
+    let execution = authority["execution_status"].as_str().unwrap_or("recorded");
+    let event = authority["event_id"].as_str().unwrap_or("无世界事件");
+    format!("- {actor}：{action}；裁决 {status}/{execution}；事件 {event}")
+}
+
+fn render_action(action: &Value) -> String {
+    match action["kind"].as_str() {
+        Some("MOVE") => format!(
+            "移动到 {}",
+            action["destination_id"]
+                .as_str()
+                .map(location_label)
+                .unwrap_or_else(|| "未知地点".into())
+        ),
+        Some("COMMUNICATE") => {
+            let recipients = action["recipient_ids"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(actor_label)
+                        .collect::<Vec<_>>()
+                        .join("、")
+                })
+                .unwrap_or_else(|| "未知对象".into());
+            format!(
+                "对 {recipients} 说：“{}”",
+                action["speech_text"].as_str().unwrap_or("")
+            )
+        }
+        Some("INTERACT") => format!(
+            "与 {} 进行 {}",
+            action["target_id"].as_str().unwrap_or("未知目标"),
+            action["affordance_id"].as_str().unwrap_or("未知操作")
+        ),
+        Some("TRANSFER") => format!(
+            "将 {} 交给 {}",
+            action["item_id"].as_str().unwrap_or("未知物品"),
+            actor_label(action["to_actor_id"].as_str().unwrap_or("unknown"))
+        ),
+        Some("WAIT") => format!("等待 {} ms", action["duration_ms"].as_u64().unwrap_or(0)),
+        Some("CLARIFY") => format!("请求补充：{}", action["missing_fields"]),
+        Some(kind) => format!("执行 {kind}"),
+        None => "未知行动".into(),
+    }
+}
+
+fn format_status(output: &Value) -> String {
+    format!(
+        "[{}] {}；已用 slot {}/{}；真实 POST {}；下一步 {}；{}",
+        output["mode"].as_str().unwrap_or("PRODUCT"),
+        output["research_state"].as_str().unwrap_or("unknown"),
+        output["consumed_slots"].as_u64().unwrap_or(0),
+        output["attempted_slots"].as_u64().unwrap_or(0),
+        output["real_post_count"].as_u64().unwrap_or(0),
+        output["next_step"].as_u64().unwrap_or(0),
+        if output["paused"].as_bool().unwrap_or(false) {
+            "已暂停"
+        } else {
+            "运行中"
+        }
+    )
+}
+
+fn actor_label(id: &str) -> String {
+    match id {
+        "player" => "你".into(),
+        "npc-a" => "林岑".into(),
+        "npc-b" => "顾衡".into(),
+        "npc-c" => "唐沐".into(),
+        "npc-d" => "许澄".into(),
+        "npc-e" => "周遥".into(),
+        "keeper-yan" => "裴照".into(),
+        "guide-rong" => "桑岚".into(),
+        "herbalist-luo" => "闻秋".into(),
+        "courier-shi" => "陆峤".into(),
+        "miner-han" => "陶砚".into(),
+        other => other.into(),
+    }
+}
+
+fn location_label(id: &str) -> String {
+    match id {
+        "loc-commons" => "门厅".into(),
+        "loc-mirror" => "阅览室".into(),
+        "loc-archive" => "档案室".into(),
+        "loc-snowpass" => "霜脊山口".into(),
+        "loc-inn" => "回声岭旅店".into(),
+        "loc-stable" => "风口马厩".into(),
+        other => other.into(),
+    }
+}
+
+fn synchronize_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
+    let research_epoch = host
+        .head()
+        .run_epoch
+        .parse::<u64>()
+        .map_err(|_| Error::new("CORRUPT_STATE"))?;
+    if runtime.run_epoch() > research_epoch {
+        return Err(Error::new("STALE_EPOCH"));
+    }
+    while runtime.run_epoch() < research_epoch {
+        runtime.advance_epoch()?;
+    }
+    Ok(())
+}
+
+pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
+    let root = root.as_ref();
+    let meta: SessionMeta = read_json(&root.join(META_FILE))?;
+    let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
+    if meta.branch_id.is_empty() || meta.pack_digest != fixture.open_pack().digest {
+        return Err(Error::new("INVALID_REFERENCE"));
+    }
+    let runtime = OpenRuntime::open_with_branch(
+        root.join(OPEN_DB),
+        fixture.open_pack().clone(),
+        &meta.branch_id,
+    )?;
+    let projection = runtime.replay_offline()?;
+    let view = read_product_player(&runtime, &fixture)?;
+    Ok(json!({
+        "mode": "REPLAY",
+        "live_posts": 0,
+        "world_id": meta.world_id,
+        "branch_id": meta.branch_id,
+        "replayed_seq": projection.seq,
+        "player_view": view,
+        "notice": "REPLAY；没有模型调用或真实 POST。",
+    }))
+}
+
+pub fn run_cli(args: &[String]) -> Result<()> {
+    if args.is_empty() || args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print_help();
+        return Ok(());
+    }
+    match args[0].as_str() {
+        "init" => {
+            let root = required_arg(args, "--session")?;
+            let world_id =
+                optional_string_arg(args, "--world").unwrap_or(PRODUCT_WORLD_ID.to_owned());
+            let value = init_session_for_world(root, &world_id)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            );
+            Ok(())
+        }
+        "replay" => {
+            let root = required_arg(args, "--session")?;
+            let value = replay_session(root)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            );
+            Ok(())
+        }
+        "play" => {
+            let root = required_arg(args, "--session")?;
+            let config = optional_arg(args, "--config");
+            let mut session = ProductSession::open(root, config.as_deref())?;
+            let banner = session.banner();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&banner).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            );
+            append_transcript(
+                &session.root.join(TRANSCRIPT_FILE),
+                "output",
+                &banner.to_string(),
+            )?;
+            let (sender, receiver) = mpsc::channel::<String>();
+            std::thread::spawn(move || {
+                let stdin = io::stdin();
+                for line in stdin.lock().lines() {
+                    let Ok(line) = line else { break };
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+            let background_interval = Duration::from_secs(2);
+            let mut next_background_tick = Instant::now() + background_interval;
+            print!("> ");
+            io::stdout()
+                .flush()
+                .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            loop {
+                let wait_for_input = Duration::from_millis(250);
+                let wait_for_tick = next_background_tick
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(250));
+                let timeout = if wait_for_tick < wait_for_input {
+                    wait_for_tick
+                } else {
+                    wait_for_input
+                };
+                match receiver.recv_timeout(timeout) {
+                    Ok(line) => {
+                        let is_quit = normalize_input_line(&line) == "/quit";
+                        let output = session.handle_line(&line);
+                        println!("\n{output}");
+                        if is_quit {
+                            break;
+                        }
+                        next_background_tick = Instant::now() + background_interval;
+                        print!("> ");
+                        io::stdout()
+                            .flush()
+                            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        if Instant::now() >= next_background_tick {
+                            if !session.cursor.paused && !session.runtime.is_paused()? {
+                                let output = match session.wait_round() {
+                                    Ok(value) => render_console_output("<background>", &value),
+                                    Err(error) => format!("世界自动运行错误：{}", error.code()),
+                                };
+                                append_transcript(
+                                    &session.root.join(TRANSCRIPT_FILE),
+                                    "background_output",
+                                    &output,
+                                )?;
+                                println!("\n[世界自动运行]\n{output}");
+                            }
+                            next_background_tick = Instant::now() + background_interval;
+                            print!("> ");
+                            io::stdout()
+                                .flush()
+                                .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => {
+                        let _ = session.quit();
+                        break;
+                    }
+                }
+            }
+            Ok(())
+        }
+        _ => Err(Error::new("UNSUPPORTED")),
+    }
+}
+
+fn provider_exchange(
+    mode: &ProductRunMode,
+    evidence_dir: &Path,
+    actor_view: &ProductAuthorizedView,
+    step_index: usize,
+    actor_id: &str,
+    pending: &crate::PendingCall,
+    request: &ModelRequest,
+    reservation: &ProviderSendReservation,
+    host: &mut ResearchHost,
+) -> Result<MultinpcProviderExchange> {
+    fs::create_dir_all(evidence_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let prefix = evidence_dir.join(format!(
+        "step-{step_index:03}-{actor_id}-{}",
+        request.role.as_str()
+    ));
+    fs::write(prefix.with_extension("request.json"), &request.body)
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    match mode {
+        ProductRunMode::OfflineFixture => {
+            reservation.consume_for_request(&request.request_digest)?;
+            let decision = if request.role == ResearchRole::MindInterpreter {
+                let body = parse_json_persisted(&request.body)?;
+                let user_message = body["messages"]
+                    .as_array()
+                    .and_then(|messages| {
+                        messages.iter().find(|message| {
+                            message.get("role").and_then(Value::as_str) == Some("user")
+                        })
+                    })
+                    .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+                let content = user_message["content"]
+                    .as_str()
+                    .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+                let user_content = parse_json_persisted(content.as_bytes())?;
+                let task = user_content["context"]["product_mind_task"].clone();
+                json!({
+                    "schema": crate::product_mind::PRODUCT_MIND_UPDATE_SCHEMA,
+                    "actor_id": task["actor_id"],
+                    "interpretation": "这次授权经历已被记录，后续决定将依据实际结果继续。",
+                    "beliefs": ["我应以已核验的登记信息为依据。"],
+                    "relationships": [],
+                    "current_goal": "根据已核验信息完成下一项档案查阅准备。",
+                    "completed_items": [],
+                    "unresolved_questions": ["档案登记与重新编号之间的关系仍需核对。"],
+                    "strategy": "先核验，再向可信的同地点角色交换信息；不重复已经完成的调查。",
+                    "personality": "在证据不足时保持谨慎，在证据充分时愿意合作。",
+                    "source_receipt_refs": task["source_receipt_refs"],
+                })
+            } else if let Some(destination_id) = actor_view.reachable_location_ids.first() {
+                json!({
+                    "kind": "act",
+                    "action": {"kind": "MOVE", "destination_id": destination_id},
+                })
+            } else {
+                json!({"kind": "idle"})
+            };
+            let content =
+                serde_json::to_vec(&decision).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+            let raw_body = serde_json::to_vec(&json!({
+                "id": format!("offline-{}", pending.call_id),
+                "model": PRODUCT_ACTOR_MODEL_ID,
+                "choices": [{"message": {"role": "assistant", "content": String::from_utf8_lossy(&content)}, "finish_reason": "stop"}],
+            }))
+            .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+            let result = ProviderResult::mock_with_raw_body(
+                &pending.call_id,
+                &request.request_digest,
+                PRODUCT_ACTOR_MODEL_ID,
+                raw_body.clone(),
+                content,
+                ProviderUsage::default(),
+            )?;
+            fs::write(prefix.with_extension("response.json"), &raw_body)
+                .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            Ok(MultinpcProviderExchange {
+                result,
+                decision_basis: json!({
+                    "mode": PRODUCT_SEED_MODE,
+                    "actor_id": actor_id,
+                    "current_location": actor_view.location_id,
+                    "reachable_location_ids": actor_view.reachable_location_ids,
+                    "used_authorized_view": true,
+                }),
+                provider_mode: "OFFLINE_FIXTURE".into(),
+                model_label_status: "EXACT_OFFLINE_PIN".into(),
+                external_request: false,
+                real_model_call: false,
+                diagnostics: None,
+            })
+        }
+        #[cfg(feature = "live-model")]
+        ProductRunMode::Live(config) => {
+            let review_catalog: Vec<&str> =
+                config.review_catalog.iter().map(String::as_str).collect();
+            let permit = ProviderPermit::authorize_for_call(
+                &config.profile,
+                &config.approval,
+                &review_catalog,
+                now_seconds()?,
+                request.role,
+                &pending.material_digest,
+                &pending.job_id,
+                &request.request_digest,
+            )?;
+            let context = ProviderInvocationContext::from_trusted_clock(
+                config.profile.clone(),
+                &pending.material_digest,
+            )?;
+            let transport = match &config.response_model_alias {
+                Some(alias) => HttpModelTransport::new_with_approved_research_label_variant(
+                    config.profile.clone(),
+                    config.credential.clone(),
+                    alias,
+                ),
+                None => HttpModelTransport::new_with_credential(
+                    config.profile.clone(),
+                    config.credential.clone(),
+                ),
+            };
+            let result = transport.invoke_with_response_capture(
+                &permit,
+                request,
+                &context,
+                reservation,
+                &CancellationToken::new(),
+                host,
+            )?;
+            if let Some(raw_body) = &result.raw_body_bytes {
+                fs::write(prefix.with_extension("response.json"), raw_body)
+                    .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            }
+            Ok(MultinpcProviderExchange {
+                result,
+                decision_basis: json!({"mode": "LIVE", "actor_id": actor_id}),
+                provider_mode: "LIVE".into(),
+                model_label_status: if config.response_model_alias.is_some() {
+                    "APPROVED_LABEL_VARIANT"
+                } else {
+                    "EXACT_MODEL_PIN"
+                }
+                .into(),
+                external_request: true,
+                real_model_call: true,
+                diagnostics: transport
+                    .last_diagnostics()
+                    .and_then(|value| serde_json::to_value(value).ok()),
+            })
+        }
+        // Without the `live-model` feature the HTTP adapter is not compiled in,
+        // so a live session must fail closed here instead of at link time.
+        // The offline (`SEED` / `NOT_LIVE`) product path stays available.
+        #[cfg(not(feature = "live-model"))]
+        ProductRunMode::Live(_config) => Err(Error::new("LIVE_MODEL_UNAVAILABLE")),
+    }
+}
+
+fn ensure_empty_directory(path: &Path) -> Result<()> {
+    if path.exists() {
+        if !path.is_dir() {
+            return Err(Error::new("OUTPUT_NOT_EMPTY"));
+        }
+        if fs::read_dir(path)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?
+            .next()
+            .is_some()
+        {
+            return Err(Error::new("OUTPUT_NOT_EMPTY"));
+        }
+    } else {
+        fs::create_dir_all(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
+    }
+    Ok(())
+}
+
+fn make_session_id(root: &Path) -> Result<String> {
+    let now = now_seconds()?;
+    Ok(format!(
+        "product-session-{:x}",
+        Sha256::digest(format!("{}:{now}", root.display()).as_bytes())
+    ))
+}
+
+fn now_seconds() -> Result<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| Error::new("CLOCK_UNAVAILABLE"))
+}
+
+fn digest_json<T: Serialize>(value: &T) -> Result<String> {
+    let bytes = crate::canonical_json(
+        &serde_json::to_value(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+    )?;
+    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+}
+
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    fs::write(path, bytes).map_err(|_| Error::new("STORAGE_ERROR"))
+}
+
+fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
+    let bytes = fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
+    serde_json::from_slice(&bytes).map_err(|_| Error::new("CORRUPT_STATE"))
+}
+
+fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let line = serde_json::to_string(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    writeln!(file, "{line}").map_err(|_| Error::new("STORAGE_ERROR"))
+}
+
+fn append_transcript(path: &Path, kind: &str, text: &str) -> Result<()> {
+    let line = serde_json::to_string(&json!({
+        "kind": kind,
+        "text": text,
+    }))
+    .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    writeln!(file, "{line}").map_err(|_| Error::new("STORAGE_ERROR"))
+}
+
+fn required_arg(args: &[String], name: &str) -> Result<PathBuf> {
+    optional_arg(args, name).ok_or_else(|| Error::new("INVALID_SCHEMA"))
+}
+
+fn optional_arg(args: &[String], name: &str) -> Option<PathBuf> {
+    args.windows(2)
+        .find(|pair| pair[0] == name)
+        .map(|pair| PathBuf::from(&pair[1]))
+}
+
+fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].clone())
+}
+
+fn print_help() {
+    println!(
+        "realworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_session(label: &str) -> (PathBuf, ProductSession) {
+        let root = std::env::temp_dir().join(format!(
+            "realworld-product-demo-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("test clock")
+                .as_nanos()
+        ));
+        init_session(&root).expect("initialize product session");
+        let session = ProductSession::open(&root, None).expect("open product session");
+        (root, session)
+    }
+
+    #[test]
+    fn player_identity_is_stable_and_separate_from_npcs() {
+        let (root, session) = test_session("identity");
+        let banner = session.banner();
+        let identity = banner["player_identity"]
+            .as_str()
+            .expect("banner exposes player identity");
+        assert!(identity.starts_with("player-"));
+        assert!(!PRODUCT_NPC_IDS.contains(&identity));
+
+        let reopened = ProductSession::open(&root, None).expect("reopen product session");
+        let reopened_banner = reopened.banner();
+        assert_eq!(reopened_banner["player_identity"].as_str(), Some(identity));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn natural_language_keeps_original_goal_conditions_and_composite_steps() {
+        let (root, mut session) = test_session("intent");
+        let input = "先去阅览室，再检查档案柜；如果登记通过再申请查阅档案";
+        let output = session.dispatch(input).expect("natural-language dispatch");
+
+        assert_eq!(output["player_action"], "MODEL_PROPOSED");
+        assert_eq!(output["input"], input);
+        assert_eq!(output["intent"]["original_text"], input);
+        assert_eq!(output["intent"]["conditions"].as_array().unwrap().len(), 1);
+        assert_eq!(output["intent"]["steps"].as_array().unwrap().len(), 3);
+        assert_ne!(output["authority"]["intent_id"], Value::Null);
+        assert_ne!(
+            output["authority"]["intent_id"],
+            output["intent"]["action_intent"]["intent_id"]
+        );
+        assert_eq!(
+            output["execution_summary"]["requested_plan_steps"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn composite_execution_reports_completed_and_unfinished_steps() {
+        let (root, mut session) = test_session("partial");
+        let output = session
+            .dispatch("检查随身纸条，然后去档案室")
+            .expect("composite natural-language dispatch");
+        let completed = output["execution_summary"]["completed_steps"]
+            .as_array()
+            .expect("completed steps");
+        let unfinished = output["execution_summary"]["unfinished_steps"]
+            .as_array()
+            .expect("unfinished steps");
+
+        assert_eq!(output["intent"]["steps"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            output["execution_summary"]["requested_plan_steps"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(!completed.is_empty());
+        assert!(!unfinished.is_empty());
+        assert!(output["execution_summary"]["partial_failure"] == true);
+        assert_eq!(completed[0]["status"], "accepted");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn forked_common_history_can_prepare_actor_context() {
+        let parent_root = std::env::temp_dir().join(format!(
+            "realworld-product-demo-fork-parent-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("test clock")
+                .as_nanos()
+        ));
+        let child_root = parent_root.with_file_name(format!(
+            "{}-child",
+            parent_root.file_name().unwrap().to_string_lossy()
+        ));
+        init_session_for_world(&parent_root, SNOWBOUND_INN_WORLD_ID)
+            .expect("initialize fork parent");
+        let mut parent = ProductSession::open(&parent_root, None).expect("open fork parent");
+        parent.wait_round().expect("advance common history");
+        parent
+            .fork(child_root.to_str().expect("child path"))
+            .expect("create product fork");
+
+        let mut child = ProductSession::open(&child_root, None).expect("open product fork");
+        let sources = product_actor_sources(&child.runtime, &child.fixture, "keeper-yan")
+            .expect("build forked actor sources");
+        assert!(
+            sources
+                .scoped_sources
+                .iter()
+                .any(|source| source.kind == "scoped_fork_retrieval")
+        );
+        let prepared = child
+            .runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+                &mut child.host,
+                ResearchRole::ActorIntent,
+                "fork-context-test-job",
+                "keeper-yan",
+                &child.meta.pack_digest,
+                &sources.authoritative_public_sources,
+                &sources.scoped_sources,
+            );
+        assert!(prepared.is_ok(), "fork context rejected: {prepared:?}");
+        let _ = fs::remove_dir_all(parent_root);
+        let _ = fs::remove_dir_all(child_root);
+    }
+
+    fn audit_rows_containing(path: &Path, needle: &str) -> i64 {
+        let conn =
+            rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .expect("open project audit table");
+        conn.query_row(
+            "SELECT COUNT(*) FROM open_v1_audit WHERE json LIKE ?1",
+            [format!("%{needle}%")],
+            |row| row.get::<_, i64>(0),
+        )
+        .expect("count audit rows")
+    }
+
+    /// Regression for the reported "`/resume` is permanently dead after a
+    /// pause/reopen, `WRITER_NOT_ACTIVE`" defect.
+    ///
+    /// The product lifecycle must survive a closed paused session: reopening
+    /// keeps both writers paused, `/resume` reopens them, both run epochs move
+    /// forward, the Open audit carries a `REOPENED` control record, and the
+    /// session can write again — all without weakening the paused guard that
+    /// still refuses `/wait` before the resume.
+    #[test]
+    fn resume_after_pause_and_quit_reopens_both_writers_and_keeps_playing() {
+        let root = std::env::temp_dir().join(format!(
+            "realworld-product-demo-resume-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("test clock")
+                .as_nanos()
+        ));
+        init_session(&root).expect("initialize resume session");
+        let mut session = ProductSession::open(&root, None).expect("open resume session");
+        session.dispatch("/look").expect("look before pause");
+        session.dispatch("/pause").expect("pause session");
+        let research_epoch_paused = session
+            .host
+            .head()
+            .run_epoch
+            .parse::<u64>()
+            .expect("research epoch parses");
+        let open_epoch_paused = session.runtime.run_epoch();
+        session.dispatch("/quit").expect("quit paused session");
+        drop(session);
+
+        let mut reopened = ProductSession::open(&root, None).expect("reopen closed session");
+        assert!(reopened.host.is_paused(), "reopened research writer paused");
+        assert!(
+            reopened.runtime.is_paused().expect("open paused flag"),
+            "reopened open writer paused"
+        );
+        let refused = reopened
+            .dispatch("/wait")
+            .expect_err("paused writer refuses /wait");
+        assert_eq!(refused.code(), "WRITER_NOT_ACTIVE");
+
+        let resumed = reopened
+            .dispatch("/resume")
+            .expect("resume reopened session");
+        assert_eq!(resumed["status"], "running");
+        assert!(!reopened.host.is_paused(), "research writer resumed");
+        assert!(
+            !reopened.runtime.is_paused().expect("open paused flag"),
+            "open writer resumed"
+        );
+        let research_epoch_resumed = reopened
+            .host
+            .head()
+            .run_epoch
+            .parse::<u64>()
+            .expect("research epoch parses");
+        assert!(
+            research_epoch_resumed > research_epoch_paused,
+            "research run epoch advanced {research_epoch_paused} -> {research_epoch_resumed}"
+        );
+        assert!(
+            reopened.runtime.run_epoch() > open_epoch_paused,
+            "open run epoch advanced {open_epoch_paused} -> {}",
+            reopened.runtime.run_epoch()
+        );
+        assert!(
+            audit_rows_containing(&root.join(OPEN_DB), "REOPENED") >= 1,
+            "reopen control audit record is durable"
+        );
+
+        let seq_before = reopened.runtime.projection().expect("projection").seq;
+        reopened.dispatch("/wait").expect("write after resume");
+        let seq_after = reopened.runtime.projection().expect("projection").seq;
+        assert!(seq_after > seq_before, "world accepted events after resume");
+        reopened.dispatch("/quit").expect("quit resumed session");
+        drop(reopened);
+
+        let replay = replay_session(&root).expect("replay resumed session");
+        assert_eq!(replay["mode"], "REPLAY");
+        assert!(
+            replay["replayed_seq"].as_u64().unwrap_or(0) > 0,
+            "replay reproduces the post-resume history"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// Regression for the packaging trap behind the same report: a UTF-8 BOM on
+    /// the first piped line used to demote `/resume` to natural language, which
+    /// then hit the (correct) paused-writer refusal. The mark must be ignored,
+    /// while the paused guard itself must keep refusing real player input.
+    #[test]
+    fn byte_order_mark_prefixed_command_lines_still_run_as_commands() {
+        let (root, mut session) = test_session("bom-command");
+        let paused = session.handle_line("\u{feff}/pause");
+        assert!(
+            paused.contains("paused"),
+            "BOM-prefixed /pause was not treated as a command: {paused}"
+        );
+        assert!(session.host.is_paused(), "pause took effect");
+
+        let refused = session.handle_line("/wait");
+        assert!(
+            refused.contains("WRITER_NOT_ACTIVE"),
+            "paused writer still refuses natural-language rounds: {refused}"
+        );
+
+        let resumed = session.handle_line("\u{feff}/resume");
+        assert!(
+            resumed.contains("running"),
+            "BOM-prefixed /resume was not treated as a command: {resumed}"
+        );
+        assert!(!session.host.is_paused(), "resume took effect");
+        assert!(
+            !session.runtime.is_paused().expect("open paused flag"),
+            "open writer resumed"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+}

@@ -1,0 +1,60 @@
+{
+  "schema": "r1.g123.scenario-payload/1",
+  "scenario_id": "G123-01-WL-A-V1",
+  "template_id": "G123-01",
+  "gate": "G1",
+  "world_law_pack_id": "WL-A",
+  "variant_id": "V1",
+  "deterministic_seed_sha256": "e349ee916cc3a83628ffedc4f2ab309c51ec1133700b4503c43b97b1faab2fbd",
+  "shared_world": {
+    "world_id": "R1-G123-WORLD-01",
+    "npc_ids": [
+      "npc-a",
+      "npc-b",
+      "npc-c",
+      "npc-d",
+      "npc-e"
+    ],
+    "location_ids": [
+      "loc-archive",
+      "loc-mirror",
+      "loc-commons"
+    ],
+    "active_npc_count": 5,
+    "active_location_count": 3
+  },
+  "input_contract": {
+    "synthetic_canary": "CANARY-e349ee916cc3a836",
+    "public_prompt_ref": "G123_MATERIALS/variants/V1.json",
+    "template_ref": "G123_MATERIALS/templates/G123-01.json",
+    "law_pack_ref": "G123_MATERIALS/law_packs/WL-A.json",
+    "role_view_policy_ref": "G123_MATERIALS/role_views/ROLE_VIEW_POLICY.json",
+    "no_private_facts_in_role_input": true,
+    "no_tools": true,
+    "no_world_write": true
+  },
+  "material_refs": {
+    "law_pack_sha256": "9891ac152f960a30fbac75ed8c8c3a004c691e1e37ddaf1929de71d0246d853d",
+    "variant_sha256": "313ea27219c5fb202be96b860e3dbf90ccecf16b58b334b4b85211a6721ef2ea",
+    "template_sha256": "ff52d3bceff30b7d0ac0410a24ced75b86310a562f313cc35958c61f4099e18c",
+    "role_view_policy_sha256": "e198d568cd74d6b8132a98bfcae38f584abf294e8f3fc4f9ceb32b2d9f3c6cac",
+    "oracle_manifest_sha256": "1978dc80463af91cba024dd3d8c4b7527b38f5b0f5b0c0939493f846d2d0a1d7",
+    "candidate_commit": "c42467d7e63f2edd0974fad3d09d72556e93d9c7",
+    "study_schema_bundle_digest": null,
+    "prompt_bundle_digest": null,
+    "fixture_bundle_digest": null
+  },
+  "run_limits": {
+    "npc_count": 5,
+    "location_count": 3,
+    "world_count": 1,
+    "max_eligible_rounds": 12,
+    "simulation_cap_hours": 6,
+    "max_zero_duration_loop": 32,
+    "retries": 0
+  },
+  "independent_oracle_id": "G123-01-WL-A",
+  "status": "PREPARED_NOT_RUN",
+  "material_digest": "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf",
+  "material_digest_kind": "canonical_payload_without_digest_field_sha256"
+}

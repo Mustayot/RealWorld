@@ -1,0 +1,16 @@
+# Normalize line endings for source and documentation; keep fixtures byte-exact.
+* text=auto eol=lf
+
+*.rs      text eol=lf
+*.toml    text eol=lf
+*.md      text eol=lf
+*.json    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.ps1     text eol=crlf
+*.cmd     text eol=crlf
+
+# Fixtures are replayed byte-for-byte by the offline suites; do not let git
+# rewrite them.
+tests/fixtures/** -text
+fixtures/**       -text

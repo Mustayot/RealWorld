@@ -1,0 +1,37 @@
+# Rust build output
+/target
+**/*.rs.bk
+*.pdb
+*.ilk
+
+# Local runtime data (SQLite worlds, sessions, transcripts) produced by running
+# the product or the research CLIs. These are outputs, never sources.
+/local-run/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+
+# Evidence and logs produced by local runs
+/logs/
+*.log
+
+# Never commit credentials or operator approval material
+.env
+.env.*
+*.credential
+*.credentials
+secrets/
+/private/
+
+# Editor / OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Declared test fixtures and frozen research material ARE part of the source
+# tree: they are the inputs the offline suites replay. Re-include them even if a
+# pattern above would match.
+!tests/fixtures/**
+!fixtures/**

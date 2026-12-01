@@ -1,0 +1,203 @@
+//! Open protocol domain records. These are separate from legacy `WorldState`.
+
+use crate::open_wire::OpenObject;
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+use sha2::Digest;
+use std::collections::BTreeMap;
+
+pub const OPEN_REDUCER_VERSION: &str = "open-reducer/1";
+
+mod u64_string {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(
+        value: &u64,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&value.to_string())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<u64, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        crate::parse_counter(&value).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenEntity {
+    pub entity_id: String,
+    pub semantic_kind: String,
+    pub label: String,
+    pub profile_text: String,
+    pub source_refs: Vec<String>,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenFact {
+    pub fact_id: String,
+    pub subject_ref: String,
+    pub predicate: String,
+    pub object: OpenObject,
+    pub qualifiers: BTreeMap<String, String>,
+    pub source_refs: Vec<String>,
+    pub retired: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenPrecedent {
+    pub precedent_id: String,
+    pub scope_refs: Vec<String>,
+    pub conditions_text: String,
+    pub result_text: String,
+    pub evidence_refs: Vec<String>,
+    pub exclusions_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenUtterance {
+    pub utterance_id: String,
+    pub speaker_ref: String,
+    pub speaker_job_ref: String,
+    pub listener_refs: Vec<String>,
+    pub channel: String,
+    pub exact_text: String,
+    pub source_refs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenVisibilityReceipt {
+    pub receipt_id: String,
+    pub observer_id: String,
+    pub source_event_ref: String,
+    pub source_refs: Vec<String>,
+    /// Canonical, trusted observation claims for this witness. This is not a
+    /// model draft and is the only payload the narration gate may ground.
+    pub permitted_payload: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenProjection {
+    pub schema_version: String,
+    pub world_id: String,
+    pub branch_id: String,
+    #[serde(with = "u64_string")]
+    pub seq: u64,
+    #[serde(with = "u64_string")]
+    pub sim_time_ms: u64,
+    pub pack_digest: String,
+    pub entities: BTreeMap<String, OpenEntity>,
+    pub current_facts: BTreeMap<String, OpenFact>,
+    pub precedents: BTreeMap<String, OpenPrecedent>,
+    pub utterances: BTreeMap<String, OpenUtterance>,
+    pub knowledge_receipts: BTreeMap<String, OpenVisibilityReceipt>,
+    pub pending_jobs: BTreeMap<String, String>,
+    pub head_digest: String,
+}
+
+impl OpenProjection {
+    pub fn new(
+        world_id: impl Into<String>,
+        branch_id: impl Into<String>,
+        pack_digest: impl Into<String>,
+    ) -> Self {
+        Self {
+            schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
+            world_id: world_id.into(),
+            branch_id: branch_id.into(),
+            seq: 0,
+            sim_time_ms: 0,
+            pack_digest: pack_digest.into(),
+            entities: BTreeMap::new(),
+            current_facts: BTreeMap::new(),
+            precedents: BTreeMap::new(),
+            utterances: BTreeMap::new(),
+            knowledge_receipts: BTreeMap::new(),
+            pending_jobs: BTreeMap::new(),
+            head_digest: "genesis".into(),
+        }
+    }
+
+    pub fn semantic_digest(&self) -> Result<String> {
+        let mut value = serde_json::to_value(self).map_err(|_| Error::new("INVALID_SCHEMA"))?;
+        value["head_digest"] = serde_json::Value::String(String::new());
+        Ok(format!(
+            "sha256:{:x}",
+            sha2::Sha256::digest(crate::canonical_json(&value)?)
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenAcceptedChange {
+    pub op_key: String,
+    pub op: String,
+    pub data: serde_json::Value,
+    pub resolved_refs: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenAcceptedEvent {
+    pub schema_version: String,
+    pub event_id: String,
+    pub world_id: String,
+    pub branch_id: String,
+    #[serde(with = "u64_string")]
+    pub seq: u64,
+    #[serde(with = "u64_string")]
+    pub sim_time_ms: u64,
+    pub origin_kind: String,
+    pub actor_ref_or_none: Option<String>,
+    pub parent_refs: Vec<String>,
+    pub job_ref: String,
+    pub attempt_ref: String,
+    pub origin_command_digest: String,
+    pub pack_digest: String,
+    pub semantic_verdict_ref: String,
+    pub source_refs: Vec<String>,
+    pub normalized_changes: Vec<OpenAcceptedChange>,
+    pub resolved_refs: BTreeMap<String, String>,
+    pub visibility_receipts: Vec<String>,
+    pub visibility_receipt_observers: BTreeMap<String, String>,
+    pub expected_pre_state_digest: String,
+    pub post_state_digest: String,
+    pub previous_event_digest: String,
+    pub event_digest: String,
+    pub reducer_version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedOpenEventRef {
+    pub event_id: String,
+    pub seq: u64,
+    pub event_digest: String,
+    pub idempotent_replay: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyAnchor {
+    pub world_id: String,
+    pub branch_id: String,
+    pub head_seq: u64,
+    pub head_digest: String,
+    pub schema_version: String,
+    pub reducer_version: String,
+    pub initial_projection: OpenProjection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenReplayState {
+    pub projection: OpenProjection,
+    pub pending_jobs: BTreeMap<String, String>,
+    pub audit_records: Vec<String>,
+    pub narration_records: Vec<String>,
+}

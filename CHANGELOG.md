@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+semantic versioning with a research suffix.
+
+## [0.1.0-research] - 2026-12-01
+
+First public research release. This is a prototype snapshot of an engineering
+closeout, not a product release, and not a research GO. Research verdict remains
+CONDITIONAL / NOT_READY.
+
+### Added
+
+- Single integrated source tree combining the product layer (`src/product_*.rs`,
+  `src/bin/realworld_demo.rs`) with the open-world semantic layer
+  (`src/open_*.rs`), the provider transport and admission boundary
+  (`src/provider*.rs`, `src/g2_*.rs`), and the research host
+  (`src/research_*.rs`).
+- Managed transfer capability merged back into the main line: authority fence
+  (`src/authority_fence.rs`), authority registry (`src/authority_registry.rs`),
+  bundle export (`src/bundle.rs`), strict bundle import and staged destination
+  import (`src/bundle_import.rs`), the four corresponding CLIs, 18 managed
+  transfer integration tests, and 277 frozen bundle-guard fixtures.
+- Compile-time source-lineage fingerprint: `build.rs` hashes every `src/**/*.rs`
+  byte in ordinal path order under the domain prefix
+  `realworld-source-lineage/1` and exports it through
+  `implementation_manifest::source_lineage_digest()`.
+- `scripts/gen_source_lineage.ps1` and `SOURCE_LINEAGE.md`, so a reviewer can
+  see which files the fingerprint covers without reading the build script.
+- Operator runbook (`docs/development/operator-runbook.md`) registering every `#[ignore]`
+  test with an inline reason string.
+
+### Changed
+
+- Project renamed from AfunWorld to RealWorld across the crate name, binaries,
+  environment prefixes, temporary-directory prefixes and CLI text.
+- Default feature set made buildable again. The live HTTP transport constructors
+  are now gated on `live-model` rather than `r1-research-pilot`, so
+  `cargo check --all-targets` succeeds without features.
+- G2 admission and source-oracle readers migrated from the pre-product
+  single-envelope provider wire to the ordered `model-context/2` layout.
+- Two report fixtures that carried pre-computed derived digests replaced with
+  templates; the digests are now materialized at run time from the candidate,
+  which keeps the byte-for-byte identity checks intact.
+
+### Fixed
+
+- Library and integration tests that read the research envelope out of a
+  provider wire user message, a message shape that no longer exists.
+- `study_runner` fixtures that previously failed with
+  `INVALID_PROVIDER_RESPONSE`; they pass in the recorded measurements above.
+
+### Known issues at release
+
+- `/resume` on a reopened product session reports `WRITER_NOT_ACTIVE`. Inherited
+  from the pre-closeout binary, reproduced there, still open.
+- Model identity is `LABEL_VARIANT_UNVERIFIED`.
+- 17 tests are `#[ignore]`d behind an operator runbook; none hides a failure.
+- `tests/wp5b2a_export.rs` requires `.git` because it reads `git rev-parse HEAD`.
+- Residual pre-product wire readers remain in three CLI runbook paths; they are
+  listed in [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md).
+
+### Verified at release
+
+Measurements recorded for this version, with the toolchain rustc/cargo 1.99.1,
+rustfmt 1.10.0 and MSVC 17.14 on Windows:
+
+| Check | Result |
+| --- | --- |
+| `cargo check --all-targets` (no features) | 0 errors |
+| `cargo test` (no features) | 574 passed, 0 failed, 4 ignored |
+| `cargo test --features r1-research-pilot,g2-admission-offline` | 697 passed, 0 failed, 17 ignored |
+| `cargo fmt --check` | passes |
+| `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline` | 0 errors, ~419 pre-existing style warnings |
+| `cargo build --release --features r1-research-pilot,g2-admission-offline` | 15 executables; `realworld_demo.exe` 11,014,656 bytes |
+
+See [docs/development/build-and-test.md](docs/development/build-and-test.md) for
+the commands and the feature matrix behind these numbers.

@@ -1,0 +1,24 @@
+{
+  "schema_version": "g2.b03d.synthetic-approval/1",
+  "status": "OFFLINE_SYNTHETIC_ONLY",
+  "approval_id": "sol-g2-b03d-synthetic-c0",
+  "batch_id": "g2-b03d-world-transport-c0",
+  "slot": "C0",
+  "nonce": "g2-b03d-synthetic-nonce-20261124",
+  "world_id": "independent-g1-multinpc-world-20261122",
+  "branch_id": "g1-multinpc-vertical-slice",
+  "actor": "npc-a",
+  "role": "ActorIntent",
+  "material_digest": "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf",
+  "provider_alias": "g2-b03d-spy",
+  "endpoint_url": "offline://g2-b03d-spy",
+  "model_alias": "cn:deepseek-v4.1-flash",
+  "valid_until": 4102444800,
+  "implementation_manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "study_manifest_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "user_authorization_evidence_ref": "synthetic-file-only-sol-review-input",
+  "review_attestation_refs": [
+    "sol-b03c-verdict-review",
+    "luna-b03d-one-task"
+  ]
+}

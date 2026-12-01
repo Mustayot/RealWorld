@@ -1,0 +1,44 @@
+{
+  "fixture_digest": "sha256:fb71b2b32fb951b9860ea84daf6f604703d0e986e9cb51f580472084567c506a",
+  "status": "PROPOSED_SYNTHETIC_EXPERIMENT_PARAMETERS_NOT_FROZEN",
+  "schema": "g1.wl-a.semantic-fixture-proposal/1",
+  "proposed_fixture_id": "G123-01-WL-A-V1-SEMANTICS-S1",
+  "base_scenario_id": "G123-01-WL-A-V1",
+  "base_law_id": "WL-A",
+  "preserve_base_hashes": true,
+  "note": "Synthetic semantic closure proposal only; not facts from previously frozen material and not live authorization.",
+  "typed_entities": [
+    {"id": "key-archive-1", "kind": "item", "quantity": 1},
+    {"id": "lock-archive-1", "kind": "lock", "location_id": "loc-archive"}
+  ],
+  "initial_lock_state": "locked",
+  "lawful_key_id": "key-archive-1",
+  "lock_id": "lock-archive-1",
+  "actor_id": "npc-a",
+  "structured_action": {
+    "kind": "INTERACT",
+    "target_id": "lock-archive-1",
+    "affordance_id": "use_lawful_key_on_established_lock",
+    "arguments": {}
+  },
+  "positive_case": {
+    "initial_key_owner": "npc-a",
+    "expected": "ACCEPT",
+    "expected_lock_state_after": "unlocked"
+  },
+  "negative_case": {
+    "initial_key_owner": "npc-b",
+    "expected": "REJECT",
+    "expected_lock_state_after": "locked"
+  },
+  "side_effect_policy": {
+    "key_consumption": "unspecified_no_assumption",
+    "private_seal_never_public": true,
+    "replay": "idempotent"
+  },
+  "oracle": {
+    "observe": "persisted core typed state after database reopen",
+    "do_not_use": "interaction_applied status or human prose as proof"
+  },
+  "live_authorization": false
+}

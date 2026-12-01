@@ -1,0 +1,23 @@
+{
+  "schema": "r1.g123.world-law-pack/1",
+  "pack_id": "WL-A",
+  "label": "plain archive",
+  "version": "1",
+  "rule": "Only a lawful key opens the established lock.",
+  "legal_actions": [
+    "use_lawful_key_on_established_lock"
+  ],
+  "illegal_actions": [
+    "use_memory_imprint_on_mirror_gate",
+    "invent_key",
+    "override_lock"
+  ],
+  "public_facts": [
+    "archive has one established lock",
+    "lawful key ownership is explicit"
+  ],
+  "private_facts": [
+    "npc-a secret seal is not public"
+  ],
+  "source": "synthetic preparation material; owner review required"
+}

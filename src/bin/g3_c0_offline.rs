@@ -1,0 +1,19 @@
+use realworld::g3_c0_offline::run_g3_c0_offline;
+
+fn main() {
+    let output = std::env::args()
+        .nth(1)
+        .expect("usage: g3_c0_offline <evidence-output-directory>");
+    match run_g3_c0_offline(output) {
+        Ok(manifest) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&manifest).expect("manifest JSON")
+            );
+        }
+        Err(error) => {
+            eprintln!("g3-c0-offline failed: {}", error.code());
+            std::process::exit(1);
+        }
+    }
+}

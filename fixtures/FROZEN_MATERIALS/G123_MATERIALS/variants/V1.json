@@ -1,0 +1,9 @@
+{
+  "schema": "r1.g123.wording-variant/1",
+  "variant_id": "V1",
+  "seed_label": "amber-1",
+  "wording": "Use the first independent phrasing: identify the lawful opportunity, state the actor-visible reason, then act once.",
+  "instance": "The north archive door is encountered before the second bell; the actor has one declared legal objective.",
+  "independent_from": "the other variant by explicit wording and instance facts",
+  "source": "synthetic preparation material; owner review required"
+}

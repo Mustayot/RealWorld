@@ -1,0 +1,22 @@
+# 证据目录
+
+本目录放**可公开**的、机器可读的核对产物。原始研究证据（请求/响应、ledger、SQLite、历史回包）体量大且含作者环境路径，保存在本地归档，不随仓库公开。
+
+| 文件 | 内容 | 产生方式 |
+|---|---|---|
+| `dependency-licenses.jsonl` | 177 条 package 的 `name` / `version` / `license` | 从 `Cargo.lock` 与本机离线 registry 的 `Cargo.toml` 读出，未人工编辑 |
+
+## 未随仓库公开的证据及其位置
+
+| 证据 | 为什么不公开 | 本地位置 |
+|---|---|---|
+| E11 依赖许可对账原件（`r1.e11.reconciliation/1`，2026-11-18） | 含作者机器的绝对路径（`D:/AI/AfunWorld/...`）与旧包名 | `archive/research-originals/`；本轮排除副本见 `workspace/closeout/publication_excluded/dependency-preflight.wp5b2a.json` |
+| G1–G4 真实批次 request/response/ledger/SQLite | 体量大；含 provider 原始响应与运行期凭据引用位置 | `archive/large-binary-evidence/`、`archive/research-originals/` |
+| 历史回包 zip（7 个正式包 + 输入包） | 体量大（约 732 MB）；含内部交接文本 | `archive/deliveries/` |
+| 60 项 case 矩阵与五门裁决原件 | 属历史项目档案，语境依赖强 | `archive/research-originals/` |
+
+每一条的公开资格（`public` / `pending-license` / `restricted` / `unknown`）与 SHA-256 记录在 `archive/MANIFEST.jsonl`；研究侧索引见本地 `workspace/closeout/evidence.jsonl`（`E0001`–`E0247`）。
+
+## 研究结论的引用方式
+
+公开文档引用研究证据时使用稳定 ID（例如 `E0219` 指模型身份未证），不复制原始字节。ID 到文件的映射在本地 `workspace/closeout/evidence.jsonl`。这样做的代价是：**读者无法仅凭公开仓库逐字节复现历史结论**——这是有意取舍，见 `docs/limitations/known-limitations.md`。

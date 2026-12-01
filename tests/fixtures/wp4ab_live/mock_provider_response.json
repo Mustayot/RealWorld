@@ -1,0 +1,1 @@
+{"id":"fake-response-1","model":"fake-model","choices":[{"message":{"role":"assistant","content":"{\"version\":\"r1.research/2.0\",\"job_id\":\"job-1\",\"kind\":\"idle\",\"text\":\"no change\",\"requested_listener_ids\":[]}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}

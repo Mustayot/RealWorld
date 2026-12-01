@@ -1,0 +1,830 @@
+//! Model transport contracts.  A permit is the only path that can authorize
+//! credentials or a network request; profiles and approvals are inert data.
+
+use crate::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
+use crate::{Error, Result, canonical_json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderLimits {
+    pub max_request_bytes: u64,
+    pub max_response_bytes: u64,
+    pub max_completion_tokens: u64,
+    pub max_calls: u64,
+    pub max_cost_micros: Option<u64>,
+}
+
+impl Default for ProviderLimits {
+    fn default() -> Self {
+        Self {
+            max_request_bytes: 262_144,
+            max_response_bytes: 1_048_576,
+            max_completion_tokens: 32768,
+            max_calls: 64,
+            max_cost_micros: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderProfile {
+    pub version: String,
+    pub provider_alias: String,
+    pub endpoint_url: String,
+    pub allowed_model_ids: Vec<String>,
+    pub requested_model: String,
+    pub credential_env_name: String,
+    pub capabilities: Vec<String>,
+    pub sampling: Value,
+    pub limits: ProviderLimits,
+    pub pricing_snapshot_ref: Option<String>,
+    #[serde(default)]
+    pub test_permit_nonce: Option<String>,
+}
+
+impl ProviderProfile {
+    pub fn digest(&self) -> Result<String> {
+        let bytes = canonical_json(
+            &serde_json::to_value(self).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+        )?;
+        Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.version != PROVIDER_PROTOCOL_VERSION
+            || self.provider_alias.is_empty()
+            || self.endpoint_url.is_empty()
+            || self.requested_model.is_empty()
+            || !self
+                .allowed_model_ids
+                .iter()
+                .any(|id| id == &self.requested_model)
+            || self.credential_env_name.is_empty()
+            || self.limits.max_request_bytes == 0
+            || self.limits.max_response_bytes == 0
+            || self.test_permit_nonce.as_deref().is_some_and(str::is_empty)
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalLimits {
+    pub max_calls: u64,
+    pub max_completion_tokens: u64,
+}
+
+impl Default for ApprovalLimits {
+    fn default() -> Self {
+        Self {
+            max_calls: 64,
+            max_completion_tokens: 4096,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveApproval {
+    pub version: String,
+    pub approval_id: String,
+    pub stage: String,
+    pub implementation_manifest_digest: String,
+    pub study_manifest_digest: String,
+    pub provider_profile_digest: String,
+    pub allowed_roles: Vec<ResearchRole>,
+    pub allowed_material_digests: Vec<String>,
+    pub limits: ApprovalLimits,
+    pub valid_until: u64,
+    pub user_authorization_evidence_ref: String,
+    pub review_attestation_refs: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderPermit {
+    pub(crate) endpoint_url: String,
+    pub(crate) model: String,
+    pub(crate) roles: Vec<ResearchRole>,
+    bound_role: Option<ResearchRole>,
+    pub(crate) limits: ApprovalLimits,
+    pub(crate) approval_digest: String,
+    pub(crate) profile_digest: String,
+    pub(crate) material_digest: String,
+    pub(crate) job_id: String,
+    pub(crate) request_digest: String,
+    pub(crate) valid_until: u64,
+    pub(crate) test_permit_nonce: Option<String>,
+}
+
+impl ProviderPermit {
+    pub fn authorize(
+        profile: &ProviderProfile,
+        approval: &LiveApproval,
+        review_catalog: &[&str],
+        now: u64,
+    ) -> Result<Self> {
+        profile.validate()?;
+        if approval.stage != "A3" && approval.stage != "A4" {
+            return Err(Error::new("A3_A4_REQUIRED"));
+        }
+        if approval.valid_until <= now
+            || approval.user_authorization_evidence_ref.is_empty()
+            || approval
+                .review_attestation_refs
+                .iter()
+                .any(|item| !review_catalog.contains(&item.as_str()))
+            || approval.provider_profile_digest != profile.digest()?
+            || approval.allowed_roles.is_empty()
+        {
+            return Err(Error::new("A3_A4_REQUIRED"));
+        }
+        if approval.limits.max_calls == 0 || approval.limits.max_completion_tokens == 0 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        Ok(Self {
+            endpoint_url: profile.endpoint_url.clone(),
+            model: profile.requested_model.clone(),
+            roles: approval.allowed_roles.clone(),
+            bound_role: None,
+            limits: approval.limits.clone(),
+            approval_digest: digest_approval(approval)?,
+            profile_digest: String::new(),
+            material_digest: String::new(),
+            job_id: String::new(),
+            request_digest: String::new(),
+            valid_until: approval.valid_until,
+            test_permit_nonce: profile.test_permit_nonce.clone(),
+        })
+    }
+
+    /// Authorize a permit for one concrete research call. The binding is
+    /// created inside the provider core, alongside the approval/profile
+    /// checks, so an adapter cannot manufacture an apparently valid permit by
+    /// inspecting or rewriting private fields.
+    pub fn authorize_for_call(
+        profile: &ProviderProfile,
+        approval: &LiveApproval,
+        review_catalog: &[&str],
+        now: u64,
+        role: ResearchRole,
+        material_digest: &str,
+        job_id: &str,
+        request_digest: &str,
+    ) -> Result<Self> {
+        if !is_sha256_digest(material_digest)
+            || job_id.is_empty()
+            || !is_sha256_digest(request_digest)
+        {
+            return Err(Error::new("PROVIDER_PERMIT_BINDING"));
+        }
+        if !approval.allowed_roles.contains(&role) {
+            return Err(Error::new("PROVIDER_PERMIT_ROLE_MISMATCH"));
+        }
+        if !approval
+            .allowed_material_digests
+            .iter()
+            .any(|allowed| allowed == material_digest)
+        {
+            return Err(Error::new("PROVIDER_PERMIT_MATERIAL_MISMATCH"));
+        }
+        let mut permit = Self::authorize(profile, approval, review_catalog, now)?;
+        permit.profile_digest = profile.digest()?;
+        permit.bound_role = Some(role);
+        permit.material_digest = material_digest.into();
+        permit.job_id = job_id.into();
+        permit.request_digest = request_digest.into();
+        Ok(permit)
+    }
+
+    /// Validate the opaque permit against the actual call that is about to
+    /// cross a trusted effect boundary. This method intentionally exposes no
+    /// permit fields; callers provide the concrete request binding instead.
+    pub fn validate_for_call(
+        &self,
+        profile: &ProviderProfile,
+        role: ResearchRole,
+        material_digest: &str,
+        job_id: &str,
+        request_digest: &str,
+        now: u64,
+    ) -> Result<()> {
+        if self.profile_digest.is_empty()
+            || self.material_digest.is_empty()
+            || self.job_id.is_empty()
+            || self.request_digest.is_empty()
+        {
+            return Err(Error::new("PROVIDER_PERMIT_UNBOUND"));
+        }
+        profile.validate()?;
+        if self.endpoint_url != profile.endpoint_url || self.model != profile.requested_model {
+            return Err(Error::new("PROVIDER_PERMIT_ENDPOINT_MODEL_MISMATCH"));
+        }
+        if self.profile_digest != profile.digest()? {
+            return Err(Error::new("PROVIDER_PERMIT_PROFILE_MISMATCH"));
+        }
+        if now >= self.valid_until {
+            return Err(Error::new("PROVIDER_PERMIT_EXPIRED"));
+        }
+        if self.approval_digest.is_empty() || self.limits.max_calls == 0 {
+            return Err(Error::new("PROVIDER_PERMIT_INVALID"));
+        }
+        if self.bound_role != Some(role) {
+            return Err(Error::new("PROVIDER_PERMIT_ROLE_MISMATCH"));
+        }
+        if self.material_digest != material_digest {
+            return Err(Error::new("PROVIDER_PERMIT_MATERIAL_MISMATCH"));
+        }
+        if self.job_id != job_id {
+            return Err(Error::new("PROVIDER_PERMIT_JOB_MISMATCH"));
+        }
+        if self.request_digest != request_digest {
+            return Err(Error::new("PROVIDER_PERMIT_REQUEST_MISMATCH"));
+        }
+        Ok(())
+    }
+
+    /// Validate the complete request binding immediately before a transport
+    /// can perform a socket, credential, or scripted-result side effect.
+    ///
+    /// The request digest is recomputed from the bytes that will actually be
+    /// sent.  A caller cannot keep an old digest valid after changing the
+    /// body, even when the permit itself was correctly authorized.
+    pub fn validate_for_request(
+        &self,
+        context: &ProviderInvocationContext,
+        request: &ModelRequest,
+    ) -> Result<()> {
+        if request.body.is_empty() {
+            return Err(Error::new("PROVIDER_PERMIT_REQUEST_BODY_INVALID"));
+        }
+        let recomputed_digest = format!("sha256:{:x}", Sha256::digest(&request.body));
+        if recomputed_digest != request.request_digest {
+            return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
+        }
+        if request.model != context.profile.requested_model {
+            return Err(Error::new("PROVIDER_PERMIT_REQUEST_MODEL_MISMATCH"));
+        }
+        validate_chat_completions_body(&request.body, &request.model)?;
+        self.validate_for_call(
+            context.profile(),
+            request.role,
+            context.material_digest(),
+            &request.job_id,
+            &request.request_digest,
+            context.current_time()?,
+        )
+    }
+
+    pub(crate) fn allows(&self, role: ResearchRole, now: u64) -> Result<()> {
+        if now >= self.valid_until
+            || self.approval_digest.is_empty()
+            || self.limits.max_calls == 0
+            || !self.roles.contains(&role)
+        {
+            return Err(Error::new("A3_A4_REQUIRED"));
+        }
+        Ok(())
+    }
+
+    pub fn approval_digest(&self) -> &str {
+        &self.approval_digest
+    }
+
+    pub fn valid_until(&self) -> u64 {
+        self.valid_until
+    }
+}
+
+/// Trusted per-invocation data supplied by the core call site.  Transport
+/// adapters may consume this context but cannot construct a bound permit by
+/// inspecting or rewriting permit internals.
+#[derive(Debug, Clone)]
+pub struct ProviderInvocationContext {
+    profile: ProviderProfile,
+    material_digest: String,
+    sampled_at: u64,
+}
+
+impl ProviderInvocationContext {
+    pub fn from_trusted_clock(profile: ProviderProfile, material_digest: &str) -> Result<Self> {
+        let sampled_at = trusted_unix_seconds()?;
+        Self::from_sample(profile, material_digest, sampled_at)
+    }
+
+    #[cfg(test)]
+    fn for_test(profile: ProviderProfile, material_digest: &str, sampled_at: u64) -> Result<Self> {
+        Self::from_sample(profile, material_digest, sampled_at)
+    }
+
+    fn from_sample(
+        profile: ProviderProfile,
+        material_digest: &str,
+        sampled_at: u64,
+    ) -> Result<Self> {
+        profile.validate()?;
+        if !is_sha256_digest(material_digest) {
+            return Err(Error::new("PROVIDER_INVOCATION_CONTEXT_INVALID"));
+        }
+        Ok(Self {
+            profile,
+            material_digest: material_digest.into(),
+            sampled_at,
+        })
+    }
+
+    pub fn profile(&self) -> &ProviderProfile {
+        &self.profile
+    }
+
+    pub fn material_digest(&self) -> &str {
+        &self.material_digest
+    }
+
+    fn current_time(&self) -> Result<u64> {
+        let now = trusted_unix_seconds()?;
+        if now < self.sampled_at {
+            return Err(Error::new("STALE_CLOCK_SAMPLE"));
+        }
+        Ok(now)
+    }
+}
+
+fn trusted_unix_seconds() -> Result<u64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| Error::new("CLOCK_UNAVAILABLE"))
+}
+
+fn is_sha256_digest(value: &str) -> bool {
+    let Some(hex) = value.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelRequest {
+    pub request_id: String,
+    pub job_id: String,
+    pub role: ResearchRole,
+    pub model: String,
+    pub body: Vec<u8>,
+    pub request_digest: String,
+}
+
+impl ModelRequest {
+    pub fn new(
+        request_id: &str,
+        job_id: &str,
+        role: ResearchRole,
+        model: &str,
+        body: Vec<u8>,
+    ) -> Result<Self> {
+        if request_id.is_empty() || job_id.is_empty() || model.is_empty() || body.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let request_digest = format!("sha256:{:x}", Sha256::digest(&body));
+        Ok(Self {
+            request_id: request_id.into(),
+            job_id: job_id.into(),
+            role,
+            model: model.into(),
+            body,
+            request_digest,
+        })
+    }
+
+    pub fn from_research_envelope(
+        request_id: &str,
+        job_id: &str,
+        role: ResearchRole,
+        model: &str,
+        research_body: &[u8],
+    ) -> Result<Self> {
+        // ResearchHost emits this envelope from trusted, canonical SQLite state.
+        // It may contain the numeric `final_input` witness before the actor
+        // contract compacts that witness, so use the persisted-input limit here;
+        // external provider responses and control-plane JSON remain on the
+        // smaller strict parser.
+        let envelope = crate::wire::parse_json_persisted(research_body)
+            .map_err(|_| Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID"))?;
+        let object = envelope
+            .as_object()
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID"))?;
+        for field in ["protocol_version", "role", "job_id", "context"] {
+            if !object.contains_key(field) {
+                return Err(Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID"));
+            }
+        }
+        let content = String::from_utf8(
+            canonical_json(&envelope)
+                .map_err(|_| Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID"))?,
+        )
+        .map_err(|_| Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID"))?;
+        let body = canonical_json(&serde_json::json!({
+            "model": model,
+            "messages": [{"role": "user", "content": content}],
+            "stream": false
+        }))?;
+        let request = Self::new(request_id, job_id, role, model, body)?;
+        validate_chat_completions_body(&request.body, model)?;
+        Ok(request)
+    }
+}
+
+fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {
+    let value = crate::wire::parse_json_persisted(bytes)
+        .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "model"
+                | "messages"
+                | "stream"
+                | "temperature"
+                | "max_tokens"
+                | "thinking"
+                | "prompt_cache_key"
+        )
+    }) {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    if object.get("model").and_then(Value::as_str) != Some(expected_model) {
+        return Err(Error::new("PROVIDER_PERMIT_REQUEST_MODEL_MISMATCH"));
+    }
+    if object.get("stream") != Some(&Value::Bool(false)) {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    if object
+        .get("temperature")
+        .is_some_and(|value| value.as_u64() != Some(0))
+        || object.get("max_tokens").is_some_and(|value| {
+            value
+                .as_u64()
+                .is_none_or(|value| value == 0 || value > 32768)
+        })
+    {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    if object
+        .get("thinking")
+        .is_some_and(|value| value.get("type").and_then(Value::as_str) != Some("disabled"))
+    {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    if object.get("prompt_cache_key").is_some_and(|value| {
+        value.as_str().is_none_or(|key| {
+            key.len() < 8 || key.len() > 128 || key.chars().any(char::is_whitespace)
+        })
+    }) {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    let messages = object
+        .get("messages")
+        .and_then(Value::as_array)
+        .filter(|messages| !messages.is_empty() && messages.len() <= 128)
+        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    for message in messages {
+        let message = message
+            .as_object()
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        if message
+            .keys()
+            .any(|key| !matches!(key.as_str(), "role" | "content"))
+            || message.len() != 2
+            || !matches!(
+                message.get("role").and_then(Value::as_str),
+                Some("system" | "user" | "assistant")
+            )
+            || message
+                .get("content")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+        {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderUsage {
+    pub input_total: Option<u64>,
+    pub completion_total: Option<u64>,
+    pub reasoning_subset: Option<u64>,
+    pub cached_input: Option<u64>,
+    #[serde(default)]
+    pub cache_miss_input: Option<u64>,
+    #[serde(default)]
+    pub cache_write_input: Option<u64>,
+    #[serde(default)]
+    pub estimated: bool,
+}
+
+impl ProviderUsage {
+    pub fn visible_output(&self) -> Option<u64> {
+        match (self.completion_total, self.reasoning_subset) {
+            (Some(total), Some(reasoning)) if reasoning <= total => Some(total - reasoning),
+            (Some(total), None) => Some(total),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderResult {
+    pub provider_request_id: String,
+    #[serde(default)]
+    pub request_digest: String,
+    pub reported_model: String,
+    pub raw_body_digest: String,
+    #[serde(default)]
+    pub raw_body_bytes: Option<Vec<u8>>,
+    pub content_bytes: Vec<u8>,
+    pub finish_reason: String,
+    pub usage: ProviderUsage,
+    pub latency_ms: u64,
+    pub transport_status: u16,
+}
+
+impl ProviderResult {
+    pub fn mock(
+        call_id: &str,
+        request_digest: &str,
+        model: &str,
+        content_bytes: Vec<u8>,
+        usage: ProviderUsage,
+    ) -> Result<Self> {
+        Self::mock_with_raw_body(
+            call_id,
+            request_digest,
+            model,
+            content_bytes.clone(),
+            content_bytes,
+            usage,
+        )
+    }
+
+    pub fn mock_with_raw_body(
+        call_id: &str,
+        request_digest: &str,
+        model: &str,
+        raw_body_bytes: Vec<u8>,
+        content_bytes: Vec<u8>,
+        usage: ProviderUsage,
+    ) -> Result<Self> {
+        if call_id.is_empty() || request_digest.is_empty() || model.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if raw_body_bytes.is_empty() || content_bytes.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        Ok(Self {
+            provider_request_id: call_id.into(),
+            request_digest: request_digest.into(),
+            reported_model: model.into(),
+            raw_body_digest: format!("sha256:{:x}", Sha256::digest(&raw_body_bytes)),
+            raw_body_bytes: Some(raw_body_bytes),
+            content_bytes,
+            finish_reason: "stop".into(),
+            usage,
+            latency_ms: 0,
+            transport_status: 200,
+        })
+    }
+}
+
+/// A complete response body captured by the research-only transport boundary
+/// before the provider envelope is interpreted.  The body is intentionally
+/// kept as bytes; callers decide whether it is safe to expose or parse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransportResponseCapture {
+    pub call_id: String,
+    pub provider_request_digest: String,
+    pub http_status: u16,
+    pub content_type: String,
+    pub raw_body_digest: String,
+    pub raw_body: Vec<u8>,
+}
+
+impl TransportResponseCapture {
+    pub fn new(
+        call_id: &str,
+        provider_request_digest: &str,
+        http_status: u16,
+        content_type: &str,
+        raw_body: Vec<u8>,
+    ) -> Self {
+        Self {
+            call_id: call_id.into(),
+            provider_request_digest: provider_request_digest.into(),
+            http_status,
+            content_type: content_type.into(),
+            raw_body_digest: format!("sha256:{:x}", Sha256::digest(&raw_body)),
+            raw_body,
+        }
+    }
+}
+
+/// Sink used only by the bounded research bridge.  It lets the transport
+/// commit the raw response before any JSON/model/content interpretation and
+/// then classify the same receipt if interpretation rejects it.
+pub trait ResponseCaptureSink {
+    /// Called exactly after the one-shot reservation is consumed and before
+    /// the adapter opens a socket or starts reqwest.  Research evidence may
+    /// use this to distinguish a transport-started attempt from a local
+    /// pre-send rejection; existing sinks remain compatible through the
+    /// no-op default.
+    fn transport_started(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn capture_response_body(&mut self, capture: &TransportResponseCapture) -> Result<()>;
+    fn classify_response(
+        &mut self,
+        capture: &TransportResponseCapture,
+        classification: &'static str,
+    ) -> Result<()>;
+}
+
+#[derive(Clone, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// A durable ResearchHost reservation paired with an in-process one-shot
+/// guard.  The constructor and binding fields remain crate-private so callers
+/// cannot manufacture a token that was not issued after the SQLite reservation.
+#[derive(Debug)]
+pub struct ProviderSendReservation {
+    call_id: String,
+    request_digest: String,
+    consumed: Arc<AtomicBool>,
+}
+
+impl ProviderSendReservation {
+    pub(crate) fn new(call_id: &str, request_digest: &str) -> Self {
+        Self {
+            call_id: call_id.into(),
+            request_digest: request_digest.into(),
+            consumed: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn consume_for_request(&self, request_digest: &str) -> Result<()> {
+        if self.call_id.is_empty() || self.request_digest != request_digest {
+            return Err(Error::new("PROVIDER_CALL_NOT_AVAILABLE"));
+        }
+        self.consumed
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| ())
+            .map_err(|_| Error::new("PROVIDER_CALL_NOT_AVAILABLE"))
+    }
+
+    pub fn call_id(&self) -> &str {
+        &self.call_id
+    }
+}
+
+pub trait ModelTransport: Send + Sync {
+    fn invoke(
+        &self,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        reservation: &ProviderSendReservation,
+        cancel: &CancellationToken,
+    ) -> Result<ProviderResult>;
+}
+
+fn digest_approval(value: &LiveApproval) -> Result<String> {
+    let bytes =
+        canonical_json(&serde_json::to_value(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?)?;
+    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+}
+
+#[cfg(test)]
+mod cut5_followup_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn stale_context_cannot_extend_a_matching_permit() {
+        let current = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let old = current.saturating_sub(60);
+        let profile = ProviderProfile {
+            version: PROVIDER_PROTOCOL_VERSION.into(),
+            provider_alias: "loopback-fake".into(),
+            endpoint_url: "http://127.0.0.1:1/v1/chat/completions".into(),
+            allowed_model_ids: vec!["fake-model".into()],
+            requested_model: "fake-model".into(),
+            credential_env_name: "CUT5_UNUSED_CREDENTIAL".into(),
+            capabilities: vec!["json".into()],
+            sampling: serde_json::json!({"temperature": 0}),
+            limits: Default::default(),
+            pricing_snapshot_ref: None,
+            test_permit_nonce: Some("cut5-unit".into()),
+        };
+        let body =
+            br#"{"model":"fake-model","messages":[{"role":"user","content":"x"}],"stream":false}"#;
+        let request = ModelRequest::new(
+            "cut5-stale-request",
+            "cut5-stale-job",
+            ResearchRole::ActorIntent,
+            "fake-model",
+            body.to_vec(),
+        )
+        .unwrap();
+        let approval = LiveApproval {
+            version: "r1.approval/1".into(),
+            approval_id: "cut5-unit-approval".into(),
+            stage: "A3".into(),
+            implementation_manifest_digest: "sha256:implementation".into(),
+            study_manifest_digest: "sha256:study".into(),
+            provider_profile_digest: profile.digest().unwrap(),
+            allowed_roles: vec![ResearchRole::ActorIntent],
+            allowed_material_digests: vec![
+                "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf".into(),
+            ],
+            limits: ApprovalLimits {
+                max_calls: 1,
+                max_completion_tokens: 32,
+            },
+            valid_until: old + 1,
+            user_authorization_evidence_ref: "cut5-unit-user".into(),
+            review_attestation_refs: vec!["cut5-unit-review".into()],
+        };
+        let permit = ProviderPermit::authorize_for_call(
+            &profile,
+            &approval,
+            &["cut5-unit-review"],
+            old,
+            ResearchRole::ActorIntent,
+            "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf",
+            &request.job_id,
+            &request.request_digest,
+        )
+        .unwrap();
+        let context = ProviderInvocationContext::for_test(
+            profile,
+            "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf",
+            old,
+        )
+        .unwrap();
+        assert_eq!(
+            permit
+                .validate_for_request(&context, &request)
+                .unwrap_err()
+                .code(),
+            "PROVIDER_PERMIT_EXPIRED"
+        );
+    }
+}
+
+#[cfg(test)]
+mod cache_request_tests {
+    use super::*;
+
+    #[test]
+    fn prompt_cache_key_is_a_bounded_provider_request_field() {
+        let body = serde_json::json!({
+            "model": "cache-model",
+            "messages": [{"role": "system", "content": "stable"}],
+            "stream": false,
+            "prompt_cache_key": "rw1-0123456789abcdef"
+        });
+        let bytes = crate::canonical_json(&body).unwrap();
+        assert!(validate_chat_completions_body(&bytes, "cache-model").is_ok());
+    }
+}

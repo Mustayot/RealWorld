@@ -1,0 +1,26 @@
+case_id,expected_format_integrity,fixture_path,expected_code,expected_exit,expected_root_digest,basis
+FMT01,PASS,fixtures/positive/FMT01_BASE_STRUCTURE,FORMAT_INTEGRITY_OK,0,sha256:c4e501cd8f57cf043a96fbc42813fb17bbcb29c5e7f67fc67ac1330a4029b5c4,Ten opaque sections; must not infer semantic validity
+FMT02,PASS,fixtures/positive/FMT02_UTF16_JCS,FORMAT_INTEGRITY_OK,0,sha256:ab1335afa3d7127bc58a44207e87f11dc5825ee5da8a6a5dae42a88def586ea0,UTF-16 key order (emoji before BMP private-use) verifies JCS
+BAD01_MANIFEST_DUPKEY,FAIL,fixtures/negative/BAD01_MANIFEST_DUPKEY,DUPLICATE_KEY,3,,Two manifest_core keys
+BAD02_MANIFEST_TRAILING,FAIL,fixtures/negative/BAD02_MANIFEST_TRAILING,NON_CANONICAL_JSON,3,,Trailing whitespace changes canonical bytes
+BAD03_ROOT_HASH,FAIL,fixtures/negative/BAD03_ROOT_HASH,ROOT_DIGEST_MISMATCH,3,,"Correct shape, flipped root digest"
+BAD04_SECTION_RAW_TAMPER,FAIL,fixtures/negative/BAD04_SECTION_RAW_TAMPER,SECTION_DIGEST_MISMATCH,3,,Raw section bytes changed without metadata update
+BAD05_SECTION_DUPKEY,FAIL,fixtures/negative/BAD05_SECTION_DUPKEY,DUPLICATE_KEY,3,,section raw hash valid but parser rejects duplicate keys
+BAD06_SECTION_WHITESPACE,FAIL,fixtures/negative/BAD06_SECTION_WHITESPACE,NON_CANONICAL_JSON,3,,section raw hash valid but not canonical JSON
+BAD07_SECTION_NUMBER,FAIL,fixtures/negative/BAD07_SECTION_NUMBER,INVALID_FIELD_TYPE,3,,section raw hash valid; JSON numeric value forbidden
+BAD08_UNSAFE_PATH,FAIL,fixtures/negative/BAD08_UNSAFE_PATH,UNSAFE_PATH,4,,.. path traversal
+BAD09_CRITICAL_FALSE,FAIL,fixtures/negative/BAD09_CRITICAL_FALSE,CRITICAL_SECTION_MISMARKED,3,,known section critical downgraded
+BAD10_UNKNOWN_SECTION,FAIL,fixtures/negative/BAD10_UNKNOWN_SECTION,UNKNOWN_CRITICAL_SECTION,3,,unknown path/role but critical
+BAD11_BAD_LENGTH_TYPE,FAIL,fixtures/negative/BAD11_BAD_LENGTH_TYPE,INVALID_FIELD_TYPE,3,,section byte_length JSON number
+BAD12_BAD_LENGTH_LEADING_ZERO,FAIL,fixtures/negative/BAD12_BAD_LENGTH_LEADING_ZERO,INVALID_CANONICAL_INTEGER,3,,section byte_length 02
+BAD13_MISSING_SECTION_FILE,FAIL,fixtures/negative/BAD13_MISSING_SECTION_FILE,INPUT_UNAVAILABLE,6,,manifest names section absent on disk
+BAD14_UNKNOWN_CAPABILITY,FAIL,fixtures/negative/BAD14_UNKNOWN_CAPABILITY,UNSUPPORTED_CAPABILITY,3,,unknown required capability
+BAD15_MISSING_REGISTRY_VERSION,FAIL,fixtures/negative/BAD15_MISSING_REGISTRY_VERSION,MISSING_REQUIRED_FIELD,3,,versions.registry_version missing
+BAD16_MISSING_DESCRIPTOR,FAIL,fixtures/negative/BAD16_MISSING_DESCRIPTOR,MISSING_REQUIRED_SECTION,3,,only nine descriptors
+BAD17_UNDECLARED_EXTRA,FAIL,fixtures/negative/BAD17_UNDECLARED_EXTRA,UNDECLARED_ENTRY,4,,extra undisclosed file
+BAD18_SECTION_LENGTH,FAIL,fixtures/negative/BAD18_SECTION_LENGTH,SECTION_LENGTH_MISMATCH,3,,"reported length 3, bytes 2"
+BAD19_SECTION_SELFREF,FAIL,fixtures/negative/BAD19_SECTION_SELFREF,SELF_REFERENTIAL_DIGEST,3,,section10 top-level root_digest self reference
+BAD20_INVALID_PROFILE,FAIL,fixtures/negative/BAD20_INVALID_PROFILE,UNSUPPORTED_PROFILE,3,,only RESUMABLE_PAUSED accepted in WP5b0
+BAD21_UNKNOWN_FIELD,FAIL,fixtures/negative/BAD21_UNKNOWN_FIELD,UNKNOWN_FIELD,3,,closed schema rejects extra top-level core field
+BAD22_INVALID_SECTION_UTF8,FAIL,fixtures/negative/BAD22_INVALID_SECTION_UTF8,INVALID_JSON,3,,section raw hash correct but malformed UTF-8
+BAD23_SECTION_NONOBJECT,FAIL,fixtures/negative/BAD23_SECTION_NONOBJECT,INVALID_FIELD_TYPE,3,,section raw hash valid but array root

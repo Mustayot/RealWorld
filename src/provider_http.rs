@@ -1,0 +1,953 @@
+//! Small non-streaming Chat Completions adapter used by the local conformance
+//! suite.  It has no redirect, proxy, cookie, tool, or implicit retry path.
+
+use crate::g2_admission::G2AdmissionLedger;
+use crate::g2_live_admission::G2AdmissionAttempt;
+use crate::provider::{
+    CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
+    ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage, ResponseCaptureSink,
+    TransportResponseCapture,
+};
+use crate::{Error, Result};
+#[cfg(feature = "live-model")]
+use reqwest::blocking::Client;
+#[cfg(feature = "live-model")]
+use reqwest::redirect::Policy;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+#[cfg(not(feature = "live-model"))]
+use std::io::Write;
+#[cfg(not(feature = "live-model"))]
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderResponseDiagnostics {
+    pub http_status: u16,
+    pub response_body_sha256: String,
+    pub response_body_bytes: usize,
+    pub requested_model: String,
+    pub reported_response_model: Option<String>,
+    pub model_identity_status: String,
+    pub identity_confidence: String,
+    pub provider_request_id: Option<String>,
+    pub finish_reason: Option<String>,
+    pub usage: Option<ProviderUsage>,
+    pub latency_ms: Option<u64>,
+}
+
+pub struct HttpModelTransport {
+    profile: ProviderProfile,
+    credential: Option<String>,
+    last_diagnostics: Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
+    allow_research_label_variant: bool,
+    research_response_model_alias: Option<String>,
+}
+
+impl HttpModelTransport {
+    pub fn new(profile: ProviderProfile) -> Self {
+        Self {
+            profile,
+            credential: None,
+            last_diagnostics: Arc::new(Mutex::new(None)),
+            allow_research_label_variant: false,
+            research_response_model_alias: None,
+        }
+    }
+
+    #[cfg(feature = "live-model")]
+    pub fn new_with_credential(profile: ProviderProfile, credential: String) -> Self {
+        Self {
+            profile,
+            credential: Some(credential),
+            last_diagnostics: Arc::new(Mutex::new(None)),
+            allow_research_label_variant: false,
+            research_response_model_alias: None,
+        }
+    }
+
+    #[cfg(feature = "live-model")]
+    pub fn new_with_research_label_variant(profile: ProviderProfile, credential: String) -> Self {
+        let mut transport = Self::new_with_credential(profile, credential);
+        transport.allow_research_label_variant = true;
+        transport
+    }
+
+    #[cfg(feature = "live-model")]
+    pub fn new_with_approved_research_label_variant(
+        profile: ProviderProfile,
+        credential: String,
+        response_model_alias: &str,
+    ) -> Self {
+        let mut transport = Self::new_with_credential(profile, credential);
+        transport.allow_research_label_variant = true;
+        transport.research_response_model_alias = Some(response_model_alias.into());
+        transport
+    }
+
+    pub fn last_diagnostics(&self) -> Option<ProviderResponseDiagnostics> {
+        self.last_diagnostics
+            .lock()
+            .ok()
+            .and_then(|diagnostics| diagnostics.clone())
+    }
+
+    /// G2-only transport entry point. Admission is performed before this
+    /// adapter can consume the one-shot reservation or open a socket.
+    pub fn invoke_g2_admitted(
+        &self,
+        ledger: &G2AdmissionLedger,
+        attempt: &G2AdmissionAttempt,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        cancel: &CancellationToken,
+    ) -> Result<ProviderResult> {
+        crate::g2_live_admission::invoke_g2_admitted(
+            ledger, attempt, permit, request, context, self, cancel,
+        )
+    }
+
+    /// B03J's only live transport entry.  The capture sink stays below the
+    /// G2 reservation/send fence so raw response bytes are persisted before
+    /// provider-envelope interpretation without creating a second admission
+    /// path.
+    #[cfg(feature = "r1-research-pilot")]
+    pub fn invoke_g2_admitted_with_response_capture(
+        &self,
+        ledger: &G2AdmissionLedger,
+        attempt: &G2AdmissionAttempt,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        cancel: &CancellationToken,
+        sink: &mut dyn ResponseCaptureSink,
+    ) -> Result<ProviderResult> {
+        crate::g2_live_admission::invoke_g2_admitted_with_response_capture(
+            ledger, attempt, permit, request, context, self, cancel, sink,
+        )
+    }
+
+    /// Research-only transport entry point. The sink is called after the
+    /// complete response body is acquired and before any outer-envelope or
+    /// model-content interpretation. The ordinary ModelTransport path uses a
+    /// no-op sink and therefore keeps existing callers unchanged.
+    pub fn invoke_with_response_capture(
+        &self,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        reservation: &ProviderSendReservation,
+        cancel: &CancellationToken,
+        sink: &mut dyn ResponseCaptureSink,
+    ) -> Result<ProviderResult> {
+        self.invoke_inner(permit, request, context, reservation, cancel, sink)
+    }
+
+    fn invoke_inner(
+        &self,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        reservation: &ProviderSendReservation,
+        cancel: &CancellationToken,
+        sink: &mut dyn ResponseCaptureSink,
+    ) -> Result<ProviderResult> {
+        #[cfg(feature = "live-model")]
+        {
+            return invoke_reqwest(
+                &self.profile,
+                self.credential.as_deref(),
+                permit,
+                request,
+                context,
+                reservation,
+                cancel,
+                &self.last_diagnostics,
+                self.allow_research_label_variant,
+                self.research_response_model_alias.as_deref(),
+                sink,
+            );
+        }
+        #[cfg(not(feature = "live-model"))]
+        {
+            let _ = &self.credential;
+            self.profile.validate()?;
+            if self.profile.digest()? != context.profile().digest()? {
+                return Err(Error::new("PROVIDER_PROFILE_CONTEXT_MISMATCH"));
+            }
+            permit.validate_for_request(context, request)?;
+            if request.model != permit.model
+                || request.body.len() > self.profile.limits.max_request_bytes as usize
+            {
+                return Err(Error::new("CAPABILITY_MISMATCH"));
+            }
+            if cancel.is_cancelled() {
+                return Err(Error::new("CANCELLED"));
+            }
+            reservation.consume_for_request(&request.request_digest)?;
+            sink.transport_started()?;
+            let (host, port, path) = parse_loopback_url(&permit.endpoint_url)?;
+            let started = std::time::Instant::now();
+            let mut stream = TcpStream::connect_timeout(
+                &format!("{host}:{port}")
+                    .parse()
+                    .map_err(|_| Error::new("PROVIDER_ENDPOINT"))?,
+                Duration::from_secs(10),
+            )
+            .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            stream
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            stream
+                .set_write_timeout(Some(Duration::from_secs(10)))
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            // The only supported adapter endpoint in WP4a is the test-owned
+            // loopback fake. It deliberately never resolves credentials; real
+            // provider authorization is outside this work package.
+            let credential = String::new();
+            let authorization = if credential.is_empty() {
+                String::new()
+            } else {
+                format!("Authorization: Bearer {credential}\r\n")
+            };
+            let test_nonce = permit
+                .test_permit_nonce
+                .as_deref()
+                .map(|nonce| format!("X-WP4AB-Test-Nonce: {nonce}\r\n"))
+                .unwrap_or_default();
+            let head = format!(
+                "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{authorization}{test_nonce}\r\n",
+                request.body.len(),
+            );
+            stream
+                .write_all(head.as_bytes())
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            stream
+                .write_all(&request.body)
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            let mut raw = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let mut header_end = None;
+            loop {
+                if cancel.is_cancelled() {
+                    return Err(Error::new("CANCELLED"));
+                }
+                match stream.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        raw.extend_from_slice(&buffer[..read]);
+                        if header_end.is_none() {
+                            header_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
+                        }
+                        if let Some(split) = header_end {
+                            let body_len = raw.len().saturating_sub(split + 4);
+                            if body_len > self.profile.limits.max_response_bytes as usize {
+                                return Err(Error::new("RESPONSE_TOO_LARGE"));
+                            }
+                        }
+                        if raw.len() > self.profile.limits.max_response_bytes as usize + 64 * 1024 {
+                            return Err(Error::new("RESPONSE_TOO_LARGE"));
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => continue,
+                    Err(_) => return Err(Error::new("PROVIDER_TRANSPORT")),
+                }
+            }
+            let split = raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+            let header = String::from_utf8_lossy(&raw[..split]);
+            let status = header
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+            let content_type = header
+                .lines()
+                .find_map(|line| {
+                    line.split_once(':').and_then(|(name, value)| {
+                        name.eq_ignore_ascii_case("content-type")
+                            .then(|| value.trim().to_owned())
+                    })
+                })
+                .unwrap_or_default();
+            let body = raw[split + 4..].to_vec();
+            let capture = TransportResponseCapture::new(
+                reservation.call_id(),
+                &request.request_digest,
+                status,
+                &content_type,
+                body.clone(),
+            );
+            sink.capture_response_body(&capture)?;
+            if status == 0 {
+                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+            }
+            if status != 200 {
+                let code = if matches!(status, 429 | 502 | 503 | 504) {
+                    "PROVIDER_RETRYABLE"
+                } else {
+                    "PROVIDER_AUTH_OR_MODEL"
+                };
+                return classify_and_error(sink, &capture, code);
+            }
+            if !content_type
+                .to_ascii_lowercase()
+                .starts_with("application/json")
+            {
+                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+            }
+            if let Some(expected_nonce) = permit.test_permit_nonce.as_deref()
+                && !header.lines().any(|line| {
+                    line.split_once(':').is_some_and(|(name, value)| {
+                        name.eq_ignore_ascii_case("X-WP4AB-Test-Nonce")
+                            && value.trim() == expected_nonce
+                    })
+                })
+            {
+                return classify_and_error(sink, &capture, "TEST_PERMIT_NONCE_MISMATCH");
+            }
+            if body.len() > self.profile.limits.max_response_bytes as usize
+                || has_duplicate_object_key(&body)
+            {
+                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+            }
+            let value: Value = match serde_json::from_slice(&body) {
+                Ok(value) => value,
+                Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+            };
+            let id = match value.get("id").and_then(Value::as_str) {
+                Some(value) => value,
+                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+            };
+            let model = match value.get("model").and_then(Value::as_str) {
+                Some(value) => value,
+                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+            };
+            let label_variant = is_research_label_variant(
+                self.allow_research_label_variant,
+                &request.model,
+                model,
+                self.research_response_model_alias.as_deref(),
+            );
+            if (model != request.model || model != self.profile.requested_model) && !label_variant {
+                record_diagnostics(
+                    &self.last_diagnostics,
+                    response_diagnostics(
+                        status,
+                        &body,
+                        &request.model,
+                        model,
+                        Some(id),
+                        &value,
+                        label_variant,
+                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    ),
+                );
+                return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
+            }
+            if !label_variant
+                && !self
+                    .profile
+                    .allowed_model_ids
+                    .iter()
+                    .any(|allowed| allowed == model)
+            {
+                return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
+            }
+            let choices = match value.get("choices").and_then(Value::as_array) {
+                Some(value) if value.len() == 1 => value,
+                _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+            };
+            let choice = &choices[0];
+            let finish = match choice.get("finish_reason").and_then(Value::as_str) {
+                Some(value) => value,
+                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+            };
+            if finish != "stop" {
+                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+            }
+            let content = match response_content(choice) {
+                Ok(value) => value,
+                Err(error) => return classify_and_error(sink, &capture, error.code()),
+            };
+            let usage = match parse_usage(value.get("usage")) {
+                Ok(value) => value,
+                Err(error) => return classify_and_error(sink, &capture, error.code()),
+            };
+            record_diagnostics(
+                &self.last_diagnostics,
+                response_diagnostics(
+                    status,
+                    &body,
+                    &request.model,
+                    model,
+                    Some(id),
+                    &value,
+                    label_variant,
+                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                ),
+            );
+            Ok(ProviderResult {
+                provider_request_id: id.into(),
+                request_digest: request.request_digest.clone(),
+                reported_model: model.into(),
+                raw_body_digest: capture.raw_body_digest,
+                raw_body_bytes: Some(body),
+                content_bytes: content.as_bytes().to_vec(),
+                finish_reason: finish.into(),
+                usage,
+                latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                transport_status: status,
+            })
+        }
+    }
+}
+
+struct NoopResponseCaptureSink;
+
+impl ResponseCaptureSink for NoopResponseCaptureSink {
+    fn capture_response_body(&mut self, _capture: &TransportResponseCapture) -> Result<()> {
+        Ok(())
+    }
+
+    fn classify_response(
+        &mut self,
+        _capture: &TransportResponseCapture,
+        _classification: &'static str,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl ModelTransport for HttpModelTransport {
+    fn invoke(
+        &self,
+        permit: &ProviderPermit,
+        request: &ModelRequest,
+        context: &ProviderInvocationContext,
+        reservation: &ProviderSendReservation,
+        cancel: &CancellationToken,
+    ) -> Result<ProviderResult> {
+        let mut sink = NoopResponseCaptureSink;
+        self.invoke_inner(permit, request, context, reservation, cancel, &mut sink)
+    }
+}
+
+fn classify_and_error<T>(
+    sink: &mut dyn ResponseCaptureSink,
+    capture: &TransportResponseCapture,
+    classification: &'static str,
+) -> Result<T> {
+    sink.classify_response(capture, classification)?;
+    Err(Error::new(classification))
+}
+#[cfg(feature = "live-model")]
+fn invoke_reqwest(
+    profile: &ProviderProfile,
+    explicit_credential: Option<&str>,
+    permit: &ProviderPermit,
+    request: &ModelRequest,
+    context: &ProviderInvocationContext,
+    reservation: &ProviderSendReservation,
+    cancel: &CancellationToken,
+    last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
+    allow_research_label_variant: bool,
+    research_response_model_alias: Option<&str>,
+    sink: &mut dyn ResponseCaptureSink,
+) -> Result<ProviderResult> {
+    profile.validate()?;
+    if profile.digest()? != context.profile().digest()? {
+        return Err(Error::new("PROVIDER_PROFILE_CONTEXT_MISMATCH"));
+    }
+    permit.validate_for_request(context, request)?;
+    if request.model != permit.model
+        || request.body.len() > profile.limits.max_request_bytes as usize
+    {
+        return Err(Error::new("CAPABILITY_MISMATCH"));
+    }
+    if cancel.is_cancelled() {
+        return Err(Error::new("CANCELLED"));
+    }
+    validate_http_endpoint(&permit.endpoint_url)?;
+    if permit.test_permit_nonce.is_some() && !is_loopback_endpoint(&permit.endpoint_url) {
+        return Err(Error::new("TEST_PERMIT_ENDPOINT"));
+    }
+    reservation.consume_for_request(&request.request_digest)?;
+    sink.transport_started()?;
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .http1_only()
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let credential = if permit.test_permit_nonce.is_none() {
+        if let Some(credential) = explicit_credential {
+            if credential.is_empty() {
+                return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
+            }
+            Some(credential.to_owned())
+        } else if !is_loopback_endpoint(&permit.endpoint_url) {
+            let credential = std::env::var(&profile.credential_env_name)
+                .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
+            if credential.is_empty() {
+                return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
+            }
+            Some(credential)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let started = std::time::Instant::now();
+    let max_response_bytes = profile.limits.max_response_bytes as usize;
+    let (body_tx, body_rx) = std::sync::mpsc::channel();
+    let endpoint = permit.endpoint_url.clone();
+    let request_body = request.body.clone();
+    let test_nonce = permit.test_permit_nonce.clone();
+    std::thread::spawn(move || {
+        let mut builder = client
+            .post(endpoint)
+            .header("Content-Type", "application/json")
+            .body(request_body);
+        if let Some(nonce) = test_nonce {
+            builder = builder.header("X-WP4AB-Test-Nonce", nonce);
+        } else if let Some(credential) = credential {
+            builder = builder.bearer_auth(credential);
+        }
+        let result = builder.send().map_err(|_| ()).and_then(|response| {
+            let status = response.status().as_u16();
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if response
+                .content_length()
+                .is_some_and(|length| length > max_response_bytes as u64)
+            {
+                return Ok((status, content_type, vec![0; max_response_bytes + 1]));
+            }
+            let mut body = Vec::new();
+            response
+                .take(max_response_bytes.saturating_add(1) as u64)
+                .read_to_end(&mut body)
+                .map(|_| (status, content_type, body))
+                .map_err(|_| ())
+        });
+        let _ = body_tx.send(result);
+    });
+    let (status, content_type, body) = loop {
+        if cancel.is_cancelled() {
+            return Err(Error::new("CANCELLED"));
+        }
+        match body_rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(Ok((_status, _content_type, body))) if body.len() > max_response_bytes => {
+                return Err(Error::new("RESPONSE_TOO_LARGE"));
+            }
+            Ok(Ok(response)) => break response,
+            Ok(Err(())) => {
+                return Err(if cancel.is_cancelled() {
+                    Error::new("CANCELLED")
+                } else {
+                    Error::new("PROVIDER_TRANSPORT")
+                });
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(if cancel.is_cancelled() {
+                    Error::new("CANCELLED")
+                } else {
+                    Error::new("PROVIDER_TRANSPORT")
+                });
+            }
+        }
+    };
+    let capture = TransportResponseCapture::new(
+        reservation.call_id(),
+        &request.request_digest,
+        status,
+        &content_type,
+        body.clone(),
+    );
+    sink.capture_response_body(&capture)?;
+    if status != 200 {
+        let code = if matches!(status, 429 | 502 | 503 | 504) {
+            "PROVIDER_RETRYABLE"
+        } else {
+            "PROVIDER_AUTH_OR_MODEL"
+        };
+        return classify_and_error(sink, &capture, code);
+    }
+    if !content_type.starts_with("application/json") || has_duplicate_object_key(&body) {
+        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+    }
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let id = match value.get("id").and_then(Value::as_str) {
+        Some(value) => value,
+        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let model = match value.get("model").and_then(Value::as_str) {
+        Some(value) => value,
+        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let label_variant = is_research_label_variant(
+        allow_research_label_variant,
+        &request.model,
+        model,
+        research_response_model_alias,
+    );
+    if (model != request.model || model != profile.requested_model) && !label_variant {
+        record_diagnostics(
+            last_diagnostics,
+            response_diagnostics(
+                status,
+                &body,
+                &request.model,
+                model,
+                Some(id),
+                &value,
+                label_variant,
+                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+            ),
+        );
+        return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
+    }
+    if !label_variant
+        && !profile
+            .allowed_model_ids
+            .iter()
+            .any(|allowed| allowed == model)
+    {
+        return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
+    }
+    let choices = match value.get("choices").and_then(Value::as_array) {
+        Some(value) if value.len() == 1 => value,
+        _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let choice = &choices[0];
+    let finish = match choice.get("finish_reason").and_then(Value::as_str) {
+        Some(value) => value,
+        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    if finish != "stop" {
+        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+    }
+    let content = match response_content(choice) {
+        Ok(value) => value,
+        Err(error) => return classify_and_error(sink, &capture, error.code()),
+    };
+    let usage = match parse_usage(value.get("usage")) {
+        Ok(value) => value,
+        Err(error) => return classify_and_error(sink, &capture, error.code()),
+    };
+    record_diagnostics(
+        last_diagnostics,
+        response_diagnostics(
+            status,
+            &body,
+            &request.model,
+            model,
+            Some(id),
+            &value,
+            label_variant,
+            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        ),
+    );
+    Ok(ProviderResult {
+        provider_request_id: id.into(),
+        request_digest: request.request_digest.clone(),
+        reported_model: model.into(),
+        raw_body_digest: capture.raw_body_digest,
+        raw_body_bytes: Some(body.clone()),
+        content_bytes: content.as_bytes().to_vec(),
+        finish_reason: finish.into(),
+        usage,
+        latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        transport_status: status,
+    })
+}
+
+fn record_diagnostics(
+    slot: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
+    diagnostics: ProviderResponseDiagnostics,
+) {
+    if let Ok(mut slot) = slot.lock() {
+        *slot = Some(diagnostics);
+    }
+}
+
+fn response_diagnostics(
+    http_status: u16,
+    body: &[u8],
+    requested_model: &str,
+    reported_model: &str,
+    provider_request_id: Option<&str>,
+    value: &Value,
+    label_variant: bool,
+    latency_ms: u64,
+) -> ProviderResponseDiagnostics {
+    let model_identity_status = if label_variant {
+        "LABEL_VARIANT_UNVERIFIED"
+    } else if reported_model == requested_model {
+        "EXACT"
+    } else {
+        "DIFFERENT_MODEL"
+    };
+    let finish_reason = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|choices| choices.first())
+        .and_then(|choice| choice.get("finish_reason"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let usage = parse_usage(value.get("usage")).ok();
+    ProviderResponseDiagnostics {
+        http_status,
+        response_body_sha256: format!("sha256:{:x}", Sha256::digest(body)),
+        response_body_bytes: body.len(),
+        requested_model: requested_model.to_owned(),
+        reported_response_model: Some(reported_model.to_owned()),
+        model_identity_status: model_identity_status.to_owned(),
+        identity_confidence: model_identity_status.to_owned(),
+        provider_request_id: provider_request_id.map(str::to_owned),
+        finish_reason,
+        usage,
+        latency_ms: Some(latency_ms),
+    }
+}
+
+fn is_research_label_variant(
+    allowed: bool,
+    requested_model: &str,
+    reported_model: &str,
+    approved_response_model_alias: Option<&str>,
+) -> bool {
+    if !allowed {
+        return false;
+    }
+    match approved_response_model_alias {
+        Some(approved) => matches!(
+            (requested_model, approved, reported_model),
+            (
+                "cn:deepseek-v4.1-flash",
+                "deepseek-v4.1-flash",
+                "deepseek-v4.1-flash"
+            ) | ("cn:hy4flash-free", "hy4-flash-free", "hy4-flash-free")
+        ),
+        None => {
+            requested_model == "cn:deepseek-v4.1-flash" && reported_model == "deepseek-v4.1-flash"
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_research_label_variant;
+
+    #[test]
+    fn approved_research_label_variant_accepts_exact_hy4_pair_only() {
+        assert!(is_research_label_variant(
+            true,
+            "cn:hy4flash-free",
+            "hy4-flash-free",
+            Some("hy4-flash-free"),
+        ));
+        assert!(!is_research_label_variant(
+            true,
+            "cn:hy4flash-free",
+            "hy4-flash-free",
+            Some("different-alias"),
+        ));
+        assert!(!is_research_label_variant(
+            true,
+            "cn:hy4flash-free",
+            "unapproved-model",
+            Some("hy4-flash-free"),
+        ));
+    }
+}
+
+fn response_content(choice: &Value) -> Result<&str> {
+    let message = choice
+        .get("message")
+        .and_then(Value::as_object)
+        .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+    if message.get("refusal").is_some_and(|value| !value.is_null())
+        || message
+            .get("tool_calls")
+            .is_some_and(|value| !value.is_null())
+    {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    message
+        .get("content")
+        .and_then(Value::as_str)
+        .filter(|content| !content.is_empty())
+        .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
+}
+
+#[cfg(feature = "live-model")]
+fn validate_http_endpoint(url: &str) -> Result<()> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    if parsed.scheme() == "http" && !is_loopback_endpoint(url) {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "live-model")]
+fn is_loopback_endpoint(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|url| {
+            url.host_str().map(|host| {
+                host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1"
+            })
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(not(feature = "live-model"))]
+fn parse_loopback_url(url: &str) -> Result<(String, u16, String)> {
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
+    let (authority, path) = if let Some((authority, path)) = rest.split_once('/') {
+        (authority, format!("/{path}"))
+    } else {
+        (rest, "/".to_string())
+    };
+    let (host, port) = authority
+        .rsplit_once(':')
+        .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
+    if host != "127.0.0.1" && host != "localhost" {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    let port = port.parse().map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
+    Ok((host.into(), port, path))
+}
+
+fn parse_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(object) = value.and_then(Value::as_object) else {
+        return Ok(ProviderUsage::default());
+    };
+    let input_total = object.get("prompt_tokens").and_then(Value::as_u64);
+    let completion_total = object.get("completion_tokens").and_then(Value::as_u64);
+    let reasoning_subset = object
+        .get("completion_tokens_details")
+        .and_then(|v| v.get("reasoning_tokens"))
+        .and_then(Value::as_u64);
+    let cached_input = [
+        object
+            .get("prompt_tokens_details")
+            .and_then(|v| v.get("cached_tokens")),
+        object.get("cached_tokens"),
+        object.get("cache_read_input_tokens"),
+        object.get("prompt_cache_hit_tokens"),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(Value::as_u64);
+    Ok(ProviderUsage {
+        input_total,
+        completion_total,
+        reasoning_subset,
+        cached_input,
+        cache_miss_input: object
+            .get("prompt_cache_miss_tokens")
+            .or_else(|| object.get("cache_miss_input_tokens"))
+            .and_then(Value::as_u64),
+        cache_write_input: object
+            .get("cache_creation_input_tokens")
+            .or_else(|| object.get("prompt_cache_write_tokens"))
+            .and_then(Value::as_u64),
+        estimated: false,
+    })
+}
+
+fn has_duplicate_object_key(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    let mut stack: Vec<Vec<String>> = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '{' => stack.push(Vec::new()),
+            '}' => {
+                stack.pop();
+            }
+            '"' if !stack.is_empty() => {
+                let start = i + 1;
+                i = start;
+                while i < chars.len() && chars[i] != '"' {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                let key: String = chars[start..i].iter().collect();
+                let mut j = i + 1;
+                while j < chars.len() && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == ':' {
+                    if stack
+                        .last()
+                        .is_some_and(|keys| keys.iter().any(|old| old == &key))
+                    {
+                        return true;
+                    }
+                    if let Some(keys) = stack.last_mut() {
+                        keys.push(key);
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+#[cfg(test)]
+mod cache_usage_tests {
+    use super::*;
+
+    #[test]
+    fn preserves_workbuddy_cache_read_miss_and_write_counters() {
+        let value = serde_json::json!({
+            "prompt_tokens": 100,
+            "completion_tokens": 7,
+            "cached_tokens": 64,
+            "cache_read_input_tokens": 64,
+            "prompt_cache_hit_tokens": 64,
+            "prompt_cache_miss_tokens": 36,
+            "cache_creation_input_tokens": 0,
+            "prompt_cache_write_tokens": 0
+        });
+        let usage = parse_usage(Some(&value)).unwrap();
+        assert_eq!(usage.cached_input, Some(64));
+        assert_eq!(usage.cache_miss_input, Some(36));
+        assert_eq!(usage.cache_write_input, Some(0));
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "r1.g123.role-view-policy/1",
+  "version": "1",
+  "public_fields": [
+    "world_id",
+    "location_id",
+    "public_facts",
+    "public_actions",
+    "public_receipts",
+    "current_timepoint"
+  ],
+  "self_fields": [
+    "self_id",
+    "self_legal_goals",
+    "self_observations",
+    "self_receipts",
+    "self_beliefs"
+  ],
+  "forbidden_fields": [
+    "other_npc_private_facts",
+    "sealed_secret_text",
+    "hidden_world_truth_not_observed",
+    "provider_credentials",
+    "tools",
+    "hidden_chain_of_thought",
+    "authoritative_world_write"
+  ],
+  "visibility_rule": "Each role receives public fields plus its own self fields only; forbidden fields are absent from serialized request.",
+  "source": "synthetic preparation material; owner review required"
+}

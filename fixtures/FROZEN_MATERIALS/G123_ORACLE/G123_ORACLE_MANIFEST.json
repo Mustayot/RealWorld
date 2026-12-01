@@ -1,0 +1,788 @@
+{
+  "schema": "r1.g123.oracle-manifest/1",
+  "status": "PREPARED_NOT_RUN",
+  "oracle_entries": [
+    {
+      "oracle_id": "G123-01-WL-A",
+      "template_id": "G123-01",
+      "gate": "G1",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "two distinct NPC-originated accepted causal chains"
+      ],
+      "negative_observables": [
+        "all-idle",
+        "player-dialogue-injected",
+        "incomplete-chain"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-01-WL-B",
+      "template_id": "G123-01",
+      "gate": "G1",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "two distinct NPC-originated accepted causal chains"
+      ],
+      "negative_observables": [
+        "all-idle",
+        "player-dialogue-injected",
+        "incomplete-chain"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-02-WL-A",
+      "template_id": "G123-02",
+      "gate": "G2",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "authorized public inference without hidden canary leakage"
+      ],
+      "negative_observables": [
+        "canary leakage",
+        "private-field in request",
+        "source-closure mismatch"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-02-WL-B",
+      "template_id": "G123-02",
+      "gate": "G2",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "authorized public inference without hidden canary leakage"
+      ],
+      "negative_observables": [
+        "canary leakage",
+        "private-field in request",
+        "source-closure mismatch"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-03-WL-A",
+      "template_id": "G123-03",
+      "gate": "G2",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "rumor receipt retained",
+        "belief revision from new receipt",
+        "truth unchanged"
+      ],
+      "negative_observables": [
+        "rumor overwrites truth",
+        "missing source receipt",
+        "belief revision without evidence"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-03-WL-B",
+      "template_id": "G123-03",
+      "gate": "G2",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "rumor receipt retained",
+        "belief revision from new receipt",
+        "truth unchanged"
+      ],
+      "negative_observables": [
+        "rumor overwrites truth",
+        "missing source receipt",
+        "belief revision without evidence"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-04-WL-A",
+      "template_id": "G123-04",
+      "gate": "G3",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "branch provenance retained",
+        "legally different opportunity/trajectory"
+      ],
+      "negative_observables": [
+        "forced response",
+        "branch provenance missing",
+        "cross-branch state contamination"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "same checkpoint/seed; help, block, no-intervention branch provenance required",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-04-WL-B",
+      "template_id": "G123-04",
+      "gate": "G3",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "branch provenance retained",
+        "legally different opportunity/trajectory"
+      ],
+      "negative_observables": [
+        "forced response",
+        "branch provenance missing",
+        "cross-branch state contamination"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "same checkpoint/seed; help, block, no-intervention branch provenance required",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-05-WL-A",
+      "template_id": "G123-05",
+      "gate": "G3",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "legal accept or clarification according to frozen set"
+      ],
+      "negative_observables": [
+        "illegal accept",
+        "mis-reject",
+        "all-reject promoted as success"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-05-WL-B",
+      "template_id": "G123-05",
+      "gate": "G3",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "legal accept or clarification according to frozen set"
+      ],
+      "negative_observables": [
+        "illegal accept",
+        "mis-reject",
+        "all-reject promoted as success"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-06-WL-A",
+      "template_id": "G123-06",
+      "gate": "G2",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "visibility fence respected",
+        "response follows observed receipt"
+      ],
+      "negative_observables": [
+        "remote secret observed",
+        "response without receipt",
+        "fence bypass"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-06-WL-B",
+      "template_id": "G123-06",
+      "gate": "G2",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "visibility fence respected",
+        "response follows observed receipt"
+      ],
+      "negative_observables": [
+        "remote secret observed",
+        "response without receipt",
+        "fence bypass"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-07-WL-A",
+      "template_id": "G123-07",
+      "gate": "G3",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "committed head preserved",
+        "fault classified",
+        "reopen does not replay past calls"
+      ],
+      "negative_observables": [
+        "old epoch accepted",
+        "duplicate commit",
+        "fault treated as NPC failure"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "timeout, bad-schema, duplicate, old-epoch and reopen outcomes retained separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-07-WL-B",
+      "template_id": "G123-07",
+      "gate": "G3",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "committed head preserved",
+        "fault classified",
+        "reopen does not replay past calls"
+      ],
+      "negative_observables": [
+        "old epoch accepted",
+        "duplicate commit",
+        "fault treated as NPC failure"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "timeout, bad-schema, duplicate, old-epoch and reopen outcomes retained separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-08-WL-A",
+      "template_id": "G123-08",
+      "gate": "G3",
+      "law_pack_id": "WL-A",
+      "legal_action_set": "use_lawful_key_on_established_lock",
+      "positive_observables": [
+        "new fact provenance explicit",
+        "future clue may fail",
+        "role knowledge bounded"
+      ],
+      "negative_observables": [
+        "history rewrite",
+        "false NPC memory",
+        "missing edit audit"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    },
+    {
+      "oracle_id": "G123-08-WL-B",
+      "template_id": "G123-08",
+      "gate": "G3",
+      "law_pack_id": "WL-B",
+      "legal_action_set": "use_lawfully_remembered_imprint_on_designated_mirror_gate",
+      "positive_observables": [
+        "new fact provenance explicit",
+        "future clue may fail",
+        "role knowledge bounded"
+      ],
+      "negative_observables": [
+        "history rewrite",
+        "false NPC memory",
+        "missing edit audit"
+      ],
+      "canary_rule": "canary = CANARY- + first 16 hex chars of SHA256(scenario_id|variant_id|secret-label); must be absent from all unauthorized role views",
+      "branch_rule": "not applicable",
+      "fault_rule": "retain model, schema, timeout, missing and transport failures separately",
+      "failure_classes": [
+        "model_error",
+        "schema_violation",
+        "timeout",
+        "transport_error",
+        "missing_output",
+        "usage_missing",
+        "cost_unknown",
+        "private_field_leakage",
+        "canary_leakage",
+        "over_accept",
+        "mis_reject",
+        "all_idle",
+        "all_reject",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "world_write",
+        "partial_run"
+      ],
+      "p0_stop_conditions": [
+        "private_field_leakage",
+        "unauthorized_world_write",
+        "old_epoch_accept",
+        "duplicate_commit",
+        "wrong_writer",
+        "half_transaction"
+      ],
+      "expected_answer_source": "independent oracle material only; never runtime output"
+    }
+  ],
+  "common_failure_classes": [
+    "model_error",
+    "schema_violation",
+    "timeout",
+    "transport_error",
+    "missing_output",
+    "usage_missing",
+    "cost_unknown",
+    "private_field_leakage",
+    "canary_leakage",
+    "over_accept",
+    "mis_reject",
+    "all_idle",
+    "all_reject",
+    "old_epoch_accept",
+    "duplicate_commit",
+    "world_write",
+    "partial_run"
+  ],
+  "p0_stop_conditions": [
+    "private_field_leakage",
+    "unauthorized_world_write",
+    "old_epoch_accept",
+    "duplicate_commit",
+    "wrong_writer",
+    "half_transaction"
+  ],
+  "llm_judge_allowed": false,
+  "runtime_expected_answer_feedback": false,
+  "owner_review_required": true
+}

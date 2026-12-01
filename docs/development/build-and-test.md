@@ -1,0 +1,154 @@
+# 构建与测试
+
+English abstract: two feature combinations are measured and both are clean: the
+empty (default) set and `r1-research-pilot,g2-admission-offline`. Fourteen
+integration test files are compiled only under `g2-admission-offline`, one only
+under `live-model`, and two files gate individual cases on `fault-injection`.
+`test-authority` and `live-model` are mutually exclusive by a compile-time guard.
+This document lists the real commands, the measured numbers, and how to run one
+group of tests.
+
+## 1. 工具链与环境
+
+| 项 | 实测值 |
+| --- | --- |
+| rustc / cargo | 1.99.1 |
+| rustfmt | 1.10.0 |
+| MSVC 生成工具 | 17.14 |
+| 平台 | Windows |
+| 离线构建 | 可行，依赖本地 registry 缓存 |
+
+配置了本地缓存时，所有 cargo 命令可以加 `--locked --offline`，这样依赖集与 `Cargo.lock` 都被锁死。本文后面的命令都不带这两个参数，需要离线时自行追加。
+
+## 2. feature 集合
+
+`Cargo.toml` 原文事实——**没有 `default = [...]`，默认 feature 集是空集**：
+
+```toml
+[features]
+fault-injection = []
+live-model = ["dep:reqwest"]
+test-authority = []
+r1-research-pilot = ["live-model"]
+g2-admission-offline = []
+```
+
+依赖方向：
+
+- `r1-research-pilot` → `live-model` → 可选依赖 `reqwest`（`blocking` + `rustls`）
+- `g2-admission-offline` 独立
+- `fault-injection`、`test-authority` 独立空 feature
+
+**互斥约束（编译期强制）**：`test-authority` 与 `live-model` 不能同时启用。`src/lib.rs` 顶部有守卫：
+
+```rust
+#[cfg(all(feature = "test-authority", feature = "live-model"))]
+compile_error!("test-authority cannot be combined with live-model");
+```
+
+所以 `r1-research-pilot,test-authority` 也不可用——因为 `r1-research-pilot` 会带出 `live-model`。
+
+## 3. 实测矩阵
+
+本轮实测了两种组合，结论如下。**其他组合本轮未实测，不在保证范围内。**
+
+| # | `--features` | `cargo check --all-targets` | `cargo test` 结果 |
+| --- | --- | --- | --- |
+| 1 | （空，默认） | 0 error | 574 passed / 0 failed / 4 ignored |
+| 2 | `r1-research-pilot,g2-admission-offline` | 0 error | 697 passed / 0 failed / 17 ignored |
+
+读法：
+
+- **默认 feature 集可以编译，也可以跑测试。** 这是硬要求：最常见的使用方式不能是坏的。
+- **完整研究能力需要 `r1-research-pilot,g2-admission-offline`。** 本轮只实测了空集与这个二feature 组合；**只开 `r1-research-pilot` 的组合本轮未复测**（历史测量显示它不足以让 `--all-targets` 通过：部分 G2 代码路径依赖 `g2-admission-offline` 门控的 `G2AdmissionLedger::freeze_approval`）。需要研究能力时请直接用二feature 组合。
+- 两种组合的测试数差 123 条，来自第 4 节列出的被门控 target，而不是被删除的测试。
+
+实测：`realworld_demo.exe` 在 `cargo build --release --features r1-research-pilot,g2-admission-offline` 下为 11,014,656 字节；该组合共产出 15 个可执行文件。
+
+## 4. 逐 target 的编译门控
+
+### 4.1 在哪些 feature 下才会被编译
+
+| 范围 | 门控方式 | 影响的 target |
+| --- | --- | --- |
+| 14 个集成测试文件 | 文件首行 `#![cfg(feature = "g2-admission-offline")]` | `g2_admission_runner`、`g2_b03c_ledger_atomic`、`g2_b03c_live_entry`、`g2_b03d_authority`、`g2_b03d_runtime_entry`、`g2_b03e_faults`、`g2_b03e_prefreeze`、`g2_b03f_faults`、`g2_b03f_prior_binding`、`g2_b03g_candidate`、`g2_b03g_recovery`、`g2_b03h_execution`、`g2_b03i_entry`、`g2_b03j_live_entry` |
+| 1 个集成测试文件 | 文件首行 `#![cfg(feature = "live-model")]` | `wp4ab_live_provider` |
+| 2 个集成测试文件 | 条目级 `#[cfg(feature = "fault-injection")]` | `wp5b4b_runtime_authority`（13 处）、`wp5b4c1_managed_seal_pause`（15 处）；文件本身始终编译，只是相关用例在无该 feature 时不进入编译 |
+| `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | 未启用时只有一段提示并 `exit(2)` 的 `main` |
+| `src/bin/wp4ab_g2_admission.rs` | `#[cfg(feature = "g2-admission-offline")]` | 未启用时打印 `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` 并 `exit(2)` |
+| `src/bin/wp4ab_research.rs` | 大量条目级门控 | `r1-research-pilot`、`g2-admission-offline`、`test-authority` 各自门控不同函数 |
+| `src/product_demo.rs` 的 live 分支 | `#[cfg(feature = "live-model")]` 与 `#[cfg(not(...))]` 两臂 | 未编译 `live-model` 时 live 会话返回 `LIVE_MODEL_UNAVAILABLE` |
+
+### 4.2 需要外部材料或授权的 target
+
+这些 target 在默认的 `cargo test` 下**能编译**，但其中部分用例需要操作者提供的目录或授权才会真正执行，否则以 `#[ignore]` 跳过、提前返回，或（`wp5b2a_export`）直接失败：
+
+| target | 需要什么 |
+| --- | --- |
+| `g2_canary_admission` | `G2_ADMISSION_OUTPUT_ROOT`（必须尚不存在）、`G2_ADMISSION_NONCE`（32 位十六进制）、`G1_STATE_ROOT` |
+| `g2_offline_semantic_bridge` | `G2_OUTPUT_ROOT` / `G2_HARDENING_OUTPUT_ROOT`，位置审计另需 `G1_EXP04_OPEN_DB` |
+| `wp4ab_research`（`research_pilot_tests`） | 默认读包内 `fixtures/FROZEN_MATERIALS`；操作者可用 `G123_FROZEN_MATERIAL_ROOT` 指向外部复核副本 |
+| `wp5b4b_runtime_authority` / `wp5b4c1_managed_seal_pause` | 可选 `WP5B4B_EVIDENCE_FIXTURES` / `WP5B4C1_EVIDENCE_FIXTURES`：设置后把证据复制到该目录；**未设置时静默跳过，不影响通过** |
+| `wp5b2a_export` | 需要 `.git`：`current_build_head()` 会执行 `git rev-parse HEAD` 并断言成功 |
+
+依赖注入类变量（`WP5B3B_CHILD_MODE`、`WP5B4C2C*_FAULT_GATE` 等）由测试自己设置给子进程，操作者不需要手工准备。
+
+## 5. 常用命令
+
+```powershell
+# 格式
+cargo fmt --check
+
+# 编译全部 target（默认 feature）
+cargo check --all-targets
+
+# 默认组合跑测试
+cargo test
+
+# 完整研究组合
+cargo test --features r1-research-pilot,g2-admission-offline
+
+# lint（0 error；约 419 条既有 style warning 属基线，不是本次引入）
+cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+
+# release 构建
+cargo build --release --features r1-research-pilot,g2-admission-offline
+```
+
+## 6. 只跑一组测试
+
+```powershell
+# 只跑库内测试
+cargo test --features r1-research-pilot,g2-admission-offline --lib
+
+# 只跑某一个集成测试 target
+cargo test --features r1-research-pilot,g2-admission-offline --test wp5b4a_writer_ingress
+
+# 只跑某一个 bin 的单测（含 research_pilot_tests）
+cargo test --features r1-research-pilot,g2-admission-offline --bin wp4ab_research
+
+# 按名字过滤（模块前缀或函数名片段）
+cargo test --features r1-research-pilot,g2-admission-offline --lib product_demo::
+cargo test --features r1-research-pilot,g2-admission-offline --test g2_b03i_entry -- --nocapture
+
+# 列出全部用例名，不做编译之外的工作
+cargo test --features r1-research-pilot,g2-admission-offline -- --list
+
+# 列出被 ignore 的用例及其理由串
+cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
+```
+
+产品层的单元测试在 `src/product_demo.rs` 内（`player_identity_is_stable_and_separate_from_npcs`、`natural_language_keeps_original_goal_conditions_and_composite_steps`、`composite_execution_reports_completed_and_unfinished_steps`、`forked_common_history_can_prepare_actor_context`，测试账本编号 T0138–T0141），用 `--lib product_demo::` 即可单独跑。
+
+## 7. 17 条 `#[ignore]`
+
+完整登记（需要什么材料、为什么不能自动跑、怎么手工跑）在 `docs/development/operator-runbook.md`。分布：`--lib` 13 条、`--test g2_canary_admission` 1 条、`--test g2_offline_semantic_bridge` 2 条、`--test wp5b2a_export` 1 条。
+
+原则：**没有一条 ignore 是为了掩盖失败。** 能离线跑的一律离线跑；ignore 只用于需要操作者材料或真实授权的用例，且必须带理由串。
+
+## 8. 构建注意
+
+- `build.rs` 会遍历 `src/**/*.rs` 计算源码谱系指纹并写 `$OUT_DIR/source_lineage.rs`；对每个文件发 `cargo:rerun-if-changed`。因此**改动任何源文件都会触发重建**，这是设计而非噪声。
+- 指纹算法与常量必须自洽：库内单测 `implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation` 会在运行期用 `sha2` 独立重算并比对，`scripts/gen_source_lineage.ps1` 给出第三方实现。三者不同值即视为构建异常。
+- `--locked` 与 `build.rs` 相容：指纹的 SHA-256 是 `build.rs` 内自带的实现，不引入构建期依赖，因此不会改写 `Cargo.lock`。
+- 运行产物（`*.sqlite`、转录、日志、`local-run/`）不进版本库；`.gitignore` 已覆盖。
