@@ -64,11 +64,11 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 结论 | 实测 |
 | --- | --- |
 | 默认 feature 集可编译 | `cargo check --all-targets`，0 error |
-| 离线测试全通过 | `cargo test`，590 passed / 0 failed / 4 ignored |
-| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，713 passed / 0 failed / 17 ignored |
+| 离线测试全通过 | `cargo test`，597 passed / 0 failed / 4 ignored |
+| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，719 passed / 0 failed / 17 ignored |
 | 格式检查通过 | `cargo fmt --check` 通过 |
 | 无 lint 错误 | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`，0 error，约 419 条既有 style warning |
-| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,014,656 字节） |
+| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,262,464 字节） |
 | 产品离线链路可用 | `init` → `play`（`/look`、`/say`、`/wait`、`/status`、`/pause`、`/quit`）→ `replay`；一次 `/wait` 每 NPC 各产生一条事件（共 5 条） |
 
 命令原文与复现条件见 [docs/development/build-and-test.md](docs/development/build-and-test.md)。
@@ -77,7 +77,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 | 结论 | 限制 |
 | --- | --- |
-| 经 `ProviderPermit` 的真实模型调用存在且跑过 | 仅限历史上另行授权的有界批次；本版本不存在有效授权（E0027、E0114） |
+| 经 `ProviderPermit` 的真实模型调用存在且跑过 | 发布版在网关恢复后使用标准布局跑完三轮。33 份响应均为 JSON，提交 15 次 NPC 决策、15 次心智更新和 1 次玩家模型决策。 |
 | G1 多 NPC 探索曾达成 10/10 真实 POST | 单个探索批次，不是研究裁决（E0206–E0208、E0212） |
 | G2 认知四格与 C4D 同构对照跑过 | 覆盖不全，模型身份未证（E0070、E0098） |
 | 提示缓存行为有测量 | 计数为 provider 自报，各轮口径不同（E0180、E0187、E0195） |
@@ -119,7 +119,7 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 `play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
 
-不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。带预期输出的逐步说明见 [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md)。
+不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md)。
 
 ## 架构入口
 

@@ -6,7 +6,8 @@
 //! not consume the model's reusable prefix.
 
 use crate::research_domain::ResearchRole;
-use crate::{Error, Result, canonical_json};
+use crate::{Error, ModelRequest, Result, canonical_json};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,6 +15,56 @@ use std::sync::{Mutex, OnceLock};
 
 pub(crate) const PRODUCT_MODEL_WIRE_SCHEMA: &str = "realworld-demo.model-context/2";
 const PRODUCT_HISTORY_WIRE_SCHEMA: &str = "realworld-demo.authorized-history/2";
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProductPromptLayout {
+    #[default]
+    OrderedRoles,
+    WorkbuddyUserMessages,
+}
+
+impl ProductPromptLayout {
+    fn apply(self, body: &mut Value) -> Result<()> {
+        if let Self::OrderedRoles = self {
+            return Ok(());
+        }
+        let cache_key = body["prompt_cache_key"]
+            .as_str()
+            .and_then(|key| key.strip_prefix("rw1-"))
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        body["prompt_cache_key"] = json!(format!("rw1-user-{cache_key}"));
+        let messages = body["messages"]
+            .as_array_mut()
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        for message in messages {
+            if message["role"] == "system" {
+                message["role"] = json!("user");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Finish the product request before its exact bytes are reserved and authorized.
+pub(crate) fn finalize_product_provider_request(
+    request: ModelRequest,
+    max_tokens: u32,
+    layout: ProductPromptLayout,
+) -> Result<ModelRequest> {
+    let mut body = crate::wire::parse_json_persisted(&request.body)?;
+    body["max_tokens"] = json!(max_tokens);
+    body["temperature"] = json!(0);
+    body["thinking"] = json!({"type": "disabled"});
+    layout.apply(&mut body)?;
+    ModelRequest::new(
+        &request.request_id,
+        &request.job_id,
+        request.role,
+        &request.model,
+        canonical_json(&body)?,
+    )
+}
 
 /// Remove the persisted UTF-8 witness from a model-facing copy of a research
 /// envelope.  The original envelope remains untouched in ResearchHost and is
@@ -392,10 +443,19 @@ fn product_history_registry() -> &'static Mutex<HashMap<String, ProductHistorySt
 }
 
 fn stream_session_id(job_id: &str) -> String {
-    let actor_round = job_id.find("-r");
-    let mind_round = job_id.find("-s");
-    let end = actor_round.or(mind_round).unwrap_or(job_id.len());
-    job_id[..end].to_owned()
+    for (index, _) in job_id.match_indices('-') {
+        let suffix = &job_id[index + 1..];
+        if let Some(sequence) = suffix
+            .strip_prefix('r')
+            .or_else(|| suffix.strip_prefix('s'))
+        {
+            let number = sequence.split('-').next().unwrap_or_default();
+            if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) {
+                return job_id[..index].to_owned();
+            }
+        }
+    }
+    job_id.to_owned()
 }
 
 fn history_stream_key(
@@ -857,6 +917,42 @@ pub(crate) fn attach_stable_prefix(
 mod tests {
     use super::*;
 
+    #[test]
+    fn workbuddy_user_messages_preserve_ordered_content_and_isolate_cache_key() {
+        let standard = json!({
+            "model": "cn:deepseek-v4.1-flash",
+            "stream": false,
+            "prompt_cache_key": "rw1-0123456789abcdef",
+            "messages": [
+                {"role":"system","content":"contract"},
+                {"role":"system","content":"stable prefix"},
+                {"role":"system","content":"append-only history"},
+                {"role":"user","content":"current state"},
+                {"role":"user","content":"current task"}
+            ]
+        });
+        let mut compatible = standard.clone();
+        ProductPromptLayout::WorkbuddyUserMessages
+            .apply(&mut compatible)
+            .unwrap();
+        for (original, adapted) in standard["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(compatible["messages"].as_array().unwrap())
+        {
+            assert_eq!(adapted["role"], "user");
+            assert_eq!(adapted["content"], original["content"]);
+        }
+        assert_eq!(compatible["messages"].as_array().unwrap().len(), 5);
+        assert_ne!(compatible["prompt_cache_key"], standard["prompt_cache_key"]);
+        assert_eq!(compatible["model"], standard["model"]);
+        assert_eq!(compatible["stream"], standard["stream"]);
+        let mut default = standard.clone();
+        ProductPromptLayout::default().apply(&mut default).unwrap();
+        assert_eq!(default, standard);
+    }
+
     fn envelope(final_input: Value, request_id: &str, head_seq: &str, principal: &str) -> Value {
         json!({
             "protocol_version": "research.protocol/1",
@@ -910,6 +1006,46 @@ mod tests {
         );
         assert!(!prefix_a.contains("request-a"));
         assert!(!prefix_a.contains("record_seq"));
+    }
+
+    #[test]
+    fn ordered_mind_history_keeps_separate_product_sessions_isolated() {
+        let mut first = envelope(json!([1]), "mind-history-isolation-first", "1", "npc-a");
+        first["job_id"] = json!("product-mind-product-session-isolation-a-s0-npc-a");
+        first["context"]["visible_sources"] = json!([{
+            "qualified_id": "world/branch/isolation-receipt",
+            "local_id": "isolation-receipt",
+            "kind": "scoped_retrieval",
+            "read_scope": "actor:npc-a",
+            "content_scope": "actor:npc-a",
+            "value_digest": "sha256:receipt-a",
+            "payload": {"content":"only-in-isolation-session-a"}
+        }]);
+        let prompts = |envelope: &Value| {
+            build_ordered_product_messages(
+                envelope,
+                "model",
+                ResearchRole::MindInterpreter,
+                "contract",
+                None,
+            )
+            .unwrap()
+            .0
+            .iter()
+            .map(|v| v["content"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+        };
+        let marker = "only-in-isolation-session-a";
+        assert!(prompts(&first).contains(marker));
+
+        let mut later = first.clone();
+        later["job_id"] = json!("product-mind-product-session-isolation-a-s1-npc-a");
+        later["context"]["visible_sources"] = json!([]);
+        assert!(prompts(&later).contains(marker));
+
+        later["job_id"] = json!("product-mind-product-session-isolation-b-s0-npc-a");
+        assert!(!prompts(&later).contains(marker));
     }
 
     #[test]

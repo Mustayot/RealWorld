@@ -1106,7 +1106,7 @@ impl ResearchStore {
         call_id: &str,
         provider_request_digest: &str,
     ) -> Result<()> {
-        self.reserve_provider_send_inner(call_id, provider_request_digest, None)
+        self.reserve_provider_send_inner(call_id, provider_request_digest, None, None)
     }
 
     pub(crate) fn reserve_provider_send_with_body(
@@ -1119,6 +1119,22 @@ impl ResearchStore {
             call_id,
             provider_request_digest,
             Some(provider_request_bytes),
+            None,
+        )
+    }
+
+    pub(crate) fn reserve_product_provider_send(
+        &mut self,
+        call_id: &str,
+        provider_request_digest: &str,
+        provider_request_bytes: &[u8],
+        call_limit: u64,
+    ) -> Result<()> {
+        self.reserve_provider_send_inner(
+            call_id,
+            provider_request_digest,
+            Some(provider_request_bytes),
+            Some(call_limit),
         )
     }
 
@@ -1127,6 +1143,7 @@ impl ResearchStore {
         call_id: &str,
         provider_request_digest: &str,
         provider_request_bytes: Option<&[u8]>,
+        call_limit: Option<u64>,
     ) -> Result<()> {
         if self.paused
             || self.closed
@@ -1143,6 +1160,11 @@ impl ResearchStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
         Self::verify_authority_tx(&tx, &self.head, &self.session_id)?;
+        if let Some(limit) = call_limit
+            && Self::count_provider_reservations(&tx)? >= limit
+        {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
         let changed = if let Some(bytes) = provider_request_bytes {
             tx.execute(
                 "UPDATE open_research_v2_calls SET state='send_reserved',provider_request_digest=?2,provider_request_bytes=?3 WHERE call_id=?1 AND state='issued' AND provider_request_digest IS NULL",
@@ -1759,6 +1781,20 @@ impl ResearchStore {
             .map_err(|_| Error::new("STORAGE_ERROR"))
     }
 
+    pub(crate) fn reserved_provider_call_count(&self) -> Result<u64> {
+        Self::count_provider_reservations(&self.conn)
+    }
+
+    fn count_provider_reservations(conn: &Connection) -> Result<u64> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM open_research_v2_calls WHERE provider_request_digest IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|count| count as u64)
+        .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
     pub(crate) fn http_response_count(&self) -> Result<u64> {
         self.conn
             .query_row(
@@ -2293,6 +2329,15 @@ fn replay_projection_from(lineage_projection: &Value, records: &[ResearchRecord]
         }
         match record.kind.as_str() {
             "time_advance" => projection["last_time_advance"] = payload,
+            "provider_semantic_observation" => {
+                let mut observations = projection
+                    .get("provider_semantic_observations")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                observations.push(payload);
+                projection["provider_semantic_observations"] = Value::Array(observations);
+            }
             "world_outcome" | "action_proposal" => {
                 if let Some(world_facts) = record.accepted_payload.get("world_facts_after") {
                     projection["world_facts"] = world_facts.clone();

@@ -76,20 +76,22 @@ Nothing in that tree needs redaction.
 * Needs: `G2_HARDENING_OUTPUT_ROOT` (must not exist yet).
 * Why ignored: it writes review evidence into an operator-chosen directory and
   asserts the directory is fresh.
-* Known gap: the audits it runs (`run_numeric_audit`, `run_time_audit`,
-  `run_position_audit`, `run_private_leak_oracle`, `normalized_authorized_wire`)
-  still parse the **pre-product single-envelope** provider wire
-  (`tests/g2_offline_semantic_bridge.rs:287,623,694`).  The provider wire is now
-  the ordered `model-context/2` layout, so these audits must be reworked to read
-  the ordered history/`current_task` sections before a real hardening run.  This
-  is a coverage gap in an operator tool, not a hidden pass.
+* Wire audit: the role matrix reads the actual `model-context/2` stable-source,
+  authorized-history, and current-task sections. It also checks the raw ordered
+  messages for cross-role private-marker leakage. The numeric-array comparison
+  retains the original host envelope as its baseline and verifies that the
+  ordered provider request omits the host-only numeric witness.
 
 ### `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit`
 
-* Needs: `G2_OUTPUT_ROOT` (must not exist yet) and optionally
-  `G1_EXP04_OPEN_DB` for the position audit.
+* Needs: `G2_OUTPUT_ROOT` (must not exist yet) and `G1_EXP04_OPEN_DB`. The latter
+  must name the original G1 EXP04
+  `EVIDENCE/LIVE/open_after.sqlite` database; it is opened read-only.
 * Why ignored: same evidence/material shape as above.
-* Known gap: same stale pre-product wire audits as above.
+* Wire audit: comparisons use ordered model-context/2 messages and normalize
+  only event/value audit digests. The negative and unreachable-variant cases
+  must preserve identical model-visible ordered messages after that
+  normalization.
 
 ## Pre-existing ignored tests (unchanged by F2)
 
@@ -125,7 +127,11 @@ The offline vertical slice reads the ordered model-context/2 wire. It rebuilds t
 
     wp4ab_research run-g1-multinpc-vertical-slice --output <new-directory>
 
-The operator-only audits in the two ignored cases in tests/g2_offline_semantic_bridge.rs still expect the prior envelope layout. The ignore reasons above list the materials required to run them.
+The two ignored operator cases in `tests/g2_offline_semantic_bridge.rs` read
+ordered model-context/2 sections. The G1 position audit uses the operator's
+original EXP04 database read-only. Look up the database in the local archive by
+SHA-256 6f77f42b5784988872cd079c391ff09b55aadc03bee4e59eb1935fe8de3aefbf.
+The ignore reasons above list the required output roots and materials.
 
 The product CLI's recorded HTTP response count comes from transport captures in the session's research database. It includes rejected responses recorded since this instrumentation was added. The legacy real_post_count field in the slot ledger counts successfully processed external outcomes. Unknown deliveries without captured responses are tracked separately by the existing call and slot state.
 

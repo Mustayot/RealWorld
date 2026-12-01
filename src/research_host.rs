@@ -888,6 +888,39 @@ impl ResearchHost {
         ))
     }
 
+    pub(crate) fn reserve_product_provider_send(
+        &mut self,
+        call_id: &str,
+        provider_request_digest: &str,
+        provider_request_bytes: &[u8],
+        call_limit: Option<u64>,
+    ) -> Result<ProviderSendReservation> {
+        let Some(limit) = call_limit else {
+            return self.reserve_provider_send_with_body(
+                call_id,
+                provider_request_digest,
+                provider_request_bytes,
+            );
+        };
+        if !self.pending.contains_key(call_id) {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        self.store.reserve_product_provider_send(
+            call_id,
+            provider_request_digest,
+            provider_request_bytes,
+            limit,
+        )?;
+        Ok(ProviderSendReservation::new(
+            call_id,
+            provider_request_digest,
+        ))
+    }
+
+    pub(crate) fn reserved_provider_call_count(&self) -> Result<u64> {
+        self.store.reserved_provider_call_count()
+    }
+
     pub fn bind_trusted_single_send_scope(
         &self,
         capability: &VerifiedOwnerCapability,

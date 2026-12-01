@@ -54,8 +54,8 @@ compile_error!("test-authority cannot be combined with live-model");
 
 | # | `--features` | `cargo check --all-targets` | `cargo test` 结果 |
 | --- | --- | --- | --- |
-| 1 | （空，默认） | 0 error | 590 passed / 0 failed / 4 ignored |
-| 2 | `r1-research-pilot,g2-admission-offline` | 0 error | 713 passed / 0 failed / 17 ignored |
+| 1 | （空，默认） | 0 error | 597 passed / 0 failed / 4 ignored |
+| 2 | `r1-research-pilot,g2-admission-offline` | 0 error | 719 passed / 0 failed / 17 ignored |
 
 读法：
 
@@ -63,9 +63,9 @@ compile_error!("test-authority cannot be combined with live-model");
 - **完整研究能力需要 `r1-research-pilot,g2-admission-offline`。** 本轮只实测了空集与这个二feature 组合；**只开 `r1-research-pilot` 的组合本轮未复测**（历史测量显示它不足以让 `--all-targets` 通过：部分 G2 代码路径依赖 `g2-admission-offline` 门控的 `G2AdmissionLedger::freeze_approval`）。需要研究能力时请直接用二feature 组合。
 - 两种组合的测试数差 123 条，来自第 4 节列出的被门控 target，而不是被删除的测试。
 
-实测：`realworld_demo.exe` 在 `cargo build --release --features r1-research-pilot,g2-admission-offline` 下为 11,014,656 字节；该组合共构建 15 个可执行文件。
+实测：`realworld_demo.exe` 在 `cargo build --release --features r1-research-pilot,g2-admission-offline` 下为 11,262,464 字节；该组合共构建 15 个可执行文件。
 
-R1 收尾的两套测试在同一份正式源码的独立检出目录中执行。历史 G2 B03J 研究入口的稳定账本目录取自编译时源码目录的上两级，再接 state。完整研究测试需在该位置可写的检出目录运行。离线 Demo 的会话数据由其显式 --session 路径指定。
+两套测试可直接在正式仓库运行。G2 B03J 自动测试的拒绝场景使用测试临时目录。历史 B03J 真实研究入口仍使用编译时源码目录上两级的固定 state 目录，保留原有账本绑定。Demo 会话数据由 --session 路径指定。
 
 ## 4. 逐 target 的编译门控
 

@@ -2,10 +2,9 @@
 
 English abstract: this file lists every limitation that a reader must apply when
 interpreting the codebase. The research verdict is CONDITIONAL / NOT_READY. Real
-model verification is authorization-bound. Phase 1.1 captured HTTP responses that
-were rejected for invalid decision content. Model identity is
-unverified. 17 tests are `#[ignore]`d behind an operator runbook. A few CLI
-runbook paths still parse the pre-product provider wire. None of these is hidden
+model verification is authorization-bound. The WorkBuddy compatibility layout
+completed a scoped product run. Model identity is
+unverified. 17 tests require the materials listed in the operator runbook. None of these is hidden
 elsewhere; all of them are stated here with status and the action that would
 clear them. One product-facing defect inherited from the pre-closeout binary (a
 leading UTF-8 BOM in piped CLI input breaking command parsing) was reproduced,
@@ -37,9 +36,9 @@ fixed and regression-tested in this release: see L-07.
 
 ## L-04 真实模型输出与缓存口径
 
-- 状态：STILL OPEN。发布包需要操作者提供与当前材料和 provider profile 匹配的 A3/A4 批准及进程内凭据。默认以离线夹具运行。
-- 2026-12-01 Phase 1.1 的授权运行记录了 22 份 HTTP 200 响应，合法 JSON 为 0 份。模型输出按协议拒绝。正式工程用相同授权接口再验证一轮，5 份响应均无合法 JSON，缓存 token 为 0 / 1,848。玩家显式交流、重启、恢复和重放有实测记录。
-- 这批响应的 provider 上报缓存率为 24.37%。同一字节请求在前一轮得到合法 JSON 并上报显著不同的输入 token 数。各次运行的样本范围和输入计量详见[实验台账](../../research/experiments/README.md)。
+- 午夜前、午夜后复送完全相同的标准请求，分别得到 373 和 6,281 个输入 token。期间网关配置和进程未变。该结果符合 WorkBuddy 1.11.11 到上海时间午夜解除系统提示词降级的行为。首次触发日志和网关出站正文仍缺失。
+- 最终发布版在异常时用显式兼容布局提交 15 次 NPC 决策及 15 次收据绑定心智更新，1 次玩家输出未通过 JSON 校验。午夜后标准布局的 33 份响应均为 JSON，并提交 1 次玩家模型决策。模型在合成世界中的一次有界运行已验证。长期语义质量仍需要独立评估。
+- 真实模式使用与材料和 provider profile 匹配的 A3/A4 批准及进程内凭据。对照条件和计量见[实验台账](../../research/experiments/README.md)。
 
 ## L-05 历史真实批次的失败边界：HTTP 200 但内容无效
 
@@ -63,7 +62,6 @@ fixed and regression-tested in this release: see L-07.
 - 根因：`U+FEFF` 不是 Unicode 空白，`str::trim` 不去除它；`src/product_demo.rs` 的 `dispatch` 用 `strip_prefix('/')` 识别命令，于是该行落入 `player_action_or_speech`。此时世界确实处于暂停态，`ensure_running` 按设计拒绝写入——守卫的行为是对的，问题只在输入词法层。
 - 修复：新增 `normalize_input_line()`（剥除 BOM 与前导空白），在 `handle_line`、`dispatch` 与 `run_cli` 的 `/quit` 判定三处调用。暂停守卫、`run_epoch` 推进、`REOPENED` 审计与 authority 校验一行未改。
 - 回归测试：`byte_order_mark_prefixed_command_lines_still_run_as_commands`（含负向对照：退回旧写法即失败）与 `resume_after_pause_and_quit_reopens_both_writers_and_keeps_playing`。
-- 与该缺陷伴生的既有语义（未改）：在**未暂停**的会话上执行 `/resume` 仍返回 `WRITER_NOT_ACTIVE`（幂等拒绝）。
 - 证据：`program` 日志与实测链路见本地工作区 `workspace/probe_R/RESUME_FIX.md`、`workspace/logs/R_*.log`、`workspace/logs/G5_demo3_play2.log`。
 
 ## L-08 17 条 `#[ignore]`：人工授权与操作者材料
@@ -94,7 +92,7 @@ fixed and regression-tested in this release: see L-07.
 | --- | --- |
 | `g2_canary_admission::g2_canary_admission_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT`（必须尚不存在）、`G2_ADMISSION_NONCE`（32 位十六进制）、`G1_STATE_ROOT`（四份真实 G1 账本） |
 | `g2_offline_semantic_bridge::g2_offline_hardening_b1_b3_evidence` | `G2_HARDENING_OUTPUT_ROOT`（必须尚不存在） |
-| `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT`（必须尚不存在），可选 `G1_EXP04_OPEN_DB` |
+| `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT`（必须尚不存在），以及只读的 `G1_EXP04_OPEN_DB` |
 | `wp5b2a_export::generate_sample_bundle_for_independent_verifier_when_requested` | 仅用于生成样本，不做断言 |
 
 - 登记位置：源码树的 `docs/development/operator-runbook.md`（含每条的手工运行命令与理由串）。用 `cargo test ... -- --ignored --list` 可以列出全部理由串。
@@ -114,9 +112,9 @@ fixed and regression-tested in this release: see L-07.
 - 含义：从 Git 仓库构建时正常；从源码归档构建时该集成测试 target 不可用。
 - 解除动作：在归档中保留最小 Git 元数据，或把该断言改为可注入的构建标识（属于代码改动，本轮未做）。
 
-## L-11 残余的 pre-product wire 解析点
+## L-11 旧 provider 消息读取器
 
-- 状态：PARTIAL（Phase 1.1 已修 `src/research_multinpc.rs` 三处；`tests/g2_offline_semantic_bridge.rs` 两条证据用例内审计仍为旧形态）
+- 状态：FIXED。正式复核验证了生产读取器和两条 G2 操作者用例。
 - 事实：provider wire 已迁移为有序 `model-context/2` 布局（`src/product_wire.rs` 的 `build_ordered_product_messages`）。Phase 1.1（FH-02）已把 `causal_planned_kind`、`visible_source_report_from_provider`、`provider_contract_report` 改为读有序 wire 的 section/history 记录，并新增负向回归（畸形/缺失/非字符串内容 fail-closed，不再静默跳过）。`run_offline_vertical_slice` 实测 10 步全通、`private_source_violations == 0`。
 
 | 位置 | 症状 | 状态 |
@@ -124,7 +122,7 @@ fixed and regression-tested in this release: see L-07.
 | `src/research_multinpc.rs` 的 `causal_planned_kind` | 旧信封解析 | FIXED（读 `authorized_world_delta` 记录） |
 | `src/research_multinpc.rs` 的 `visible_source_report_from_provider` | 同上 | FIXED（重建 wire 源面） |
 | `src/research_multinpc.rs` 的 `provider_contract_report` | 只扫首个 user 消息 | FIXED（扫全部消息段） |
-| `tests/g2_offline_semantic_bridge.rs` 的两条证据用例内审计 | 断言针对旧形态 | STILL OPEN（仅 `#[ignore]` 操作者工具，非生产路径，见 L-08） |
+| `tests/g2_offline_semantic_bridge.rs` 的两条证据用例内审计 | 旧信封解析 | FIXED（读取有序段落，使用归档 EXP04 数据库独立验证，见 L-08） |
 
 ## L-12 两级账本语义不一致与输入字段命名污染
 
@@ -171,7 +169,7 @@ fixed and regression-tested in this release: see L-07.
 ## L-19 成本与延迟随 NPC 数线性增长
 
 - 状态：BY DESIGN
-- 事实：一次 `/wait` 让 5 个 NPC 各走一次调用。live 模式下这意味着 5 次网络请求与 5 个槽位额度。
+- 事实：标准世界一轮最多推进 5 个 NPC 决策。有经验凭证时可再发心智调用。有界心智重试也计入真实调用额度。
 - 含义：讨论"性能"前必须先说明是离线夹具还是真实模型；离线夹具的耗时不能作为 live 性能的证据。
 
 ## L-20 静态质量基线：约 419 条既有 clippy style warning

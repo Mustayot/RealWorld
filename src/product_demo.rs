@@ -15,6 +15,7 @@ use crate::product_view::{
     ProductAuthorizedView, product_actor_sources, product_player_sources, read_product_actor,
     read_product_player, validate_product_communication,
 };
+use crate::product_wire::{ProductPromptLayout, finalize_product_provider_request};
 use crate::product_world::{
     PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, ProductWorldFixture,
     SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
@@ -23,7 +24,7 @@ use crate::provider_http::HttpModelTransport;
 use crate::research_domain::ResearchRole;
 use crate::research_multinpc::{
     MultinpcProviderExchange, PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext,
-    ProductActorCallIdentity, run_product_actor_step,
+    ProductActorCallIdentity, run_product_actor_step_with_layout,
 };
 use crate::wire::parse_json_persisted;
 use crate::{
@@ -36,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -56,6 +57,7 @@ const META_FILE: &str = "session.json";
 const CURSOR_FILE: &str = "cursor.json";
 const SLOT_FILE: &str = "product_slots.json";
 const LIVE_LEDGER_FILE: &str = "product_live_ledger.json";
+const WRITER_LOCK_FILE: &str = "product_writer.lock";
 const TRANSCRIPT_FILE: &str = "transcript.jsonl";
 const TRACE_FILE: &str = "trace.jsonl";
 const OPEN_DB: &str = "open.sqlite";
@@ -119,6 +121,12 @@ struct SlotLedger {
     max_slots: u64,
     real_post_count: u64,
     slots: BTreeMap<String, SlotRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    live_binding: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inherited_live_approvals: Vec<String>,
+    #[serde(default)]
+    live_reservation_base: u64,
 }
 
 impl SlotLedger {
@@ -128,7 +136,45 @@ impl SlotLedger {
             max_slots: PRODUCT_MAX_LIVE_SLOTS,
             real_post_count: 0,
             slots: BTreeMap::new(),
+            live_binding: None,
+            inherited_live_approvals: Vec::new(),
+            live_reservation_base: 0,
         }
+    }
+
+    fn has_legacy_live_slots(&self) -> bool {
+        self.slots
+            .values()
+            .any(|slot| slot.provider_mode.as_deref() == Some("LIVE"))
+    }
+
+    fn check_live_binding(&self, approval_id: Option<&str>) -> Result<()> {
+        if self
+            .live_binding
+            .as_deref()
+            .is_some_and(|bound| Some(bound) != approval_id)
+            || (approval_id.is_none()
+                && (self.has_legacy_live_slots() || !self.inherited_live_approvals.is_empty()))
+            || approval_id.is_some_and(|id| {
+                self.inherited_live_approvals
+                    .iter()
+                    .any(|inherited| inherited == id)
+            })
+        {
+            return Err(Error::new("LIVE_AUTH_BLOCKED"));
+        }
+        Ok(())
+    }
+
+    fn fork_child(&self) -> Self {
+        let mut child = Self::fresh();
+        child
+            .inherited_live_approvals
+            .clone_from(&self.inherited_live_approvals);
+        if let Some(id) = &self.live_binding {
+            child.inherited_live_approvals.push(id.clone());
+        }
+        child
     }
 
     fn attempted_count(&self) -> u64 {
@@ -204,6 +250,10 @@ struct LiveConfigFile {
     review_catalog: Vec<String>,
     #[serde(default)]
     response_model_alias: Option<String>,
+    #[serde(default)]
+    prompt_layout: ProductPromptLayout,
+    #[serde(default)]
+    bound_session_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -212,6 +262,7 @@ struct LiveConfig {
     approval: LiveApproval,
     review_catalog: Vec<String>,
     response_model_alias: Option<String>,
+    prompt_layout: ProductPromptLayout,
     credential: String,
 }
 
@@ -243,6 +294,13 @@ impl ProductRunMode {
         }
     }
 
+    fn prompt_layout(&self) -> ProductPromptLayout {
+        match self {
+            Self::OfflineFixture => ProductPromptLayout::OrderedRoles,
+            Self::Live(config) => config.prompt_layout,
+        }
+    }
+
     fn max_tokens(&self) -> u32 {
         match self {
             Self::OfflineFixture => PRODUCT_DEFAULT_MAX_TOKENS,
@@ -261,10 +319,18 @@ impl ProductRunMode {
     // lowering the sentinel stays correct, which makes them trivially false
     // today. `absurd_extreme_comparisons` is therefore silenced here on purpose.
     #[allow(clippy::absurd_extreme_comparisons)]
-    fn from_config(path: Option<&Path>, material_digest: &str) -> Result<Self> {
+    fn from_config(
+        path: Option<&Path>,
+        material_digest: &str,
+        session_id: &str,
+        requires_session_binding: bool,
+    ) -> Result<Self> {
         let Some(path) = path else {
             return Ok(Self::OfflineFixture);
         };
+        if !cfg!(feature = "live-model") {
+            return Err(Error::new("LIVE_MODEL_UNAVAILABLE"));
+        }
         let bytes = fs::read(path).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
         let input: LiveConfigFile =
             serde_json::from_slice(&bytes).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
@@ -276,7 +342,13 @@ impl ProductRunMode {
             .profile
             .digest()
             .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
-        if input.profile.requested_model != PRODUCT_ACTOR_MODEL_ID
+        if input
+            .bound_session_id
+            .as_deref()
+            .is_some_and(|bound| bound != session_id)
+            || (requires_session_binding && input.bound_session_id.is_none())
+            || input.approval.approval_id.trim().is_empty()
+            || input.profile.requested_model != PRODUCT_ACTOR_MODEL_ID
             || input.profile.provider_alias != PRODUCT_LIVE_PROVIDER_ALIAS
             || input.profile.endpoint_url != PRODUCT_LIVE_ENDPOINT
             || !input
@@ -338,6 +410,7 @@ impl ProductRunMode {
             approval: input.approval,
             review_catalog: input.review_catalog,
             response_model_alias: input.response_model_alias,
+            prompt_layout: input.prompt_layout,
             credential,
         }))
     }
@@ -352,6 +425,7 @@ pub struct ProductSession {
     cursor: CursorFile,
     slots: SlotLedger,
     mode: ProductRunMode,
+    _writer_lock: File,
 }
 
 pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -447,19 +521,39 @@ impl ProductSession {
         if meta.schema_version != PRODUCT_SESSION_SCHEMA || meta.branch_id.is_empty() {
             return Err(Error::new("INVALID_REFERENCE"));
         }
+        let writer_lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join(WRITER_LOCK_FILE))
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        writer_lock
+            .try_lock()
+            .map_err(|_| Error::new("WRITER_NOT_ACTIVE"))?;
         let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
         if fixture.open_pack().digest != meta.pack_digest {
             return Err(Error::new("INVALID_REFERENCE"));
         }
+        let cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
+        let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
+        let mode = ProductRunMode::from_config(
+            config,
+            &meta.pack_digest,
+            &meta.session_id,
+            !slots.inherited_live_approvals.is_empty(),
+        )?;
+        let approval_id = match &mode {
+            ProductRunMode::OfflineFixture => None,
+            ProductRunMode::Live(config) => Some(config.approval.approval_id.as_str()),
+        };
+        slots.check_live_binding(approval_id)?;
         let mut runtime = OpenRuntime::open_with_branch(
             root.join(OPEN_DB),
             fixture.open_pack().clone(),
             &meta.branch_id,
         )?;
-        let cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
-        let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
         let mut host = ResearchHost::open(root.join(RESEARCH_DB), &meta.session_id)?;
-        let mode = ProductRunMode::from_config(config, &meta.pack_digest)?;
         if slots.max_slots == 0 || slots.max_slots > PRODUCT_MAX_LIVE_SLOTS {
             return Err(Error::new("INVALID_SCHEMA"));
         }
@@ -479,8 +573,12 @@ impl ProductSession {
         if runtime.is_paused()? != host.is_paused() {
             return Err(Error::new("OPEN_BLOCKED"));
         }
-        if slots.max_slots > mode.max_slots() {
-            slots.max_slots = mode.max_slots();
+        if let Some(id) = approval_id {
+            if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
+                slots.live_reservation_base = host.reserved_provider_call_count()?;
+            }
+            slots.live_binding = Some(id.into());
+            slots.max_slots = slots.max_slots.min(mode.max_slots());
         }
         let session = Self {
             root,
@@ -491,6 +589,7 @@ impl ProductSession {
             cursor,
             slots,
             mode,
+            _writer_lock: writer_lock,
         };
         session.persist_cursor_and_slots()?;
         Ok(session)
@@ -503,6 +602,7 @@ impl ProductSession {
             "world_id": self.meta.world_id,
             "branch_id": self.meta.branch_id,
             "player_identity": product_player_identity(&self.meta.session_id),
+            "prompt_layout": self.mode.prompt_layout(),
             "player_input": "明确命令走快速路径；其他自然语言由真实模型理解为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
             "commands": ["/look", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
             "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
@@ -615,7 +715,7 @@ impl ProductSession {
                 clean_stop: false,
             },
         )?;
-        let child_slots = SlotLedger::fresh();
+        let child_slots = self.slots.fork_child();
         write_json(&target.join(SLOT_FILE), &child_slots)?;
         write_json(&target.join(LIVE_LEDGER_FILE), &child_slots)?;
         write_json(
@@ -652,6 +752,7 @@ impl ProductSession {
             "status": "forked",
             "target": target,
             "session_id": child_session_id,
+            "requires_new_live_approval": !child_slots.inherited_live_approvals.is_empty(),
             "world_id": self.fixture.world_id(),
             "branch_id": child_meta.branch_id,
             "source_branch_id": self.meta.branch_id,
@@ -799,7 +900,7 @@ impl ProductSession {
         if text.is_empty() || text.len() > 4096 {
             return Err(Error::new("LIMIT_REACHED"));
         }
-        if self.slots.attempted_count() >= self.mode.max_slots() {
+        if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let bounded_intent = parse_bounded_player_intent(text)?;
@@ -917,7 +1018,8 @@ impl ProductSession {
         let evidence_dir = self.root.join(EVIDENCE_DIR);
         let material_digest = self.meta.pack_digest.clone();
         let mut model_decision = Value::Null;
-        let result = run_product_actor_step(
+        let live_call_limit = self.live_reservation_limit();
+        let result = run_product_actor_step_with_layout(
             &mut self.runtime,
             &mut self.host,
             &identity,
@@ -930,6 +1032,8 @@ impl ProductSession {
                 mind_receipt_refs: &[],
                 max_tokens: mode.max_tokens(),
             },
+            mode.prompt_layout(),
+            live_call_limit,
             |step, actor_id, pending, request, reservation, host| {
                 let exchange = provider_exchange(
                     &mode,
@@ -1042,7 +1146,7 @@ impl ProductSession {
 
     fn wait_round(&mut self) -> Result<Value> {
         self.ensure_running()?;
-        if self.slots.attempted_count() >= self.mode.max_slots() {
+        if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let round = (self.cursor.next_step / self.fixture.npc_ids().len()) as u64;
@@ -1050,7 +1154,7 @@ impl ProductSession {
         let mut actor_outcomes = Vec::new();
         let actor_ids = self.fixture.npc_ids().to_vec();
         for actor in actor_ids.iter().copied() {
-            if self.slots.attempted_count() >= self.mode.max_slots() {
+            if self.remaining_slots()? == 0 {
                 break;
             }
             let step_index = self.cursor.next_step;
@@ -1171,7 +1275,8 @@ impl ProductSession {
             let mode = self.mode.clone();
             let evidence_dir = self.root.join(EVIDENCE_DIR);
             let material_digest = self.meta.pack_digest.clone();
-            let result = run_product_actor_step(
+            let live_call_limit = self.live_reservation_limit();
+            let result = run_product_actor_step_with_layout(
                 &mut self.runtime,
                 &mut self.host,
                 &identity,
@@ -1184,6 +1289,8 @@ impl ProductSession {
                     mind_receipt_refs: &mind_receipt_refs,
                     max_tokens: mode.max_tokens(),
                 },
+                mode.prompt_layout(),
+                live_call_limit,
                 move |step, actor_id, pending, request, reservation, host| {
                     provider_exchange(
                         &mode,
@@ -1333,6 +1440,11 @@ impl ProductSession {
         attempt: usize,
         retry_instruction: Option<&str>,
     ) -> Result<Value> {
+        if self.remaining_slots()? == 0 {
+            return Ok(
+                json!({"status": "skipped", "reason": "call_budget_exhausted", "actor_id": actor}),
+            );
+        }
         let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
         let actor_view = sources.view.clone();
         let mut receipt_refs = Vec::new();
@@ -1389,27 +1501,20 @@ impl ProductSession {
         )?;
         let prepared = material.prepare(&self.runtime, &mut self.host, &job_id)?;
         let mode = self.mode.clone();
-        let mut request = mind_interpreter_request_with_contract(
+        let request = mind_interpreter_request_with_contract(
             prepared.pending(),
             PRODUCT_ACTOR_MODEL_ID,
             &actor_state,
             &receipt_refs,
         )?;
-        let mut body = parse_json_persisted(&request.body)?;
-        body["max_tokens"] = json!(mode.max_tokens());
-        body["temperature"] = json!(0);
-        body["thinking"] = json!({"type": "disabled"});
-        request = ModelRequest::new(
-            &request.request_id,
-            &prepared.pending().job_id,
-            ResearchRole::MindInterpreter,
-            PRODUCT_ACTOR_MODEL_ID,
-            crate::canonical_json(&body)?,
-        )?;
-        let reservation = self.host.reserve_provider_send_with_body(
+        let request =
+            finalize_product_provider_request(request, mode.max_tokens(), mode.prompt_layout())?;
+        let live_call_limit = self.live_reservation_limit();
+        let reservation = self.host.reserve_product_provider_send(
             &prepared.pending().call_id,
             &request.request_digest,
             &request.body,
+            live_call_limit,
         )?;
         let exchange = provider_exchange(
             &mode,
@@ -1577,6 +1682,24 @@ impl ProductSession {
         Ok(json!({"status": "closed", "mode": self.mode.label()}))
     }
 
+    fn live_reservation_limit(&self) -> Option<u64> {
+        match &self.mode {
+            ProductRunMode::OfflineFixture => None,
+            ProductRunMode::Live(_) => Some(
+                self.slots
+                    .max_slots
+                    .saturating_add(self.slots.live_reservation_base),
+            ),
+        }
+    }
+
+    fn remaining_slots(&self) -> Result<u64> {
+        match self.live_reservation_limit() {
+            None => Ok(PRODUCT_MAX_LIVE_SLOTS.saturating_sub(self.slots.attempted_count())),
+            Some(limit) => Ok(limit.saturating_sub(self.host.reserved_provider_call_count()?)),
+        }
+    }
+
     fn status(&self) -> Result<Value> {
         let projection = self.runtime.projection()?;
         let head = self.host.head();
@@ -1588,7 +1711,11 @@ impl ProductSession {
             "next_step": self.cursor.next_step,
             "attempted_slots": self.slots.attempted_count(),
             "consumed_slots": self.slots.consumed_count(),
-            "remaining_slots": self.mode.max_slots().saturating_sub(self.slots.attempted_count()),
+            "remaining_slots": self.remaining_slots()?,
+            "live_reserved_calls": self.live_reservation_limit()
+                .map(|_| self.host.reserved_provider_call_count()
+                    .map(|count| count.saturating_sub(self.slots.live_reservation_base)))
+                .transpose()?,
             "real_post_count": self.slots.real_post_count,
             "http_response_count": self.host.http_response_count()?,
             "open_seq": projection.seq,
@@ -2468,8 +2595,14 @@ fn render_action(action: &Value) -> String {
 }
 
 fn format_status(output: &Value) -> String {
+    let live_budget = output["live_reserved_calls"]
+        .as_u64()
+        .map_or_else(String::new, |used| {
+            let remaining = output["remaining_slots"].as_u64().unwrap_or(0);
+            format!("；已预留真实调用 {used}，剩余 {remaining}")
+        });
     format!(
-        "[{}] {}；已用 slot {}/{}；已记录 HTTP 响应 {}；下一步 {}；{}",
+        "[{}] {}；角色决策完成 {}/{}；已记录 HTTP 响应 {}{live_budget}；下一步 {}；{}",
         output["mode"].as_str().unwrap_or("PRODUCT"),
         output["research_state"].as_str().unwrap_or("unknown"),
         output["consumed_slots"].as_u64().unwrap_or(0),
@@ -2945,6 +3078,99 @@ mod tests {
         (root, session)
     }
 
+    #[cfg(not(feature = "live-model"))]
+    #[test]
+    fn offline_build_refuses_live_config_before_binding_the_session() {
+        let (root, session) = test_session("offline-live-config");
+        let previous = fs::read(root.join(SLOT_FILE)).unwrap();
+        drop(session);
+        assert_eq!(
+            ProductSession::open(&root, Some(&root.join("missing-live.json")))
+                .err()
+                .unwrap()
+                .code(),
+            "LIVE_MODEL_UNAVAILABLE"
+        );
+        assert_eq!(fs::read(root.join(SLOT_FILE)).unwrap(), previous);
+        drop(ProductSession::open(&root, None).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn live_binding_cannot_be_dropped_or_reused_on_a_fork() {
+        let (root, session) = test_session("live-binding");
+        let mut slots = session.slots.clone();
+        slots.live_binding = Some("parent-approval".into());
+        write_json(&root.join(SLOT_FILE), &slots).unwrap();
+        drop(session);
+        assert_eq!(
+            ProductSession::open(&root, None).err().unwrap().code(),
+            "LIVE_AUTH_BLOCKED"
+        );
+        let child = slots.fork_child();
+        assert_eq!(
+            child
+                .check_live_binding(Some("parent-approval"))
+                .unwrap_err()
+                .code(),
+            "LIVE_AUTH_BLOCKED"
+        );
+        assert_eq!(
+            child.check_live_binding(None).unwrap_err().code(),
+            "LIVE_AUTH_BLOCKED"
+        );
+        child.check_live_binding(Some("child-approval")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn product_writer_lock_survives_until_session_is_dropped() {
+        let (root, session) = test_session("writer-lock");
+        assert_eq!(
+            ProductSession::open(&root, None).err().unwrap().code(),
+            "WRITER_NOT_ACTIVE"
+        );
+        drop(session);
+        drop(ProductSession::open(&root, None).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn product_call_budget_counts_reserved_calls_after_reopen() {
+        let (root, mut session) = test_session("live-call-budget");
+        let first = session
+            .host
+            .prepare_call(ResearchRole::ActorIntent, "first-call")
+            .unwrap();
+        let first_body = b"first";
+        let first_digest = crate::open_execution::digest_bytes(first_body);
+        session
+            .host
+            .reserve_product_provider_send(&first.call_id, &first_digest, first_body, Some(1))
+            .unwrap();
+        drop(session);
+        let mut session = ProductSession::open(&root, None).unwrap();
+        let next = session
+            .host
+            .prepare_call(ResearchRole::MindInterpreter, "next-call")
+            .unwrap();
+        let next_body = b"next";
+        let next_digest = crate::open_execution::digest_bytes(next_body);
+        assert_eq!(
+            session
+                .host
+                .reserve_product_provider_send(&next.call_id, &next_digest, next_body, Some(1))
+                .err()
+                .unwrap()
+                .code(),
+            "LIMIT_REACHED"
+        );
+        assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
+        assert_eq!(session.host.http_response_count().unwrap(), 0);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn rejected_http_response_is_counted_after_reopening() {
         let (root, mut session) = test_session("http-response-count");
@@ -2991,6 +3217,7 @@ mod tests {
         assert!(identity.starts_with("player-"));
         assert!(!PRODUCT_NPC_IDS.contains(&identity));
 
+        drop(session);
         let reopened = ProductSession::open(&root, None).expect("reopen product session");
         let reopened_banner = reopened.banner();
         assert_eq!(reopened_banner["player_identity"].as_str(), Some(identity));

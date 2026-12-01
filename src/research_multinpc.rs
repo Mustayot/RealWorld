@@ -18,7 +18,9 @@ use crate::g2_live_admission::{
     invoke_g2_admitted, invoke_g2_admitted_with_fault,
 };
 use crate::open_wire::OpenProposalDraft;
-use crate::product_wire::build_ordered_product_messages;
+use crate::product_wire::{
+    ProductPromptLayout, build_ordered_product_messages, finalize_product_provider_request,
+};
 #[cfg(feature = "g2-admission-offline")]
 use crate::provider::{
     LiveApproval, ProviderInvocationContext, ProviderPermit, ProviderProfile, ResponseCaptureSink,
@@ -12494,6 +12496,36 @@ pub fn run_product_actor_step<F>(
     host: &mut ResearchHost,
     identity: &ProductActorCallIdentity,
     context: ProductActorCallContext<'_>,
+    provider: F,
+) -> Result<ProductActorCallSummary>
+where
+    F: FnMut(
+        usize,
+        &str,
+        &PendingCall,
+        &ModelRequest,
+        &ProviderSendReservation,
+        &mut ResearchHost,
+    ) -> Result<MultinpcProviderExchange>,
+{
+    run_product_actor_step_with_layout(
+        runtime,
+        host,
+        identity,
+        context,
+        ProductPromptLayout::OrderedRoles,
+        None,
+        provider,
+    )
+}
+
+pub(crate) fn run_product_actor_step_with_layout<F>(
+    runtime: &mut OpenRuntime,
+    host: &mut ResearchHost,
+    identity: &ProductActorCallIdentity,
+    context: ProductActorCallContext<'_>,
+    layout: ProductPromptLayout,
+    live_call_limit: Option<u64>,
     mut provider: F,
 ) -> Result<ProductActorCallSummary>
 where
@@ -12548,21 +12580,12 @@ where
         &pending.request_bytes,
         Some(context.product_actor_state),
     )?;
-    let mut body = crate::wire::parse_json_persisted(&request.body)?;
-    body["max_tokens"] = json!(context.max_tokens);
-    body["temperature"] = json!(0);
-    body["thinking"] = json!({"type": "disabled"});
-    let request = ModelRequest::new(
-        &request.request_id,
-        &pending.job_id,
-        pending.role,
-        PRODUCT_ACTOR_MODEL_ID,
-        canonical_json(&body)?,
-    )?;
-    let reservation = host.reserve_provider_send_with_body(
+    let request = finalize_product_provider_request(request, context.max_tokens, layout)?;
+    let reservation = host.reserve_product_provider_send(
         &pending.call_id,
         &request.request_digest,
         &request.body,
+        live_call_limit,
     )?;
     let exchange = provider(
         identity.step_index,
@@ -13034,7 +13057,15 @@ mod product_actor_step_tests {
         let (research_pack, pack) = build_world_pack().unwrap();
         let session = "product-test-session";
         let branch = "product-test-branch";
-        let mut host = ResearchHost::new_mock(research_pack, branch, session).unwrap();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db = std::env::temp_dir().join(format!(
+            "realworld-semantic-reopen-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let mut host = ResearchHost::create(&db, research_pack, branch, session).unwrap();
         let mut runtime = OpenRuntime::new_in_memory_with_branch(pack.clone(), branch).unwrap();
         seed_open_runtime(&mut runtime, &pack).unwrap();
         let before_seq = runtime.projection().unwrap().seq;
@@ -13116,6 +13147,16 @@ mod product_actor_step_tests {
         assert_eq!(idle_authority.execution_status.as_deref(), Some("executed"));
         assert_eq!(idle_authority.event_seq, Some(before_seq + 2));
         assert_eq!(runtime.projection().unwrap().seq, before_seq + 2);
+        let before_reopen = host.head().clone();
+        drop(host);
+        let reopened = ResearchHost::open(&db, session).unwrap();
+        assert_eq!(reopened.head().record_digest, before_reopen.record_digest);
+        assert_eq!(
+            reopened.head().projection_digest,
+            before_reopen.projection_digest
+        );
+        drop(reopened);
+        std::fs::remove_file(db).unwrap();
     }
 
     #[test]
@@ -15586,9 +15627,8 @@ struct G2B03jPreparedEntry {
 }
 
 /// The production B03J Ledger path is derived from the immutable workpackage
-/// root, not from an evidence output directory.  The state directory is the
-/// only directory this helper may create; callers cannot replace the path by
-/// passing a CLI flag.
+/// root, not from an evidence output directory. Path discovery is read-only.
+/// The entry point retains the original stable ledger path and owns creation.
 #[cfg(feature = "g2-admission-offline")]
 pub fn g2_b03j_stable_ledger_path() -> Result<PathBuf> {
     let source_root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -15596,10 +15636,7 @@ pub fn g2_b03j_stable_ledger_path() -> Result<PathBuf> {
         .parent()
         .and_then(Path::parent)
         .ok_or_else(|| Error::new("G2_B03J_STOP_STABLE_LEDGER_PATH_UNAVAILABLE"))?;
-    let state_root = workpackage_root.join("state");
-    fs::create_dir_all(&state_root)
-        .map_err(|_| Error::new("G2_B03J_STOP_STABLE_LEDGER_PATH_UNAVAILABLE"))?;
-    Ok(state_root.join("g2-b03j-c0.sqlite"))
+    Ok(workpackage_root.join("state").join("g2-b03j-c0.sqlite"))
 }
 
 #[cfg(feature = "g2-admission-offline")]

@@ -80,11 +80,11 @@ to exactly the range stated:
 | Claim | Measurement |
 | --- | --- |
 | The default feature set compiles | `cargo check --all-targets`, 0 errors |
-| The offline test suite passes | `cargo test`, 590 passed / 0 failed / 4 ignored |
-| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 713 passed / 0 failed / 17 ignored |
+| The offline test suite passes | `cargo test`, 597 passed / 0 failed / 4 ignored |
+| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 719 passed / 0 failed / 17 ignored |
 | Formatting is clean | `cargo fmt --check` passes |
 | No lint errors | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`, 0 errors, ~419 pre-existing style warnings |
-| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, 15 executables including `realworld_demo.exe` (11,014,656 bytes) |
+| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, 15 executables including `realworld_demo.exe` (11,262,464 bytes) |
 | The offline product loop works | `init` → `play` (`/look`, `/say`, `/wait`, `/status`, `/pause`, `/quit`) → `replay`; one `/wait` round emits one event per NPC (5) |
 
 Reproduction details and the exact commands are in
@@ -94,7 +94,7 @@ Reproduction details and the exact commands are in
 
 | Claim | Limitation |
 | --- | --- |
-| Real model calls through `ProviderPermit` exist and have run | Separately authorized runs reached the provider. The current product retest captured five HTTP responses, all with invalid decision content. |
+| Real model calls through `ProviderPermit` exist and have run | The released Windows Demo completed three standard-layout rounds after the gateway recovered. All 33 responses were JSON. The run committed 15 NPC decisions, 15 mind updates and one player model decision. |
 | G1 multi-NPC exploration reached 10/10 real POSTs once | A single exploratory batch, not a research verdict (E0206–E0208, E0212) |
 | G2 cognition cells and the C4D isomorphic comparison were run | Coverage is partial and model identity is unverified (E0070, E0098) |
 | Prompt-cache behaviour was measured | Provider-reported counters, different denominators across rounds (E0180, E0187, E0195) |
@@ -147,7 +147,7 @@ as natural language and goes through the model path. `init` also accepts
 
 Without any feature the same binaries build and the offline path still works, but
 a live session fails closed with `LIVE_MODEL_UNAVAILABLE`. A walk-through with
-expected output is in
+expected output and operator live configuration are in
 [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
 
 ## Architecture

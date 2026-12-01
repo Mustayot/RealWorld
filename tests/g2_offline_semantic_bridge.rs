@@ -296,6 +296,81 @@ fn provider_user_envelope(body: &[u8]) -> Value {
         .expect("user envelope")
 }
 
+/// Parse the JSON sections actually delivered by the ordered model-context/2
+/// provider wire. History messages are newline-delimited canonical JSON
+/// records; the contract message is not part of the context sections.
+fn ordered_wire_sections(body: &[u8]) -> Vec<Value> {
+    let body = provider_wire_value(body);
+    let messages = body["messages"].as_array().expect("messages");
+    let mut sections = Vec::new();
+    for message in messages {
+        let Some(content) = message["content"].as_str() else {
+            continue;
+        };
+        for line in content.lines().filter(|line| !line.trim().is_empty()) {
+            let Ok(value) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if value.get("section").is_some() || value.get("record_type").is_some() {
+                sections.push(value);
+            }
+        }
+    }
+    sections
+}
+
+/// Return the source identifiers represented in the ordered prompt: stable
+/// sources, append-only authorized source records, and current-task refs.
+fn ordered_wire_source_ids(body: &[u8]) -> Vec<Value> {
+    let mut ids = std::collections::BTreeSet::new();
+    for section in ordered_wire_sections(body) {
+        if section["section"] == "stable_sources" {
+            if let Some(sources) = section["sources"].as_array() {
+                for source in sources {
+                    if let Some(id) = source["local_id"].as_str() {
+                        ids.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+        if section["record_type"] == "authorized_source"
+            || section["record_type"] == "authorized_world_delta"
+        {
+            if let Some(id) = section["local_id"].as_str() {
+                ids.insert(id.to_owned());
+            }
+        }
+        if section["section"] == "current_task" {
+            if let Some(refs) = section["authorized_source_refs"].as_array() {
+                for source in refs {
+                    if let Some(id) = source["local_id"].as_str() {
+                        ids.insert(id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    ids.into_iter().map(Value::String).collect()
+}
+
+fn normalize_ordered_wire_record(value: &mut Value) {
+    let Some(record) = value.as_object_mut() else {
+        return;
+    };
+    record.remove("value_digest");
+    record.remove("context_digest");
+    record.remove("projection_digest");
+    record.remove("record_digest");
+    if let Some(payload) = record.get_mut("payload").and_then(Value::as_object_mut) {
+        payload.remove("source_event_digest");
+        payload.remove("projection_digest");
+        if let Some(head) = payload.get_mut("open_head").and_then(Value::as_object_mut) {
+            head.remove("head_digest");
+            head.remove("projection_digest");
+        }
+    }
+}
+
 fn request_audit(
     pending: &realworld::PendingCall,
     request: &ModelRequest,
@@ -335,7 +410,16 @@ fn commit_actor(
     mind_update: Option<ResearchMindUpdate>,
     wire_dir: &Path,
 ) -> Value {
-    let job_id = format!("g2-{label}-{actor}");
+    // product_wire groups its in-memory append-only history by the prefix
+    // before `-r`/`-s` in the job ID. Keep calls in one scenario on one stream,
+    // and isolate positive/negative/variant scenarios even though they share
+    // world and branch IDs.
+    let session_key = wire_dir
+        .parent()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "g2-semantic-bridge".into());
+    let session_digest = digest_bytes(session_key.as_bytes());
+    let job_id = format!("g2-{}-r0-s-{label}-{actor}", &session_digest[7..23]);
     let material_digest = host.head().pack_digest.clone();
     let pending = if sources.is_empty() {
         host.prepare_call_for_actor_with_material(
@@ -621,47 +705,39 @@ fn run_scenario(root: &Path, pack: WorldPackSnapshot, include_secret_path: bool)
 }
 
 fn normalized_authorized_wire(body: &[u8]) -> Value {
-    let mut envelope = provider_user_envelope(body);
-    let context = envelope
-        .get_mut("context")
-        .and_then(Value::as_object_mut)
-        .expect("context");
-    context.remove("context_digest");
-    context.remove("final_input_ref");
-    if let Some(head) = context.get_mut("head").and_then(Value::as_object_mut) {
-        head.remove("pack_digest");
-        head.remove("world_digest");
-        head.remove("projection_digest");
-        head.remove("record_digest");
-    }
-    if let Some(sources) = context
-        .get_mut("visible_sources")
-        .and_then(Value::as_array_mut)
-    {
-        for source in sources {
-            if let Some(source_object) = source.as_object_mut() {
-                source_object.remove("value_digest");
-                if matches!(
-                    source_object.get("kind").and_then(Value::as_str),
-                    Some("scoped_memory" | "scoped_belief" | "scoped_retrieval")
-                ) {
-                    if let Some(payload) = source_object
-                        .get_mut("payload")
-                        .and_then(Value::as_object_mut)
-                    {
-                        payload.remove("source_event_digest");
-                        if let Some(open_head) =
-                            payload.get_mut("open_head").and_then(Value::as_object_mut)
-                        {
-                            open_head.remove("head_digest");
-                            open_head.remove("projection_digest");
-                        }
-                    }
-                }
-            }
+    let body = provider_wire_value(body);
+    let messages = body["messages"].as_array().expect("messages");
+    let mut normalized_messages = Vec::with_capacity(messages.len());
+    for message in messages {
+        let content = message["content"].as_str().expect("message content");
+        let mut records = content
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .collect::<Vec<_>>();
+        if records.is_empty() {
+            normalized_messages.push(json!({
+                "role": message["role"],
+                "content": content,
+            }));
+            continue;
         }
+        for record in &mut records {
+            normalize_ordered_wire_record(record);
+        }
+        normalized_messages.push(json!({
+            "role": message["role"],
+            "records": records,
+        }));
     }
-    envelope
+    assert!(normalized_messages.iter().any(|message| {
+        message["records"].as_array().is_some_and(|records| {
+            records
+                .iter()
+                .any(|record| record["section"] == "current_task")
+        })
+    }));
+    Value::Array(normalized_messages)
 }
 
 fn run_numeric_audit(root: &Path, research_pack: ResearchWorldPack) {
@@ -692,39 +768,42 @@ fn run_numeric_audit(root: &Path, research_pack: ResearchWorldPack) {
     )
     .expect("compact provider wire");
     let full_envelope = provider_user_envelope(&full.body);
-    let compact_envelope = provider_user_envelope(&compact.body);
+    let ordered_sections = ordered_wire_sections(&compact.body);
     let original_bytes = full_envelope["context"]["final_input"]
         .as_array()
         .expect("full final_input array")
         .iter()
         .map(|value| value.as_u64().expect("byte") as u8)
         .collect::<Vec<_>>();
-    assert!(compact_envelope["context"].get("final_input").is_none());
-    assert_eq!(
-        compact_envelope["context"]["final_input_ref"]["bytes"],
-        original_bytes.len()
+    let current_task = ordered_sections
+        .iter()
+        .find(|section| section["section"] == "current_task")
+        .expect("ordered current_task section");
+    assert_eq!(current_task["task"]["actor_id"], "npc-a");
+    assert!(!ordered_sections.iter().any(|section| {
+        section.get("context").is_some()
+            || section.get("final_input").is_some()
+            || section.get("final_input_ref").is_some()
+    }));
+    let numeric_witness = serde_json::to_string(&full_envelope["context"]["final_input"])
+        .expect("numeric witness JSON");
+    assert!(
+        !compact
+            .body
+            .windows(numeric_witness.len())
+            .any(|window| window == numeric_witness.as_bytes()),
+        "ordered provider wire must not carry the host numeric witness array"
     );
-    assert_eq!(
-        compact_envelope["context"]["final_input_ref"]["sha256"],
-        digest_bytes(&original_bytes)
-    );
-    let mut full_semantic = full_envelope.clone();
-    let mut compact_semantic = compact_envelope.clone();
-    full_semantic["context"]
-        .as_object_mut()
-        .unwrap()
-        .remove("final_input");
-    compact_semantic["context"]
-        .as_object_mut()
-        .unwrap()
-        .remove("final_input_ref");
-    assert_eq!(full_semantic, compact_semantic);
+    assert!(compact.body.len() < full.body.len());
     let audit = json!({
         "scope": "research_only_actor_intent",
         "host_request_kept_full_final_input": true,
-        "provider_wire_removed_redundant_numeric_array": true,
-        "semantic_context_equal_after_reference_normalization": true,
-        "source_owner_head_constraints_unchanged": true,
+        "ordered_provider_wire_uses_model_context_2": true,
+        "ordered_provider_wire_omits_host_numeric_witness": true,
+        "current_task_actor_binding_preserved": current_task["task"]["actor_id"],
+        "host_numeric_witness_bytes": original_bytes.len(),
+        "host_numeric_witness_sha256": digest_bytes(&original_bytes),
+        "host_context_digest": full_envelope["context"]["context_digest"],
         "before_bytes": full.body.len(),
         "after_bytes": compact.body.len(),
         "before_chars": String::from_utf8_lossy(&full.body).chars().count(),
@@ -901,7 +980,7 @@ fn private_marker(actor: &str) -> String {
 }
 
 #[test]
-#[ignore = "operator runbook: needs an operator-designated, still-empty G2_HARDENING_OUTPUT_ROOT (the test writes review evidence there and asserts the root is fresh). Its inner wire audits still target the pre-product single-envelope wire and must be reworked before a real hardening run; see the F2 closeout notes."]
+#[ignore = "operator runbook: needs an operator-designated, still-empty G2_HARDENING_OUTPUT_ROOT (the offline test writes review evidence there and asserts the root is fresh). No model authorization or network access is used."]
 fn g2_offline_hardening_b1_b3_evidence() {
     let root = hardening_output_root();
     assert!(!root.exists(), "fresh G2 hardening output root required");
@@ -950,13 +1029,7 @@ fn g2_offline_hardening_b1_b3_evidence() {
         );
         let body = fs::read(wire_dir.join(audit["provider_request_file"].as_str().unwrap()))
             .expect("role matrix provider wire");
-        let envelope = provider_user_envelope(&body);
-        let visible_source_ids = envelope["context"]["visible_sources"]
-            .as_array()
-            .expect("visible source list")
-            .iter()
-            .map(|source| source["local_id"].clone())
-            .collect::<Vec<_>>();
+        let visible_source_ids = ordered_wire_source_ids(&body);
         let mut row = serde_json::Map::new();
         for owner in ACTORS {
             let marker = private_marker(owner);
@@ -1853,7 +1926,7 @@ fn g2_scoped_sources_must_match_current_persisted_open_state() {
 }
 
 #[test]
-#[ignore = "operator runbook: needs an operator-designated, still-empty G2_OUTPUT_ROOT and G1_EXP04_OPEN_DB (real G1 experiment state); the test writes review evidence and asserts the root is fresh. Its wire audits still target the pre-product single-envelope wire and must be reworked before a real run; see the F2 closeout notes."]
+#[ignore = "operator runbook: needs an operator-designated, still-empty G2_OUTPUT_ROOT and the original read-only G1_EXP04_OPEN_DB; the offline test writes review evidence and asserts the root is fresh. No model authorization or network access is used."]
 fn g2_offline_semantic_bridge_and_g1_audit() {
     let root = output_root();
     assert!(!root.exists(), "fresh G2 output root required");

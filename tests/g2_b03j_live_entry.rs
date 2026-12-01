@@ -2,8 +2,8 @@
 
 use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
 use realworld::research_multinpc::{
-    g2_b03j_stable_ledger_path, run_g2_b03j_c0_entry, validate_g2_b03j_readonly_preflight,
-    verify_g2_b03j_external_registration,
+    g2_b03j_stable_ledger_path, run_g2_b03j_c0_entry_with_ledger_path,
+    validate_g2_b03j_readonly_preflight, verify_g2_b03j_external_registration,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -65,7 +65,8 @@ fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
     let root = test_root("g2-b03j-missing-approval");
     fs::create_dir_all(&root).expect("root");
     let output = root.join("run");
-    let error = run_g2_b03j_c0_entry(
+    let ledger = root.join("state").join("g2-b03j-c0.sqlite");
+    let error = run_g2_b03j_c0_entry_with_ledger_path(
         &output,
         "live",
         None,
@@ -76,8 +77,13 @@ fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
         verified_catalog(),
         false,
         None,
+        &ledger,
     )
     .expect_err("missing Sol approval must stop");
+    assert!(
+        !ledger.exists(),
+        "approval rejection must not open the ledger"
+    );
     assert_eq!(error.code(), "G2_B03J_STOP_LIVE_APPROVAL_REQUIRED");
     let decision: Value = serde_json::from_slice(
         &fs::read(output.join("b03j_gate_decision.json")).expect("gate decision"),
