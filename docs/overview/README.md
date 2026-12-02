@@ -50,7 +50,7 @@ Three stores stay separate, and each keeps its own file:
 Four words are used with fixed meanings throughout this repository, in English
 and Chinese respectively: Implemented / Verified / Experimental / Unsupported /
 Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
-[docs/development/terminology.md](docs/development/terminology.md).
+[docs/development/terminology.md](../development/terminology.md).
 
 ### Implemented
 
@@ -70,7 +70,7 @@ Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
 | Evidence verifier (CAP-024) | `src/evidence_verifier.rs` |
 
 Capability identifiers (`CAP-###`) refer to the capability archaeology ledger
-described in [research/history/README.md](research/history/README.md).
+described in [research/history/README.md](../../research/history/README.md).
 
 ### Verified
 
@@ -88,7 +88,7 @@ to exactly the range stated:
 | The offline product loop works | `init` → `play` (`/look`, `/say`, `/wait`, `/status`, `/pause`, `/quit`) → `replay`; one `/wait` round emits one event per NPC (5) |
 
 Reproduction details and the exact commands are in
-[docs/development/build-and-test.md](docs/development/build-and-test.md).
+[docs/development/build-and-test.md](../development/build-and-test.md).
 
 ### Experimental
 
@@ -118,7 +118,7 @@ Open, with no verdict either way: model identity (`LABEL_VARIANT_UNVERIFIED`,
 E0219); the two-level ledger semantic mismatch (P0-2) and the input-field naming
 leak (P0-1); WP5 ACTIVE-origin entry (E0122, E0176); and the five SEM cases
 (E0105). All of them are itemised in
-[docs/limitations/known-limitations.md](docs/limitations/known-limitations.md).
+[docs/limitations/known-limitations.md](../limitations/known-limitations.md).
 
 ## Quick start
 
@@ -148,23 +148,23 @@ as natural language and goes through the model path. `init` also accepts
 Without any feature the same binaries build and the offline path still works, but
 a live session fails closed with `LIVE_MODEL_UNAVAILABLE`. A walk-through with
 expected output and operator live configuration are in
-[docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
+[docs/getting-started/quickstart.md](../getting-started/quickstart.md).
 
 ## Architecture
 
-Start with [docs/architecture/overview.md](docs/architecture/overview.md). It
+Start with [docs/architecture/overview.md](../architecture/overview.md). It
 contains a real end-to-end trace of one product session with file and function
 names, the SQLite schema families, the safety and causality invariants, and a
 "question → code" navigation table.
 
 | Topic | Document |
 | --- | --- |
-| Module inventory and layering | [docs/architecture/module-map.md](docs/architecture/module-map.md) |
-| LLM judges semantics, program keeps history | [docs/mechanisms/open-semantics.md](docs/mechanisms/open-semantics.md) |
-| ProviderPermit, G2 ledger, fail-closed sending | [docs/mechanisms/provider-admission.md](docs/mechanisms/provider-admission.md) |
-| Authority fence/registry and bundle export/import | [docs/mechanisms/managed-transfer.md](docs/mechanisms/managed-transfer.md) |
-| Persistence, idempotency and replay | [docs/mechanisms/persistence-and-replay.md](docs/mechanisms/persistence-and-replay.md) |
-| Why world semantics are model-decided | [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) |
+| Module inventory and layering | [docs/architecture/module-map.md](../architecture/module-map.md) |
+| LLM judges semantics, program keeps history | [docs/mechanisms/open-semantics.md](../mechanisms/open-semantics.md) |
+| ProviderPermit, G2 ledger, fail-closed sending | [docs/mechanisms/provider-admission.md](../mechanisms/provider-admission.md) |
+| Authority fence/registry and bundle export/import | [docs/mechanisms/managed-transfer.md](../mechanisms/managed-transfer.md) |
+| Persistence, idempotency and replay | [docs/mechanisms/persistence-and-replay.md](../mechanisms/persistence-and-replay.md) |
+| Why world semantics are model-decided | [docs/decisions/adr-0001-llm-world-semantics.md](../decisions/adr-0001-llm-world-semantics.md) |
 
 ## Research status
 
@@ -188,13 +188,13 @@ deterministic demo, and none of them is a real-model proof.
 **Engineering closeout passing is not R1 research GO.** The two are separate
 verdicts, recorded separately, and this release claims only the first.
 
-Details: [research/results/README.md](research/results/README.md),
-[research/experiments/README.md](research/experiments/README.md),
-[research/evidence/README.md](research/evidence/README.md).
+Details: [research/results/README.md](../../research/results/README.md),
+[research/experiments/README.md](../../research/experiments/README.md),
+[research/evidence/README.md](../../research/evidence/README.md).
 
 ## Limitations
 
-Read [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)
+Read [docs/limitations/known-limitations.md](../limitations/known-limitations.md)
 before drawing conclusions from this codebase. The short version:
 
 - The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
@@ -225,20 +225,20 @@ cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
 
 The feature matrix, the per-target gating table, and how to run a single group of
 tests are documented in
-[docs/development/build-and-test.md](docs/development/build-and-test.md).
+[docs/development/build-and-test.md](../development/build-and-test.md).
 Documentation conventions are in
-[docs/development/documentation-style.md](docs/development/documentation-style.md).
+[docs/development/documentation-style.md](../development/documentation-style.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The MIT grant covers original code in this
+MIT. See [LICENSE](../../LICENSE). The MIT grant covers original code in this
 repository only. It does not extend to third-party material, model output, or
 material the research evidence was captured against; see
-[research/evidence/README.md](research/evidence/README.md) for the eligibility
+[research/evidence/README.md](../../research/evidence/README.md) for the eligibility
 rules that govern the research record.
 
 Third-party crates keep their own licenses; the audit and the machine-readable
 license list are in
-[docs/development/dependencies-and-licenses.md](docs/development/dependencies-and-licenses.md)
-and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No third-party source is
+[docs/development/dependencies-and-licenses.md](../development/dependencies-and-licenses.md)
+and [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). No third-party source is
 vendored in this repository.

@@ -59,7 +59,7 @@ To me, such a world is an alternative to reality itself.
 
 I know that many researchers today are exploring the boundaries of AI and interactive storytelling, and many developers are working toward building dynamic worlds tailored to each individual. I genuinely look forward to these efforts, and hope that truly open-ended roleplay will soon come into being.
 
-As for **RealWorld**, it remains in a very early experimental stage. It does not yet have a graphical user interface (GUI), as all current efforts are focused on validating the underlying mechanics and core experience.
+As for **RealWorld**, it remains in a very early experimental stage.
 
 As development deepens, I have come to realize that this vision is far more ambitious than I first imagined. I do not know how far I can carry it, nor whether that original wish will ever be realized.
 
