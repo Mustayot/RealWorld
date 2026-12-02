@@ -25,7 +25,7 @@ published, and how the many historical versions relate. The verdict is
 
 | 前缀 | 含义 | 规模 | 例子 |
 | --- | --- | --- | --- |
-| `E####` | 证据条目（一份文件或一个目录包） | 247 条，`E0001`–`E0247` | E0116 五门裁决 |
+| `E####` | 证据条目（一份文件或一个目录包） | 历史索引 247 条，`E0001`–`E0247`；后续 E0248 见下文 | E0116 五门裁决 |
 | `CAP-###` | 能力考古条目（实现文件族 + verdict） | 33 条，`CAP-001`–`CAP-033` | CAP-010 provider 授权路径 |
 | `T####` | 测试条目（测试账本） | 290 条，`T0001`–`T0290` | T0138 product demo 身份测试 |
 | `V##` | 去重版本 | 185 个版本行 | V17 产品线快照 |
@@ -34,13 +34,13 @@ published, and how the many historical versions relate. The verdict is
 
 ## 3. 一句话裁决
 
-在本轮可取得的证据范围内，RealWorld R1 的研究裁决是 **CONDITIONAL / NOT_READY**：工程层与本地确定性层有可复核的通过记录；真实模型产品路径有三轮通过记录（E0248），研究场景仍只有部分取证；开放语义（SEM-01…05）与长期人格（G4）没有任何真实证据（E0114、E0115、E0116、E0119、E0124）。
+在本轮可取得的证据范围内，RealWorld R1 的研究裁决是 **CONDITIONAL / NOT_READY**：工程层与本地确定性层有可复核的通过记录；真实模型产品路径有后续三轮有界运行记录（E0248；属于历史索引之后的引用，原始条目未随公开仓库提供），研究场景仍只有部分取证；开放语义（SEM-01…05）与长期人格（G4）没有任何真实证据（E0114、E0115、E0116、E0119、E0124）。
 
 **工程收官的通过 ≠ R1 研究 GO。** 这两个结论在本项目里被反复混用，必须显式拆开：
 
 | 维度 | 可确认的事实 | 不能推出什么 |
 | --- | --- | --- |
-| 工程（构建/测试/演示） | 两套测试组合均无失败（597 / 719 通过），离线产品、授权真实产品与零模型调用重放均已实测 | 不能推出 G1–G4 通过，也不能推出开放语义成立 |
+| 工程（构建/测试/演示） | `df7b9e4` 历史全量基线两套测试组合均无失败（597 / 719 通过；见 [构建与测试](../docs/development/build-and-test.md)），离线产品、授权真实产品与零模型调用重放均已实测 | 不能推出 G1–G4 通过，也不能推出开放语义成立 |
 | 研究（G1–G4 / SEM） | G1 有一次 10/10 真实 POST 的探索批；G2 有四 cell 与 C4D 对照；G3 两次真实批次均失败停止；G4 无真实批 | 不能推出 R1 GO；G3 的 H3 明确 UNPROVEN |
 | 授权 | 历史研究门禁记录为 NOT_AUTHORIZED，收尾产品实测使用单独 A4 授权 | 任何"下一批真实调用"都需要新授权，历史授权不自动续期 |
 
@@ -52,6 +52,6 @@ published, and how the many historical versions relate. The verdict is
 
 ## 5. 公开资格
 
-并非所有证据都可以公开。证据条目带 `public_eligibility` 字段，四值：`public`（205 条）、`pending-license`（24 条）、`restricted`（18 条）、`unknown`（0 条）。规则见 [evidence/README.md](evidence/README.md)。
+并非所有证据都可以公开。历史 247 条索引的 `public_eligibility` 字段分布为：`public`（205 条）、`pending-license`（24 条）、`restricted`（18 条）、`unknown`（0 条）。规则见 [evidence/README.md](evidence/README.md)。
 
 本仓库**不包含**任何原始 provider 请求/响应正文、任何第三方代码副本、任何凭据线索。需要复核时按证据编号回到归档件。
