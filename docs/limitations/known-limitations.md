@@ -142,7 +142,7 @@ fixed and regression-tested in this release: see L-07.
 - 状态：UNRESOLVED（CAP-033，verdict `UNRESOLVED`；Phase 1.1 FH-04 复核未发现错误闭包声明）
 - 事实：`src/bundle_import.rs` 的资源闭包与类型化引用解析仍有遗留。导出侧用 `resource_closure_status` 如实报告：空 `resource_manifest` → `EMPTY_CLOSED` / `DATA_PORTABLE_CANDIDATE`，非空 → `UNRESOLVED` / `NOT_FULL_PORTABLE`；`validate_resource_paths` 拒绝绝对路径、`..`、盘符与源文件名字段。缺资源的包不会被声明为完全可移植。远端激活与客户端移交仍属未完成愿景。
 
-## L-15 受管迁移 × 产品层没有联合证据
+## L-15 产品世界不支持既有受管迁移链
 
 - 状态：CONFIRMED UNSUPPORTED（Phase 1.1 FH-03 实测）
 - 事实：Phase 1.1 用 release 二进制实测：`r1_managed_transfer status` 对产品 `open.sqlite` 返回 `AUTHORITY_MISSING`（产品层不初始化 authority registry）；`wp5b2a_export` 对产品 `open.sqlite` 返回 `UNSUPPORTED_SCHEMA_VERSION`（产品世界 schema 为 `r1.open/1.0` + `open_v1_*` 表族，迁移协议只支持 `wp3c.protocol/0.1` + `meta/control/branch_registry` 表族）。二者持久化契约本质不兼容，接入需重写数据模型或实现新的产品迁移桥，超出最小修复范围。

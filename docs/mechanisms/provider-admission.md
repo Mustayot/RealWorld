@@ -98,7 +98,7 @@ slot_state / slot_state_optional / real_http_post_count / state   只读查询
 
 ## 7. 当前授权状态
 
-**没有任何有效授权。** `LiveApproval` 需要 A3 或 A4 阶段，本轮 A3/A4/A5/A6 在门禁下均为 NOT_AUTHORIZED（E0027），最近一次回包明确 `new_live_authorized=false`（E0114）。历史授权不自动续期（E0125、E0234）。
+**公开仓库不提供可供新调用使用的有效授权。** `LiveApproval` 需要 A3 或 A4 阶段，历史研究裁决中的 A3/A4/A5/A6 在门禁下均为 NOT_AUTHORIZED（E0027），最近一次回包明确 `new_live_authorized=false`（E0114）。历史授权不自动续期（E0125、E0234）；另有独立的历史产品 A4 有界验证记录，不构成对新调用或研究批次的授权。
 
 因此本版本的 live 路径是"可编译、可拒绝、不可通过"：`provider_exchange` 在无 permit 时会以 `A3_A4_REQUIRED` 一侧的失败路径退出；未编译 `live-model` 时更早一步以 `LIVE_MODEL_UNAVAILABLE` 失败即停。
 

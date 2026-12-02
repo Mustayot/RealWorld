@@ -34,16 +34,16 @@ RealWorld 的选择是**把两件事拆开**（ADR-0001，OPEN-2026-10-26）：
 ### 能做
 
 - 在单个权威世界里跑 5 个 NPC、3 个地点，玩家以自然语言或命令行动（`src/product_world.rs` 定义世界与 actor 表）。
-- 每次行动都走同一条信任链：授权视图 → 心智请求 → 许可与准入 → 语义校验 → 确定性归约 → SQLite 提交（下文第 4 节）。
+- 涉及模型的行动遵循授权视图、请求构建、适用的许可与准入、语义校验、确定性归约和 SQLite 提交边界；确定性快速路径无需模型请求（下文第 4 节）。
 - 暂停、重开、干净停止、检查点派生（`/fork`），并保证任一时刻只有一个有效 writer epoch。
 - 完全离线重放已提交历史，不触模型、不发网络请求。
-- 在无网络的情况下把世界从一棵存储迁移到另一棵：源封存 → 导出 → 目标预检 → 阶段导入 → 激活 → 源释放（`src/authority_registry.rs`、`src/bundle.rs`、`src/bundle_import.rs`、`src/bin/r1_managed_transfer.rs`）。
-- 默认 feature 集与完整研究 feature 集都能编译；两套测试组合都是 0 failure（数字见 [../development/build-and-test.md](../development/build-and-test.md)）。
+- WP3C 受管存储可在无网络的情况下迁移；该能力不适用于当前 `realworld_demo` 产品世界（见 L-15）：源封存 → 导出 → 目标预检 → 阶段导入 → 激活 → 源释放（`src/authority_registry.rs`、`src/bundle.rs`、`src/bundle_import.rs`、`src/bin/r1_managed_transfer.rs`）。
+- 历史 Windows 基线记录默认及正式研究 feature 组合均可编译且测试无失败（数字见 [../development/build-and-test.md](../development/build-and-test.md)）。
 
 ### 不能做
 
 - **不能主张研究已通过。** 研究裁决是 CONDITIONAL / NOT_READY，五门中 P、G4、E 为 BLOCKED，60 项 case 中 39 项从未运行。工程收官通过 ≠ R1 研究 GO。见 [../limitations/known-limitations.md](../limitations/known-limitations.md)。
-- **不能在无授权的情况下真实调用模型。** `ProviderPermit` 要求 A3 或 A4 批准，当前没有任何有效批准；历史上最后一次真实批次（G3-C1R4-005）以 HTTP 200 + provider schema 无效停止。
+- **不能在无授权的情况下真实调用模型。** `ProviderPermit` 要求 A3 或 A4 批准，公开仓库不提供可供新调用使用的有效批准；历史 G3 研究批次（G3-C1R4-005）以 HTTP 200 + provider schema 无效停止。
 - **不能验证模型身份。** 请求标签与回报标签不一致，状态为 `LABEL_VARIANT_UNVERIFIED`。
 - **不是生产系统。** 没有多进程并发写、没有运维接口、没有向后兼容承诺；存储版本是 `open_v1` / `open_research_v2` 级别的研究期格式。
 
@@ -195,12 +195,12 @@ SQLite 原子提交（事件 + 投影 + 回执 + 任务 + 幂等 + outbox）
 完整清单（含每一条的状态与解除条件）见 [../limitations/known-limitations.md](../limitations/known-limitations.md)。要点：
 
 - 研究裁决 CONDITIONAL / NOT_READY；SEM-01…05 与 G4 无真实证据。
-- 真实模型验证受授权限制，`ProviderPermit` 当前无有效 A3/A4 批准。
+- 真实模型验证受授权限制，公开仓库不提供可供新调用使用的 A3/A4 批准；历史产品 A4 批准不授予新的研究调用。
 - 模型身份 `LABEL_VARIANT_UNVERIFIED`。
 - L-07 的 BOM 命令解析缺陷已修复；暂停态非法写入仍应返回 `WRITER_NOT_ACTIVE`，其他重开/写权场景不由该修复证明。
 - 17 条 `#[ignore]` 依赖操作者提供的目录或授权；`tests/wp5b2a_export.rs` 需要 `.git`。
-- 少量 CLI runbook 路径仍按旧的单信封 provider wire 解析（历史遗留，已在 runbook 登记）。
-- 受管迁移与产品层是在收官阶段才合并到一起的两条能力链，二者的联合场景没有真实跑过的证据。
+- 旧 provider 消息读取器已有回归修复（L-11）；历史捕获材料的精确恢复仍受其原始 wire 契约及外部证据约束，见 operator runbook。
+- 受管迁移与产品层是在收官阶段才合并到一起的两条能力链；历史实测确认产品世界不支持既有 WP3C 受管迁移链（L-15）。
 
 ## 9. 按问题找代码
 
