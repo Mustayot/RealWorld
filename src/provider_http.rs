@@ -804,9 +804,14 @@ fn response_content(choice: &Value) -> Result<&str> {
 }
 
 #[cfg(feature = "live-model")]
-fn validate_http_endpoint(url: &str) -> Result<()> {
+pub(crate) fn validate_http_endpoint(url: &str) -> Result<()> {
     let parsed = reqwest::Url::parse(url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
         return Err(Error::new("PROVIDER_ENDPOINT"));
     }
     if parsed.scheme() == "http" && !is_loopback_endpoint(url) {

@@ -15,7 +15,9 @@ use crate::product_view::{
     ProductAuthorizedView, product_actor_sources, product_player_sources, read_product_actor,
     read_product_player, validate_product_communication,
 };
-use crate::product_wire::{ProductPromptLayout, finalize_product_provider_request};
+use crate::product_wire::{
+    ProductPromptLayout, ProductProviderWire, finalize_product_provider_request,
+};
 use crate::product_world::{
     PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, ProductWorldFixture,
     SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
@@ -123,6 +125,8 @@ struct SlotLedger {
     slots: BTreeMap<String, SlotRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     live_binding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    live_profile_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     inherited_live_approvals: Vec<String>,
     #[serde(default)]
@@ -137,6 +141,7 @@ impl SlotLedger {
             real_post_count: 0,
             slots: BTreeMap::new(),
             live_binding: None,
+            live_profile_digest: None,
             inherited_live_approvals: Vec::new(),
             live_reservation_base: 0,
         }
@@ -280,17 +285,22 @@ impl ProductRunMode {
         }
     }
 
-    fn model_label(&self) -> &'static str {
+    fn model_label(&self) -> &str {
         match self {
             Self::OfflineFixture => "EXACT_OFFLINE_PIN",
-            Self::Live(_) => PRODUCT_ACTOR_MODEL_ID,
+            Self::Live(config) => &config.profile.requested_model,
         }
     }
 
     fn max_slots(&self) -> u64 {
         match self {
             Self::OfflineFixture => PRODUCT_MAX_LIVE_SLOTS,
-            Self::Live(config) => config.approval.limits.max_calls.min(PRODUCT_LIVE_MAX_POSTS),
+            Self::Live(config) => config
+                .approval
+                .limits
+                .max_calls
+                .min(config.profile.limits.max_calls)
+                .min(PRODUCT_LIVE_MAX_POSTS),
         }
     }
 
@@ -298,6 +308,21 @@ impl ProductRunMode {
         match self {
             Self::OfflineFixture => ProductPromptLayout::OrderedRoles,
             Self::Live(config) => config.prompt_layout,
+        }
+    }
+
+    fn provider_wire(&self) -> ProductProviderWire<'_> {
+        let (model, workbuddy_extensions) = match self {
+            Self::OfflineFixture => (PRODUCT_ACTOR_MODEL_ID, true),
+            Self::Live(config) => (
+                config.profile.requested_model.as_str(),
+                legacy_workbuddy_profile(&config.profile),
+            ),
+        };
+        ProductProviderWire {
+            model,
+            layout: self.prompt_layout(),
+            workbuddy_extensions,
         }
     }
 
@@ -309,7 +334,7 @@ impl ProductRunMode {
                 .limits
                 .max_completion_tokens
                 .min(config.profile.limits.max_completion_tokens)
-                .min(u32::MAX as u64) as u32,
+                .min(u64::from(u32::MAX)) as u32,
         }
     }
 
@@ -338,6 +363,10 @@ impl ProductRunMode {
             .profile
             .validate()
             .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        #[cfg(feature = "live-model")]
+        crate::provider_http::validate_http_endpoint(&input.profile.endpoint_url)
+            .map_err(|_| Error::new("LIVE_AUTH_BLOCKED"))?;
+        let workbuddy = legacy_workbuddy_profile(&input.profile);
         let profile_digest = input
             .profile
             .digest()
@@ -348,14 +377,17 @@ impl ProductRunMode {
             .is_some_and(|bound| bound != session_id)
             || (requires_session_binding && input.bound_session_id.is_none())
             || input.approval.approval_id.trim().is_empty()
-            || input.profile.requested_model != PRODUCT_ACTOR_MODEL_ID
-            || input.profile.provider_alias != PRODUCT_LIVE_PROVIDER_ALIAS
-            || input.profile.endpoint_url != PRODUCT_LIVE_ENDPOINT
-            || !input
-                .profile
-                .allowed_model_ids
-                .iter()
-                .any(|model| model == PRODUCT_ACTOR_MODEL_ID)
+            || input.profile.test_permit_nonce.is_some()
+            || input.profile.limits.max_calls == 0
+            || input.profile.limits.max_completion_tokens == 0
+            || (matches!(
+                input.prompt_layout,
+                ProductPromptLayout::WorkbuddyUserMessages
+            ) && !workbuddy)
+            || input
+                .response_model_alias
+                .as_deref()
+                .is_some_and(|alias| !workbuddy || alias != "deepseek-v4.1-flash")
             || input.approval.provider_profile_digest != profile_digest
             || input.approval.allowed_roles.len() != 2
             || !input
@@ -395,11 +427,6 @@ impl ProductRunMode {
         {
             return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
         }
-        if let Some(alias) = &input.response_model_alias {
-            if alias.trim().is_empty() {
-                return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
-            }
-        }
         let credential = std::env::var(&input.profile.credential_env_name)
             .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
         if credential.trim().is_empty() {
@@ -414,6 +441,12 @@ impl ProductRunMode {
             credential,
         }))
     }
+}
+
+fn legacy_workbuddy_profile(profile: &ProviderProfile) -> bool {
+    profile.provider_alias == PRODUCT_LIVE_PROVIDER_ALIAS
+        && profile.endpoint_url == PRODUCT_LIVE_ENDPOINT
+        && profile.requested_model == PRODUCT_ACTOR_MODEL_ID
 }
 
 pub struct ProductSession {
@@ -548,6 +581,19 @@ impl ProductSession {
             ProductRunMode::Live(config) => Some(config.approval.approval_id.as_str()),
         };
         slots.check_live_binding(approval_id)?;
+        if let ProductRunMode::Live(config) = &mode {
+            // Saves predating the persisted profile digest only supported WorkBuddy.
+            let profile_matches = match &slots.live_profile_digest {
+                Some(digest) => digest == &config.approval.provider_profile_digest,
+                None if slots.live_binding.is_some() || slots.has_legacy_live_slots() => {
+                    legacy_workbuddy_profile(&config.profile)
+                }
+                None => true,
+            };
+            if !profile_matches {
+                return Err(Error::new("LIVE_AUTH_BLOCKED"));
+            }
+        }
         let mut runtime = OpenRuntime::open_with_branch(
             root.join(OPEN_DB),
             fixture.open_pack().clone(),
@@ -573,11 +619,12 @@ impl ProductSession {
         if runtime.is_paused()? != host.is_paused() {
             return Err(Error::new("OPEN_BLOCKED"));
         }
-        if let Some(id) = approval_id {
+        if let ProductRunMode::Live(config) = &mode {
             if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
                 slots.live_reservation_base = host.reserved_provider_call_count()?;
             }
-            slots.live_binding = Some(id.into());
+            slots.live_binding = Some(config.approval.approval_id.clone());
+            slots.live_profile_digest = Some(config.approval.provider_profile_digest.clone());
             slots.max_slots = slots.max_slots.min(mode.max_slots());
         }
         let session = Self {
@@ -1032,7 +1079,7 @@ impl ProductSession {
                 mind_receipt_refs: &[],
                 max_tokens: mode.max_tokens(),
             },
-            mode.prompt_layout(),
+            mode.provider_wire(),
             live_call_limit,
             |step, actor_id, pending, request, reservation, host| {
                 let exchange = provider_exchange(
@@ -1289,9 +1336,9 @@ impl ProductSession {
                     mind_receipt_refs: &mind_receipt_refs,
                     max_tokens: mode.max_tokens(),
                 },
-                mode.prompt_layout(),
+                mode.provider_wire(),
                 live_call_limit,
-                move |step, actor_id, pending, request, reservation, host| {
+                |step, actor_id, pending, request, reservation, host| {
                     provider_exchange(
                         &mode,
                         &evidence_dir,
@@ -1501,14 +1548,14 @@ impl ProductSession {
         )?;
         let prepared = material.prepare(&self.runtime, &mut self.host, &job_id)?;
         let mode = self.mode.clone();
+        let wire = mode.provider_wire();
         let request = mind_interpreter_request_with_contract(
             prepared.pending(),
-            PRODUCT_ACTOR_MODEL_ID,
+            wire.model,
             &actor_state,
             &receipt_refs,
         )?;
-        let request =
-            finalize_product_provider_request(request, mode.max_tokens(), mode.prompt_layout())?;
+        let request = finalize_product_provider_request(request, mode.max_tokens(), wire)?;
         let live_call_limit = self.live_reservation_limit();
         let reservation = self.host.reserve_product_provider_send(
             &prepared.pending().call_id,
@@ -2692,6 +2739,13 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "profile-digest" => {
+            let path = required_arg(args, "--profile")?;
+            let profile: ProviderProfile = read_json(Path::new(&path))?;
+            profile.validate()?;
+            println!("{}", profile.digest()?);
+            Ok(())
+        }
         "init" => {
             let root = required_arg(args, "--session")?;
             let world_id =
@@ -3056,7 +3110,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo profile-digest --profile <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
 }
 

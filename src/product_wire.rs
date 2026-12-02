@@ -46,17 +46,30 @@ impl ProductPromptLayout {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ProductProviderWire<'a> {
+    pub model: &'a str,
+    pub layout: ProductPromptLayout,
+    pub workbuddy_extensions: bool,
+}
+
 /// Finish the product request before its exact bytes are reserved and authorized.
 pub(crate) fn finalize_product_provider_request(
     request: ModelRequest,
     max_tokens: u32,
-    layout: ProductPromptLayout,
+    wire: ProductProviderWire<'_>,
 ) -> Result<ModelRequest> {
     let mut body = crate::wire::parse_json_persisted(&request.body)?;
     body["max_tokens"] = json!(max_tokens);
     body["temperature"] = json!(0);
-    body["thinking"] = json!({"type": "disabled"});
-    layout.apply(&mut body)?;
+    wire.layout.apply(&mut body)?;
+    if wire.workbuddy_extensions {
+        body["thinking"] = json!({"type": "disabled"});
+    } else {
+        body.as_object_mut()
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?
+            .remove("prompt_cache_key");
+    }
     ModelRequest::new(
         &request.request_id,
         &request.job_id,

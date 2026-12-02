@@ -2,7 +2,7 @@
 
 English abstract: two feature combinations are measured and both are clean: the
 empty (default) set and `r1-research-pilot,g2-admission-offline`. Fourteen
-integration test files are compiled only under `g2-admission-offline`, one only
+integration test files are compiled only under `g2-admission-offline`, two only
 under `live-model`, and two files gate individual cases on `fault-injection`.
 `test-authority` and `live-model` are mutually exclusive by a compile-time guard.
 This document lists the real commands, the measured numbers, and how to run one
@@ -50,7 +50,7 @@ compile_error!("test-authority cannot be combined with live-model");
 
 ## 3. 实测矩阵
 
-本轮实测了两种组合，结论如下。**其他组合本轮未实测，不在保证范围内。**
+全量测试基线来自 df7b9e4。当前版本重新验证两组 all-targets 编译、受影响的 38 项产品和传输测试，以及 Windows 静态发布构建。
 
 | # | `--features` | `cargo check --all-targets` | `cargo test` 结果 |
 | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ compile_error!("test-authority cannot be combined with live-model");
 - **完整研究能力需要 `r1-research-pilot,g2-admission-offline`。** 本轮只实测了空集与这个二feature 组合；**只开 `r1-research-pilot` 的组合本轮未复测**（历史测量显示它不足以让 `--all-targets` 通过：部分 G2 代码路径依赖 `g2-admission-offline` 门控的 `G2AdmissionLedger::freeze_approval`）。需要研究能力时请直接用二feature 组合。
 - 两种组合的测试数差 123 条，来自第 4 节列出的被门控 target，而不是被删除的测试。
 
-实测：`realworld_demo.exe` 在 `cargo build --release --features r1-research-pilot,g2-admission-offline` 下为 11,262,464 字节；该组合共构建 15 个可执行文件。
+当前 Windows 静态发布的 realworld_demo.exe 为 11,278,848 字节。该构建共生成 15 个可执行文件。
 
 两套测试可直接在正式仓库运行。G2 B03J 自动测试的拒绝场景使用测试临时目录。历史 B03J 真实研究入口仍使用编译时源码目录上两级的固定 state 目录，保留原有账本绑定。Demo 会话数据由 --session 路径指定。
 
@@ -74,7 +74,7 @@ compile_error!("test-authority cannot be combined with live-model");
 | 范围 | 门控方式 | 影响的 target |
 | --- | --- | --- |
 | 14 个集成测试文件 | 文件首行 `#![cfg(feature = "g2-admission-offline")]` | `g2_admission_runner`、`g2_b03c_ledger_atomic`、`g2_b03c_live_entry`、`g2_b03d_authority`、`g2_b03d_runtime_entry`、`g2_b03e_faults`、`g2_b03e_prefreeze`、`g2_b03f_faults`、`g2_b03f_prior_binding`、`g2_b03g_candidate`、`g2_b03g_recovery`、`g2_b03h_execution`、`g2_b03i_entry`、`g2_b03j_live_entry` |
-| 1 个集成测试文件 | 文件首行 `#![cfg(feature = "live-model")]` | `wp4ab_live_provider` |
+| 2 个集成测试文件 | 文件首行 `#![cfg(feature = "live-model")]` | `product_configured_provider`、`wp4ab_live_provider` |
 | 2 个集成测试文件 | 条目级 `#[cfg(feature = "fault-injection")]` | `wp5b4b_runtime_authority`（13 处）、`wp5b4c1_managed_seal_pause`（15 处）；文件本身始终编译，只是相关用例在无该 feature 时不进入编译 |
 | `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | 未启用时只有一段提示并 `exit(2)` 的 `main` |
 | `src/bin/wp4ab_g2_admission.rs` | `#[cfg(feature = "g2-admission-offline")]` | 未启用时打印 `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` 并 `exit(2)` |
@@ -147,6 +147,10 @@ cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
 完整登记（需要什么材料、为什么不能自动跑、怎么手工跑）在 `docs/development/operator-runbook.md`。分布：`--lib` 13 条、`--test g2_canary_admission` 1 条、`--test g2_offline_semantic_bridge` 2 条、`--test wp5b2a_export` 1 条。
 
 原则：**没有一条 ignore 是为了掩盖失败。** 能离线跑的一律离线跑；ignore 只用于需要操作者材料或真实授权的用例，且必须带理由串。
+
+## 源码清单脚本回归
+
+运行 `pwsh -File scripts/test_source_lineage.ps1`，验证 LF、CRLF、内容差异拒绝和摘要一致性。`gen_source_lineage.ps1 -Check` 可直接用于干净的 Git 检出。
 
 ## 8. 构建注意
 

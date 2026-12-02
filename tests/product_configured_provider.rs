@@ -1,0 +1,137 @@
+#![cfg(feature = "live-model")]
+
+use realworld::ResearchRole;
+use realworld::provider::{ApprovalLimits, LiveApproval, ProviderLimits, ProviderProfile};
+use realworld::provider_fake::{FakeHttpResponse, FakeHttpServer};
+use serde_json::{Value, json, to_vec};
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn play(world: &Path, config: &Path, commands: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["play", "--session"])
+        .arg(world)
+        .arg("--config")
+        .arg(config)
+        .env("REALWORLD_TEST_PROVIDER_KEY", "loopback-test-only")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(commands.as_bytes());
+    }
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "realworld-configured-provider-{}-{nonce}",
+        std::process::id()
+    ));
+    let world = root.join("session");
+    realworld::product_demo::init_session(&world).unwrap();
+    let session: Value =
+        serde_json::from_slice(&fs::read(world.join("session.json")).unwrap()).unwrap();
+
+    let response = FakeHttpResponse::json(json!({
+        "id": "configured-provider-response",
+        "model": "custom-demo-model",
+        "choices": [{"finish_reason":"stop", "message":{"role":"assistant","content":"{\"kind\":\"idle\"}"}}]
+    }));
+    let server = FakeHttpServer::start(response.clone());
+    let alternate = FakeHttpServer::start(response);
+    let mut profile = ProviderProfile {
+        version: "r1.provider/1.0".into(),
+        provider_alias: "independent-loopback".into(),
+        endpoint_url: server.url(),
+        requested_model: "custom-demo-model".into(),
+        allowed_model_ids: vec!["custom-demo-model".into()],
+        credential_env_name: "REALWORLD_TEST_PROVIDER_KEY".into(),
+        capabilities: vec!["json".into()],
+        sampling: json!({"temperature": 0}),
+        limits: ProviderLimits {
+            max_calls: 1,
+            max_completion_tokens: 256,
+            ..Default::default()
+        },
+        pricing_snapshot_ref: None,
+        test_permit_nonce: None,
+    };
+    let mut approval = LiveApproval {
+        version: "r1.approval/1".into(),
+        approval_id: "configured-provider-test".into(),
+        stage: "A4".into(),
+        implementation_manifest_digest: "sha256:implementation".into(),
+        study_manifest_digest: "sha256:study".into(),
+        provider_profile_digest: "wrong-digest".into(),
+        allowed_roles: vec![ResearchRole::ActorIntent, ResearchRole::MindInterpreter],
+        allowed_material_digests: vec![session["pack_digest"].as_str().unwrap().into()],
+        limits: ApprovalLimits {
+            max_calls: 4,
+            max_completion_tokens: 512,
+        },
+        valid_until: u64::MAX,
+        user_authorization_evidence_ref: "loopback-test-only".into(),
+        review_attestation_refs: vec!["loopback-review".into()],
+    };
+    let config = root.join("provider.json");
+    let write_config = |profile: &ProviderProfile, approval: &LiveApproval| {
+        fs::write(
+            &config,
+            to_vec(&json!({
+                "profile": profile, "approval": approval, "review_catalog": ["loopback-review"]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    };
+    write_config(&profile, &approval);
+    let denied = play(&world, &config, "/wait\n/quit\n");
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("LIVE_AUTH_BLOCKED"));
+    assert_eq!(server.request_count(), 0);
+
+    approval.provider_profile_digest = profile.digest().unwrap();
+    write_config(&profile, &approval);
+    let accepted = play(&world, &config, "/wait\n/quit\n");
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    assert!(String::from_utf8_lossy(&accepted.stdout).contains("custom-demo-model"));
+    assert_eq!(server.request_count(), 1);
+    let body: Value = serde_json::from_slice(
+        &fs::read(world.join("evidence/step-000-npc-a-ActorIntent.request.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["model"], "custom-demo-model");
+    assert_eq!(body["max_tokens"], 256);
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert!(body.get("thinking").is_none());
+    assert!(body.get("prompt_cache_key").is_none());
+    assert!(
+        fs::read_to_string(world.join("trace.jsonl"))
+            .unwrap()
+            .contains("\"kind\":\"product_actor_step\"")
+    );
+
+    profile.endpoint_url = alternate.url();
+    approval.provider_profile_digest = profile.digest().unwrap();
+    write_config(&profile, &approval);
+    let changed = play(&world, &config, "/resume\n/wait\n/quit\n");
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("LIVE_AUTH_BLOCKED"));
+    assert_eq!(alternate.request_count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}

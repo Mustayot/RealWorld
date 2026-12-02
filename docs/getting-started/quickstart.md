@@ -84,9 +84,10 @@ target\release\realworld_demo.exe play --session local-run\session-1
 双击发布入口启动离线会话。真实模式使用独立会话目录，通过 `play --config` 加载操作者 JSON。
 
 - `profile`、`approval` 和 `review_catalog` 用于现有 A3/A4 门禁。批准应覆盖 `init` 返回的世界材料摘要及 ActorIntent、MindInterpreter 角色。
-- 当前产品 profile 固定使用 `http://127.0.0.1:7863/v1/chat/completions` 和 `cn:deepseek-v4.1-flash`。获准使用回包标签别名时填写 `response_model_alias`。将凭据注入 `profile.credential_env_name` 指定的进程环境变量。
-- 默认布局是 `ordered_roles`。若此 WorkBuddy 路由丢失系统内容，在 JSON 顶层设置 `"prompt_layout": "workbuddy_user_messages"`。各段保持原顺序，经 user 消息发送。主机继续校验授权、可见性和写入裁决。
-- 重启需要该会话绑定的有效批准。真实会话派生的分支需要另一份批准，且 JSON 顶层的 `bound_session_id` 需填 `/fork` 输出的 `session_id`。真实调用额度涵盖玩家、NPC、心智及有界心智重试。达到上限后仍可重放。
+- profile 中填写完整的 Chat Completions 地址和模型。limits 中须填写 max_request_bytes、max_response_bytes、max_completion_tokens、max_calls。远端使用 HTTPS，本机回环可使用 HTTP。标准布局为 ordered_roles，服务需返回纯 JSON 决策和与 requested_model 相同的模型标签。
+- 先把 profile 对象保存为单独的 JSON。运行 `realworld_demo profile-digest --profile <文件>` 计算批准材料中的 provider_profile_digest。保留现有 A3/A4 批准、两种角色、世界摘要及评审引用。将凭据注入 credential_env_name 指定的进程环境变量。
+- 既有 WorkBuddy 试验 profile（workbuddy2api-local-research、http://127.0.0.1:7863/v1/chat/completions、cn:deepseek-v4.1-flash）沿用缓存键、thinking 及既有显式回包标签选项。该路由丢失系统消息时可设置 prompt_layout 为 workbuddy_user_messages。标准第三方 profile 发送通用字段。
+- 真实会话重启时校验批准编号及 profile 摘要。切换服务或模型使用新会话及匹配批准。真实分支还需要另一份批准，顶层 bound_session_id 需填 /fork 输出的 session_id。真实调用涵盖玩家、NPC、心智及有界重试，额度取 profile 与批准的较小值。
 - 等待输入超过两秒可能触发自动 NPC 轮次。可用 `/pause` 暂停，或用批准额度限制真实调用。
 
 ```powershell
@@ -120,4 +121,4 @@ cargo test
 cargo test --features r1-research-pilot,g2-admission-offline
 ```
 
-预期：前两条无错误；`cargo test` 为 597 passed / 0 failed / 4 ignored；带 feature 的组合为 719 passed / 0 failed / 17 ignored。命令细节、feature 矩阵与单组测试的跑法见 [../development/build-and-test.md](../development/build-and-test.md)。
+在基线 `df7b9e4` 上，`cargo test` 为 597 passed / 0 failed / 4 ignored，带 feature 的组合为 719 passed / 0 failed / 17 ignored。命令细节、feature 矩阵与单组测试的跑法见 [../development/build-and-test.md](../development/build-and-test.md)。

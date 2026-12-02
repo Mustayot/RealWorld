@@ -122,13 +122,13 @@ $lines.Add('unit test `embedded_source_lineage_matches_a_runtime_recomputation` 
 $lines.Add('same equality from inside the crate.')
 
 $documentPath = Join-Path $root 'SOURCE_LINEAGE.md'
-$document = ($lines -join "`r`n") + "`r`n"
+$document = ($lines -join "`n") + "`n"
 
 if ($Check) {
     if (-not (Test-Path -LiteralPath $documentPath)) {
         throw "SOURCE_LINEAGE.md is missing; run without -Check to generate it"
     }
-    if ((Get-Content -LiteralPath $documentPath -Raw) -ne $document) {
+    if ([System.IO.File]::ReadAllText($documentPath).Replace("`r`n", "`n") -cne $document) {
         throw "SOURCE_LINEAGE.md is stale; run without -Check to regenerate it"
     }
     Write-Output "SOURCE_LINEAGE.md ok ($($names.Count) files)"

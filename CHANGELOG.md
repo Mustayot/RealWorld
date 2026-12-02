@@ -6,6 +6,9 @@ semantic versioning with a research suffix.
 
 ## R1 closeout changes
 
+- Made the product host and model configurable through the approved provider profile. The session remembers the profile digest across restarts.
+- Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.
+- Added hash-verified local archive restoration for standalone assets and packaged members.
 - Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
 - Restored offline NPC mind persistence by reading the current-task section of the product wire.
 - Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.

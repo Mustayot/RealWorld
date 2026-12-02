@@ -19,7 +19,8 @@ use crate::g2_live_admission::{
 };
 use crate::open_wire::OpenProposalDraft;
 use crate::product_wire::{
-    ProductPromptLayout, build_ordered_product_messages, finalize_product_provider_request,
+    ProductPromptLayout, ProductProviderWire, build_ordered_product_messages,
+    finalize_product_provider_request,
 };
 #[cfg(feature = "g2-admission-offline")]
 use crate::provider::{
@@ -12513,7 +12514,11 @@ where
         host,
         identity,
         context,
-        ProductPromptLayout::OrderedRoles,
+        ProductProviderWire {
+            model: PRODUCT_ACTOR_MODEL_ID,
+            layout: ProductPromptLayout::OrderedRoles,
+            workbuddy_extensions: true,
+        },
         None,
         provider,
     )
@@ -12524,7 +12529,7 @@ pub(crate) fn run_product_actor_step_with_layout<F>(
     host: &mut ResearchHost,
     identity: &ProductActorCallIdentity,
     context: ProductActorCallContext<'_>,
-    layout: ProductPromptLayout,
+    wire: ProductProviderWire<'_>,
     live_call_limit: Option<u64>,
     mut provider: F,
 ) -> Result<ProductActorCallSummary>
@@ -12576,11 +12581,11 @@ where
         &pending.call_id,
         &pending.job_id,
         pending.role,
-        PRODUCT_ACTOR_MODEL_ID,
+        wire.model,
         &pending.request_bytes,
         Some(context.product_actor_state),
     )?;
-    let request = finalize_product_provider_request(request, context.max_tokens, layout)?;
+    let request = finalize_product_provider_request(request, context.max_tokens, wire)?;
     let reservation = host.reserve_product_provider_send(
         &pending.call_id,
         &request.request_digest,
