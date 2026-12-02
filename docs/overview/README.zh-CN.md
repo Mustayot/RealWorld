@@ -179,6 +179,6 @@ feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组�
 
 ## 许可证
 
-MIT，见 [LICENSE](../../research/)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](../../research/evidence/README.md)。
+MIT，见 [LICENSE](../../LICENSE/)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](../../research/evidence/README.md)。
 
 第三方 crate 各自保留原许可；审计结论与机器可读许可清单见 [docs/development/dependencies-and-licenses.md](../development/dependencies-and-licenses.md) 与 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。本仓库不 vendor 任何第三方源码。
