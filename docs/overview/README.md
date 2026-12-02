@@ -1,0 +1,244 @@
+# RealWorld
+
+**English** | [简体中文](README.zh-CN.md)
+
+![version](https://img.shields.io/badge/version-v0.1.0--research-informational)
+![license](https://img.shields.io/badge/license-MIT-blue)
+![rust](https://img.shields.io/badge/rust-1.99.1%20%C2%B7%20edition%202024-orange)
+
+RealWorld is a research prototype of an LLM-driven open-world role-play (RP)
+world written in Rust: **the model decides world semantics, the program only
+maintains trusted history.** The authoritative record is a hash-chained event
+log in SQLite; every semantic proposal a model makes is validated, admitted and
+reduced deterministically before it can become history.
+
+The project was previously named AfunWorld. It is a prototype released for
+research and review, not a product.
+
+## Status
+
+| Field | Value |
+| --- | --- |
+| Stage | Research prototype, engineering closeout (CLOSEOUT) |
+| Version | `v0.1.0-research` (crate `realworld` 0.1.0, edition 2024) |
+| License | MIT, covering original code only |
+| Research verdict | **CONDITIONAL / NOT_READY** — not GO |
+| Toolchain used for the recorded measurements | rustc / cargo 1.99.1, rustfmt 1.10.0, MSVC 17.14 (Windows) |
+
+Engineering closeout passing does **not** mean the R1 research question is
+answered. See [Research status](#research-status).
+
+## Overview
+
+The prototype runs one authoritative world with five NPCs and three locations
+inside a single SQLite database per store. A model is only ever asked for a
+*semantic proposal* (what an actor intends, what a fact means, what an NPC
+believes). The program keeps the parts that must not be guessed: identity,
+numeric fields, time, ordering, idempotency, write ownership, and the event
+chain.
+
+Three stores stay separate, and each keeps its own file:
+
+| Store | File (product session) | Holds |
+| --- | --- | --- |
+| Open world store | `open.sqlite` | `open_v1_*` events, projection, admission, audit |
+| Research host store | `research.sqlite` | `open_research_v2_*` calls, tickets, records, mind items |
+| Product session files | `session.json`, `cursor.json`, `product_slots.json`, `transcript.jsonl`, `trace.jsonl` | session identity, resume cursor, send-slot ledger, transcript |
+
+## Verified capabilities
+
+Four words are used with fixed meanings throughout this repository, in English
+and Chinese respectively: Implemented / Verified / Experimental / Unsupported /
+Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
+[docs/development/terminology.md](docs/development/terminology.md).
+
+### Implemented
+
+| Capability | Where |
+| --- | --- |
+| Authoritative persistent world state, hash-chained events, projection (CAP-001) | `src/storage.rs`, `src/domain.rs`, `src/open_storage.rs` |
+| Deterministic reducer and offline replay (CAP-002) | `src/open_reducer.rs`, `src/runtime.rs` |
+| Deterministic scheduler with pause/reopen fences (CAP-003) | `src/scheduler.rs`, `src/research_scheduler.rs` |
+| NPC mind, retrieval, summaries (CAP-004) | `src/mind.rs`, `src/product_mind.rs`, `src/retrieval.rs` |
+| Observation barriers and read views (CAP-005) | `src/observation.rs`, `src/view.rs`, `src/product_view.rs` |
+| Open-world semantic layer, LLM judges semantics (CAP-007) | `src/open_*.rs` |
+| Provider transport behind a single authorization path (CAP-010) | `src/provider.rs`, `src/provider_http.rs` |
+| G2 admission ledger for frozen transport (CAP-011) | `src/g2_admission.rs`, `src/g2_live_admission.rs` |
+| Managed transfer: authority fence/registry, bundle export/import (CAP-014…CAP-018) | `src/authority_fence.rs`, `src/authority_registry.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs` |
+| Research host and multi-NPC experiments (CAP-006) | `src/research_*.rs` |
+| Product layer and player CLI (CAP-022) | `src/product_*.rs`, `src/bin/realworld_demo.rs` |
+| Evidence verifier (CAP-024) | `src/evidence_verifier.rs` |
+
+Capability identifiers (`CAP-###`) refer to the capability archaeology ledger
+described in [research/history/README.md](research/history/README.md).
+
+### Verified
+
+Verified claims are limited to the engineering and local-determinism layer, and
+to exactly the range stated:
+
+| Claim | Measurement |
+| --- | --- |
+| The default feature set compiles | `cargo check --all-targets`, 0 errors |
+| The offline test suite passes | `cargo test`, 597 passed / 0 failed / 4 ignored |
+| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 719 passed / 0 failed / 17 ignored |
+| Formatting is clean | `cargo fmt --check` passes |
+| No lint errors | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`, 0 errors, ~419 pre-existing style warnings |
+| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, 15 executables including `realworld_demo.exe` (11,262,464 bytes) |
+| The offline product loop works | `init` → `play` (`/look`, `/say`, `/wait`, `/status`, `/pause`, `/quit`) → `replay`; one `/wait` round emits one event per NPC (5) |
+
+Reproduction details and the exact commands are in
+[docs/development/build-and-test.md](docs/development/build-and-test.md).
+
+### Experimental
+
+| Claim | Limitation |
+| --- | --- |
+| Real model calls through `ProviderPermit` exist and have run | The released Windows Demo completed three standard-layout rounds after the gateway recovered. All 33 responses were JSON. The run committed 15 NPC decisions, 15 mind updates and one player model decision. |
+| G1 multi-NPC exploration reached 10/10 real POSTs once | A single exploratory batch, not a research verdict (E0206–E0208, E0212) |
+| G2 cognition cells and the C4D isomorphic comparison were run | Coverage is partial and model identity is unverified (E0070, E0098) |
+| Prompt-cache behaviour was measured | Provider-reported counters, different denominators across rounds (E0180, E0187, E0195) |
+
+### Unsupported
+
+These claims are contradicted by the evidence, or are refused by the code:
+
+| Claim | Why unsupported |
+| --- | --- |
+| "The R1 research question has passed" | Gate P, G4 and E are BLOCKED; only 6 of 60 cases are SCOPED_PASS and 39 were never run (E0116, E0119) |
+| "G3 has real semantic causal evidence" | Both real G3 batches stopped on failure: HTTP 200 with empty content, then HTTP 200 with an invalid provider schema (E0062, E0063, E0129, E0130) |
+| "G4 long-term personality has an effect" | No real batch, no second model, no blind rating (E0168) |
+| "Open semantics SEM-01…05 are proven" | All five are BLOCKED (E0105, E0119) |
+| Running a live model without the `live-model` feature | The product path fails closed with `LIVE_MODEL_UNAVAILABLE` |
+| `test-authority` together with `live-model` | Refused at compile time by a `compile_error!` guard in `src/lib.rs` |
+
+### Unresolved
+
+Open, with no verdict either way: model identity (`LABEL_VARIANT_UNVERIFIED`,
+E0219); the two-level ledger semantic mismatch (P0-2) and the input-field naming
+leak (P0-1); WP5 ACTIVE-origin entry (E0122, E0176); and the five SEM cases
+(E0105). All of them are itemised in
+[docs/limitations/known-limitations.md](docs/limitations/known-limitations.md).
+
+## Quick start
+
+Requires a Rust toolchain (measured with rustc/cargo 1.99.1) and, on Windows, the
+MSVC build tools. The build is offline-capable when a local registry cache is
+present.
+
+```powershell
+# 1. Build the product binaries
+cargo build --release --features r1-research-pilot,g2-admission-offline
+
+# 2. Create a session (writes open.sqlite, research.sqlite, session files)
+target\release\realworld_demo.exe init --session local-run\session-1
+
+# 3. Play interactively in the offline fixture mode
+target\release\realworld_demo.exe play --session local-run\session-1
+
+# 4. Replay the committed history with no model call at all
+target\release\realworld_demo.exe replay --session local-run\session-1
+```
+
+Inside `play`, the available commands are `/look`, `/say <text>`, `/wait`,
+`/pause`, `/resume`, `/status`, `/quit` and `/fork <dir>`; other input is treated
+as natural language and goes through the model path. `init` also accepts
+`--world product-demo-snowbound-mountain-inn-v1`.
+
+Without any feature the same binaries build and the offline path still works, but
+a live session fails closed with `LIVE_MODEL_UNAVAILABLE`. A walk-through with
+expected output and operator live configuration are in
+[docs/getting-started/quickstart.md](docs/getting-started/quickstart.md).
+
+## Architecture
+
+Start with [docs/architecture/overview.md](docs/architecture/overview.md). It
+contains a real end-to-end trace of one product session with file and function
+names, the SQLite schema families, the safety and causality invariants, and a
+"question → code" navigation table.
+
+| Topic | Document |
+| --- | --- |
+| Module inventory and layering | [docs/architecture/module-map.md](docs/architecture/module-map.md) |
+| LLM judges semantics, program keeps history | [docs/mechanisms/open-semantics.md](docs/mechanisms/open-semantics.md) |
+| ProviderPermit, G2 ledger, fail-closed sending | [docs/mechanisms/provider-admission.md](docs/mechanisms/provider-admission.md) |
+| Authority fence/registry and bundle export/import | [docs/mechanisms/managed-transfer.md](docs/mechanisms/managed-transfer.md) |
+| Persistence, idempotency and replay | [docs/mechanisms/persistence-and-replay.md](docs/mechanisms/persistence-and-replay.md) |
+| Why world semantics are model-decided | [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) |
+
+## Research status
+
+The research verdict for this release is **CONDITIONAL / NOT_READY**. It is not
+GO, and no document in this repository may present it as GO.
+
+The five research gates stand as follows:
+
+| Gate | Status | Blockers |
+| --- | --- | --- |
+| H | SCOPED_PASS | B_ORACLE_QUAL, B_G123_REAL |
+| P | BLOCKED | B_G123_REAL, B_SEM_REAL |
+| G4 | BLOCKED | B_NO_NEW_LIVE_AUTH, B_G4_HUMAN |
+| X | SCOPED_PASS | B_WP5_PROVENANCE |
+| E | BLOCKED | B_ORACLE_QUAL, B_WP5_PROVENANCE |
+
+Case matrix: 6 SCOPED_PASS, 15 BLOCKED, 39 NOT_RUN out of 60 (E0119). The six
+SCOPED_PASS cases are scoped to the current engineering tests and the local
+deterministic demo, and none of them is a real-model proof.
+
+**Engineering closeout passing is not R1 research GO.** The two are separate
+verdicts, recorded separately, and this release claims only the first.
+
+Details: [research/results/README.md](research/results/README.md),
+[research/experiments/README.md](research/experiments/README.md),
+[research/evidence/README.md](research/evidence/README.md).
+
+## Limitations
+
+Read [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)
+before drawing conclusions from this codebase. The short version:
+
+- The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
+  unproven.
+- Real model verification is authorization-bound: `ProviderPermit` requires an
+  A3 or A4 approval supplied by the operator. The release does not bundle an approval. The
+  historical G3-C1R4-005 batch answered HTTP 200 with a provider payload that
+  failed schema validation.
+- Model identity is `LABEL_VARIANT_UNVERIFIED`: the requested and reported model
+  labels do not match exactly (E0219).
+- A leading UTF-8 BOM in piped `play` input used to make the first line be
+  treated as prose instead of a command (inherited from the pre-closeout
+  binary). Fixed and regression-tested in this release; see L-07.
+- 17 tests carry `#[ignore]` with an operator runbook reason; none of them is
+  ignored to hide a failure.
+- `tests/wp5b2a_export.rs` shells out to `git rev-parse HEAD`, so that target
+  fails in an exported tree without `.git`.
+
+## Development and testing
+
+```powershell
+cargo fmt --check
+cargo check --all-targets
+cargo test
+cargo test --features r1-research-pilot,g2-admission-offline
+cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+```
+
+The feature matrix, the per-target gating table, and how to run a single group of
+tests are documented in
+[docs/development/build-and-test.md](docs/development/build-and-test.md).
+Documentation conventions are in
+[docs/development/documentation-style.md](docs/development/documentation-style.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). The MIT grant covers original code in this
+repository only. It does not extend to third-party material, model output, or
+material the research evidence was captured against; see
+[research/evidence/README.md](research/evidence/README.md) for the eligibility
+rules that govern the research record.
+
+Third-party crates keep their own licenses; the audit and the machine-readable
+license list are in
+[docs/development/dependencies-and-licenses.md](docs/development/dependencies-and-licenses.md)
+and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No third-party source is
+vendored in this repository.

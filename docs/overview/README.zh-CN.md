@@ -1,0 +1,184 @@
+# RealWorld
+
+[English](README.md) | **简体中文**
+
+![version](https://img.shields.io/badge/version-v0.1.0--research-informational)
+![license](https://img.shields.io/badge/license-MIT-blue)
+![rust](https://img.shields.io/badge/rust-1.99.1%20%C2%B7%20edition%202024-orange)
+
+RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究原型：**世界语义由模型判断，程序只维护可信历史。** 权威记录是 SQLite 中的哈希链事件日志；模型提出的每一条语义提案都必须先经过校验、准入与确定性归约，才可能成为历史。
+
+项目曾用名 AfunWorld。它是供研究与复核使用的原型，不是产品。
+
+## 状态
+
+| 项 | 值 |
+| --- | --- |
+| 阶段 | 研究原型，工程收官（CLOSEOUT） |
+| 版本 | `v0.1.0-research`（crate `realworld` 0.1.0，edition 2024） |
+| 许可证 | MIT，仅覆盖自有代码 |
+| 研究裁决 | **CONDITIONAL / NOT_READY**，不是 GO |
+| 记录实测所用工具链 | rustc / cargo 1.99.1，rustfmt 1.10.0，MSVC 17.14（Windows） |
+
+工程收官通过**不等于** R1 研究问题已回答。见[研究状态](#研究状态)。
+
+## 概览
+
+原型在单个 SQLite 数据库中运行一个权威世界，含 5 个 NPC 与 3 个地点。模型只被要求给出*语义提案*（某个角色的意图、某个事实的含义、某个 NPC 的认知）；程序保留不能被猜测的部分：身份、数值字段、时间、顺序、幂等、写权归属与事件链。
+
+三个存储彼此分离，各有独立文件：
+
+| 存储 | 文件（产品会话内） | 内容 |
+| --- | --- | --- |
+| 开放世界存储 | `open.sqlite` | `open_v1_*` 事件、投影、准入、审计 |
+| 研究宿主存储 | `research.sqlite` | `open_research_v2_*` 调用、票据、记录、心智条目 |
+| 产品会话文件 | `session.json`、`cursor.json`、`product_slots.json`、`transcript.jsonl`、`trace.jsonl` | 会话身份、恢复游标、发送槽位账本、转录 |
+
+## 能力分级
+
+全仓库固定使用五个词，中英一一对应：Implemented / Verified / Experimental / Unsupported / Unresolved（已实现 / 已验证 / 实验性 / 不支持 / 未解决）。定义见 [docs/development/terminology.md](docs/development/terminology.md)。
+
+### 已实现
+
+| 能力 | 位置 |
+| --- | --- |
+| 权威持久化世界状态、哈希链事件、投影（CAP-001） | `src/storage.rs`、`src/domain.rs`、`src/open_storage.rs` |
+| 确定性归约与离线重放（CAP-002） | `src/open_reducer.rs`、`src/runtime.rs` |
+| 确定性调度器与暂停/重开围栏（CAP-003） | `src/scheduler.rs`、`src/research_scheduler.rs` |
+| NPC 心智、检索与摘要（CAP-004） | `src/mind.rs`、`src/product_mind.rs`、`src/retrieval.rs` |
+| 观察屏障与读取视图（CAP-005） | `src/observation.rs`、`src/view.rs`、`src/product_view.rs` |
+| 开放世界语义层，语义由 LLM 判断（CAP-007） | `src/open_*.rs` |
+| 唯一授权路径的模型传输（CAP-010） | `src/provider.rs`、`src/provider_http.rs` |
+| G2 冻结传输准入账本（CAP-011） | `src/g2_admission.rs`、`src/g2_live_admission.rs` |
+| 受管迁移：权威栅栏/注册表、bundle 导出导入（CAP-014…CAP-018） | `src/authority_fence.rs`、`src/authority_registry.rs`、`src/bundle.rs`、`src/bundle_import.rs`、`src/bin/r1_managed_transfer.rs` |
+| 研究宿主与多 NPC 实验（CAP-006） | `src/research_*.rs` |
+| 产品层与玩家 CLI（CAP-022） | `src/product_*.rs`、`src/bin/realworld_demo.rs` |
+| 证据校验器（CAP-024） | `src/evidence_verifier.rs` |
+
+能力编号（`CAP-###`）来自能力考古账本，见 [research/history/README.md](research/history/README.md)。
+
+### 已验证
+
+已验证的范围严格限定在工程与本地确定性层，且只覆盖下列表述：
+
+| 结论 | 实测 |
+| --- | --- |
+| 默认 feature 集可编译 | `cargo check --all-targets`，0 error |
+| 离线测试全通过 | `cargo test`，597 passed / 0 failed / 4 ignored |
+| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，719 passed / 0 failed / 17 ignored |
+| 格式检查通过 | `cargo fmt --check` 通过 |
+| 无 lint 错误 | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`，0 error，约 419 条既有 style warning |
+| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,262,464 字节） |
+| 产品离线链路可用 | `init` → `play`（`/look`、`/say`、`/wait`、`/status`、`/pause`、`/quit`）→ `replay`；一次 `/wait` 每 NPC 各产生一条事件（共 5 条） |
+
+命令原文与复现条件见 [docs/development/build-and-test.md](docs/development/build-and-test.md)。
+
+### 实验性
+
+| 结论 | 限制 |
+| --- | --- |
+| 经 `ProviderPermit` 的真实模型调用存在且跑过 | 发布版在网关恢复后使用标准布局跑完三轮。33 份响应均为 JSON，提交 15 次 NPC 决策、15 次心智更新和 1 次玩家模型决策。 |
+| G1 多 NPC 探索曾达成 10/10 真实 POST | 单个探索批次，不是研究裁决（E0206–E0208、E0212） |
+| G2 认知四格与 C4D 同构对照跑过 | 覆盖不全，模型身份未证（E0070、E0098） |
+| 提示缓存行为有测量 | 计数为 provider 自报，各轮口径不同（E0180、E0187、E0195） |
+
+### 不支持
+
+下列主张被证据反证，或被代码拒绝：
+
+| 主张 | 为何不支持 |
+| --- | --- |
+| “R1 研究问题已通过” | P、G4、E 三门 BLOCKED；60 项 case 只有 6 项 SCOPED_PASS、39 项从未运行（E0116、E0119） |
+| “G3 已有真实语义因果证据” | 两次真实 G3 批次都以失败停止：HTTP 200 + 空 content，随后 HTTP 200 + provider schema 无效（E0062、E0063、E0129、E0130） |
+| “G4 长期人格效果已获得” | 无真实批次、无第二模型、无盲评（E0168） |
+| “开放语义 SEM-01…05 已证” | 五项全部 BLOCKED（E0105、E0119） |
+| 未启用 `live-model` 却跑真实模型 | 产品路径以 `LIVE_MODEL_UNAVAILABLE` 失败即停 |
+| `test-authority` 与 `live-model` 并用 | 编译期被 `src/lib.rs` 的 `compile_error!` 守卫拒绝 |
+
+### 未解决
+
+证据不足、尚无定论：模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）；两级账本语义不一致（P0-2）与输入字段命名污染（P0-1）；WP5 ACTIVE 发起入口（E0122、E0176）；五项 SEM（E0105）。逐条列在 [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)。
+
+## 快速开始
+
+需要 Rust 工具链（实测为 rustc/cargo 1.99.1），Windows 上另需 MSVC 生成工具。存在本地 registry 缓存时构建可离线完成。
+
+```powershell
+# 1. 构建产品可执行文件
+cargo build --release --features r1-research-pilot,g2-admission-offline
+
+# 2. 新建会话（写入 open.sqlite、research.sqlite 与会话文件）
+target\release\realworld_demo.exe init --session local-run\session-1
+
+# 3. 在离线夹具模式下交互游玩
+target\release\realworld_demo.exe play --session local-run\session-1
+
+# 4. 完全无模型调用地重放已提交历史
+target\release\realworld_demo.exe replay --session local-run\session-1
+```
+
+`play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
+
+不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md)。
+
+## 架构入口
+
+先读 [docs/architecture/overview.md](docs/architecture/overview.md)：内含一次真实产品会话的端到端追踪（含文件名与函数名）、SQLite schema 家族、安全与因果不变量，以及“按问题找代码”导航表。
+
+| 主题 | 文档 |
+| --- | --- |
+| 模块清单与分层 | [docs/architecture/module-map.md](docs/architecture/module-map.md) |
+| LLM 判断语义、程序维护历史 | [docs/mechanisms/open-semantics.md](docs/mechanisms/open-semantics.md) |
+| ProviderPermit、G2 账本、失败即停 | [docs/mechanisms/provider-admission.md](docs/mechanisms/provider-admission.md) |
+| 权威栅栏/注册表与 bundle 导出导入 | [docs/mechanisms/managed-transfer.md](docs/mechanisms/managed-transfer.md) |
+| 持久化、幂等与重放 | [docs/mechanisms/persistence-and-replay.md](docs/mechanisms/persistence-and-replay.md) |
+| 为何由模型决定世界语义 | [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) |
+
+## 研究状态
+
+本版本的研究裁决是 **CONDITIONAL / NOT_READY**，不是 GO；本仓库任何文档都不得把它写成 GO。
+
+五门现状：
+
+| 门 | 状态 | 阻断项 |
+| --- | --- | --- |
+| H | SCOPED_PASS | B_ORACLE_QUAL、B_G123_REAL |
+| P | BLOCKED | B_G123_REAL、B_SEM_REAL |
+| G4 | BLOCKED | B_NO_NEW_LIVE_AUTH、B_G4_HUMAN |
+| X | SCOPED_PASS | B_WP5_PROVENANCE |
+| E | BLOCKED | B_ORACLE_QUAL、B_WP5_PROVENANCE |
+
+case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六项 SCOPED_PASS 的范围限定为当前工程测试与本地确定性 demo，没有任何一项是真实模型证明。
+
+**工程收官通过 ≠ R1 研究 GO。** 这是两个分别记录的裁决，本版本只主张前者。
+
+细节：[research/results/README.md](research/results/README.md)、[research/experiments/README.md](research/experiments/README.md)、[research/evidence/README.md](research/evidence/README.md)。
+
+## 限制
+
+在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)。摘要：
+
+- 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
+- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，发布包不附带批准。12 月 1 日的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
+- 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
+- 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
+- 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
+- `tests/wp5b2a_export.rs` 会调用 `git rev-parse HEAD`，因此无 `.git` 的导出树中该 target 会失败。
+
+## 开发与测试
+
+```powershell
+cargo fmt --check
+cargo check --all-targets
+cargo test
+cargo test --features r1-research-pilot,g2-admission-offline
+cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+```
+
+feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组测试，见 [docs/development/build-and-test.md](docs/development/build-and-test.md)。文档规范见 [docs/development/documentation-style.md](docs/development/documentation-style.md)。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](research/evidence/README.md)。
+
+第三方 crate 各自保留原许可；审计结论与机器可读许可清单见 [docs/development/dependencies-and-licenses.md](docs/development/dependencies-and-licenses.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本仓库不 vendor 任何第三方源码。
