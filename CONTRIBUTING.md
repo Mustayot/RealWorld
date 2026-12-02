@@ -1,0 +1,97 @@
+# Contributing to RealWorld
+
+RealWorld is a research prototype. Read [AGENTS.md](AGENTS.md) before editing;
+it defines the architecture and evidence constraints for humans and agents.
+
+## Branches and reviews
+
+Start from the current `main` on a short-lived branch such as
+`docs/evidence-index`, `fix/cli-resume` or `maintenance/ci`. Record the base
+commit and check the worktree; preserve unrelated edits. Keep changes scoped.
+Resolve conflicts deliberately rather than accepting a whole side; rerun
+affected checks after integration. Open a draft PR while verification is
+incomplete. Before merging, review the actual diff, CI and any recorded
+limitations. Do not merge or publish without the maintainer's authorization.
+
+For parallel agents, assign file ownership and an integration owner. Agree on
+shared manifests, generated outputs and interfaces before editing them.
+Integrate in a deliberate order, inspect conflicts, and validate the final
+combined tree rather than treating worker reports as proof.
+
+## Commits
+
+Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+for new commits, in English:
+
+```text
+<type>[optional scope]: <description>
+
+[optional body]
+
+[optional footer(s)]
+```
+
+Use a concise imperative description that identifies the actual change.
+Scope is optional and describes a real module or responsibility. Avoid
+generic messages such as `update`, `fix again`, or `final fix`. Use the body
+for the reason, consequences and important decisions. A breaking change
+uses `!` and/or a `BREAKING CHANGE:` footer per the specification.
+
+| Type | Use |
+| --- | --- |
+| feat | New behavior |
+| fix | Defect correction |
+| docs | Documentation only |
+| refactor | Restructure without intended behavior change |
+| perf | Performance improvement |
+| test | Test additions or corrections |
+| build | Build system or dependencies |
+| ci | Continuous integration |
+| chore | Repository maintenance |
+| style | Formatting without behavior change |
+| revert | Revert a prior change |
+
+Each commit should be a coherent, independently reviewable change. Inspect
+`git diff`, `git diff --cached`, and `git diff --cached --check`; run applicable
+checks before committing. Never include unrelated artifacts, secrets or
+original evidence. Ordinary merge commits and Git-generated revert messages
+are acceptable; temporary fixup/squash commits are for local work and should
+be resolved before merging. Do not rewrite published history for style.
+
+Examples:
+
+```text
+docs: clarify research evidence boundaries
+fix(cli): preserve command parsing on reopened sessions
+ci: validate offline feature combinations
+```
+
+## Verification and documentation
+
+Use the [build and test matrix](docs/development/build-and-test.md) and
+[documentation policy](docs/development/documentation-style.md). Documentation
+changes require format and internal-link checks and review of paired language
+versions; changes to Rust, tests, build inputs or CI require the relevant Rust
+matrix and source-lineage checks. For authorization-sensitive changes, review
+negative tests as well as successful cases. Never run ignored live experiments
+as a substitute for offline verification. See the
+[operator runbook](docs/development/operator-runbook.md).
+
+PR descriptions should state scope, evidence, commands and results, including
+skipped or blocked checks, and any changes to public claims. A CI success is
+not an R1 research GO.
+
+## Versions and artifacts
+
+The package version is in `Cargo.toml`; the research snapshot name and Git tag
+are separate from a GitHub Release. Record notable changes under Unreleased
+in [CHANGELOG.md](CHANGELOG.md) using Keep a Changelog categories. Only an
+authorized release operation updates the package version, creates a new tag or
+publishes a release. Never move an existing tag or rewrite historical measurements.
+Record the exact commit, toolchain, platform, feature set, build profile and
+artifact hashes when publishing build products.
+
+Runtime output, local archives, credentials and approval material are outside
+the public source tree. Preserve immutable fixtures and evidence by byte;
+see [the evidence index](docs/evidence/README.md) and
+[research publication rules](research/evidence/README.md).

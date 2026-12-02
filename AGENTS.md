@@ -47,58 +47,44 @@ a patch.
    loosened, and `#[ignore]` is used only with an inline reason string that
    describes the operator material or authorization the test needs.
 
-## House rules for code changes
+## Maintenance rules
 
-- Keep the public surface small. `src/lib.rs` re-exports a curated set; internal
-  modules stay private. Do not widen an export to make a test easier to write.
-- Error codes are part of the contract. They are stable `&'static str` values;
-  never make them dynamic and never reuse one for a different condition.
-- A change that touches the provider wire layout has downstream readers. Search
-  for readers of the envelope before changing a message shape, and update the
-  contract tests deliberately.
-- New behavior needs a test that would fail without it. Offline only by default;
-  anything that reaches the network must be `#[ignore]`d with a reason string.
-- Run `cargo fmt --check`, `cargo check --all-targets` and both test feature
-  combinations before proposing a change.
-
-## House rules for documentation
-
-The full conventions are in
-[docs/development/documentation-style.md](docs/development/documentation-style.md).
-The short version:
-
-- English is the primary language of `README.md`; `README.zh-CN.md` is the
-  Chinese counterpart and must stay in sync. Deeper documents may be written in
-  Chinese with an English abstract.
-- Minimal technical research style: state what is measured, how, and its range.
-  No promotional language, no decorative emoji, no unverified claims.
-- Use the five capability words with their fixed meanings
-  (Implemented / Verified / Experimental / Unsupported / Unresolved and
-  已实现 / 已验证 / 实验性 / 不支持 / 未解决). Never write "supported" without
-  saying which of the five is meant.
-- Dates are `YYYY-MM-DD`. Version is `v0.1.0-research` in prose.
-- All links are relative and must resolve inside this repository.
-- Cite evidence by identifier, do not copy long ledgers into new documents.
+- Keep the public surface curated in `src/lib.rs`; do not widen exports merely
+  to simplify tests. Stable error codes are contractual; never repurpose them.
+- Trace downstream readers before changing provider wire shapes. Add tests
+  that fail without the change; network tests require explicit operator
+  authorization and must not run in the ordinary suite.
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commits, PRs, integration and
+  release mechanics, and [the build matrix](docs/development/build-and-test.md)
+  for change-specific validation. Never use `--all-features`.
+- Establish the starting HEAD, tracked tree and worktree status. Preserve
+  unrelated changes. Investigate and fix in-scope problems rather than handing
+  them off; report commands, exits, evidence and unresolved blockers honestly.
+- In parallel work, assign disjoint file ownership before editing; coordinate
+  shared files with the integrator. The integrating agent independently
+  reviews the combined diff and reruns applicable validation. A worker report
+  is not acceptance evidence.
+- Use [the documentation policy](docs/development/documentation-style.md).
+  Preserve the root READMEs as project declarations; technical claims belong
+  in the overview. Update linked canonical facts and paired translations.
+- Preserve fixture bytes, frozen evidence, historical records and authorization
+  boundaries. Do not normalize the whole repository. Do not commit generated
+  runtime databases, logs, credentials or operator material. See
+  [the evidence boundary](docs/evidence/README.md).
+- Regenerate `SOURCE_LINEAGE.md` with
+  `pwsh -File scripts/gen_source_lineage.ps1` when source bytes change.
+  The runtime fingerprint is computed by `build.rs`, not read from Markdown.
 
 ## Claims that must not appear
 
-- That the research verdict is GO, or that the project "passed" research review.
+- That the research verdict is GO, or that the project passed research review.
   The verdict is CONDITIONAL / NOT_READY.
-- That model identity is verified. It is `LABEL_VARIANT_UNVERIFIED`.
-- That the system is production ready, generally available, or a product.
-- Any performance, coverage, download or CI number that is not reproducible from
-  a recorded measurement in this repository.
+- That model identity is verified: it is `LABEL_VARIANT_UNVERIFIED`.
+- That this research prototype is production ready or generally available.
+- That historical measurements are fresh test results, or that unrun checks
+  passed.
 
-Engineering closeout passing and the R1 research verdict are separate. Keep them
-separate in every document.
-
-## Release mechanics
-
-- Version lives in `Cargo.toml`; the release tag is `v0.1.0-research`.
-- `SOURCE_LINEAGE.md` is documentation only and is regenerated with
-  `pwsh -File scripts/gen_source_lineage.ps1`. The fingerprint that code checks
-  is computed by `build.rs`; the document is never read by code.
-- Runtime output (`*.sqlite`, transcripts, logs under `local-run/`) is never
-  committed.
-- Credentials, approval material and operator evidence directories are never
-  committed. `.gitignore` already excludes the usual patterns.
+Engineering closeout and R1 research adjudication are separate. Preserve
+scope, evidence identifiers, failures and NOT_RUN distinctions. A change to
+research authorization, immutable history or another invariant requires a
+separate explicit decision, not a maintenance workaround.
