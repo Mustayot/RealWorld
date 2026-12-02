@@ -33,10 +33,40 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue(any("requires a language" in error for error in errors))
             self.assertTrue(any("unclosed code fence" in error for error in errors))
 
+    def test_document_language(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "docs/overview").mkdir(parents=True)
+            (root / "tests/fixtures").mkdir(parents=True)
+            documents = {
+                "README.zh-CN.md": "# 中文说明\n",
+                "README.md": "# English\n\n[简体中文](README.zh-CN.md)\n",
+                "docs/overview/README.md": "# Overview\n\nEnglish glossary (已实现).\n",
+                "docs/overview/README.zh-CN.md": "# 技术概述\n",
+                "tests/fixtures/original.md": "# 原始夹具\n",
+                "docs/guide.md": "# Guide\n\nExact output: `没有真实 POST`.\n\n```text\n原始输出\n```\n",
+            }
+            for path, content in documents.items():
+                (root / path).write_text(content, encoding="utf-8", newline="\n")
+            errors, count, _ = check_docs(root, set(documents))
+            self.assertEqual((errors, count), ([], len(documents)))
+            (root / "docs/guide.md").write_text(
+                "# Guide\n\n修复 CLI command parsing.\n", encoding="utf-8", newline="\n"
+            )
+            errors, _, _ = check_docs(root, set(documents))
+            self.assertTrue(any("Han characters in canonical document prose" in error
+                                for error in errors))
+            (root / "docs/guide.md").write_text(
+                "# Guide\n\n<div>中文</div>\n", encoding="utf-8", newline="\n"
+            )
+            errors, _, _ = check_docs(root, set(documents))
+            self.assertTrue(any("Han characters in canonical document prose" in error
+                                for error in errors))
+
     def test_commit_subjects(self):
         for subject in ("docs: clarify the build matrix", "feat(api)!: change the contract", 'Revert "old change"'):
             self.assertTrue(valid_subject(subject), subject)
-        for subject in ("update", "fix: fix again", "feat: ", "fixup! docs: clarify the build matrix", "unknown: add a file"):
+        for subject in ("update", "fix: fix again", "feat: ", "fixup! docs: clarify the build matrix", "unknown: add a file", "fix(cli): 修复 CLI 命令解析错误", "docs: 更新文档"):
             self.assertFalse(valid_subject(subject), subject)
 
     def test_cli_exit_status(self):

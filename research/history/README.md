@@ -1,86 +1,123 @@
-# 版本谱系与能力考古
+# Version lineage and capability archaeology
 
-English abstract: 389 candidate trees collapsed into 173 independent content
-fingerprints; with 12 git version rows the ledger holds 185 deduplicated versions,
-each with a file index. The capability ledger holds 33 entries (`CAP-001`–`CAP-033`)
-with a verdict and a verification status. The most important finding: the managed
-transfer capability chain and the product layer never coexisted in any of the 185
-versions, which is why the closeout had to merge them, and why no joint evidence
-exists.
+389 candidate trees collapsed into 173 independent content fingerprints; with
+12 Git version rows, the ledger contains 185 deduplicated versions, each with
+a file index. The capability ledger contains 33 entries (`CAP-001`–`CAP-033`)
+with verdict and verification status. The key finding is that managed transfer
+and the product layer never coexisted in those 185 versions, explaining their
+closeout integration and lack of historical joint evidence.
 
-## 1. 版本编号
+## 1. Version IDs
 
-`V##` 是版本谱系里的稳定编号。表内为关键行，完整 185 行在归档的 `versions.jsonl` 中。
+`V##` is the stable version-lineage ID. Key rows follow; all 185 are in
+archived `versions.jsonl`.
 
-| 编号 | 版本 | 说明 |
+| ID | Version | Description |
 | --- | --- | --- |
-| V01 | wp1-final | 进程崩溃 / 调度 / 持久化证据 |
-| V02 | wp2-final | 视图·认知·观察·知识 |
-| V03–V06 | WP3 三根与 A1/A2 | 兼容与重放、中断终态围栏修复 |
-| V07 | r1-integrated（wp3-a3） | 主线整合头 |
-| V08 | wp4 架构（wp4ab） | 开放世界 `open_*` 全套 |
-| V09 | wp5b0-format-only | bundle 格式守卫 + 277 夹具 |
-| V10 | wp5b1a-source-inventory | 源清单 CLI |
-| V11 | wp5b2a-root-bundle-export | bundle/authority/受管迁移全链 + E10 CLI |
-| V12 | realworld-main | WP4 分出后三父合并的合并视图（**不是最新**） |
-| V17 | 产品交付线快照 | 唯一同时具备可运行产品 + 真实 LIVE 证据 + 失败隔离会话的一棵 |
-| V19 | G3-C1R4 线 | 开放语义 + provider transport（无产品层） |
-| V31…V185 | 其余独立指纹 | 归档交付轮次、实验构建、补丁级包 |
+| V01 | wp1-final | Process crash / scheduling / persistence evidence |
+| V02 | wp2-final | Views, cognition, observation, knowledge |
+| V03–V06 | WP3 three roots and A1/A2 | Compatibility and replay; interrupted terminal-state fence fix |
+| V07 | r1-integrated (wp3-a3) | Integrated mainline head |
+| V08 | wp4 architecture (wp4ab) | Full open-world `open_*` family |
+| V09 | wp5b0-format-only | Bundle format guard + 277 fixtures |
+| V10 | wp5b1a-source-inventory | Source inventory CLI |
+| V11 | wp5b2a-root-bundle-export | Full bundle/authority/managed-transfer chain + E10 CLI |
+| V12 | realworld-main | Three-parent merge view after WP4 fork (**not latest**) |
+| V17 | Product delivery snapshot | Sole tree with runnable product, real LIVE evidence and failure-isolated sessions |
+| V19 | G3-C1R4 line | Open semantics + provider transport (no product layer) |
+| V31…V185 | Remaining independent fingerprints | Archived deliveries, experimental builds and patch-level packages |
 
-## 2. 方法
+## 2. Method
 
-- 对全工作区逐文件 SHA-256 建索引（排除第三方 registry 与构建产物）。
-- 按"目录内 rs + `Cargo.toml` + 夹具的相对路径 + 尺寸 + SHA-256 集合"做内容指纹去重：389 个含 `Cargo.toml` 的树 → 173 个独立指纹 → 173 个非 git 版本行 + 12 个 git 版本行 = **185**。
-- 工作树与 git 提交的等价性用 git blob SHA1 逐文件比对证明。
+- Index every workspace file by SHA-256, excluding third-party registry and
+  build outputs.
+- Deduplicate by content fingerprint of relative paths, sizes and SHA-256
+  for Rust files, `Cargo.toml` and fixtures: 389 trees containing
+  `Cargo.toml` → 173 fingerprints → 173 non-Git version rows + 12 Git
+  version rows = **185**.
+- Prove worktree/Git commit equivalence by file-by-file Git blob SHA1 comparison.
 
-## 3. 能力账本
+## 3. Capability ledger
 
-33 条能力，每条有 verdict（`KEEP` / `MERGE` / `FIX` / `ARCHIVE_ONLY` / `UNRESOLVED`）与验证状态（`executed_verified` / `reachable` / `implemented_only`）。摘要：
+33 capabilities, each with verdict (`KEEP` / `MERGE` / `FIX` /
+`ARCHIVE_ONLY` / `UNRESOLVED`) and verification status
+(`executed_verified` / `reachable` / `implemented_only`).
 
-| 编号区间 | 内容 | 典型落点 |
+| ID range | Contents | Representative location |
 | --- | --- | --- |
-| CAP-001…005 | 权威持久化、确定性归约、调度、心智、观察视图 | `src/storage.rs`、`src/open_reducer.rs`、`src/scheduler.rs`、`src/mind.rs`、`src/view.rs` |
-| CAP-006…009 | 研究宿主、开放语义、开放执行、分支迁移 | `src/research_*.rs`、`src/open_*.rs` |
-| CAP-010…013 | provider 授权路径、G2 账本、G3 账本、单次发送 | `src/provider*.rs`、`src/g2_*.rs`、`src/g3_*.rs` |
-| CAP-014…018 | bundle 导出、严格导入、权威栅栏、权威注册表、受管迁移 CLI | `src/authority_*.rs`、`src/bundle*.rs` |
-| CAP-019 | bundle 格式守卫 + 277 冻结夹具 | `tests/fixtures/wp5b0/**` |
-| CAP-020 | 源清单 CLI | `src/bin/wp5b1a_source_inventory.rs` |
-| CAP-021 | G4 研究流程 | `src/study_*.rs` |
-| CAP-022…024 | 产品层、缓存稳定前缀、证据校验器 | `src/product_*.rs`、`src/evidence_verifier.rs` |
-| CAP-025…026 | CLI 入口族、实现清单与预检证据 | `src/bin/*.rs`、`build.rs` |
-| CAP-027…031 | 全状态延续、跨存储崩溃探针、反事实门、多 NPC 桥、WP3 兼容桥 | `tests/*`、`src/wp3_*.rs` |
-| CAP-032 | 缓存收口证据会话（归档专用） | 归档 |
-| CAP-033 | bundle 资源闭包与类型化引用解析 | `src/bundle_import.rs`，verdict `UNRESOLVED` |
+| CAP-001…005 | Authoritative persistence, deterministic reduction, scheduling, mind, observation views | `src/storage.rs`, `src/open_reducer.rs`, `src/scheduler.rs`, `src/mind.rs`, `src/view.rs` |
+| CAP-006…009 | Research host, open semantics, open execution, branch migration | `src/research_*.rs`, `src/open_*.rs` |
+| CAP-010…013 | Provider authorization path, G2 ledger, G3 ledger, single send | `src/provider*.rs`, `src/g2_*.rs`, `src/g3_*.rs` |
+| CAP-014…018 | Bundle export, strict import, authority fence, authority registry, managed-transfer CLI | `src/authority_*.rs`, `src/bundle*.rs` |
+| CAP-019 | Bundle format guard + 277 frozen fixtures | `tests/fixtures/wp5b0/**` |
+| CAP-020 | Source inventory CLI | `src/bin/wp5b1a_source_inventory.rs` |
+| CAP-021 | G4 study workflow | `src/study_*.rs` |
+| CAP-022…024 | Product layer, cache stable prefix, evidence verifier | `src/product_*.rs`, `src/evidence_verifier.rs` |
+| CAP-025…026 | CLI entry points, implementation manifest and preflight evidence | `src/bin/*.rs`, `build.rs` |
+| CAP-027…031 | Full-state continuation, cross-store crash probe, counterfactual gate, multi-NPC bridge, WP3 compatibility bridge | `tests/*`, `src/wp3_*.rs` |
+| CAP-032 | Cache closeout evidence sessions (archive only) | Archive |
+| CAP-033 | Bundle resource closure and typed-reference resolution | `src/bundle_import.rs`, verdict `UNRESOLVED` |
 
-## 4. 三条硬结论
+## 4. Three hard findings
 
-1. **两处能力断层是事实，不是覆盖不足**：`research_*` / `provider` / `g2_*` / `g3_*` 首次出现在 G2/G3 线（V19 及之后），WP1–WP5 的 12 个 git 版本里一个都没有；`bundle` / `bundle_import` / `authority_*` / 受管迁移 CLI 只出现在 WP5 侧，产品线 V17 与 V12 命中 0。
-2. **两条能力链没有任何版本同时拥有**：受管迁移（CAP-014…018、033）与产品层（CAP-022/023）在 185 个版本里零交集。这是收官最大的结构性缺口，也解释了为什么"产品世界做受管迁移"没有联合证据（见 [../experiments/README.md](../experiments/README.md) 第 9 节）。
-3. **V12 不是最新而是合并视图**：它比 V08 只多 1 个文件、删 644 个（把生成物移出主视图），rs 从 75 跳到 150 是子树带进来的，不代表能力新增。
+1. **Two capability discontinuities are factual, not insufficient coverage:**
+   `research_*` / `provider` / `g2_*` / `g3_*` first appear on G2/G3 lines
+   (V19 and later), none in 12 WP1–WP5 Git versions. `bundle` /
+   `bundle_import` / `authority_*` / managed-transfer CLI appear only on the
+   WP5 side; product V17 and V12 have zero matches.
+2. **No version contains both capability chains:** managed transfer
+   (CAP-014…018, 033) and product layer (CAP-022/023) have zero intersection
+   across 185 versions. This is the largest structural gap at closeout and
+   explains the lack of joint evidence for managed transfer of product
+   worlds (see section 9 in [experiments](../experiments/README.md)).
+3. **V12 is a merge view, not latest:** compared with V08, it adds one file
+   and deletes 644 (moving generated outputs outside the main view); Rust
+   files increase from 75 to 150 because subtrees were brought in, not
+   because capabilities were added.
 
-## 5. 活动主线的选择
+## 5. Active mainline selection
 
-结论：以产品交付线（V17）为基线，回接 WP5 的两块孤儿成果（`wp5b0` 格式守卫、`wp5b2a` 受管迁移），并修复其测试基线。决策记录见 [../../docs/decisions/closeout-decisions.md](../../docs/decisions/closeout-decisions.md) 的 D-001 与 D-003。
+Use the product delivery line (V17) as baseline, reintegrate two WP5
+orphaned deliverables (`wp5b0` format guard and `wp5b2a` managed transfer)
+and fix the test baseline. See D-001 and D-003 in
+[closeout decisions](../../docs/decisions/closeout-decisions.md).
 
-支持它的三条最硬理由：
+Three supporting reasons:
 
-1. 它是唯一同时具备"可发布二进制 + 真实 LIVE 证据 + 失败隔离会话"的版本。
-2. 它对 G3 线只做加法（+6 改 9，0 删除），迁移成本最低、回归面最小。
-3. 它带有全部版本里唯一有量化收益的能力增量（缓存稳定前缀）。
+1. It is the only version combining releasable binaries, real LIVE evidence
+   and failure-isolated sessions.
+2. It only adds to the G3 line (6 added, 9 modified, 0 deleted), minimizing
+   migration cost and regression surface.
+3. It contains the only quantitatively beneficial capability increment
+   across versions (cache stable prefix).
 
-反对"直接以它收官"的两条理由（已被 D-003 处理，但后果仍在）：
+Two reasons against direct closeout (addressed by D-003, consequences remain):
 
-1. 受管迁移/权威交接在它里面一行都没有。
-2. 它带着红色测试开局（`study_runner` fixture 失败），本轮修复后测量为 0 failed。
+1. It contains no managed-transfer/authority-handoff implementation.
+2. It starts with failing tests (`study_runner` fixture); closeout repair
+   measured zero failures.
 
-## 6. 使用这份谱系时注意
+## 6. Using the lineage
 
-- `V##` 表达的是**内容指纹等价类**，不是时间顺序。V12 与 V17 之间的先后关系要看具体交付轮次，不要按编号推断。
-- 同名目录在不同轮次可能是不同内容；引用时必须给 `V##` 而不是路径。
-- 能力"出现"只表示该版本含对应实现文件族，**不等于**该版本可运行或有证据。
+- `V##` denotes a **content-fingerprint equivalence class**, not chronology.
+  V12 versus V17 chronology depends on actual delivery rounds.
+- Same-named directories may differ across rounds. Cite `V##`, not paths.
+- Capability appearance means an implementation file family exists, not
+  that the version runs or has evidence.
 
-## 7. 2026-12-02 收尾复核
+## 7. Closeout recheck on 2026-12-02
 
-全盘重新定位 377 个非构建源码根，按源码、测试、夹具及构建描述的路径和 SHA-256 得到 170 组内容。原有 WP3 Git 对象库可恢复 124 个涉及核心源码的提交与 119 棵不同的核心源码树。源快照及归档 ZIP 按散列交叉核对，最终补齐三个近期候选的 8 个独有历史源码内容及 7 个同内容位置（A290505–A290519）。
+A new full-disk inventory identified 377 non-build source roots, grouped
+into 170 content sets by paths and SHA-256 of source, tests, fixtures and
+build descriptions. The original WP3 Git object database could recover
+124 commits involving core source and 119 distinct core source trees.
+Source snapshots and archive ZIPs were hash-cross-checked, recovering
+eight unique historical source contents and seven duplicate-content
+locations from three recent candidates (A290505–A290519).
 
-G1 跨库崩溃后整理测试回接正式测试。C1R4/C4D/C5S、Phase 1/1.1 及缓存交付的有效生产实现已核对到正式源码。受管迁移适用于原有 wp3c 数据库，产品存档通过本地分支继续使用。候选分组与路径索引保存在本地 RealWorld 工作区的 closeout/source-families-final-recheck.jsonl。
+G1 post-cross-store-crash cleanup tests were reintegrated into the formal
+tests. Effective production implementations from C1R4/C4D/C5S, Phase 1/1.1
+and cache deliveries were matched to formal source. Managed transfer
+applies to legacy wp3c databases; product saves continue via local
+branching. Candidate groups and path indexes remain in local RealWorld
+workspace `closeout/source-families-final-recheck.jsonl`.

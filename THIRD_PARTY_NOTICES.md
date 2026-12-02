@@ -1,24 +1,35 @@
 # THIRD_PARTY_NOTICES
 
-RealWorld 自有代码以 MIT 发布（见 `LICENSE`）。本仓库不包含、也不 vendor 任何第三方源代码；第三方代码仅以 crate 依赖的形式在构建时取得。
+RealWorld's own code is released under MIT (see `LICENSE`). This repository
+does not contain or vendor third-party source code; third-party code is obtained
+as crate dependencies at build time.
 
-可读的完整许可清单见 [`docs/evidence/dependency-licenses.jsonl`](docs/evidence/dependency-licenses.jsonl)（177 行，从 `Cargo.lock` 与本机离线 registry 的 `Cargo.toml` 直接读出）。分许可分布与直接依赖表见 [`docs/development/dependencies-and-licenses.md`](docs/development/dependencies-and-licenses.md)。
+The readable full license inventory is in
+[`docs/evidence/dependency-licenses.jsonl`](docs/evidence/dependency-licenses.jsonl)
+(177 rows, read directly from `Cargo.lock` and `Cargo.toml` files in the local
+offline registry). The distribution and direct dependency table are in
+[`docs/development/dependencies-and-licenses.md`](docs/development/dependencies-and-licenses.md).
 
-## 主要依赖
+## Main dependencies
 
-| crate | 版本 | 许可表达式 |
+| Crate | Version | License expression |
 |---|---|---|
 | `rusqlite` | 0.40.2 (`bundled`) | MIT |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.151 | MIT OR Apache-2.0 |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
-| `reqwest` | 0.13.5 (可选) | MIT OR Apache-2.0 |
+| `reqwest` | 0.13.5 (optional) | MIT OR Apache-2.0 |
 
-`rusqlite` 的 `bundled` 特性在编译时引入 SQLite 源码；SQLite 是 public domain。`reqwest` 仅在启用 `live-model` 特性时参与构建。
+The `bundled` feature of `rusqlite` incorporates SQLite source at compile time;
+SQLite is in the public domain. `reqwest` is built only when `live-model` is
+enabled.
 
-## 说明
+## Notes
 
-- 各依赖的完整许可文本可从 <https://crates.io> 上对应版本取得，或在本机 cargo registry 缓存中查看。
-- 若你在再分发本项目的二进制，请一并保留本文件与 `LICENSE`。
-- 本项目不声称对上述第三方代码拥有版权，也不对其改用 MIT。
+- Full dependency license texts are available from the corresponding versions
+  on <https://crates.io> or in the local Cargo registry cache.
+- When redistributing project binaries, retain this file and `LICENSE`, and
+  satisfy all applicable dependency license and notice requirements.
+- This project claims no copyright over the third-party code above and does
+  not relicense it under MIT.
