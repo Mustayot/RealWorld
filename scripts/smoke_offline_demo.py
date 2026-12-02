@@ -13,6 +13,10 @@ def require(condition, message):
 
 
 def main():
+    # Windows CI redirects stdout/stderr through a legacy code page by default.
+    # The Demo emits UTF-8 Chinese text; keep both the pipe and logs UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8", errors="strict")
+    sys.stderr.reconfigure(encoding="utf-8", errors="strict")
     executable = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="realworld-offline-smoke-") as directory:
         session = Path(directory) / "session"
