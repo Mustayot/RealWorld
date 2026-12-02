@@ -36,7 +36,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ## 能力分级
 
-全仓库固定使用五个词，中英一一对应：Implemented / Verified / Experimental / Unsupported / Unresolved（已实现 / 已验证 / 实验性 / 不支持 / 未解决）。定义见 [docs/development/terminology.md](docs/development/terminology.md)。
+全仓库固定使用五个词，中英一一对应：Implemented / Verified / Experimental / Unsupported / Unresolved（已实现 / 已验证 / 实验性 / 不支持 / 未解决）。定义见 [docs/development/terminology.md](../development/terminology.md)。
 
 ### 已实现
 
@@ -55,7 +55,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 产品层与玩家 CLI（CAP-022） | `src/product_*.rs`、`src/bin/realworld_demo.rs` |
 | 证据校验器（CAP-024） | `src/evidence_verifier.rs` |
 
-能力编号（`CAP-###`）来自能力考古账本，见 [research/history/README.md](research/history/README.md)。
+能力编号（`CAP-###`）来自能力考古账本，见 [research/history/README.md](../../research/history/README.md)。
 
 ### 已验证
 
@@ -71,7 +71,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,262,464 字节） |
 | 产品离线链路可用 | `init` → `play`（`/look`、`/say`、`/wait`、`/status`、`/pause`、`/quit`）→ `replay`；一次 `/wait` 每 NPC 各产生一条事件（共 5 条） |
 
-命令原文与复现条件见 [docs/development/build-and-test.md](docs/development/build-and-test.md)。
+命令原文与复现条件见 [docs/development/build-and-test.md](../development/build-and-test.md)。
 
 ### 实验性
 
@@ -97,7 +97,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ### 未解决
 
-证据不足、尚无定论：模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）；两级账本语义不一致（P0-2）与输入字段命名污染（P0-1）；WP5 ACTIVE 发起入口（E0122、E0176）；五项 SEM（E0105）。逐条列在 [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)。
+证据不足、尚无定论：模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）；两级账本语义不一致（P0-2）与输入字段命名污染（P0-1）；WP5 ACTIVE 发起入口（E0122、E0176）；五项 SEM（E0105）。逐条列在 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。
 
 ## 快速开始
 
@@ -119,20 +119,20 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 `play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
 
-不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](docs/getting-started/quickstart.md)。
+不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](../getting-started/quickstart.md)。
 
 ## 架构入口
 
-先读 [docs/architecture/overview.md](docs/architecture/overview.md)：内含一次真实产品会话的端到端追踪（含文件名与函数名）、SQLite schema 家族、安全与因果不变量，以及“按问题找代码”导航表。
+先读 [docs/architecture/overview.md](../architecture/overview.md)：内含一次真实产品会话的端到端追踪（含文件名与函数名）、SQLite schema 家族、安全与因果不变量，以及“按问题找代码”导航表。
 
 | 主题 | 文档 |
 | --- | --- |
-| 模块清单与分层 | [docs/architecture/module-map.md](docs/architecture/module-map.md) |
-| LLM 判断语义、程序维护历史 | [docs/mechanisms/open-semantics.md](docs/mechanisms/open-semantics.md) |
-| ProviderPermit、G2 账本、失败即停 | [docs/mechanisms/provider-admission.md](docs/mechanisms/provider-admission.md) |
-| 权威栅栏/注册表与 bundle 导出导入 | [docs/mechanisms/managed-transfer.md](docs/mechanisms/managed-transfer.md) |
-| 持久化、幂等与重放 | [docs/mechanisms/persistence-and-replay.md](docs/mechanisms/persistence-and-replay.md) |
-| 为何由模型决定世界语义 | [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) |
+| 模块清单与分层 | [docs/architecture/module-map.md](../architecture/module-map.md) |
+| LLM 判断语义、程序维护历史 | [docs/mechanisms/open-semantics.md](../mechanisms/open-semantics.md) |
+| ProviderPermit、G2 账本、失败即停 | [docs/mechanisms/provider-admission.md](../mechanisms/provider-admission.md) |
+| 权威栅栏/注册表与 bundle 导出导入 | [docs/mechanisms/managed-transfer.md](../mechanisms/managed-transfer.md) |
+| 持久化、幂等与重放 | [docs/mechanisms/persistence-and-replay.md](../mechanisms/persistence-and-replay.md) |
+| 为何由模型决定世界语义 | [docs/decisions/adr-0001-llm-world-semantics.md](../decisions/adr-0001-llm-world-semantics.md) |
 
 ## 研究状态
 
@@ -152,11 +152,11 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 
 **工程收官通过 ≠ R1 研究 GO。** 这是两个分别记录的裁决，本版本只主张前者。
 
-细节：[research/results/README.md](research/results/README.md)、[research/experiments/README.md](research/experiments/README.md)、[research/evidence/README.md](research/evidence/README.md)。
+细节：[research/results/README.md](../../research/results/README.md)、[research/experiments/README.md](../../research/experiments/README.md)、[research/evidence/README.md](../../research/evidence/README.md)。
 
 ## 限制
 
-在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md)。摘要：
+在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。摘要：
 
 - 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
 - 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，发布包不附带批准。12 月 1 日的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
@@ -175,10 +175,10 @@ cargo test --features r1-research-pilot,g2-admission-offline
 cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
 ```
 
-feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组测试，见 [docs/development/build-and-test.md](docs/development/build-and-test.md)。文档规范见 [docs/development/documentation-style.md](docs/development/documentation-style.md)。
+feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组测试，见 [docs/development/build-and-test.md](../development/build-and-test.md)。文档规范见 [docs/development/documentation-style.md](../development/documentation-style.md)。
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](research/evidence/README.md)。
+MIT，见 [LICENSE](../../research/)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](../../research/evidence/README.md)。
 
-第三方 crate 各自保留原许可；审计结论与机器可读许可清单见 [docs/development/dependencies-and-licenses.md](docs/development/dependencies-and-licenses.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本仓库不 vendor 任何第三方源码。
+第三方 crate 各自保留原许可；审计结论与机器可读许可清单见 [docs/development/dependencies-and-licenses.md](../development/dependencies-and-licenses.md) 与 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。本仓库不 vendor 任何第三方源码。
