@@ -1,92 +1,127 @@
-# 证据索引与公开资格
+# Evidence index and publication eligibility
 
-English abstract: the historical evidence index holds 247 entries (`E0001`–`E0247`). Each row
-carries a byte count, a SHA-256, a date, a confidence value and a
-`public_eligibility` value. Of the 247, 205 are public, 24 need a licence review
-before publication, 18 must be redacted or excluded, and 0 are undetermined. This
-file defines the scheme, the eligibility rules and what this repository does and
-does not contain.
+The historical index holds 247 entries (`E0001`–`E0247`). Each carries byte
+count, SHA-256, date, confidence and `public_eligibility`. Of the 247,
+205 are public, 24 require license review, 18 require redaction or exclusion
+and 0 are undetermined. This document defines the scheme and eligibility rules.
 
-## 1. 索引口径
+## 1. Index scope
 
-| 字段 | 口径 |
+| Field | Meaning |
 | --- | --- |
-| `evidence_id` | 历史索引 `E0001`–`E0247`，稳定编号 |
-| `bytes` | 本轮实测字节数 |
-| `sha256` | 本轮实测小写十六进制；目录型证据只记大小并标注"目录包未逐文件哈希" |
-| `date` | 优先取文件名日期；无日期时取本地文件 mtime |
+| `evidence_id` | Stable historical ID, `E0001`–`E0247` |
+| `bytes` | Byte count measured during closeout |
+| `sha256` | Measured lowercase hexadecimal; directory evidence records size only and notes that the directory package was not hashed file by file |
+| `date` | Prefer filename date; otherwise local file mtime |
 | `confidence` | `confirmed` / `provider-reported` / `unverified` |
 | `public_eligibility` | `public` / `pending-license` / `restricted` / `unknown` |
 
-后续文档引用 E0248（有界产品运行），不属于上述 247 条历史索引统计。其完整元数据及原件未随公开仓库提供；不得从现有汇总推定其 SHA-256、公开资格或置信度。
+Later documents cite E0248 (bounded product runs), outside the historical
+247-item statistics. Its full metadata and original are not provided in the
+public repository; do not infer its SHA-256, eligibility or confidence from
+existing summaries.
 
-关于 `date`：mtime 是**保全副本**的时间，不等于原始产出时间。涉及时间线判断时以文件名日期与文档内文为准。
+The `date` mtime belongs to the **preservation copy**, not necessarily the
+original creation time. Use filename dates and document contents for chronology.
 
-关于索引 `status`：全量为 success 196 / partial 42 / failure 8 / unverified 1。注意 `status=success` 只表示"该证据文件完整可读且未被判为失败"，**不表示它支持的研究结论成立**。
+Index `status` totals: success 196 / partial 42 / failure 8 / unverified 1.
+`status=success` means the evidence file is complete, readable and not
+classified as failed; it **does not establish the research conclusion**.
 
-## 2. 公开资格
+## 2. Publication eligibility
 
-| 判定 | 含义 | 条数 |
-| --- | --- | --- |
-| `public` | 可直接公开（必要时仅做最小格式化） | 205 |
-| `pending-license` | 内容本身可谈，但含第三方权利或第三方模型输出，须先核许可/条款 | 24 |
-| `restricted` | 含敏感字段、环境指纹或凭据线索，须脱敏或整体排除 | 18 |
-| `unknown` | 权属无法判定 | 0 |
+| Classification | Meaning | Count |
+| --- | --- | ---: |
+| `public` | May be published directly (minimal formatting if necessary) | 205 |
+| `pending-license` | Content may be discussed, but third-party rights or model output require license/terms review first | 24 |
+| `restricted` | Sensitive fields, environment fingerprints or credential clues require redaction or exclusion | 18 |
+| `unknown` | Rights ownership undetermined | 0 |
 
-### 判定规则
+### Classification rules
 
-1. **元数据优先可公开**：哈希、字节数、退出码、布尔声明、schema 字段名本身不含第三方权利。
-2. **自有合同与裁决文本可公开**：收口合同、五门裁决、case 矩阵、实验台账、本目录下的文档。
-3. **第三方代码副本一律 `pending-license`**：调研阶段采集的第三方 RP 前端源码与证据元数据，许可状态未逐项核实，不得作为可公开附件。
-4. **模型输出原文一律 `pending-license`**：provider 响应正文、请求体里的世界书与提示词片段，涉及服务条款与第三方内容。
-5. **凭据线索一律 `restricted`**：任何包含 token、key、认证 header、环境变量值、账号池状态、本地路径指纹的文件。
-6. **体积阈值**：单件超过约 20 MB 或目录包超过约 100 MB → 外部附件，正文只留 SHA-256 索引与用途说明。
-7. **不得因"已在内部流转"就推定可公开。**
+1. **Prefer publishable metadata:** hashes, byte counts, exit codes, Boolean
+   declarations and schema field names do not themselves contain third-party
+   rights.
+2. **Own contracts and adjudications may be published:** closure contract,
+   five-gate adjudication, case matrix, experiment ledger and these documents.
+3. **Third-party code copies are `pending-license`:** third-party RP frontend
+   source and evidence metadata collected during research have not received
+   item-by-item license review; do not publish them as attachments.
+4. **Original model output is `pending-license`:** provider response bodies,
+   world-book and prompt fragments in requests implicate service terms and
+   third-party content.
+5. **Credential clues are `restricted`:** files containing tokens, keys,
+   authentication headers, environment variable values, account pool status
+   or local path fingerprints.
+6. **Size threshold:** an item above about 20 MB or directory package above
+   about 100 MB goes to external attachments; retain only SHA-256 index
+   and purpose in prose.
+7. **Internal circulation does not imply permission to publish.**
 
-### `restricted` 的脱敏规则
+### Redaction rules for `restricted`
 
-- 删除：账号/密钥/令牌/认证 header 值、进程标识、用户名、绝对路径中的用户目录、内部主机名。
-- 保留：字段名、布尔声明、哈希、字节数、端口是否 loopback。
-- **历史账本 sqlite 的字节一律不改**（合同明确禁止改动历史 schema/bytes）。因此账本只有两种处置：整体不公开，或整体公开，不允许局部改写。
+- Remove account/key/token/authentication-header values, process identifiers,
+  usernames, user directories in absolute paths and internal hostnames.
+- Retain field names, Boolean declarations, hashes, byte counts and whether
+  a port is loopback.
+- **Never alter historical SQLite ledger bytes** (the contract prohibits
+  modifying historical schema/bytes). A ledger is either excluded or
+  published in full; partial rewriting is prohibited.
 
-### `pending-license` 的建议形态
+### Recommended representation for `pending-license`
 
-模型输出一律以「digest + 字节数 + 结构化分类 + 结论」替代原文。这样既能被复核（哈希可比对），又不触发再分发问题。索引里所有 raw-request / raw-response 条目都按此规则处理。
+Represent model output by digest + byte count + structured classification +
+conclusion instead of original text. This supports hash comparison without
+redistributing the original. All raw-request / raw-response index entries
+follow this rule.
 
-## 3. 本仓库包含与不包含什么
+## 3. What the repository contains and omits
 
-**包含**：结论、判定、编号、哈希与字节数、复现命令、公开资格判定。
+**Contains:** conclusions, judgments, IDs, hashes and byte counts,
+reproduction commands and publication eligibility determinations.
 
-**不包含**：
+**Omits:**
 
-- 任何 provider 请求或响应正文。
-- 任何第三方代码副本。
-- 任何凭据、令牌、账号池状态或环境指纹。
-- 任何历史账本 sqlite。
-- 任何超过阈值的附件包。
+- Provider request or response bodies.
+- Third-party code copies.
+- Credentials, tokens, account pool status or environment fingerprints.
+- Historical SQLite ledgers.
+- Attachment packages above the threshold.
 
-这意味着：本仓库的结论是**可追溯**的（按编号回到归档件），但**不是自证**的（不能只靠本仓库复核）。这条限制记录在 [../../docs/limitations/known-limitations.md](../../docs/limitations/known-limitations.md) 的 L-21。
+Conclusions are **traceable** (IDs locate archived originals), not
+**self-proving** (the repository alone cannot establish them). See L-21 in
+[known limitations](../../docs/limitations/known-limitations.md).
 
-## 4. 需要合同方决定的三件事（本工作面无权决定）
+## 4. Three decisions reserved for the contracting party
 
-1. **模型输出能否再分发**：决定 SEM/G3/G4 的证据对外形态是"原文"还是"digest + 分类"。这一项直接决定 G3 的失败边界能否被外部复核。
-2. **第三方代码副本是否保留在公开包内**：保留会带入许可风险，不保留会削弱调研阶段结论的可验证性。建议保留在受限档案，公开侧只给哈希与结论摘要。
-3. **历史账本的"整体公开或整体不公开"**：因禁止改动字节，无法局部脱敏，需一次性决定。
+1. **Whether model output may be redistributed:** determines whether SEM/G3/G4
+   evidence is original text or digest + classification, directly affecting
+   external review of G3 failure boundaries.
+2. **Whether third-party code copies remain in the public package:** retaining
+   them creates license risk; exclusion weakens verifiability of survey
+   conclusions. Keep them in restricted archives and publish hashes and
+   summaries only.
+3. **Whether historical ledgers are published whole or excluded whole:**
+   byte preservation precludes partial redaction, requiring an explicit decision.
 
-## 5. 引用一条证据时的写法
+## 5. Evidence citation format
 
 ```text
-结论（E0119，confirmed，public）
+Conclusion (E0119, confirmed, public)
 ```
 
-三项都要有：编号、置信度、公开资格。缺任何一项，读者都无法判断这条引用能不能用、能不能转述。
+Include all three: ID, confidence and publication eligibility. Without any
+one, readers cannot judge whether the reference may be used or repeated.
 
-## 6. 交叉一致性核对（示例，说明索引可信）
+## 6. Cross-consistency checks (examples supporting index credibility)
 
-以下是本轮实际做过的字节级比对，可作为"编号不是橡皮图章"的证据：
+These byte-level comparisons were performed during closeout:
 
-- 005 账本三处副本字节一致（均同一摘要）：E0063、E0140。
-- 005 原始响应原件被保全为 38,287 字节，与其记录中的 `raw_response_bytes` 与 digest 对应：E0127、E0130。
-- 两个回包 zip 字节完全相同（复核轮没有改变包内容）：E0241、E0244。
-- 两个输入包字节相同：E0247、E0128。
-- Pilot08 的 `research.sqlite` 与提交后副本字节相同：E0228、E0230。
+- Three 005 ledger copies have identical bytes and digest: E0063, E0140.
+- Original 005 response preserved at 38,287 bytes, matching its
+  `raw_response_bytes` and digest: E0127, E0130.
+- Two delivery ZIPs are byte-identical (review did not alter content):
+  E0241, E0244.
+- Two input packages are byte-identical: E0247, E0128.
+- Pilot08 `research.sqlite` and post-commit copy are byte-identical:
+  E0228, E0230.

@@ -47,6 +47,20 @@ a patch.
    loosened, and `#[ignore]` is used only with an inline reason string that
    describes the operator material or authorization the test needs.
 
+## Repository language
+
+English is the canonical language for active engineering and research
+documentation, agent instructions, work plans, task specifications, handoffs,
+review and validation reports, code comments, commit messages and PR
+descriptions. Use English for inter-agent engineering communication. Direct
+communication with the maintainer may use their preferred language.
+
+Preserve the bilingual root declarations and public technical overviews.
+Do not translate or rewrite immutable evidence, fixtures, original quotations,
+historical records or legally constrained material merely to comply with this
+policy. Follow the [documentation policy](docs/development/documentation-style.md)
+for scope and exceptions.
+
 ## Maintenance rules
 
 - Keep the public surface curated in `src/lib.rs`; do not widen exports merely

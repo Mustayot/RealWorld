@@ -1,79 +1,109 @@
-# ADR-0001：世界语义由 LLM 判断，程序只维护可信历史
+# ADR-0001: The LLM judges world semantics; the program maintains trusted history
 
-- 状态：Accepted
-- 日期：2026-10-26
-- 决策编号：OPEN-2026-10-26
-- 证据：E0002（主方向原文）、E0036（ADR accepted）、E0105（SEM 条款）
-- 影响范围：整个代码库的架构主方向
+- Status: Accepted
+- Date: 2026-10-26
+- Decision ID: OPEN-2026-10-26
+- Evidence: E0002 (original direction), E0036 (ADR accepted), E0105 (SEM clauses)
+- Scope: the architectural direction of the entire codebase
 
-## 背景
+## Context
 
-角色扮演世界需要两件互相冲突的东西：
+A role-play world needs two conflicting properties:
 
-1. **开放的语义**。玩家输入是自然语言，世界要能接受没有被预先列举过的行动、对象与关系。固定动作表做不到这件事：任何未预列输入都会被压成有限动作，或者被拒绝。
-2. **可信的历史**。同一件事必须只有一份记录，事后可复核、可追溯、可重放。若把状态写入权交给会编造内容的组件，历史就不可信。
+1. **Open semantics.** Player input is natural language. The world must accept
+   actions, objects and relationships not enumerated in advance. A fixed action
+   table cannot do this: unlisted input is either reduced to a finite action or
+   rejected.
+2. **Trusted history.** Each event must have exactly one record that can be
+   reviewed, traced and replayed afterward. Granting state-write access to a
+   component capable of fabricating content makes history untrustworthy.
 
-历史上这两种需求被同一套"固定效果原语"实现过（WP1–WP3 的 `src/runtime.rs` / `src/action.rs` 路线）。它保证了可信，但把开放性限制在开发者事先想到的效果集合内。
+Historically, both requirements were implemented using the same set of fixed
+effect primitives (the WP1–WP3 `src/runtime.rs` / `src/action.rs` path).
+It ensured trustworthiness but confined openness to effects anticipated by the
+developer.
 
-## 决策
+## Decision
 
-把语义判断与历史维护拆成两个组件，各自只做自己能做对的事：
+Separate semantic judgment from history maintenance so each component does
+only what it can do correctly:
 
-- **语义判断交给 LLM**：一句话是什么意思、某个行动是什么、冲突怎么判、某个设定留白处怎么补、某个 NPC 相信什么。
-- **可信历史留给程序**：身份、编号、时间、顺序、幂等、写权、事件链、投影、原子提交。
+- **The LLM judges semantics:** what an utterance means, what an action is, how a
+  conflict is adjudicated, how an unspecified setting is filled in, and what an
+  NPC believes.
+- **The program maintains trusted history:** identity, numbering, time, ordering,
+  idempotency, write authority, event chains, projections and atomic commits.
 
-具体约束：
+Specific constraints:
 
-1. 模型输出只能是**提案**（`OpenProposal`，schema `r1.open/1.0`），永远不是历史。
-2. 提案必须经过准入校验（`OpenValidator::validate`）才能进入归约。
-3. 归约必须是确定性的：同一事件链得到同一投影，不依赖时钟、环境或模型。
-4. 程序不接受任何形式的模型可写状态接口，也不接受调用方提交 SQL。
-5. 私有认知与公开事实分开存储、分开授权、分开投影，泄漏由测试兜住。
+1. Model output can only be a **proposal** (`OpenProposal`, schema
+   `r1.open/1.0`), never history.
+2. Proposals must pass admission validation (`OpenValidator::validate`) before
+   entering reduction.
+3. Reduction must be deterministic: the same event chain yields the same
+   projection, independently of the clock, environment or model.
+4. The program accepts no model-writable state interface and no SQL submitted
+   by callers.
+5. Private cognition and public facts are stored, authorized and projected
+   separately; leak tests protect this boundary.
 
-## 后果
+## Consequences
 
-### 正面
+### Positive
 
-- 开放性不再受开发者想象力的上界约束；新增语义不需要新增枚举分支。
-- 历史仍然是机械可校验的：哈希链、幂等键、原子提交、确定性重放都不变。
-- 失败可定位：模型给出非法语义时，拒绝发生在准入层，错误码稳定，历史保持干净。
+- Openness is no longer bounded by what the developer anticipates; adding
+  semantics does not require adding enum variants.
+- History remains mechanically verifiable: hash chains, idempotency keys,
+  atomic commits and deterministic replay remain unchanged.
+- Failures are attributable: invalid model semantics are rejected at admission
+  with stable error codes and history remains clean.
 
-### 负面与代价
+### Negative and costs
 
-- **语义质量变成研究问题，而不是实现问题。** 机制正确不代表世界合理；这正是 RQ5 / SEM-01…05 要验证的东西，目前全部 BLOCKED。
-- 引入了一个不可控的外部依赖（模型），因此必须付出授权、准入、账本、模型身份这一整套代价。
-- 性能与成本不再是本地的：一次 `/wait` 意味着 5 次调用。
-- 两条技术路线并存（旧 `Runtime` 路径与开放语义层）增加了维护面。旧路径不能删——它承载了早期的崩溃恢复、分支与兼容性证据。
+- **Semantic quality becomes a research question, not an implementation
+  question.** Correct mechanisms do not imply a plausible world; RQ5 /
+  SEM-01…05 are intended to test this and are currently all BLOCKED.
+- An uncontrollable external dependency (the model) requires authorization,
+  admission, ledgers and model identity handling.
+- Performance and cost are no longer local: one `/wait` means five calls.
+- Coexistence of the legacy `Runtime` path and the open semantics layer expands
+  the maintenance surface. The legacy path cannot be removed; it carries early
+  crash recovery, branching and compatibility evidence.
 
-### 中性但必须记住
+### Neutral but essential
 
-- 提案的"合法性"由程序判定，"合理性"没有判定者。程序能挡住非法，挡不住荒谬。
-- 因此本项目对外只能主张"程序侧契约成立"，不能主张"世界语义成立"。
+- The program judges proposal validity, not plausibility. It can reject invalid
+  proposals but not absurd ones that satisfy the contract.
+- The project can therefore claim only that program-side contracts hold, not
+  that world semantics hold.
 
-## 被否掉的替代方案
+## Rejected alternatives
 
-| 方案 | 否决理由 |
+| Alternative | Reason for rejection |
 | --- | --- |
-| 纯固定效果原语 | 无法接受未预列输入，开放世界主张不成立 |
-| 模型直接写状态 | 历史不可信：无法复核、无法重放、无法归因 |
-| 模型写状态 + 事后审计 | 审计只能发现，不能阻止；展示后暗改历史违反不变量 |
-| 固定原语 + 模型选参数 | 仍是有限动作集，只是把选择权外包，语义开放性没有增加 |
+| Fixed effect primitives only | Cannot accept unlisted inputs; the open-world claim fails |
+| Model writes state directly | History is untrustworthy: cannot be reviewed, replayed or attributed |
+| Model writes state plus retrospective audit | Audit detects but cannot prevent; silently changing history after display violates invariants |
+| Fixed primitives plus model-selected parameters | Still a finite action set with outsourced selection; semantic openness does not increase |
 
-## 这条 ADR 没有决定什么
+## What this ADR does not decide
 
-- 没有决定用哪个模型，也没有决定模型身份如何验证（见 `LABEL_VARIANT_UNVERIFIED`）。
-- 没有决定研究是否成立。ADR 是设计决策，SEM 是实验问题；两者不可互相顶替。
-- 没有决定多设备并发写、生产部署形态或兼容性承诺。
+- Which model to use or how to verify model identity (see
+  `LABEL_VARIANT_UNVERIFIED`).
+- Whether the research succeeds. An ADR is a design decision; SEM is an
+  experimental question. Neither substitutes for the other.
+- Concurrent multi-device writes, production deployment or compatibility
+  guarantees.
 
-## 落地位置
+## Implementation locations
 
-| 约束 | 在哪实现 |
+| Constraint | Implementation |
 | --- | --- |
-| 提案格式 | `src/open_wire.rs` |
-| 准入判据 | `src/open_semantics.rs` |
-| 确定性归约 | `src/open_reducer.rs` |
-| 原子提交 | `src/open_storage.rs` |
-| 唯一出网授权路径 | `src/provider.rs`、`src/provider_http.rs` |
-| 私有认知隔离 | `src/product_view.rs`、`src/open_observation.rs` |
+| Proposal format | `src/open_wire.rs` |
+| Admission criteria | `src/open_semantics.rs` |
+| Deterministic reduction | `src/open_reducer.rs` |
+| Atomic commit | `src/open_storage.rs` |
+| Sole outbound network authorization path | `src/provider.rs`, `src/provider_http.rs` |
+| Private cognition isolation | `src/product_view.rs`, `src/open_observation.rs` |
 
-机制细节见 [../mechanisms/open-semantics.md](../mechanisms/open-semantics.md)。
+See [open semantics](../mechanisms/open-semantics.md) for mechanism details.

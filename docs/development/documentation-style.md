@@ -1,60 +1,96 @@
-# 文档规范
+# Documentation policy
 
-本文规定 RealWorld 文档的分类、事实表达和检查要求。工程与研究的事实边界不得因格式调整而改变。
+This document defines RealWorld's document categories, factual claims and
+validation requirements. Formatting changes must not alter the boundaries of
+engineering or research evidence.
 
-## 文档分类与语言
+## Document categories and language
 
-| 类型 | 规范 |
+| Type | Policy |
 | --- | --- |
-| 根目录 README 中英文 | 项目宣言；保留 HTML、徽章、居中布局、文学性表达及个人愿景 |
-| `docs/overview/` | 中英文技术概述；对应章节及事实语义同步 |
-| 架构、机制、开发文档 | 客观技术表达；说明机制、证据、限制与入口 |
-| `research/` | 区分原始证据、历史记录、研究结论与当前状态 |
-| `CHANGELOG.md` | Keep a Changelog；保留历史数据与缺陷状态 |
-| `SOURCE_LINEAGE.md` | 自动生成；修改生成器后重新生成、验证 |
-| 许可证、第三方声明、冻结材料、测试夹具 | 保持法律含义、字节或生成约束；必要时豁免常规 Markdown 格式 |
+| Bilingual root READMEs | Project declarations; preserve HTML, badges, centered layout, literary expression and personal vision |
+| `docs/overview/` | Bilingual technical overviews; keep corresponding sections and factual meaning synchronized |
+| Architecture, mechanism and development documents | Objective technical English; explain mechanisms, evidence, limitations and entry points |
+| `research/` | English for active research summaries and indexes; distinguish original evidence, historical records, research conclusions and current status |
+| `CHANGELOG.md` | Keep a Changelog; preserve historical data and defect status |
+| `SOURCE_LINEAGE.md` | Generated; regenerate and verify after changing its generator |
+| Licenses, third-party notices, frozen materials and fixtures | Preserve legal meaning, bytes or generation constraints; exempt from ordinary Markdown formatting where necessary |
 
-根 README 与技术概述的中英文对应版本必须语义同步，不强制逐句翻译。
-独立技术文档可使用中文或英文；中文文档可按读者需求提供英文摘要，
-但不要求每份文件均附摘要。代码注释、错误码和 schema 字段使用英文。
+English is authoritative for active engineering and research documentation.
+Write new or updated technical documents, architecture decisions, work plans,
+task specifications, implementation records, agent instructions and handoffs,
+reviews, validation reports, code comments, error codes, schema fields, commit
+messages and PR descriptions in English. Use English for inter-agent engineering
+communication; direct communication with the maintainer may use their preferred
+language.
 
-## 事实与证据
+Keep the bilingual root READMEs and technical overviews semantically synchronized;
+sentence-by-sentence translation is not required. Localized editions, original
+quotations, frozen evidence, historical originals, immutable fixtures and legally
+constrained materials are exceptions. Preserve their original content and
+evidence boundaries. Do not create redundant translations of active English
+documents by default. The repository checker rejects Han characters in canonical
+working Markdown prose and new ordinary commit subjects as a lightweight
+regression guard, not as proof that prose is English. The four public bilingual
+README/overview files, generated source lineage and immutable fixture trees are
+exempt from the language guard. Code spans and fenced blocks may retain exact
+original-language literals (such as actual CLI output); do not use them to
+evade the English prose requirement. Any additional exception must be explicit
+and narrow.
 
-- 采用 [术语表](terminology.md) 的五级能力词：Implemented、Verified、
-  Experimental、Unsupported、Unresolved（及对应中文）。
-- 区分实现、离线验证、真实模型验证、生产可用性；工程收尾通过不等于 R1 GO。
-- 记录数字的 commit、平台、工具链、feature、命令、统计口径和证据出处。
-  不将历史记录改写为当前测量。未运行、失败、阻断和未验证不能混用。
-- 以稳定证据 ID、能力 ID 和测试账本引用原件。历史索引范围及后续记录
-  分开标注，不复制原始账本或擅自重编号。
-- 已知限制以 [known-limitations.md](../limitations/known-limitations.md) 为入口；
-  构建命令以 [build-and-test.md](build-and-test.md) 为准；贡献、发布流程
-  见 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
-- 实际命令、路径、模块、feature 与错误码必须核对源码；未验证的命令
-  或结果明确标注，不将设计意图写成实测。
+## Facts and evidence
 
-## 格式和引用
+- Use the five capability terms from the [terminology](terminology.md):
+  Implemented, Verified, Experimental, Unsupported and Unresolved.
+- Distinguish implementation, offline verification, real-model verification and
+  production usability; engineering closeout does not imply R1 GO.
+- Record the commit, platform, toolchain, feature set, command, counting method
+  and evidence source for numbers. Do not recast historical records as current
+  measurements. Do not conflate not run, failed, blocked and unverified.
+- Cite originals using stable evidence IDs, capability IDs and test ledgers.
+  Identify historical index coverage separately from later records; do not
+  duplicate original ledgers or renumber them.
+- Use [known limitations](../limitations/known-limitations.md) as the entry point
+  for limitations, [build and test](build-and-test.md) for build commands, and
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) for contribution and release procedures.
+- Check commands, paths, modules, features and error codes against source. Mark
+  unverified commands and results explicitly; do not present design intent as
+  measured results.
 
-- 使用 UTF-8 无 BOM、LF 和文件末尾换行；以 `.gitattributes` 为准。
-  PowerShell/CMD 保留其换行规则，`fixtures/**` 和 `tests/fixtures/**`
-  保持字节原样，不全库 renormalize。冻结、哈希绑定及生成材料优先遵循其专用约束。
-- 普通技术文档使用一个一级标题、连续标题层级、GFM 表格和明确的代码围栏语言。
-  根 README 的 HTML 标题与宣言结构例外；生成、法律和夹具文档不强制套模板。
-- 路径、命令、版本和符号使用行内代码；日期使用 YYYY-MM-DD。
-  区分 Cargo 包版本、研究快照名称、Git tag 和 GitHub Release。
-- 仓库内部优先用相对链接，检查大小写、百分号编码及 GitHub 标题锚点，
-  包括重复标题；目录入口必须存在。允许官方标准、论文、上游文档、
-  许可证、徽章等外链。区分失效、受限、超时和未验证，不盲目删除。
-- 外部归档或历史工作区路径以代码形式标注其来源及定位方式，不能
-  当作公开仓库相对链接；参见 [证据目录](../evidence/README.md)。
-- 不公开凭据、原始受限证据、内部主机名或用户目录；示例使用占位符。
+## Formatting and references
 
-## 技术写作与维护
+- Use UTF-8 without BOM, LF and a final newline, subject to `.gitattributes`.
+  Preserve PowerShell/CMD line-ending rules and the original bytes in
+  `fixtures/**` and `tests/fixtures/**`. Do not renormalize the entire repository.
+  Frozen, hash-bound and generated materials follow their own constraints first.
+- Ordinary technical documents use one H1, consecutive heading levels, GFM
+  tables and explicit code-fence languages. Root README HTML headings and
+  declaration structure are exceptions; generated, legal and fixture documents
+  do not require the ordinary template.
+- Use inline code for paths, commands, versions and symbols; use YYYY-MM-DD for
+  dates. Distinguish Cargo package versions, research snapshot names, Git tags
+  and GitHub Releases.
+- Prefer relative repository links; check case, percent encoding and GitHub
+  heading anchors, including duplicate headings. Directory entry points must
+  exist. External links to official standards, papers, upstream documentation,
+  licenses and badges are allowed. Distinguish broken, restricted, timed out and
+  unverified links rather than deleting them blindly.
+- Mark external archive or historical workspace paths as code, identifying their
+  source and retrieval method. Do not treat them as public repository-relative
+  links; see the [evidence directory](../evidence/README.md).
+- Do not publish credentials, original restricted evidence, internal hostnames
+  or user directories. Use placeholders in examples.
 
-机制说明优先回答问题、实现入口、不变量、证据范围与未证明事项。
-避免宣传词与无证据的能力声明；表格用于并列事实。修改事实的负责人
-同时更新其 canonical 文档、关联概述和对应译文，其他页面优先链接而非复制。
-历史记录只作明确的追加说明或格式修复，保留原始研究数据。
+## Technical writing and maintenance
 
-提交前检查文档清单、链接、格式、术语、版本、证据引用和实际代码。
-记录格式豁免及原因；自动检查不能替代事实核查。
+Mechanism descriptions prioritize the problem, implementation entry points,
+invariants, evidence scope and unproven claims. Avoid promotional wording and
+unsupported capability claims; use tables for parallel facts. The owner of a
+fact change updates its canonical document, associated overview and paired
+translation together. Other pages should link rather than duplicate. Historical
+records receive only explicitly identified additions or formatting fixes;
+preserve original research data.
+
+Before committing, check the document inventory, links, formatting, terminology,
+versions, evidence references and actual code. Record formatting exemptions and
+their reasons. Automated checks do not replace factual or language review.

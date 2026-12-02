@@ -17,6 +17,17 @@ PARSER = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethroug
 TYPES = "feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert"
 SUBJECT = re.compile(rf"(?:{TYPES})(?:\([a-zA-Z0-9][a-zA-Z0-9._/-]*\))?!?: (\S.*)")
 GENERIC = {"update", "fix", "fix again", "final fix", "changes", "misc", "wip"}
+# The two bilingual public surfaces may retain language navigation and glossaries.
+LANGUAGE_EXEMPT = {
+    "README.md", "README.zh-CN.md", "docs/overview/README.md",
+    "docs/overview/README.zh-CN.md", "SOURCE_LINEAGE.md",
+}
+
+
+def contains_han(text):
+    return any(unicodedata.name(ch, "").startswith(
+        ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
+    ) for ch in text)
 
 
 def git(root, *args):
@@ -54,6 +65,7 @@ def parse_document(path, raw):
         "README.md", "README.zh-CN.md", "SOURCE_LINEAGE.md", "THIRD_PARTY_NOTICES.md"
     }
     fixture = path.startswith(("fixtures/", "tests/fixtures/"))
+    check_language = not fixture and path not in LANGUAGE_EXEMPT
     try:
         text = raw.decode("utf-8-sig" if fixture else "utf-8")
     except UnicodeDecodeError as error:
@@ -96,7 +108,12 @@ def parse_document(path, raw):
                     not re.fullmatch(re.escape(token.markup[0]) +
                                      "{" + str(len(token.markup)) + ",}", end)):
                 issues.append(f"line {line}: unclosed code fence")
+        # Check prose, not literal code/output, URLs or filenames. This is a
+        # targeted regression guard; it cannot establish English fluency.
         for child in [token, *(token.children or [])]:
+            if check_language and child.type in {"text", "html_block", "html_inline", "image"}:
+                if contains_han(child.content):
+                    issues.append(f"line {line}: Han characters in canonical document prose")
             if child.type in {"link_open", "image"}:
                 links.append(child.attrGet("href" if child.type == "link_open" else "src"))
             if child.type in {"html_block", "html_inline"}:
@@ -159,7 +176,8 @@ def valid_subject(subject):
         return True  # Git-generated revert; merge commits excluded by git log.
     match = SUBJECT.fullmatch(subject)
     return bool(match and match[1].strip().lower().rstrip(".!?") not in GENERIC
-                and re.search(r"[a-zA-Z]", match[1]))
+                and re.search(r"[a-zA-Z]", match[1])
+                and not contains_han(match[1]))
 
 
 def main():
