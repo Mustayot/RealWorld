@@ -81,9 +81,14 @@ negative tests as well as successful cases. Never run ignored live experiments
 as a substitute for offline verification. See the
 [operator runbook](docs/development/operator-runbook.md).
 
-PR descriptions should state scope, evidence, commands and results, including
-skipped or blocked checks, and any changes to public claims. A CI success is
-not an R1 research GO.
+## Pull request descriptions
+
+Use English titles in the same Conventional Commits format as commit subjects.
+Follow the [PR template](.github/pull_request_template.md). Keep descriptions
+proportional to the change; mark inapplicable sections explicitly. Report actual
+validation commands and results, including skipped or blocked checks. Do not
+claim unexecuted checks passed. Describe compatibility impacts and changes to
+public claims where applicable. A CI success is not an R1 research GO.
 
 ## Versions and artifacts
 
