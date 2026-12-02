@@ -24,6 +24,9 @@
 secrets/
 /private/
 
+# Local Python validation cache
+__pycache__/
+
 # Editor / OS noise
 .vscode/
 .idea/

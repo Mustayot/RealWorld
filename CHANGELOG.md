@@ -12,6 +12,7 @@ a semantic package version plus a separate research snapshot name.
 - Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.
 - Added hash-verified local archive restoration for standalone assets and packaged members.
 - Defined repository contribution, documentation and maintenance rules.
+- Added repository documentation and new-commit checks, an offline Demo smoke test and a change-sensitive quality workflow.
 
 ### Fixed
 

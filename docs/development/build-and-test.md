@@ -180,3 +180,34 @@ cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
 - 指纹算法与常量必须自洽：库内单测 `implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation` 会在运行期用 `sha2` 独立重算并比对，`scripts/gen_source_lineage.ps1` 给出第三方实现。三者不同值即视为构建异常。
 - `--locked` 与 `build.rs` 相容：指纹的 SHA-256 是 `build.rs` 内自带的实现，不引入构建期依赖，因此不会改写 `Cargo.lock`。
 - 运行产物（`*.sqlite`、转录、日志、`local-run/`）不进版本库；`.gitignore` 已覆盖。
+
+## 自动化质量检查
+
+在正常 Git 检出中运行（Python 3.12）：
+
+```powershell
+python -m pip install -r scripts/requirements-docs.txt
+python -m unittest discover -s scripts -p test_repository_checks.py -v
+python scripts/check_repository.py
+python scripts/check_repository.py --base <base-commit>
+pwsh -File scripts/gen_source_lineage.ps1 -Check
+pwsh -File scripts/test_source_lineage.ps1
+```
+
+文档检查覆盖全部 Git 跟踪 Markdown，检查 UTF-8/LF、标题、代码围栏、
+相对链接、大小写及 Markdown 锚点。根 README、生成文档、第三方声明及冻结夹具
+有分类格式豁免；外部 URL 列出但不自动访问，需另行核查其可用性。
+检查退出码为 0（通过）、1（发现问题）、2（无法完成）。
+提交检查只核查指定基线之后的非 merge 提交标题，不声称能自动判断正文语义或英语质量。
+
+[GitHub Actions 工作流](../../.github/workflows/quality.yml) 对所有 main PR
+运行文档与源码谱系检查。仅 Markdown 变更（不含冻结夹具）跳过 Rust；
+其他变更运行 Windows 默认及研究 feature 矩阵，另外执行 fault-injection
+指定回归、合法的 test-authority 编译检查、Clippy 及研究组合 release 构建。
+先拉取锁定依赖，再使用 `--offline` 运行 Cargo；没有操作者配置、真实模型凭据或
+`--ignored`。默认不使用构建产物缓存。最终 Quality gate 汇总适用任务，
+不能将未运行的任务记为通过。Linux 文档检查不代表 Linux 产品构建经过验证。
+
+构建后可运行 `python scripts/smoke_offline_demo.py target/release/realworld_demo.exe`：
+使用独立临时会话验证 init、离线回合、暂停、重开、BOM 命令、零 POST 和 replay。
+CI 的实际结论以对应提交的 Actions 日志为准。

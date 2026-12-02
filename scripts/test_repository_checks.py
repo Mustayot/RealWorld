@@ -14,15 +14,15 @@ class RepositoryChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "guide").mkdir()
-            (root / "guide/中文 File.md").write_text("# Guide\n\n## Same\n\n## Same\n\n## Same-1\n", encoding="utf-8")
-            (root / "README.md").write_text('<h1>Declaration</h1>\n<a href="guide/中文%20File.md#same-2">Link</a>\n', encoding="utf-8")
+            (root / "guide/中文 File.md").write_text("# Guide\n\n## Same\n\n## Same\n\n## Same-1\n", encoding="utf-8", newline="\n")
+            (root / "README.md").write_text('<h1>Declaration</h1>\n<a href="guide/中文%20File.md#same-2">Link</a>\n', encoding="utf-8", newline="\n")
             # Same-1 is an explicit suffixed title; the duplicate owns same-1,
             # so GitHub-style collision handling assigns same-1-1 to that title.
-            (root / "README.md").write_text('<h1>Declaration</h1>\n<a href="guide/中文%20File.md#same-1-1">Link</a>\n', encoding="utf-8")
+            (root / "README.md").write_text('<h1>Declaration</h1>\n<a href="guide/中文%20File.md#same-1-1">Link</a>\n', encoding="utf-8", newline="\n")
             tracked = {"README.md", "guide/中文 File.md"}
             errors, count, _ = check_docs(root, tracked)
             self.assertEqual((errors, count), ([], 2))
-            (root / "README.md").write_text('[bad](guide/missing.md)\n[bad](guide/中文%20File.md#absent)\n[bad](guide/中文%20file.md)\n', encoding="utf-8")
+            (root / "README.md").write_text('[bad](guide/missing.md)\n[bad](guide/中文%20File.md#absent)\n[bad](guide/中文%20file.md)\n', encoding="utf-8", newline="\n")
             errors, _, _ = check_docs(root, tracked)
             self.assertEqual(len(errors), 3)
             self.assertTrue(any("missing anchor" in error for error in errors))
@@ -45,11 +45,11 @@ class RepositoryChecks(unittest.TestCase):
             root = Path(temporary)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             path = root / "README.md"
-            path.write_text("# Valid\n", encoding="utf-8")
+            path.write_text("# Valid\n", encoding="utf-8", newline="\n")
             subprocess.run(["git", "-C", str(root), "add", "README.md"], check=True)
             command = [sys.executable, str(script), "--root", str(root)]
             self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
-            path.write_text("# Invalid\n\n[broken](absent.md)\n", encoding="utf-8")
+            path.write_text("# Invalid\n\n[broken](absent.md)\n", encoding="utf-8", newline="\n")
             self.assertEqual(subprocess.run(command, capture_output=True).returncode, 1)
             self.assertEqual(subprocess.run(command + ["--base", "invalid-ref"], capture_output=True).returncode, 2)
 

@@ -51,7 +51,7 @@ uses `!` and/or a `BREAKING CHANGE:` footer per the specification.
 | style | Formatting without behavior change |
 | revert | Revert a prior change |
 
-Each commit should be a coherent, independently reviewable change. Inspect
+Each commit should be a coherent, independently reviewable change. The repository checker validates new non-merge subjects on PRs; fixup/squash commits must be resolved before review-ready integration. Inspect
 `git diff`, `git diff --cached`, and `git diff --cached --check`; run applicable
 checks before committing. Never include unrelated artifacts, secrets or
 original evidence. Ordinary merge commits and Git-generated revert messages
