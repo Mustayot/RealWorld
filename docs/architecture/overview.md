@@ -138,7 +138,7 @@ SQLite 原子提交（事件 + 投影 + 回执 + 任务 + 幂等 + outbox）
 
 重开走 4.2 的同一条 `ProductSession::open` 路径；`replay` 则完全不进 CLI 循环：`run_cli` 的 `"replay"` 分支调 `replay_session`，后者重新校验 `pack_digest`，`OpenRuntime::open_with_branch` + `replay_offline()` 从事件链重算投影，输出 `mode: REPLAY`、`live_posts: 0`。
 
-> 已知缺陷：重开会话后执行 `/resume` 可能返回 `WRITER_NOT_ACTIVE`。症状、根因与状态见 [../limitations/known-limitations.md](../limitations/known-limitations.md)。
+> 历史缺陷：带 UTF-8 BOM 的 `/resume` 曾进入自然语言路径，导致暂停守卫返回 `WRITER_NOT_ACTIVE`。词法层修复及对应回归测试见 [L-07](../limitations/known-limitations.md)。这不是对所有 writer epoch 或重开场景的验证。
 
 ## 5. 关键数据结构
 
@@ -197,7 +197,7 @@ SQLite 原子提交（事件 + 投影 + 回执 + 任务 + 幂等 + outbox）
 - 研究裁决 CONDITIONAL / NOT_READY；SEM-01…05 与 G4 无真实证据。
 - 真实模型验证受授权限制，`ProviderPermit` 当前无有效 A3/A4 批准。
 - 模型身份 `LABEL_VARIANT_UNVERIFIED`。
-- `/resume` 在重开会话后可能返回 `WRITER_NOT_ACTIVE`（STILL OPEN）。
+- L-07 的 BOM 命令解析缺陷已修复；暂停态非法写入仍应返回 `WRITER_NOT_ACTIVE`，其他重开/写权场景不由该修复证明。
 - 17 条 `#[ignore]` 依赖操作者提供的目录或授权；`tests/wp5b2a_export.rs` 需要 `.git`。
 - 少量 CLI runbook 路径仍按旧的单信封 provider wire 解析（历史遗留，已在 runbook 登记）。
 - 受管迁移与产品层是在收官阶段才合并到一起的两条能力链，二者的联合场景没有真实跑过的证据。

@@ -2,23 +2,31 @@
 
 All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-semantic versioning with a research suffix.
+a semantic package version plus a separate research snapshot name.
 
-## R1 closeout changes
+## [Unreleased]
+
+### Changed
 
 - Made the product host and model configurable through the approved provider profile. The session remembers the profile digest across restarts.
 - Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.
 - Added hash-verified local archive restoration for standalone assets and packaged members.
+- Defined repository contribution, documentation and maintenance rules.
+
+### Fixed
+
 - Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
 - Restored offline NPC mind persistence by reading the current-task section of the product wire.
 - Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.
 - Reconciled the historical prompt-cache numbers with the Phase 1.1 transport evidence and kept the existing R1 research verdict.
+- Fixed BOM-prefixed CLI command parsing and added targeted pause/reopen regression coverage (L-07); this does not certify every writer-epoch scenario.
 
 ## [0.1.0-research] - 2026-12-01
 
-First public research release. This is a prototype snapshot of an engineering
-closeout, not a product release, and not a research GO. Research verdict remains
-CONDITIONAL / NOT_READY.
+First public research snapshot, tagged `v0.1.0-research` at `5cdc19e`.
+The Cargo package version is `0.1.0`; the annotated tag exists, but no GitHub
+Release was listed when checked on 2026-12-02. This is not a product release or
+research GO. Research verdict remains CONDITIONAL / NOT_READY.
 
 ### Added
 
@@ -61,17 +69,17 @@ CONDITIONAL / NOT_READY.
 - `study_runner` fixtures that previously failed with
   `INVALID_PROVIDER_RESPONSE`; they pass in the recorded measurements above.
 
-### Known issues at release
+### Known issues at the tagged snapshot (historical)
 
 - `/resume` on a reopened product session reports `WRITER_NOT_ACTIVE`. Inherited
-  from the pre-closeout binary, reproduced there, still open.
+  from the pre-closeout binary, reproduced there, open at the tagged snapshot; the later BOM parsing fix is recorded under Unreleased.
 - Model identity is `LABEL_VARIANT_UNVERIFIED`.
 - 17 tests are `#[ignore]`d behind an operator runbook; none hides a failure.
 - `tests/wp5b2a_export.rs` requires `.git` because it reads `git rev-parse HEAD`.
 - Residual pre-product wire readers remain in three CLI runbook paths; they are
   listed in [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md).
 
-### Verified at release
+### Historical verification at the tagged snapshot
 
 Measurements recorded for this version, with the toolchain rustc/cargo 1.99.1,
 rustfmt 1.10.0 and MSVC 17.14 on Windows:

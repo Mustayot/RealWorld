@@ -12,7 +12,7 @@ maintains trusted history.** The authoritative record is a hash-chained event
 log in SQLite; every semantic proposal a model makes is validated, admitted and
 reduced deterministically before it can become history.
 
-The project was previously named AfunWorld. It is a prototype released for
+The project was previously named AfunWorld. It is a prototype published for
 research and review, not a product.
 
 ## Status
@@ -20,7 +20,7 @@ research and review, not a product.
 | Field | Value |
 | --- | --- |
 | Stage | Research prototype, engineering closeout (CLOSEOUT) |
-| Version | `v0.1.0-research` (crate `realworld` 0.1.0, edition 2024) |
+| Version | Research snapshot name `v0.1.0-research`; Cargo package `0.1.0`, edition 2024; tag points to `5cdc19e`, not current HEAD |
 | License | MIT, covering original code only |
 | Research verdict | **CONDITIONAL / NOT_READY** — not GO |
 | Toolchain used for the recorded measurements | rustc / cargo 1.99.1, rustfmt 1.10.0, MSVC 17.14 (Windows) |
@@ -47,7 +47,7 @@ Three stores stay separate, and each keeps its own file:
 
 ## Verified capabilities
 
-Four words are used with fixed meanings throughout this repository, in English
+Five words are used with fixed meanings throughout this repository, in English
 and Chinese respectively: Implemented / Verified / Experimental / Unsupported /
 Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
 [docs/development/terminology.md](../development/terminology.md).
@@ -74,8 +74,9 @@ described in [research/history/README.md](../../research/history/README.md).
 
 ### Verified
 
-Verified claims are limited to the engineering and local-determinism layer, and
-to exactly the range stated:
+The following are historical engineering and local-determinism measurements,
+not new verification of the current HEAD. See the build document for commit,
+platform and scope:
 
 | Claim | Measurement |
 | --- | --- |
@@ -84,7 +85,7 @@ to exactly the range stated:
 | The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 719 passed / 0 failed / 17 ignored |
 | Formatting is clean | `cargo fmt --check` passes |
 | No lint errors | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`, 0 errors, ~419 pre-existing style warnings |
-| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, 15 executables including `realworld_demo.exe` (11,262,464 bytes) |
+| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, historical Windows build, 15 executables; sizes by snapshot in the build document |
 | The offline product loop works | `init` → `play` (`/look`, `/say`, `/wait`, `/status`, `/pause`, `/quit`) → `replay`; one `/wait` round emits one event per NPC (5) |
 
 Reproduction details and the exact commands are in
@@ -200,9 +201,7 @@ before drawing conclusions from this codebase. The short version:
 - The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
   unproven.
 - Real model verification is authorization-bound: `ProviderPermit` requires an
-  A3 or A4 approval supplied by the operator. The release does not bundle an approval. The
-  historical G3-C1R4-005 batch answered HTTP 200 with a provider payload that
-  failed schema validation.
+  A3 or A4 approval supplied by the operator. The public repository does not bundle an approval. The 2026-12-01 local authorized run received a response that failed JSON parsing; the historical G3-C1R4-005 batch returned HTTP 200 with a payload that failed schema validation.
 - Model identity is `LABEL_VARIANT_UNVERIFIED`: the requested and reported model
   labels do not match exactly (E0219).
 - A leading UTF-8 BOM in piped `play` input used to make the first line be
