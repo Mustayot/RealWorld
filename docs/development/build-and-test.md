@@ -1,6 +1,6 @@
 # 构建与测试
 
-English abstract: two feature combinations are measured and both are clean: the
+English abstract: historical measurements cover two feature combinations: the
 empty (default) set and `r1-research-pilot,g2-admission-offline`. Fourteen
 integration test files are compiled only under `g2-admission-offline`, two only
 under `live-model`, and two files gate individual cases on `fault-injection`.
@@ -18,7 +18,7 @@ group of tests.
 | 平台 | Windows |
 | 离线构建 | 可行，依赖本地 registry 缓存 |
 
-配置了本地缓存时，所有 cargo 命令可以加 `--locked --offline`，这样依赖集与 `Cargo.lock` 都被锁死。本文后面的命令都不带这两个参数，需要离线时自行追加。
+配置了本地缓存时，所有 cargo 命令可以加 `--locked --offline`，这样依赖集与 `Cargo.lock` 都被锁死。以下验证命令使用 `--locked`；依赖缓存完备时额外使用 `--offline`。无缓存的干净检出可先下载锁定依赖；下载依赖不等于授权模型网络调用。
 
 ## 2. feature 集合
 
@@ -48,9 +48,13 @@ compile_error!("test-authority cannot be combined with live-model");
 
 所以 `r1-research-pilot,test-authority` 也不可用——因为 `r1-research-pilot` 会带出 `live-model`。
 
-## 3. 实测矩阵
+## 3. 历史实测矩阵
 
-全量测试基线来自 df7b9e4。当前版本重新验证两组 all-targets 编译、受影响的 38 项产品和传输测试，以及 Windows 静态发布构建。
+下表是历史全量测试基线 `df7b9e4`（Windows，工具链见第 1 节），不是当前维护分支的新实测。
+早期 tag `v0.1.0-research` 指向 `5cdc19e`，该快照记录默认 574 passed / 0 failed / 4 ignored，
+研究组合 697 passed / 0 failed / 17 ignored；后续 `df7b9e4` 记录如下。
+`8de015c` 的文档另记录两组 all-targets 编译、38 项受影响产品/传输回归及 Windows 静态构建；
+这不等于重新运行全部 597/719 项测试。原始日志未随公开仓库提供。
 
 | # | `--features` | `cargo check --all-targets` | `cargo test` 结果 |
 | --- | --- | --- | --- |
@@ -61,9 +65,17 @@ compile_error!("test-authority cannot be combined with live-model");
 
 - **默认 feature 集可以编译，也可以跑测试。** 这是硬要求：最常见的使用方式不能是坏的。
 - **完整研究能力需要 `r1-research-pilot,g2-admission-offline`。** 本轮只实测了空集与这个二feature 组合；**只开 `r1-research-pilot` 的组合本轮未复测**（历史测量显示它不足以让 `--all-targets` 通过：部分 G2 代码路径依赖 `g2-admission-offline` 门控的 `G2AdmissionLedger::freeze_approval`）。需要研究能力时请直接用二feature 组合。
-- 两种组合的测试数差 123 条，来自第 4 节列出的被门控 target，而不是被删除的测试。
+- 后续基线的 passed 数差为 122（719 − 597）；早期 tag 基线的差为 123（697 − 574）。两者不可混用。
 
-当前 Windows 静态发布的 realworld_demo.exe 为 11,278,848 字节。该构建共生成 15 个可执行文件。
+历史 Windows release 构建记录均报告 15 个可执行文件，但二进制字节数因快照/构建条件不同而变化：
+
+| 记录所在提交 | `realworld_demo.exe` 字节数 | 记录性质 |
+| --- | --- | --- |
+| `5cdc19e` | 11,014,656 | tag 快照 |
+| `df7b9e4` | 11,262,464 | 后续构建 |
+| `8de015c` | 11,278,848 | Windows 静态构建 |
+
+上述是对应提交文档中的历史报告，未取得原始产物与完整链接参数，不作为新构建大小承诺。
 
 两套测试可直接在正式仓库运行。G2 B03J 自动测试的拒绝场景使用测试临时目录。历史 B03J 真实研究入口仍使用编译时源码目录上两级的固定 state 目录，保留原有账本绑定。Demo 会话数据由 --session 路径指定。
 
@@ -95,20 +107,30 @@ compile_error!("test-authority cannot be combined with live-model");
 
 依赖注入类变量（`WP5B3B_CHILD_MODE`、`WP5B4C2C*_FAULT_GATE` 等）由测试自己设置给子进程，操作者不需要手工准备。
 
-## 5. 常用命令
+## 5. 验证矩阵与常用命令
+
+| 变更 | 最低验证 |
+| --- | --- |
+| 仅文档 | 文档格式、链接、锚点及语义核查；源码谱系检查 |
+| Rust 源码、测试、Cargo/build 输入、CI 或检查脚本 | 上述检查、Rust 格式、两个正式 feature 组合的 all-targets check 和 test |
+| 源码谱系相关 | 生成器检查与脚本回归；源文件变更时先重新生成 |
+| 授权/故障注入路径 | 对应合法 feature 的离线正负例；不自动运行 ignored 或真实模型实验 |
+
+`--all-features` 非法。额外 `fault-injection`、`test-authority` 仅按实际门控与受影响测试运行；
+不能用未验证的组合替代两套正式矩阵。测试记录分开统计 passed、failed、ignored、filtered out；
+记录平台、工具链、commit、命令及退出码。历史 Clippy warning 不自动升级为错误。
 
 ```powershell
 # 格式
-cargo fmt --check
+cargo fmt --all --check
 
-# 编译全部 target（默认 feature）
-cargo check --all-targets
+# 默认组合
+cargo check --locked --all-targets
+cargo test --locked
 
-# 默认组合跑测试
-cargo test
-
-# 完整研究组合
-cargo test --features r1-research-pilot,g2-admission-offline
+# 完整研究组合（普通离线测试，不运行 ignored）
+cargo check --locked --all-targets --features r1-research-pilot,g2-admission-offline
+cargo test --locked --features r1-research-pilot,g2-admission-offline
 
 # lint（0 error；约 419 条既有 style warning 属基线，不是本次引入）
 cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
@@ -136,7 +158,7 @@ cargo test --features r1-research-pilot,g2-admission-offline --test g2_b03i_entr
 # 列出全部用例名，不做编译之外的工作
 cargo test --features r1-research-pilot,g2-admission-offline -- --list
 
-# 列出被 ignore 的用例及其理由串
+# 列出被 ignore 的用例名（理由见源码及 runbook）
 cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
 ```
 
@@ -158,3 +180,34 @@ cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
 - 指纹算法与常量必须自洽：库内单测 `implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation` 会在运行期用 `sha2` 独立重算并比对，`scripts/gen_source_lineage.ps1` 给出第三方实现。三者不同值即视为构建异常。
 - `--locked` 与 `build.rs` 相容：指纹的 SHA-256 是 `build.rs` 内自带的实现，不引入构建期依赖，因此不会改写 `Cargo.lock`。
 - 运行产物（`*.sqlite`、转录、日志、`local-run/`）不进版本库；`.gitignore` 已覆盖。
+
+## 自动化质量检查
+
+在正常 Git 检出中运行（Python 3.12）：
+
+```powershell
+python -m pip install -r scripts/requirements-docs.txt
+python -m unittest discover -s scripts -p test_repository_checks.py -v
+python scripts/check_repository.py
+python scripts/check_repository.py --base <base-commit>
+pwsh -File scripts/gen_source_lineage.ps1 -Check
+pwsh -File scripts/test_source_lineage.ps1
+```
+
+文档检查覆盖全部 Git 跟踪 Markdown，检查 UTF-8/LF、标题、代码围栏、
+相对链接、大小写及 Markdown 锚点。根 README、生成文档、第三方声明及冻结夹具
+有分类格式豁免；外部 URL 列出但不自动访问，需另行核查其可用性。
+检查退出码为 0（通过）、1（发现问题）、2（无法完成）。
+提交检查只核查指定基线之后的非 merge 提交标题，不声称能自动判断正文语义或英语质量。
+
+[GitHub Actions 工作流](../../.github/workflows/quality.yml) 对所有 main PR
+运行文档与源码谱系检查。仅 Markdown 变更（不含冻结夹具）跳过 Rust；
+其他变更运行 Windows 默认及研究 feature 矩阵，另外执行 fault-injection
+指定回归、合法的 test-authority 编译检查、Clippy 及研究组合 release 构建。
+先拉取锁定依赖，再使用 `--offline` 运行 Cargo；没有操作者配置、真实模型凭据或
+`--ignored`。默认不使用构建产物缓存。最终 Quality gate 汇总适用任务，
+不能将未运行的任务记为通过。Linux 文档检查不代表 Linux 产品构建经过验证。
+
+构建后可运行 `python scripts/smoke_offline_demo.py target/release/realworld_demo.exe`：
+使用独立临时会话验证 init、离线回合、暂停、重开、BOM 命令、零 POST 和 replay。
+CI 的实际结论以对应提交的 Actions 日志为准。

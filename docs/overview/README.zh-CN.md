@@ -15,7 +15,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 项 | 值 |
 | --- | --- |
 | 阶段 | 研究原型，工程收官（CLOSEOUT） |
-| 版本 | `v0.1.0-research`（crate `realworld` 0.1.0，edition 2024） |
+| 版本 | 研究快照名称 `v0.1.0-research`；Cargo 包 `0.1.0`，edition 2024；tag 指向 `5cdc19e`，不是当前 HEAD |
 | 许可证 | MIT，仅覆盖自有代码 |
 | 研究裁决 | **CONDITIONAL / NOT_READY**，不是 GO |
 | 记录实测所用工具链 | rustc / cargo 1.99.1，rustfmt 1.10.0，MSVC 17.14（Windows） |
@@ -59,6 +59,8 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ### 已验证
 
+以下为历史工程与本地确定性测量，不是当前 HEAD 的新实测。提交、平台及范围见构建文档。
+
 已验证的范围严格限定在工程与本地确定性层，且只覆盖下列表述：
 
 | 结论 | 实测 |
@@ -68,7 +70,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，719 passed / 0 failed / 17 ignored |
 | 格式检查通过 | `cargo fmt --check` 通过 |
 | 无 lint 错误 | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`，0 error，约 419 条既有 style warning |
-| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，15 个可执行文件，含 `realworld_demo.exe`（11,262,464 字节） |
+| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，历史 Windows 构建，15 个可执行文件；各快照尺寸见构建文档 |
 | 产品离线链路可用 | `init` → `play`（`/look`、`/say`、`/wait`、`/status`、`/pause`、`/quit`）→ `replay`；一次 `/wait` 每 NPC 各产生一条事件（共 5 条） |
 
 命令原文与复现条件见 [docs/development/build-and-test.md](../development/build-and-test.md)。
@@ -159,7 +161,7 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。摘要：
 
 - 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
-- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，发布包不附带批准。12 月 1 日的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
+- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，公开仓库不附带批准。2026-12-01 的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
 - 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
 - 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
 - 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
@@ -179,6 +181,6 @@ feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组�
 
 ## 许可证
 
-MIT，见 [LICENSE](../../LICENSE/)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](../../research/evidence/README.md)。
+MIT，见 [LICENSE](../../LICENSE)。该授权只覆盖本仓库中的自有代码，不延伸到第三方材料、模型输出，或研究证据采集时所依据的材料；相关资格规则见 [research/evidence/README.md](../../research/evidence/README.md)。
 
 第三方 crate 各自保留原许可；审计结论与机器可读许可清单见 [docs/development/dependencies-and-licenses.md](../development/dependencies-and-licenses.md) 与 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。本仓库不 vendor 任何第三方源码。

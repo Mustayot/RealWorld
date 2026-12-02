@@ -29,7 +29,7 @@ fixed and regression-tested in this release: see L-07.
 
 ## L-03 开放语义 SEM-01…05 全部无证据
 
-- 状态：NOT RUN
+- 状态：NOT RUN（真实语义用例未执行；权威矩阵状态仍为 BLOCKED）
 - 事实：五项在权威矩阵中全部 BLOCKED（E0105、E0119）。代码实现了机制（提案、准入、归约、原子提交），但"模型能自由产生合法语义变更并产生可追溯后果"没有真实证据。
 - 含义：本仓库演示与测试中的合法提案由夹具或 mock 提供，证明的是门禁在起作用，不是模型的语义质量。
 - 解除动作：按 SEM 判据构造真实批次，逐项追溯。
@@ -57,12 +57,12 @@ fixed and regression-tested in this release: see L-07.
 
 ## L-07 管道输入首行带 UTF-8 BOM 时命令不被识别（本版本已修复）
 
-- 状态：**FIXED**（`v0.1.0-research`）
+- 状态：**FIXED**（tag `v0.1.0-research` 之后的 `df7b9e4` 基线已有修复记录；当前源码仍保留修复及两项回归测试）。仅涵盖已记录的 BOM 词法缺陷与对应暂停重开场景。
 - 症状（修复前）：用脚本/管道喂入 `play` 的输入，若首行以 UTF-8 BOM（`U+FEFF`）开头，首行命令不被识别。例如 `/resume` 被当成玩家自然语言，先撞暂停守卫，返回 `{"error":"WRITER_NOT_ACTIVE"}`，看起来像"会话无法恢复"。
 - 根因：`U+FEFF` 不是 Unicode 空白，`str::trim` 不去除它；`src/product_demo.rs` 的 `dispatch` 用 `strip_prefix('/')` 识别命令，于是该行落入 `player_action_or_speech`。此时世界确实处于暂停态，`ensure_running` 按设计拒绝写入——守卫的行为是对的，问题只在输入词法层。
 - 修复：新增 `normalize_input_line()`（剥除 BOM 与前导空白），在 `handle_line`、`dispatch` 与 `run_cli` 的 `/quit` 判定三处调用。暂停守卫、`run_epoch` 推进、`REOPENED` 审计与 authority 校验一行未改。
 - 回归测试：`byte_order_mark_prefixed_command_lines_still_run_as_commands`（含负向对照：退回旧写法即失败）与 `resume_after_pause_and_quit_reopens_both_writers_and_keeps_playing`。
-- 证据：`program` 日志与实测链路见本地工作区 `workspace/probe_R/RESUME_FIX.md`、`workspace/logs/R_*.log`、`workspace/logs/G5_demo3_play2.log`。
+- 历史外部证据：`workspace/probe_R/RESUME_FIX.md`、`workspace/logs/R_*.log`、`workspace/logs/G5_demo3_play2.log` 是原收尾工作区记录，未随公开仓库提供。复核时按 [归档说明](../evidence/README.md) 定位，不将这些路径视作仓库内文件。
 
 ## L-08 17 条 `#[ignore]`：人工授权与操作者材料
 
@@ -95,14 +95,14 @@ fixed and regression-tested in this release: see L-07.
 | `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT`（必须尚不存在），以及只读的 `G1_EXP04_OPEN_DB` |
 | `wp5b2a_export::generate_sample_bundle_for_independent_verifier_when_requested` | 仅用于生成样本，不做断言 |
 
-- 登记位置：源码树的 `docs/development/operator-runbook.md`（含每条的手工运行命令与理由串）。用 `cargo test ... -- --ignored --list` 可以列出全部理由串。
-- 注意：`research_pilot_tests::*` 不在这 17 条里。它依赖的冻结材料已随包发布（`fixtures/FROZEN_MATERIALS/`），默认即真跑并通过，loader 逐项校验 pinned digest。
+- 登记位置：源码树的 `docs/development/operator-runbook.md`（含每条的手工运行命令与理由串）。用 `cargo test ... -- --ignored --list` 列出被忽略的用例名；理由串见源码及 [runbook](../development/operator-runbook.md)。
+- 注意：`research_pilot_tests::*` 不在这 17 条里。它依赖的冻结材料已随包发布（`fixtures/FROZEN_MATERIALS/`），历史记录显示普通测试实际执行并通过；loader 逐项校验 pinned digest。
 
 ## L-09 证据包测试的目录由操作者提供
 
 - 状态：BY DESIGN
 - 事实：`WP5B4B_EVIDENCE_FIXTURES` 与 `WP5B4C1_EVIDENCE_FIXTURES` 是**可选**钩子：设置后把该次运行的证据复制到指定目录，未设置时静默跳过，不影响用例通过（`tests/wp5b4b_runtime_authority.rs`、`tests/wp5b4c1_managed_seal_pause.rs`，均为 `env::var_os`）。
-- 差异记录：这两个变量在源码树的 `docs/development/operator-runbook.md` 中**未被登记**（runbook 登记的是 `G2_ADMISSION_OUTPUT_ROOT` / `G2_ADMISSION_NONCE` / `G1_STATE_ROOT` / `G2_OUTPUT_ROOT` / `G2_HARDENING_OUTPUT_ROOT` / `G1_EXP04_OPEN_DB` / `G123_FROZEN_MATERIAL_ROOT`）。需要产出可交付证据包的操作者应按这里的说明补充。
+- 操作者配置与输出边界见 [runbook](../development/operator-runbook.md)。可选证据复制不是普通测试的前置条件。
 - 同类但必需变量的用例：`g2_canary_admission`、`g2_offline_semantic_bridge` 两族在没有对应根目录时会因 `expect(...)` 失败——它们已按 `#[ignore]` 处理，见 L-08。
 
 ## L-10 `wp5b2a_export` 需要 `.git`
@@ -142,7 +142,7 @@ fixed and regression-tested in this release: see L-07.
 - 状态：UNRESOLVED（CAP-033，verdict `UNRESOLVED`；Phase 1.1 FH-04 复核未发现错误闭包声明）
 - 事实：`src/bundle_import.rs` 的资源闭包与类型化引用解析仍有遗留。导出侧用 `resource_closure_status` 如实报告：空 `resource_manifest` → `EMPTY_CLOSED` / `DATA_PORTABLE_CANDIDATE`，非空 → `UNRESOLVED` / `NOT_FULL_PORTABLE`；`validate_resource_paths` 拒绝绝对路径、`..`、盘符与源文件名字段。缺资源的包不会被声明为完全可移植。远端激活与客户端移交仍属未完成愿景。
 
-## L-15 受管迁移 × 产品层没有联合证据
+## L-15 产品世界不支持既有受管迁移链
 
 - 状态：CONFIRMED UNSUPPORTED（Phase 1.1 FH-03 实测）
 - 事实：Phase 1.1 用 release 二进制实测：`r1_managed_transfer status` 对产品 `open.sqlite` 返回 `AUTHORITY_MISSING`（产品层不初始化 authority registry）；`wp5b2a_export` 对产品 `open.sqlite` 返回 `UNSUPPORTED_SCHEMA_VERSION`（产品世界 schema 为 `r1.open/1.0` + `open_v1_*` 表族，迁移协议只支持 `wp3c.protocol/0.1` + `meta/control/branch_registry` 表族）。二者持久化契约本质不兼容，接入需重写数据模型或实现新的产品迁移桥，超出最小修复范围。
@@ -152,7 +152,7 @@ fixed and regression-tested in this release: see L-07.
 
 - 状态：NOT RUN
 - 事实：无真实批、无第二模型、无盲评、无统计测量（E0168）；协议要求第二模型 + 两名独立盲评员 + 第三方裁决（E0032、E0106）。
-- 含义：`src/study_*.rs` 的流程是机制，不是研究结果。历史 `study_runner` fixture 曾出现 13 条 `INVALID_PROVIDER_RESPONSE` 失败（E0192、E0198），当前测量为 0 failed，但这只能说明工程状态，不能说明研究结论。
+- 含义：`src/study_*.rs` 的流程是机制，不是研究结果。历史 `study_runner` fixture 曾出现 13 条 `INVALID_PROVIDER_RESPONSE` 失败（E0192、E0198），历史收尾基线测量为 0 failed，但这只能说明工程状态，不能说明研究结论。
 
 ## L-17 两套世界层并存
 

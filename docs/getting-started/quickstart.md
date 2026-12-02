@@ -21,7 +21,7 @@ recorded measurements, not estimates.
 cargo build --release --features r1-research-pilot,g2-admission-offline
 ```
 
-实测产出 15 个可执行文件，其中 `target\release\realworld_demo.exe` 为 11,262,464 字节。
+历史 Windows 构建产出 15 个可执行文件；各提交的尺寸与测量口径见 [构建与测试](../development/build-and-test.md)。这不是当前 HEAD 的新测量。
 
 不加任何 feature 时，本轮实测的结论是 `cargo check --all-targets` 为 0 error（未单独跑 release 构建）。差别只在于 live 路径：未编译 `live-model` 时，`play --config` 指向 live 配置会以 `LIVE_MODEL_UNAVAILABLE` 失败即停，离线路径不受影响。
 
@@ -106,7 +106,7 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 ## 6. 从脚本喂入输入的注意点
 
-`play` 的命令识别在词法层做规范化：本版本会剥除每行开头的 UTF-8 BOM 与前导空白，所以用 Windows 文本管道（例如 `Set-Content -Encoding utf8`，会写 BOM）喂入 `/resume` 这类命令可以正常识别。
+`play` 的命令识别在词法层做规范化：本版本会剥除每行开头的 UTF-8 BOM 与前导空白，所以用 Windows 文本管道（例如 Windows PowerShell 5.1 的 `Set-Content -Encoding utf8` 会写 BOM）喂入 `/resume` 这类命令可以正常识别。
 
 修复前的行为是：首行带 BOM 时该行不被当作命令，而是进入自然语言路径；若此时世界处于暂停态，会返回 `{"error":"WRITER_NOT_ACTIVE"}`，看起来像会话无法恢复。根因、修法与回归测试见 [../limitations/known-limitations.md](../limitations/known-limitations.md) 的 L-07。
 

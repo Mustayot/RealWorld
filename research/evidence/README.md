@@ -1,6 +1,6 @@
 # 证据索引与公开资格
 
-English abstract: the evidence index holds 247 entries (`E0001`–`E0247`). Each row
+English abstract: the historical evidence index holds 247 entries (`E0001`–`E0247`). Each row
 carries a byte count, a SHA-256, a date, a confidence value and a
 `public_eligibility` value. Of the 247, 205 are public, 24 need a licence review
 before publication, 18 must be redacted or excluded, and 0 are undetermined. This
@@ -11,12 +11,14 @@ does not contain.
 
 | 字段 | 口径 |
 | --- | --- |
-| `evidence_id` | `E0001`–`E0247`，稳定编号 |
+| `evidence_id` | 历史索引 `E0001`–`E0247`，稳定编号 |
 | `bytes` | 本轮实测字节数 |
 | `sha256` | 本轮实测小写十六进制；目录型证据只记大小并标注"目录包未逐文件哈希" |
 | `date` | 优先取文件名日期；无日期时取本地文件 mtime |
 | `confidence` | `confirmed` / `provider-reported` / `unverified` |
 | `public_eligibility` | `public` / `pending-license` / `restricted` / `unknown` |
+
+后续文档引用 E0248（有界产品运行），不属于上述 247 条历史索引统计。其完整元数据及原件未随公开仓库提供；不得从现有汇总推定其 SHA-256、公开资格或置信度。
 
 关于 `date`：mtime 是**保全副本**的时间，不等于原始产出时间。涉及时间线判断时以文件名日期与文档内文为准。
 

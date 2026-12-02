@@ -15,7 +15,7 @@ it is exercised.
 | No deleted tests | The suite only grows; ignores always carry a reason string. |
 | Ignored only for operator material | An ignore needs an operator-supplied root/nonce/ledger set or a live authorization. |
 | No relaxed checks | Production validation was never loosened to make a test pass. |
-| Reason strings are the register | `cargo test -- --ignored --list` plus the reason string shows why a test is skipped. |
+| Reason strings are the register | `cargo test -- --ignored --list` lists ignored test names; the source attribute and this runbook provide the reason. |
 
 ## Frozen G123 material provenance (`research_pilot_tests::*`)
 
@@ -134,6 +134,14 @@ SHA-256 6f77f42b5784988872cd079c391ff09b55aadc03bee4e59eb1935fe8de3aefbf.
 The ignore reasons above list the required output roots and materials.
 
 The product CLI's recorded HTTP response count comes from transport captures in the session's research database. It includes rejected responses recorded since this instrumentation was added. The legacy real_post_count field in the slot ledger counts successfully processed external outcomes. Unknown deliveries without captured responses are tracked separately by the existing call and slot state.
+
+## Optional evidence export hooks
+
+`WP5B4B_EVIDENCE_FIXTURES` and `WP5B4C1_EVIDENCE_FIXTURES` optionally
+copy evidence into an operator-selected output directory in the corresponding
+integration tests. Without these variables, only the optional copy is skipped;
+the normal test still runs. Use a fresh scratch directory, not a formal archive
+or frozen input path. Do not enable them in ordinary CI.
 
 ## Ignored-test count
 

@@ -121,7 +121,7 @@ flow is in [overview.md](overview.md).
 
 ## 9. 测试 target
 
-- 40 个 `tests/*.rs` 集成测试文件。
+- 42 个 `tests/*.rs` 集成测试文件。
 - 库内 `#[cfg(test)]` 模块（`src/**`）与 `src/bin/wp4ab_research.rs` 内的 `research_pilot_tests`。
 - 夹具：`tests/fixtures/wp5b0/**`（277 个文件，53 个目录，含 25 条冻结用例的 `oracle/EXPECTED_CASES.csv`）、`fixtures/FROZEN_MATERIALS/**`、`fixtures/` 下的 G2 合成审批与提案。
 - feature 门控与逐 target 说明见 [../development/build-and-test.md](../development/build-and-test.md)。
