@@ -1,29 +1,51 @@
 //! Shared guard for direct, self-harness child fixtures.
-//! The owning nextest test process supplies Windows process-tree isolation.
+//!
+//! The guard owns the child's process tree through a Windows Job Object, so a
+//! timeout, an assertion failure or an exited direct child cannot leave
+//! descendants running. See `managed_job.rs` for the assignment protocol and
+//! its failure paths.
 
 use std::fs::{self, File};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[path = "managed_job.rs"]
+mod managed_job;
+
+// Only the descendant regressions of `tests/bounded_child.rs` observe processes
+// the guard did not spawn itself.
+#[cfg(windows)]
+#[allow(unused_imports)]
+pub(crate) use managed_job::ProcessWaiter;
+
+use managed_job::ProcessTree;
+
 static NEXT_CAPTURE: AtomicU64 = AtomicU64::new(0);
 
-pub(super) struct ManagedChild {
+/// How long cleanup may take to reap the direct child after terminating it.
+const REAP_BUDGET: Duration = Duration::from_secs(5);
+
+/// How long cleanup may take to observe the rest of the tree as gone.
+const TREE_BUDGET: Duration = Duration::from_secs(5);
+
+pub(crate) struct ManagedChild {
     child: Child,
+    tree: ProcessTree,
     capture: PathBuf,
     deadline: Instant,
     reaped: bool,
 }
 
 impl ManagedChild {
-    pub(super) fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
         Self::spawn_with_budget(command, Duration::from_secs(120))
     }
 
-    pub(super) fn spawn_with_budget(command: &mut Command, budget: Duration) -> io::Result<Self> {
+    pub(crate) fn spawn_with_budget(command: &mut Command, budget: Duration) -> io::Result<Self> {
         Self::spawn_inner(command, budget, None)
     }
 
@@ -42,22 +64,10 @@ impl ManagedChild {
             std::process::id()
         ));
         fs::create_dir(&capture)?;
-        let result = (|| {
-            if let Some(input) = input {
-                let path = capture.join("stdin");
-                fs::write(&path, input)?;
-                command.stdin(Stdio::from(File::open(path)?));
-            }
-            let stdout = File::create(capture.join("stdout"))?;
-            let stderr = File::create(capture.join("stderr"))?;
-            command
-                .stdout(Stdio::from(stdout))
-                .stderr(Stdio::from(stderr))
-                .spawn()
-        })();
-        match result {
-            Ok(child) => Ok(Self {
+        match spawn_captured(command, &capture, input) {
+            Ok((child, tree)) => Ok(Self {
                 child,
+                tree,
                 capture,
                 deadline: Instant::now() + budget,
                 reaped: false,
@@ -69,15 +79,15 @@ impl ManagedChild {
         }
     }
 
-    pub(super) fn id(&self) -> u32 {
+    pub(crate) fn id(&self) -> u32 {
         self.child.id()
     }
 
-    pub(super) fn kill(&mut self) -> io::Result<()> {
+    pub(crate) fn kill(&mut self) -> io::Result<()> {
         self.child.kill()
     }
 
-    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         if let Some(status) = self.child.try_wait()? {
             self.reaped = true;
             return Ok(Some(status));
@@ -97,7 +107,7 @@ impl ManagedChild {
         Ok(None)
     }
 
-    pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
+    pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
         drop(self.child.stdin.take());
         loop {
             if let Some(status) = self.try_wait()? {
@@ -107,7 +117,7 @@ impl ManagedChild {
         }
     }
 
-    pub(super) fn captured_output(&self) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    pub(crate) fn captured_output(&self) -> io::Result<(Vec<u8>, Vec<u8>)> {
         Ok((
             fs::read(self.capture.join("stdout"))?,
             fs::read(self.capture.join("stderr"))?,
@@ -116,7 +126,7 @@ impl ManagedChild {
 
     // This shared module is compiled independently in each integration binary.
     #[allow(dead_code)]
-    pub(super) fn wait_with_output(mut self) -> io::Result<Output> {
+    pub(crate) fn wait_with_output(mut self) -> io::Result<Output> {
         let status = self.wait()?;
         let (stdout, stderr) = self.captured_output()?;
         Ok(Output {
@@ -133,31 +143,67 @@ impl Drop for ManagedChild {
             // These fixtures launch direct child harnesses. Do not turn a
             // timeout into a successful exit status, even if kill succeeds.
             let _ = self.kill();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
-                match self.child.try_wait() {
-                    Ok(Some(_)) => {
-                        self.reaped = true;
-                        break;
-                    }
-                    Ok(None) => thread::sleep(Duration::from_millis(10)),
-                    Err(_) => break,
-                }
-            }
+            self.reaped = managed_job::await_reap(&mut self.child, REAP_BUDGET).is_ok();
             if !self.reaped {
                 eprintln!("failed to reap child {}", self.id());
-                if !thread::panicking() {
-                    panic!("child cleanup failed");
-                }
+            }
+        }
+        // Descendants inherit the job, so this also covers a direct child that
+        // already exited. The handle still closes below as a kill-on-close
+        // backstop if this path could not terminate or observe the tree.
+        let mut cleaned = true;
+        if let Err(error) = self.tree.terminate() {
+            eprintln!(
+                "failed to terminate process tree of child {}: {error}",
+                self.id()
+            );
+            cleaned = false;
+        }
+        match self.tree.await_empty(TREE_BUDGET) {
+            Ok(0) => {}
+            Ok(active) => {
+                eprintln!(
+                    "process tree of child {} still has {active} process(es) after {TREE_BUDGET:?}",
+                    self.id()
+                );
+                cleaned = false;
+            }
+            Err(error) => {
+                eprintln!(
+                    "failed to observe process tree of child {}: {error}",
+                    self.id()
+                );
+                cleaned = false;
             }
         }
         let _ = fs::remove_dir_all(&self.capture);
+        if (!self.reaped || !cleaned) && !thread::panicking() {
+            panic!("child cleanup failed");
+        }
     }
+}
+
+fn spawn_captured(
+    command: &mut Command,
+    capture: &Path,
+    input: Option<&[u8]>,
+) -> io::Result<(Child, ProcessTree)> {
+    if let Some(input) = input {
+        let path = capture.join("stdin");
+        fs::write(&path, input)?;
+        command.stdin(Stdio::from(File::open(path)?));
+    }
+    let stdout = File::create(capture.join("stdout"))?;
+    let stderr = File::create(capture.join("stderr"))?;
+    command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr));
+    managed_job::spawn_in_job(command)
 }
 
 // Each integration target uses only the operations it needs.
 #[allow(dead_code)]
-pub(super) trait BoundedCommand {
+pub(crate) trait BoundedCommand {
     fn spawn_bounded(&mut self) -> io::Result<ManagedChild>;
     fn output_bounded(&mut self) -> io::Result<Output>;
     fn output_with_input(&mut self, input: &[u8]) -> io::Result<Output>;
