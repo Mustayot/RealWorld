@@ -198,7 +198,8 @@ def main():
         CARGO_PROFILE_TEST_DEBUG_ASSERTIONS="true",
         CARGO_PROFILE_TEST_OVERFLOW_CHECKS="true",
         CARGO_TERM_COLOR="never",
-        CARGO_TARGET_DIR=str((OUTPUT / "build").resolve()),
+        CARGO_TARGET_DIR=str(OUTPUT / "build"),
+        NEXTEST_STATE_DIR=str(OUTPUT / "nextest-state"),
     )
     # The experiment starts from an empty target directory, never cached evidence.
     METADATA = {
@@ -239,7 +240,16 @@ def main():
     )
     require_equal(cargo, nextest, "binary-qualified inventory including ignored cases")
     expected = expected_outcomes(cargo)
-    report = Path(ENV["CARGO_TARGET_DIR"]) / "nextest" / "issue10" / "junit.xml"
+    # nextest resolves its store under the workspace independently of Cargo target-dir.
+    # Give every comparison its own store so concurrent comparisons cannot mix reports.
+    store = OUTPUT / "nextest-store"
+    config = OUTPUT / "nextest.toml"
+    config.write_text(
+        f"[store]\ndir = {json.dumps(store.as_posix(), ensure_ascii=False)}\n\n"
+        + Path(".config/nextest.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    report = store / "issue10" / "junit.xml"
     for repeat in range(args.repeats):
         # Alternate ordering to avoid always favoring the second runner.
         order = ["cargo", "nextest"] if repeat % 2 == 0 else ["nextest", "cargo"]
@@ -255,9 +265,11 @@ def main():
                 report.unlink(missing_ok=True)
                 run(
                     ["cargo", "nextest", "run", *flags, *targets, "--profile", "issue10",
-                     "--test-threads", str(args.threads)],
+                     "--config-file", str(config), "--test-threads", str(args.threads)],
                     f"nextest-test-{repeat}", 2700,
                 )
+                if not report.is_file():
+                    raise RuntimeError(f"nextest did not emit the expected JUnit report: {report}")
                 saved = OUTPUT / f"nextest-test-{repeat}.xml"
                 shutil.copyfile(report, saved)
                 require_equal(expected, junit_outcomes(saved, ids), "nextest outcomes")
