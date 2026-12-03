@@ -14,6 +14,16 @@ on:
         type: choice
         options: ['1', '2', '3']
         default: '3'
+      threads:
+        description: Test concurrency for the paired comparison
+        type: choice
+        options: ['2', '4', '8']
+        default: '4'
+      opt-level:
+        description: Optimization level to repeat (all for the initial screen)
+        type: choice
+        options: ['all', '0', '1', '2', '3']
+        default: 'all'
 
 permissions:
   contents: read
@@ -31,8 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         feature: [default, research]
-        opt-level: ['0', '1', '2', '3']
-        threads: [4]
+        opt-level: ${{ fromJSON((github.event_name == 'pull_request' || inputs.opt-level == 'all') && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
+        threads: ["${{ inputs.threads || '4' }}"]
     env:
       FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
       OPT_LEVEL: ${{ matrix.opt-level }}

@@ -367,3 +367,33 @@ The fixture guard is applied to the ordinary CLI, bundle, source inventory,
 import and managed transfer tests, including fault-injection child harnesses.
 These migrations preserve the existing commands, environments, exit statuses
 and assertions. Full Windows fault-feature validation is still required.
+
+The bounded original-provider run
+[144336890387](https://github.com/Mustayot/RealWorld/actions/runs/47130029574/job/144336890387)
+failed in 10.23 seconds at `empty_length_200` with profile validation
+`INVALID_SCHEMA`, `LOCAL_PRE_SEND_REJECTED`, a frozen slot and batch,
+zero reserved attempts, zero transport starts, and zero POSTs. The listener
+was cancelled and joined. This confirms the specific pre-send rejection
+and shows that the bounded fixture exposes rather than masks it.
+
+The known-good concurrent run
+[144310462516](https://github.com/Mustayot/RealWorld/actions/runs/47122614399/job/144310462516)
+recorded 720 passing ordinary cases, 17 ignored and no failed cases; summed
+harness execution time was 1,756.09 seconds and the preceding cold compile
+was 3m31s. These are observations from one revision and runner, not a
+controlled speedup or an inventory for the new revision.
+
+### Cache evaluation
+
+The [cache evaluation workflow](../../.github/workflows/regression-cache-evaluation.yml)
+runs paired clean and cache-hit builds on Windows for both formal feature
+sets using pinned Swatinem/rust-cache v2.9.3. It isolates experiments by
+run, proposed-merge SHA and feature configuration; Cargo's lockfile and
+toolchain remain part of the cache key. Only dependency build outputs are
+eligible, not workspace crates, runtime evidence, operator data or Cargo
+binaries. Both runs check the exact cache-hit disposition, source lineage,
+locked offline compilation and the independent runtime lineage test.
+The research lane measures release compilation separately. Review the
+step durations and cache-action logs for restoration/save overhead and
+archive size before making a cache adoption decision. This is an
+experimental workflow, not a replacement for the ordinary merge gate.

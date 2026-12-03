@@ -169,11 +169,12 @@ impl BoundedCommand for Command {
     }
 
     fn output_bounded(&mut self) -> io::Result<Output> {
-        self.stdin(Stdio::null()).spawn_bounded()?.wait_with_output()
+        self.stdin(Stdio::null())
+            .spawn_bounded()?
+            .wait_with_output()
     }
 
     fn output_with_input(&mut self, input: &[u8]) -> io::Result<Output> {
-        ManagedChild::spawn_inner(self, Duration::from_secs(120), Some(input))?
-            .wait_with_output()
+        ManagedChild::spawn_inner(self, Duration::from_secs(120), Some(input))?.wait_with_output()
     }
 }

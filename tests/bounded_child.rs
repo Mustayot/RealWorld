@@ -64,7 +64,9 @@ fn bounded_input_child() {
         return;
     }
     let mut bytes = Vec::new();
-    std::io::stdin().read_to_end(&mut bytes).expect("child stdin");
+    std::io::stdin()
+        .read_to_end(&mut bytes)
+        .expect("child stdin");
     assert_eq!(bytes, b"bounded input\n");
     println!("received bounded input");
 }
