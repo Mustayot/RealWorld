@@ -1,0 +1,155 @@
+name: Regression runner evaluation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/regression-evaluation.yml'
+      - 'scripts/compare_regression_runners.py'
+      - '.config/nextest.toml'
+  workflow_dispatch:
+    inputs:
+      reproduce-incident:
+        description: Run the historical incident reproduction instead of comparing runners
+        type: boolean
+        default: false
+      repeats:
+        description: Successful repetitions per runner and profile
+        type: choice
+        options: ['1', '2', '3']
+        default: '3'
+      os:
+        description: Runner for the paired comparison
+        type: choice
+        options: ['windows-latest', 'ubuntu-latest']
+        default: 'windows-latest'
+      threads:
+        description: Test concurrency for the paired comparison
+        type: choice
+        options: ['2', '4', '8']
+        default: '4'
+      opt-level:
+        description: Optimization level to repeat (all for the initial screen)
+        type: choice
+        options: ['all', '0', '1', '2', '3']
+        default: 'all'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-evaluation-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: (github.event_name == 'workflow_dispatch' && !inputs.reproduce-incident) || (github.head_ref == 'test/bounded-regression-feedback' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest"]' || format('["{0}"]', inputs.os)) }}
+        feature: [default, research]
+        opt-level: ${{ fromJSON(github.event_name == 'pull_request' && '["0"]' || inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
+        threads: ["${{ inputs.threads || '4' }}"]
+    env:
+      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      OPT_LEVEL: ${{ matrix.opt-level }}
+      THREADS: ${{ matrix.threads }}
+      REPEATS: ${{ inputs.repeats || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+      - name: Check formatting before expensive experiments
+        run: cargo fmt --all --check
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch locked dependencies
+        timeout-minutes: 15
+        run: cargo fetch --locked
+      - name: Compare on a cold target and repeat on warm builds
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Format-List
+          } else { lscpu }
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          python scripts/compare_regression_runners.py --opt-level $env:OPT_LEVEL --threads $env:THREADS --repeats $env:REPEATS --output regression-evaluation @flags
+      - name: Preserve evidence without runtime databases or compiled artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ matrix.os }}-${{ matrix.feature }}-opt${{ matrix.opt-level }}-threads${{ matrix.threads }}
+          path: |
+            regression-evaluation/*.log
+            regression-evaluation/*.json
+            regression-evaluation/*.xml
+            regression-evaluation/*.txt
+            regression-evaluation/build/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 14
+
+  incident:
+    if: github.event_name == 'workflow_dispatch' && inputs.reproduce-incident
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ['f71711e1cf1ec7a7038cb5de43c4b7c132e45a9a', '4a81056e687cbe38e3fa69a7e8c3f15233e330c7']
+        scope: [isolated, concurrent]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+          git rev-parse HEAD
+      - name: Fetch locked dependencies
+        timeout-minutes: 15
+        run: cargo fetch --locked
+      - name: Build exact revision
+        timeout-minutes: 25
+        run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --no-run --timings
+      - name: Reproduce isolated G3 matrix
+        if: matrix.scope == 'isolated'
+        timeout-minutes: 8
+        run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
+      - name: Reproduce in ordinary concurrent suite
+        if: matrix.scope == 'concurrent'
+        timeout-minutes: 40
+        run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline
+      - name: Preserve build timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: incident-${{ matrix.revision }}-${{ matrix.scope }}
+          path: target/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 14

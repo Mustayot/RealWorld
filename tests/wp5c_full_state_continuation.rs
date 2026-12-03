@@ -4,6 +4,10 @@
 //! existing public runtime and managed transfer APIs; it never writes
 //! business state through SQL.
 
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -24,7 +28,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 struct RichFixture {
     root: PathBuf,
@@ -487,17 +491,45 @@ fn file_tree_sha256(root: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The staged world database is named `world.stage.<16 hex>.sqlite`
+/// (`stage_db_filename` in `src/bundle_import.rs`). The external authority
+/// branch materializes beside it as
+/// `world.stage.<16 hex>.wp3c-registry.sqlite`
+/// (`external_registry_path` in `src/storage.rs`), which also satisfies
+/// `starts_with("world.stage.")` and `ends_with(".sqlite")`. Picking by
+/// `read_dir` order opened the registry on the Ubuntu runner, where reading `control` failed.
+fn is_stage_world_db_name(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix("world.stage.")
+        .and_then(|rest| rest.strip_suffix(".sqlite"))
+    else {
+        return false;
+    };
+    stem.len() == 16
+        && stem
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 fn stage_world_path(target: &Path) -> PathBuf {
-    fs::read_dir(target)
+    let mut candidates = fs::read_dir(target)
         .expect("stage directory")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .find(|path| {
+        .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("world.stage.") && name.ends_with(".sqlite"))
+                .is_some_and(is_stage_world_db_name)
         })
-        .expect("stage world database")
+        .collect::<Vec<_>>();
+    match candidates.len() {
+        0 => panic!("stage directory holds no world.stage.<hex>.sqlite"),
+        1 => candidates.pop().expect("single stage world database"),
+        _ => panic!(
+            "stage directory must hold exactly one world.stage.<hex>.sqlite, found {}",
+            candidates.len()
+        ),
+    }
 }
 
 fn raw_registry_snapshot(registry: &AuthorityRegistry) -> Value {
@@ -1309,9 +1341,7 @@ fn wp5c_full_state_continuation() {
         )
         .env("WP5C_CHILD_WORLD_DB", &activation.world_db)
         .env("WP5C_CHILD_RESULT", &child_result_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_bounded()
         .expect("spawn continuation child");
     let child_pid = child.id();
     let child_output = child.wait_with_output().expect("wait continuation child");

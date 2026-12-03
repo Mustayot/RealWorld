@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::bundle::{ExportOptions, export};
 use realworld::bundle_import::{ImportOptions, import, parse_cli};
 use realworld::{AuthContext, ConfigPatch, InterventionEffect, MockScenario, Runtime};
@@ -183,7 +187,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
             "--target-dir",
             target_dir.to_str().expect("target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("stage import binary");
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
@@ -219,7 +223,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
             "--target-dir",
             failed_target.to_str().expect("failed target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("stage import rejection");
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
@@ -323,7 +327,7 @@ fn rewrite_section(bundle_dir: &Path, role: &str, mutate: impl FnOnce(&mut Value
         .as_str()
         .expect("section path")
         .to_owned();
-    let section_path = bundle_dir.join(path.replace('/', "\\"));
+    let section_path = bundle_member_path(bundle_dir, &path);
     let mut section: Value =
         serde_json::from_slice(&std::fs::read(&section_path).expect("section"))
             .expect("section JSON");
@@ -379,6 +383,23 @@ fn rewrite_config_object(bundle_dir: &Path, mutate: impl FnOnce(&mut Value)) {
     write_canonical(&manifest_path, &manifest);
 }
 
+/// Resolve a manifest-declared relative member path.
+///
+/// The bundle manifest always spells member paths with `/` separators, and the
+/// format forbids `\` (see `validate_descriptor_path` in
+/// `src/bin/wp5b0_bundle_guard.rs`). `Path::join` keeps separators that are
+/// already inside the pushed component, so joining the manifest spelling
+/// directly is the portable resolution; rewriting `/` to the local separator
+/// instead produced a literal backslash file name on Unix and every helper
+/// below failed with `NotFound`.
+fn bundle_member_path(bundle_dir: &Path, relative: &str) -> PathBuf {
+    let mut path = bundle_dir.to_path_buf();
+    for part in relative.split('/') {
+        path.push(part);
+    }
+    path
+}
+
 fn object_path(bundle_dir: &Path, reference: &str) -> PathBuf {
     bundle_dir
         .join("objects")
@@ -430,7 +451,7 @@ fn readdress_referenced_object(
             .as_str()
             .expect("section path")
             .to_owned();
-        let section_path = bundle_dir.join(path.replace('/', "\\"));
+        let section_path = bundle_member_path(bundle_dir, &path);
         let mut section: Value =
             serde_json::from_slice(&std::fs::read(&section_path).expect("section bytes"))
                 .expect("section JSON");
@@ -1583,7 +1604,7 @@ fn private_memory_and_receipt_objects_are_retained_without_stdout_leakage() {
             "--target-dir",
             binary_target.to_str().expect("target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("private-state binary");
     assert!(output.status.success());
     assert!(!String::from_utf8_lossy(&output.stdout).contains("S-DEMO-7Q"));

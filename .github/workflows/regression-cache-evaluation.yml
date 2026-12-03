@@ -1,0 +1,177 @@
+name: Regression cache evaluation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cold:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [default, research]
+    env:
+      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+          git rev-parse HEAD
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
+      - name: Check source lineage
+        run: pwsh -NoProfile -File scripts/gen_source_lineage.ps1 -Check
+      - name: Restore isolated dependency build cache
+        id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: issue10-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          shared-key: issue10-${{ matrix.feature }}
+          key: ${{ github.sha }}
+          env-vars: FEATURES CARGO_PROFILE_TEST
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+          save-if: 'true'
+      - name: Verify cache disposition
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          Write-Host "Exact cache hit: $env:CACHE_HIT"
+          if ($env:CACHE_HIT -eq "true") { throw 'Unexpected cache disposition' }
+      - name: Fetch locked dependencies
+        timeout-minutes: 10
+        run: cargo fetch --locked
+      - name: Compile ordinary test binaries
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --no-run --timings @flags
+          exit $LASTEXITCODE
+      - name: Verify independent runtime source lineage
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --lib @flags implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation -- --exact
+          exit $LASTEXITCODE
+      - name: Compile research release separately
+        if: matrix.feature == 'research'
+        timeout-minutes: 20
+        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+      - name: Verify tracked sources are unchanged
+        run: git diff --exit-code
+      - name: Preserve compilation measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-cold-${{ matrix.feature }}
+          path: target/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 14
+
+  warm:
+    needs: cold
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [default, research]
+    env:
+      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+          git rev-parse HEAD
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
+      - name: Check source lineage
+        run: pwsh -NoProfile -File scripts/gen_source_lineage.ps1 -Check
+      - name: Restore isolated dependency build cache
+        id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: issue10-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          shared-key: issue10-${{ matrix.feature }}
+          key: ${{ github.sha }}
+          env-vars: FEATURES CARGO_PROFILE_TEST
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+          save-if: 'false'
+      - name: Verify cache disposition
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          Write-Host "Exact cache hit: $env:CACHE_HIT"
+          if ($env:CACHE_HIT -ne "true") { throw 'Unexpected cache disposition' }
+      - name: Fetch locked dependencies
+        timeout-minutes: 10
+        run: cargo fetch --locked
+      - name: Compile ordinary test binaries
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --no-run --timings @flags
+          exit $LASTEXITCODE
+      - name: Verify independent runtime source lineage
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --lib @flags implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation -- --exact
+          exit $LASTEXITCODE
+      - name: Compile research release separately
+        if: matrix.feature == 'research'
+        timeout-minutes: 20
+        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+      - name: Verify tracked sources are unchanged
+        run: git diff --exit-code
+      - name: Preserve compilation measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-warm-${{ matrix.feature }}
+          path: target/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 14

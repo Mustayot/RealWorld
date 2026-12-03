@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::ManagedChild;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BRANCH_ID: &str = "cut5-cross-store-branch";
@@ -291,7 +295,8 @@ fn cross_store_crash_recovery_reconciles_one_event_and_one_ticket() {
     let open_path = root.join("open.sqlite");
     let handoff_path = root.join("handoff.json");
     let provider_ledger_path = root.join("provider-ledger.json");
-    let child = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args([
             "--exact",
             "cross_store_crash_recovery_reconciles_one_event_and_one_ticket",
@@ -301,9 +306,11 @@ fn cross_store_crash_recovery_reconciles_one_event_and_one_ticket() {
         .env("RW_CUT5_RESEARCH_DB", &research_path)
         .env("RW_CUT5_OPEN_DB", &open_path)
         .env("RW_CUT5_HANDOFF", &handoff_path)
-        .env("RW_CUT5_PROVIDER_LEDGER", &provider_ledger_path)
-        .output()
-        .unwrap();
+        .env("RW_CUT5_PROVIDER_LEDGER", &provider_ledger_path);
+    let child = ManagedChild::spawn(&mut command)
+        .expect("spawn crash child")
+        .wait_with_output()
+        .expect("wait for crash child");
     assert!(
         !child.status.success(),
         "the child must abort at the cut point"

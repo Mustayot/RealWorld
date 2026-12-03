@@ -1,31 +1,27 @@
 #![cfg(feature = "live-model")]
 
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::ResearchRole;
 use realworld::provider::{ApprovalLimits, LiveApproval, ProviderLimits, ProviderProfile};
 use realworld::provider_fake::{FakeHttpResponse, FakeHttpServer};
 use serde_json::{Value, json, to_vec};
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn play(world: &Path, config: &Path, commands: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
         .args(["play", "--session"])
         .arg(world)
         .arg("--config")
         .arg(config)
         .env("REALWORLD_TEST_PROVIDER_KEY", "loopback-test-only")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    if let Some(mut input) = child.stdin.take() {
-        let _ = input.write_all(commands.as_bytes());
-    }
-    child.wait_with_output().unwrap()
+        .output_with_input(commands.as_bytes())
+        .expect("bounded demo process")
 }
 
 #[test]

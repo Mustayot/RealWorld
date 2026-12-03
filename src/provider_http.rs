@@ -18,8 +18,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 #[cfg(not(feature = "live-model"))]
-use std::io::Write;
-#[cfg(not(feature = "live-model"))]
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -192,20 +190,19 @@ impl HttpModelTransport {
             reservation.consume_for_request(&request.request_digest)?;
             sink.transport_started()?;
             let (host, port, path) = parse_loopback_url(&permit.endpoint_url)?;
+            // One absolute deadline covers the connect, the raw send and the
+            // response read.  It starts before the connect so a peer cannot
+            // extend the exchange by renewing a per-call socket timeout with
+            // partial progress.
             let started = std::time::Instant::now();
+            let deadline = started + LOOPBACK_EXCHANGE_BUDGET;
             let mut stream = TcpStream::connect_timeout(
                 &format!("{host}:{port}")
                     .parse()
                     .map_err(|_| Error::new("PROVIDER_ENDPOINT"))?,
-                Duration::from_secs(10),
+                LOOPBACK_CONNECT_TIMEOUT,
             )
             .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-            stream
-                .set_read_timeout(Some(Duration::from_millis(100)))
-                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-            stream
-                .set_write_timeout(Some(Duration::from_secs(10)))
-                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
             // The only supported adapter endpoint in WP4a is the test-owned
             // loopback fake. It deliberately never resolves credentials; real
             // provider authorization is outside this work package.
@@ -224,40 +221,19 @@ impl HttpModelTransport {
                 "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{authorization}{test_nonce}\r\n",
                 request.body.len(),
             );
-            stream
-                .write_all(head.as_bytes())
-                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-            stream
-                .write_all(&request.body)
-                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-            let mut raw = Vec::new();
-            let mut buffer = [0_u8; 4096];
-            let mut header_end = None;
-            loop {
-                if cancel.is_cancelled() {
-                    return Err(Error::new("CANCELLED"));
-                }
-                match stream.read(&mut buffer) {
-                    Ok(0) => break,
-                    Ok(read) => {
-                        raw.extend_from_slice(&buffer[..read]);
-                        if header_end.is_none() {
-                            header_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
-                        }
-                        if let Some(split) = header_end {
-                            let body_len = raw.len().saturating_sub(split + 4);
-                            if body_len > self.profile.limits.max_response_bytes as usize {
-                                return Err(Error::new("RESPONSE_TOO_LARGE"));
-                            }
-                        }
-                        if raw.len() > self.profile.limits.max_response_bytes as usize + 64 * 1024 {
-                            return Err(Error::new("RESPONSE_TOO_LARGE"));
-                        }
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => continue,
-                    Err(_) => return Err(Error::new("PROVIDER_TRANSPORT")),
-                }
-            }
+            write_loopback_request(
+                &mut stream,
+                &[head.as_bytes(), request.body.as_slice()],
+                cancel,
+                deadline,
+                &SystemClock,
+            )?;
+            let raw = read_loopback_response(
+                &mut stream,
+                self.profile.limits.max_response_bytes as usize,
+                cancel,
+                deadline,
+            )?;
             let split = raw
                 .windows(4)
                 .position(|w| w == b"\r\n\r\n")
@@ -850,6 +826,579 @@ fn parse_loopback_url(url: &str) -> Result<(String, u16, String)> {
     }
     let port = port.parse().map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
     Ok((host.into(), port, path))
+}
+
+/// Absolute budget for one complete loopback exchange, measured from before the
+/// connect and shared by the raw send and the response read.  The raw adapter
+/// only ever talks to a test-owned loopback fixture, so a peer that stalls or
+/// trickles bytes must end as a transport error: the per-call socket timeouts
+/// below bound a single call, not the exchange, because every partial transfer
+/// renews them.
+#[cfg(not(feature = "live-model"))]
+const LOOPBACK_EXCHANGE_BUDGET: Duration = Duration::from_secs(30);
+
+/// Per-call connect timeout.  The exchange budget starts before the connect, so
+/// a slow connect eats into the remaining send and read budget.
+#[cfg(not(feature = "live-model"))]
+const LOOPBACK_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Per-call read timeout.  `read_loopback_response` retries it until the
+/// exchange deadline, so it only decides how quickly a cancellation or the
+/// deadline is observed.
+#[cfg(not(feature = "live-model"))]
+const LOOPBACK_READ_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// Per-call write timeout.  A send times out only when the peer stopped
+/// draining the socket, and the exchange deadline bounds the send regardless of
+/// how much partial progress the peer allows.
+#[cfg(not(feature = "live-model"))]
+const LOOPBACK_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// One write-only byte sink for a loopback request.
+///
+/// The adapter's only production sink is `TcpStream`.  Tests inject a scripted
+/// sink so the send loop's partial-progress and deadline accounting is observed
+/// with an exact byte count, instead of depending on how much of a request the
+/// kernel buffers before a deadline.
+#[cfg(not(feature = "live-model"))]
+trait LoopbackByteSink {
+    fn set_write_timeout(&mut self, timeout: Duration) -> std::io::Result<()>;
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize>;
+}
+
+#[cfg(not(feature = "live-model"))]
+impl LoopbackByteSink for TcpStream {
+    fn set_write_timeout(&mut self, timeout: Duration) -> std::io::Result<()> {
+        TcpStream::set_write_timeout(self, Some(timeout))
+    }
+
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        std::io::Write::write(self, buffer)
+    }
+}
+
+/// Monotonic time source for one loopback exchange.
+///
+/// Production always reads `Instant::now`.  Tests inject a scripted clock that
+/// advances only when the scripted sink accepts bytes, so a budget violation is
+/// deterministic instead of a race against real time and socket buffering.
+#[cfg(not(feature = "live-model"))]
+trait ExchangeClock {
+    fn now(&self) -> std::time::Instant;
+}
+
+#[cfg(not(feature = "live-model"))]
+struct SystemClock;
+
+#[cfg(not(feature = "live-model"))]
+impl ExchangeClock for SystemClock {
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+}
+
+/// Send the complete raw request within the absolute `deadline`.
+///
+/// `write_all` is deliberately not used: it retries every partial write, so
+/// each sign of progress renews the per-call socket timeout and a peer that
+/// drains slowly can hold the adapter indefinitely.  This loop advances only by
+/// the byte count the sink reports and re-checks cancellation and the exchange
+/// deadline before every call, so partial progress cannot extend the exchange.
+///
+/// A timed-out blocking write reports through the per-call timeout without a
+/// usable byte count, so the request is not resumed from an intermediate
+/// offset: it ends as `PROVIDER_TRANSPORT` instead of risking a duplicated
+/// prefix.  Cancellation still wins, because it is the caller's decision rather
+/// than a transport condition.
+///
+/// The last write of a send can still complete inside its own per-call timeout
+/// after the exchange deadline has passed.  That final partial progress must not
+/// be reported as a delivered request, so the deadline is re-checked once every
+/// part is written; the response read repeats the check, and failing here keeps
+/// the send loop responsible for its own budget.
+#[cfg(not(feature = "live-model"))]
+fn write_loopback_request(
+    sink: &mut impl LoopbackByteSink,
+    parts: &[&[u8]],
+    cancel: &CancellationToken,
+    deadline: std::time::Instant,
+    clock: &impl ExchangeClock,
+) -> Result<()> {
+    for part in parts {
+        let mut written = 0;
+        while written < part.len() {
+            if cancel.is_cancelled() {
+                return Err(Error::new("CANCELLED"));
+            }
+            let remaining = deadline.saturating_duration_since(clock.now());
+            if remaining.is_zero() {
+                return Err(Error::new("PROVIDER_TRANSPORT"));
+            }
+            sink.set_write_timeout(LOOPBACK_WRITE_TIMEOUT.min(remaining))
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            match sink.write(&part[written..]) {
+                // Explicit progress accounting: a zero-length write on a
+                // non-empty buffer means the peer can no longer receive.
+                Ok(0) => return Err(Error::new("PROVIDER_TRANSPORT")),
+                Ok(count) => written += count,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    return Err(if cancel.is_cancelled() {
+                        Error::new("CANCELLED")
+                    } else {
+                        Error::new("PROVIDER_TRANSPORT")
+                    });
+                }
+                Err(_) => return Err(Error::new("PROVIDER_TRANSPORT")),
+            }
+        }
+    }
+    // Cancellation keeps precedence over the transport deadline after the last
+    // byte, as it does inside the loop.
+    if cancel.is_cancelled() {
+        return Err(Error::new("CANCELLED"));
+    }
+    if clock.now() >= deadline {
+        return Err(Error::new("PROVIDER_TRANSPORT"));
+    }
+    Ok(())
+}
+
+/// Read one raw HTTP response from the loopback fixture.
+///
+/// `Ok(0)` (peer closed) ends the read and returns the bytes received so far,
+/// which keeps the existing EOF behaviour for truncated responses.  A
+/// cancellation or the absolute `deadline` ends the read without waiting for
+/// the peer.  `TimedOut` (Windows read timeout) and `WouldBlock` (Unix or a
+/// non-blocking stream) are retried until the deadline, so a slow writer is
+/// tolerated while a stalled one cannot block the caller forever.
+#[cfg(not(feature = "live-model"))]
+fn read_loopback_response(
+    stream: &mut TcpStream,
+    max_response_bytes: usize,
+    cancel: &CancellationToken,
+    deadline: std::time::Instant,
+) -> Result<Vec<u8>> {
+    let mut raw = Vec::new();
+    let mut buffer = [0_u8; 4096];
+    let mut header_end = None;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Error::new("CANCELLED"));
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::new("PROVIDER_TRANSPORT"));
+        }
+        stream
+            .set_read_timeout(Some(LOOPBACK_READ_TIMEOUT.min(remaining)))
+            .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+        match stream.read(&mut buffer) {
+            Ok(0) => return Ok(raw),
+            Ok(read) => {
+                raw.extend_from_slice(&buffer[..read]);
+                if header_end.is_none() {
+                    header_end = raw.windows(4).position(|w| w == b"\r\n\r\n");
+                }
+                if let Some(split) = header_end {
+                    let body_len = raw.len().saturating_sub(split + 4);
+                    if body_len > max_response_bytes {
+                        return Err(Error::new("RESPONSE_TOO_LARGE"));
+                    }
+                }
+                if raw.len() > max_response_bytes + 64 * 1024 {
+                    return Err(Error::new("RESPONSE_TOO_LARGE"));
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(_) => return Err(Error::new("PROVIDER_TRANSPORT")),
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "live-model")))]
+mod loopback_transport_tests {
+    use super::{
+        CancellationToken, ExchangeClock, LoopbackByteSink, SystemClock, TcpStream,
+        read_loopback_response, write_loopback_request,
+    };
+    use std::cell::Cell;
+    use std::io::{ErrorKind, Read, Write};
+    use std::time::{Duration, Instant};
+
+    /// Budget for one fixture connection or accept, so a stalled endpoint fails
+    /// the test instead of hanging the binary.
+    const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
+    /// Per-call socket timeout for the fixture's own raw operations.
+    const FIXTURE_IO_TIMEOUT: Duration = Duration::from_millis(100);
+
+    fn loopback_pair() -> (TcpStream, TcpStream) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking listener");
+        let address = listener.local_addr().expect("listener address");
+        let client =
+            TcpStream::connect_timeout(&address, FIXTURE_TIMEOUT).expect("loopback client");
+        let deadline = Instant::now() + FIXTURE_TIMEOUT;
+        let server = loop {
+            match listener.accept() {
+                Ok((server, _)) => break server,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "loopback accept timed out");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("loopback accept failed: {error}"),
+            }
+        };
+        for stream in [&client, &server] {
+            stream
+                .set_read_timeout(Some(FIXTURE_IO_TIMEOUT))
+                .expect("read timeout");
+            stream
+                .set_write_timeout(Some(FIXTURE_IO_TIMEOUT))
+                .expect("write timeout");
+        }
+        (client, server)
+    }
+
+    fn uncancelled() -> CancellationToken {
+        CancellationToken::new()
+    }
+
+    /// Clock for the scripted send tests.  It advances only when the scripted
+    /// sink accepts bytes, so the send loop observes an exact budget instead of
+    /// racing real time and kernel buffering.
+    struct ScriptedClock {
+        started: Instant,
+        offset: Cell<Duration>,
+    }
+
+    impl ScriptedClock {
+        fn new() -> Self {
+            Self {
+                started: Instant::now(),
+                offset: Cell::new(Duration::ZERO),
+            }
+        }
+
+        fn advance(&self, delta: Duration) {
+            self.offset.set(self.offset.get() + delta);
+        }
+    }
+
+    impl ExchangeClock for ScriptedClock {
+        fn now(&self) -> Instant {
+            self.started + self.offset.get()
+        }
+    }
+
+    /// Sink that accepts at most `chunk` bytes per write call and charges
+    /// `advance_per_write` to the clock, so progress and elapsed budget stay in
+    /// lockstep and the partial-progress path is reached with an exact count.
+    struct ScriptedSink<'a> {
+        clock: &'a ScriptedClock,
+        chunk: usize,
+        advance_per_write: Duration,
+        cancel_after_first_write: Option<CancellationToken>,
+        written: usize,
+        calls: usize,
+    }
+
+    impl<'a> ScriptedSink<'a> {
+        fn new(clock: &'a ScriptedClock, chunk: usize, advance_per_write: Duration) -> Self {
+            Self {
+                clock,
+                chunk,
+                advance_per_write,
+                cancel_after_first_write: None,
+                written: 0,
+                calls: 0,
+            }
+        }
+
+        /// Cancel the caller's token once the sink has accepted bytes, which
+        /// models a caller that withdraws the request mid-send.
+        fn cancelling_after_first_write(mut self, cancel: CancellationToken) -> Self {
+            self.cancel_after_first_write = Some(cancel);
+            self
+        }
+    }
+
+    impl LoopbackByteSink for ScriptedSink<'_> {
+        fn set_write_timeout(&mut self, _timeout: Duration) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+            let count = self.chunk.min(buffer.len());
+            self.calls += 1;
+            self.written += count;
+            self.clock.advance(self.advance_per_write);
+            if let Some(cancel) = &self.cancel_after_first_write
+                && self.calls == 1
+            {
+                cancel.cancel();
+            }
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn stalled_response_is_bounded_by_the_absolute_deadline() {
+        let (mut client, mut server) = loopback_pair();
+        server
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n")
+            .expect("partial header");
+        let started = Instant::now();
+        let error = read_loopback_response(
+            &mut client,
+            4096,
+            &uncancelled(),
+            started + Duration::from_millis(400),
+        )
+        .expect_err("a stalled peer must not block the caller");
+        assert_eq!(error.code(), "PROVIDER_TRANSPORT");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "stalled response outlived the short budget: {:?}",
+            started.elapsed()
+        );
+        // The peer stays open on purpose: only the deadline can end this read.
+        drop(server);
+    }
+
+    #[test]
+    fn would_block_retries_until_bytes_arrive_and_eof_ends_the_read() {
+        let (mut client, mut server) = loopback_pair();
+        client.set_nonblocking(true).expect("nonblocking client");
+        let response =
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+                .to_vec();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            server.write_all(&response).expect("response write");
+        });
+        let raw = read_loopback_response(
+            &mut client,
+            4096,
+            &uncancelled(),
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect("a slow writer must be tolerated");
+        writer.join().expect("writer");
+        assert!(raw.starts_with(b"HTTP/1.1 200 OK"));
+        assert!(raw.ends_with(b"{}"));
+    }
+
+    #[test]
+    fn response_cap_and_cancellation_keep_their_error_codes() {
+        let (mut client, mut server) = loopback_pair();
+        server
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 512\r\n\r\n")
+            .expect("header");
+        server.write_all(&[b'x'; 512]).expect("body");
+        let error = read_loopback_response(
+            &mut client,
+            64,
+            &uncancelled(),
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect_err("oversized response must be rejected");
+        assert_eq!(error.code(), "RESPONSE_TOO_LARGE");
+        drop(server);
+
+        let (mut client, _server) = loopback_pair();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let error = read_loopback_response(
+            &mut client,
+            4096,
+            &cancel,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .expect_err("cancellation must win over the peer");
+        assert_eq!(error.code(), "CANCELLED");
+    }
+
+    #[test]
+    fn request_send_accounts_for_every_reported_byte() {
+        let (mut client, mut server) = loopback_pair();
+        // The fixture drains in 4 KiB pieces, so one write call may have to wait
+        // for the reader to be scheduled.  The bound stays well inside the
+        // exchange budget the send loop enforces.
+        let head = b"POST /v1/chat/completions HTTP/1.1\r\n\r\n".to_vec();
+        let body = vec![b'r'; 64 * 1024];
+        let expected = head.len() + body.len();
+        let reader = std::thread::spawn(move || {
+            let deadline = Instant::now() + FIXTURE_TIMEOUT;
+            let mut total = 0;
+            let mut buffer = [0_u8; 4096];
+            while total < expected && Instant::now() < deadline {
+                match server.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => total += count,
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted
+                        ) => {}
+                    Err(_) => break,
+                }
+            }
+            total
+        });
+        write_loopback_request(
+            &mut client,
+            &[head.as_slice(), body.as_slice()],
+            &uncancelled(),
+            Instant::now() + FIXTURE_TIMEOUT,
+            &SystemClock,
+        )
+        .expect("a draining peer must accept the whole request");
+        assert_eq!(reader.join().expect("request reader"), expected);
+    }
+
+    #[test]
+    fn request_send_stops_at_the_deadline_and_keeps_its_error_codes() {
+        let (mut client, _server) = loopback_pair();
+        let error = write_loopback_request(
+            &mut client,
+            &[b"unsigned".as_slice()],
+            &uncancelled(),
+            Instant::now(),
+            &SystemClock,
+        )
+        .expect_err("an exhausted exchange deadline must not write");
+        assert_eq!(error.code(), "PROVIDER_TRANSPORT");
+
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let error = write_loopback_request(
+            &mut client,
+            &[b"unsigned".as_slice()],
+            &cancel,
+            Instant::now(),
+            &SystemClock,
+        )
+        .expect_err("cancellation must win over the deadline");
+        assert_eq!(error.code(), "CANCELLED");
+    }
+
+    // Regression: a peer that keeps accepting a little data keeps renewing the
+    // per-call write timeout, so only the shared absolute deadline can end the
+    // send.  The sink and clock are scripted so this path is reached with an
+    // exact byte count: on Windows the kernel can absorb an entire body before a
+    // short deadline, which made a real TCP trickle a non-deterministic oracle.
+    #[test]
+    fn partial_progress_cannot_extend_the_send_past_the_deadline() {
+        const BUDGET: Duration = Duration::from_millis(300);
+        const CHUNK: usize = 1024;
+        const STEP: Duration = Duration::from_millis(100);
+        let body = vec![b'x'; 8 * 1024 * 1024];
+
+        let clock = ScriptedClock::new();
+        let mut sink = ScriptedSink::new(&clock, CHUNK, STEP);
+        let error = write_loopback_request(
+            &mut sink,
+            &[body.as_slice()],
+            &uncancelled(),
+            clock.started + BUDGET,
+            &clock,
+        )
+        .expect_err("partial progress must not extend the exchange budget");
+        assert_eq!(error.code(), "PROVIDER_TRANSPORT");
+        // Three accepted chunks fit in the budget; the next iteration finds it
+        // spent and fails before it touches the sink again.
+        assert_eq!(sink.calls, 3, "the send must stop at the exchange deadline");
+        assert_eq!(sink.written, 3 * CHUNK);
+        assert!(sink.written < body.len());
+
+        // Cancellation keeps precedence over the deadline while the send is
+        // still progressing inside the budget.
+        let clock = ScriptedClock::new();
+        let cancel = CancellationToken::new();
+        let mut sink = ScriptedSink::new(&clock, CHUNK, Duration::ZERO)
+            .cancelling_after_first_write(cancel.clone());
+        let error = write_loopback_request(
+            &mut sink,
+            &[body.as_slice()],
+            &cancel,
+            clock.started + BUDGET,
+            &clock,
+        )
+        .expect_err("a cancelled send must stop writing");
+        assert_eq!(error.code(), "CANCELLED");
+        assert_eq!(sink.calls, 1);
+    }
+
+    // The last write of a send can complete inside its own per-call timeout
+    // after the exchange deadline has passed.  A completed send must not report
+    // success past budget, so the deadline is re-checked after the final byte.
+    #[test]
+    fn completed_send_past_the_deadline_is_not_reported_as_success() {
+        const BUDGET: Duration = Duration::from_millis(300);
+        let request = b"POST /v1/chat/completions HTTP/1.1\r\n\r\n".to_vec();
+
+        let clock = ScriptedClock::new();
+        let mut sink = ScriptedSink::new(&clock, request.len(), BUDGET + Duration::from_millis(1));
+        let error = write_loopback_request(
+            &mut sink,
+            &[request.as_slice()],
+            &uncancelled(),
+            clock.started + BUDGET,
+            &clock,
+        )
+        .expect_err("a send that completes past the budget must fail closed");
+        assert_eq!(error.code(), "PROVIDER_TRANSPORT");
+        assert_eq!(
+            sink.written,
+            request.len(),
+            "the deadline check must not shorten an already completed send"
+        );
+
+        // Control: the same scripted sink inside the budget reports success, so
+        // the rejection above comes from the deadline and not from the script.
+        let clock = ScriptedClock::new();
+        let mut sink = ScriptedSink::new(&clock, request.len(), Duration::ZERO);
+        write_loopback_request(
+            &mut sink,
+            &[request.as_slice()],
+            &uncancelled(),
+            clock.started + BUDGET,
+            &clock,
+        )
+        .expect("a send inside the budget must succeed");
+        assert_eq!(sink.written, request.len());
+
+        // Cancellation after the last byte wins over the transport deadline,
+        // matching the precedence the send loop applies per call.
+        let clock = ScriptedClock::new();
+        let cancel = CancellationToken::new();
+        let mut sink = ScriptedSink::new(&clock, request.len(), Duration::ZERO)
+            .cancelling_after_first_write(cancel.clone());
+        let error = write_loopback_request(
+            &mut sink,
+            &[request.as_slice()],
+            &cancel,
+            clock.started + BUDGET,
+            &clock,
+        )
+        .expect_err("cancellation must win over a completed send");
+        assert_eq!(error.code(), "CANCELLED");
+    }
 }
 
 fn parse_usage(value: Option<&Value>) -> Result<ProviderUsage> {

@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -24,7 +30,7 @@ use std::{
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
     io::Write,
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     time::{Duration, Instant},
 };
 
@@ -243,6 +249,24 @@ fn create_dir_symlink(source: &Path, link: &Path) -> std::io::Result<()> {
 #[cfg(unix)]
 fn create_dir_symlink(source: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(source, link)
+}
+
+/// Remove a link entry that points at a directory.
+///
+/// The entry itself is a symlink, not a directory, so the removal primitive
+/// differs per platform: Windows deletes the reparse point with
+/// `remove_dir`, while on Unix `remove_dir` is `rmdir(2)` and fails with
+/// `ENOTDIR` on a symlink, so the link must be unlinked instead. Neither
+/// variant follows the link, which is what P11 needs to prove that the
+/// rejected backing tree survives.
+#[cfg(windows)]
+fn remove_dir_symlink(link: &Path) -> std::io::Result<()> {
+    fs::remove_dir(link)
+}
+
+#[cfg(unix)]
+fn remove_dir_symlink(link: &Path) -> std::io::Result<()> {
+    fs::remove_file(link)
 }
 
 fn prepare(
@@ -1714,7 +1738,7 @@ fn p11_final_disk_tamper_matrix_is_read_only_rejected() {
             }),
         );
         if mutation == "target-root-symlink" {
-            fs::remove_dir(&verification_target).expect("remove target root symlink");
+            remove_dir_symlink(&verification_target).expect("remove target root symlink");
             if let Some(backing) = backing_target {
                 assert!(
                     backing.is_dir(),
@@ -1853,7 +1877,13 @@ fn write_child_context(
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, release: &Path) -> Child {
+fn spawn_child(
+    context_path: &Path,
+    mode: &str,
+    gate: &str,
+    ready: &Path,
+    release: &Path,
+) -> ManagedChild {
     Command::new(std::env::current_exe().expect("current test executable"))
         .args(["--exact", "child_prepare_entry", "--nocapture"])
         .env("WP5B4C2C2_CHILD_MODE", mode)
@@ -1861,14 +1891,12 @@ fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, releas
         .env("WP5B4C2C2_PREPARE_FAULT_GATE", gate)
         .env("WP5B4C2C2_PREPARE_FAULT_READY", ready)
         .env("WP5B4C2C2_PREPARE_FAULT_RELEASE", release)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_bounded()
         .expect("fault child process")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn wait_for_ready(path: &Path, child: &mut Child) {
+fn wait_for_ready(path: &Path, child: &mut ManagedChild) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if path.is_file() {

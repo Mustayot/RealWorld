@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, BOpportunitySpec, BPlanSpec, BPlanStep,
     BarrierChoice, Binding, BranchRewriteSpec, ConfigPatch, FaultPoint, InterventionEffect,
@@ -7,7 +11,7 @@ use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -742,9 +746,7 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
         .args(["--exact", "wp5b4a_hot_journal_child", "--nocapture"])
         .env(HOT_JOURNAL_DB_ENV, &stage_path)
         .env(HOT_JOURNAL_STATUS_ENV, &status_path)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .spawn_bounded()
         .expect("spawn hot-journal child");
     let deadline = Instant::now() + Duration::from_secs(15);
     let status = loop {

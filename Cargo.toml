@@ -13,6 +13,17 @@ test-authority = []
 r1-research-pilot = ["live-model"]
 g2-admission-offline = []
 
+# Test-only: tests/support/managed_job.rs owns the child process tree through a
+# Job Object. The version is already pinned by the dependency graph.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
 [dependencies]
 rusqlite = { version = "=0.40.2", features = ["bundled"] }
 serde = { version = "=1.0.229", features = ["derive"] }
