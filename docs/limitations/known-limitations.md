@@ -22,7 +22,9 @@ failure), **UNRESOLVED** (no conclusion).
   Delivery state machine: `claim=NOT_READY`, `new_live_authorized=false`,
   six blockers (E0114).
 - Implication: **Engineering closeout acceptance is not R1 research GO.**
-  No repository document or build artifact may report GO.
+  No repository document or build artifact may present this recorded R1
+  adjudication as GO. A later adjudication requires new evidence and review
+  under the [research methodology](../../research/methodology/README.md).
 - Resolution: P needs a new A3 plan and explicit provider schema contract;
   G4 needs A4 authorization, second model, blind assessment and statistical
   power; E needs an independent oracle sign-off owner.

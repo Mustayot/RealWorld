@@ -12,8 +12,8 @@ claim of support.
 | Term | Meaning | Criterion |
 | --- | --- | --- |
 | Implemented | Code exists, builds and behavior can be triggered by local fixtures | Does not address semantic quality |
-| Verified | Reviewable evidence whose scope covers the wording of the conclusion | In this project, limited to engineering and local deterministic layers |
-| Experimental | Real calls and records exist, but coverage is incomplete, identity is unverified or documented defects exist | Do not promote to Verified |
+| Verified | Reviewable evidence whose scope covers the wording of the conclusion | Existing R1 verification covers engineering and local determinism only |
+| Experimental | Real calls and records exist, but coverage is incomplete, identity is unverified or documented defects exist | Do not promote without new evidence meeting the applicable verification criteria |
 | Unsupported | Existing evidence refutes it, or code explicitly rejects it | Not merely unimplemented: the claim does not hold |
 | Unresolved | Evidence is insufficient; no conclusion yet | Not equivalent to refuted |
 
@@ -22,6 +22,11 @@ Usage:
 - One claim must use only one level. Do not say partially supported; say
   Experimental, with scope X.
 - `Unresolved` must identify the action needed for resolution.
+- Cite the evidence for the specific classification. For example, a passing
+  offline reopen test can support a scoped engineering claim in its PR.
+  Follow the [research methodology](../../research/methodology/README.md#updating-research-conclusions)
+  for changes to research conclusions. Preserve historical classifications
+  with their original evidence.
 
 ## 2. Domain terms
 

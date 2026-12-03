@@ -12,9 +12,9 @@ it is exercised.
 
 | Rule | Meaning |
 | --- | --- |
-| No deleted tests | The suite only grows; ignores always carry a reason string. |
+| No concealed regression or coverage loss | Test changes follow [AGENTS.md](../../AGENTS.md): justify replacement, consolidation or retirement and preserve applicable regression coverage; never remove tests to obtain a pass. |
 | Ignored only for operator material | An ignore needs an operator-supplied root/nonce/ledger set or a live authorization. |
-| No relaxed checks | Production validation was never loosened to make a test pass. |
+| No relaxed checks to obtain a pass | Do not weaken production validation or assertions to conceal a failure. |
 | Reason strings are the register | `cargo test -- --ignored --list` lists ignored test names; the source attribute and this runbook provide the reason. |
 
 ## Frozen G123 material provenance (`research_pilot_tests::*`)

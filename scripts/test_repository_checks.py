@@ -44,6 +44,8 @@ class RepositoryChecks(unittest.TestCase):
                 "docs/overview/README.md": "# Overview\n\nEnglish glossary (已实现).\n",
                 "docs/overview/README.zh-CN.md": "# 技术概述\n",
                 "tests/fixtures/original.md": "# 原始夹具\n",
+                "docs/中文.md": "# Target\n",
+                "docs/html.md": '# Links\n\n<div><a href="中文.md">Guide</a></div>\n',
                 "docs/guide.md": "# Guide\n\nExact output: `没有真实 POST`.\n\n```text\n原始输出\n```\n",
             }
             for path, content in documents.items():

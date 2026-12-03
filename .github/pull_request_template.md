@@ -2,24 +2,10 @@
 
 ## Summary
 
-<!-- Explain the problem, motivation, and intended outcome. -->
-
-## Changes
-
-<!-- Describe the key changes and important design decisions. -->
+<!-- Explain what changed and why. Include decisions a reviewer needs to understand. -->
 
 ## Validation
 
 <!-- Record actual commands, results, CI status, and skipped or blocked checks. -->
 
-## Impact and Compatibility
-
-<!-- Note relevant behavior, API, schema, persistence, security, performance, or research-claim impacts. -->
-
-## Risks and Limitations
-
-<!-- State known risks, unresolved issues, and remaining verification gaps. -->
-
-## References
-
-<!-- Link relevant issues, decisions, specifications, evidence, or PRs if applicable. -->
+<!-- Add relevant compatibility or research impacts, remaining risks and references where they help review. -->

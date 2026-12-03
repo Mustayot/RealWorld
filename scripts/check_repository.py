@@ -47,6 +47,10 @@ class HtmlReferences(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.links = []
         self.anchors = set()
+        self.prose = []
+
+    def handle_data(self, data):
+        self.prose.append(data)
 
     def handle_starttag(self, tag, attrs):
         for key, value in attrs:
@@ -54,6 +58,8 @@ class HtmlReferences(HTMLParser):
                 continue
             if key in ("href", "src"):
                 self.links.append(value)
+            if key in ("alt", "title"):
+                self.prose.append(value)
             if key == "id" or (tag == "a" and key == "name"):
                 self.anchors.add(value)
 
@@ -111,13 +117,18 @@ def parse_document(path, raw):
         # Check prose, not literal code/output, URLs or filenames. This is a
         # targeted regression guard; it cannot establish English fluency.
         for child in [token, *(token.children or [])]:
-            if check_language and child.type in {"text", "html_block", "html_inline", "image"}:
-                if contains_han(child.content):
-                    issues.append(f"line {line}: Han characters in canonical document prose")
             if child.type in {"link_open", "image"}:
                 links.append(child.attrGet("href" if child.type == "link_open" else "src"))
             if child.type in {"html_block", "html_inline"}:
+                html.prose.clear()
                 html.feed(child.content)
+                prose = "".join(html.prose)
+            elif child.type in {"text", "image"}:
+                prose = child.content
+            else:
+                continue
+            if check_language and contains_han(prose):
+                issues.append(f"line {line}: Han characters in canonical document prose")
     html.close()
     if not exempt and h1_count != 1:
         issues.append(f"expected one level-one heading, found {h1_count}")
