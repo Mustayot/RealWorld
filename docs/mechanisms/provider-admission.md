@@ -232,3 +232,23 @@ identity or real-model reliability.
 
 No upstream source code was copied and no dependencies were added. RealWorld
 must retain its own single-send authorization and evidence semantics.
+
+### Native OpenAI Responses (product path)
+
+A new profile may select the non-streaming OpenAI Responses wire by declaring
+`protocol_openai_responses` in its capabilities and supplying the complete
+Responses endpoint URL. The product finalizer serializes the selected wire
+before the request is hashed and reserved; the permit validates that same
+wire, and the existing transport sends it without transformation. The request
+contains only the model, text input, output limit, `stream: false` and
+`store: false`. No tool, continuation identifier, or remote conversation
+state is admitted. Temperature is deliberately omitted for this protocol.
+The response must be completed and contain exactly one completed assistant
+message, with text content only. Reasoning items remain in the raw capture;
+refusals, tool items, incomplete status, and ambiguous messages fail closed.
+Native token fields are mapped separately without estimating missing counters.
+
+This adapter is opt-in, and does not migrate historical G2 request contracts.
+The existing Chat Completions default and its profile digests are unchanged.
+The native adapter is initially qualified only through local fixture tests;
+no real-model or upstream identity claim is made.

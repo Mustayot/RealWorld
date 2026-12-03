@@ -5,7 +5,8 @@ use crate::g2_admission::G2AdmissionLedger;
 use crate::g2_live_admission::G2AdmissionAttempt;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
-    ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage, ResponseCaptureSink,
+    ProviderProfile, ProviderProtocol, ProviderResult, ProviderSendReservation, ProviderUsage,
+    ResponseCaptureSink,
     TransportResponseCapture,
 };
 use crate::{Error, Result};
@@ -317,7 +318,7 @@ impl HttpModelTransport {
             {
                 return classify_and_error(sink, &capture, "TEST_PERMIT_NONCE_MISMATCH");
             }
-            decode_chat_completion(
+            decode_provider_response(
                 &self.profile,
                 request,
                 &capture,
@@ -513,7 +514,7 @@ fn invoke_reqwest(
         };
         return classify_and_error(sink, &capture, code);
     }
-    decode_chat_completion(
+    decode_provider_response(
         profile,
         request,
         &capture,
@@ -527,7 +528,7 @@ fn invoke_reqwest(
 }
 
 // Interpret the exact captured bytes identically in both transports.
-fn decode_chat_completion(
+fn decode_provider_response(
     profile: &ProviderProfile,
     request: &ModelRequest,
     capture: &TransportResponseCapture,
@@ -561,7 +562,8 @@ fn decode_chat_completion(
         Some(value) if !value.trim().is_empty() => value,
         _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
-    let label_variant = is_research_label_variant(
+    let protocol = profile.protocol();
+    let label_variant = protocol == ProviderProtocol::ChatCompletions && is_research_label_variant(
         allow_research_label_variant,
         &request.model,
         model,
@@ -578,6 +580,7 @@ fn decode_chat_completion(
             &value,
             label_variant,
             latency_ms,
+            protocol,
         ),
     );
     if (model != request.model || model != profile.requested_model) && !label_variant {
@@ -591,23 +594,19 @@ fn decode_chat_completion(
     {
         return classify_and_error(sink, capture, "MODEL_NOT_APPROVED");
     }
-    let choices = match value.get("choices").and_then(Value::as_array) {
-        Some(value) if value.len() == 1 => value,
-        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
+    let content = match protocol {
+        ProviderProtocol::ChatCompletions => decode_chat_text(&value),
+        ProviderProtocol::OpenAiResponses => decode_responses_text(&value),
     };
-    let choice = &choices[0];
-    let finish = match choice.get("finish_reason").and_then(Value::as_str) {
-        Some(value) if !value.trim().is_empty() => value,
-        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
-    };
-    if finish != "stop" {
-        return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE");
-    }
-    let content = match response_content(choice) {
-        Ok(value) => value,
+    let content = match content {
+        Ok(content) => content,
         Err(error) => return classify_and_error(sink, capture, error.code()),
     };
-    let usage = match parse_usage(value.get("usage")) {
+    let usage = match protocol {
+        ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
+        ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+    };
+    let usage = match usage {
         Ok(value) => value,
         Err(error) => return classify_and_error(sink, capture, error.code()),
     };
@@ -617,8 +616,8 @@ fn decode_chat_completion(
         reported_model: model.into(),
         raw_body_digest: capture.raw_body_digest.clone(),
         raw_body_bytes: Some(body.clone()),
-        content_bytes: content.as_bytes().to_vec(),
-        finish_reason: finish.into(),
+        content_bytes: content.into_bytes(),
+        finish_reason: "stop".into(),
         usage,
         latency_ms,
         transport_status: status,
@@ -634,6 +633,92 @@ fn record_diagnostics(
     }
 }
 
+fn decode_chat_text(value: &Value) -> Result<String> {
+    let choices = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .filter(|choices| choices.len() == 1)
+        .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+    let choice = &choices[0];
+    if choice["finish_reason"].as_str() != Some("stop") {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(response_content(choice)?.to_owned())
+}
+
+/// Only a completed assistant text message is a semantic output. Reasoning
+/// metadata is retained in the raw capture, never interpreted as world input.
+fn decode_responses_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if value["object"].as_str() != Some("response")
+        || value["status"].as_str() != Some("completed")
+        || !value["error"].is_null()
+        || !value["incomplete_details"].is_null()
+    {
+        return Err(invalid());
+    }
+    let output = value["output"].as_array().ok_or_else(invalid)?;
+    let mut message = None;
+    for item in output {
+        match item["type"].as_str() {
+            Some("reasoning") => {}
+            Some("message") if message.is_none()
+                && item["role"].as_str() == Some("assistant")
+                && item["status"].as_str() == Some("completed") =>
+            {
+                message = Some(item);
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    let parts = message
+        .and_then(|item| item["content"].as_array())
+        .ok_or_else(invalid)?;
+    let mut content = String::new();
+    for part in parts {
+        if part["type"].as_str() != Some("output_text") {
+            return Err(invalid());
+        }
+        content.push_str(part["text"].as_str().ok_or_else(invalid)?);
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+fn parse_responses_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    if !value.is_object() {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let count = |value: &Value| -> Result<Option<u64>> {
+        if value.is_null() {
+            Ok(None)
+        } else {
+            value.as_u64().map(Some).ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
+        }
+    };
+    let input_total = count(&value["input_tokens"])?;
+    let completion_total = count(&value["output_tokens"])?;
+    let cached_input = count(&value["input_tokens_details"]["cached_tokens"])?;
+    let reasoning_subset = count(&value["output_tokens_details"]["reasoning_tokens"])?;
+    if input_total.zip(cached_input).is_some_and(|(total, part)| part > total)
+        || completion_total.zip(reasoning_subset).is_some_and(|(total, part)| part > total)
+    {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(ProviderUsage {
+        input_total,
+        completion_total,
+        cached_input,
+        reasoning_subset,
+        ..Default::default()
+    })
+}
+
 fn response_diagnostics(
     http_status: u16,
     body: &[u8],
@@ -643,6 +728,7 @@ fn response_diagnostics(
     value: &Value,
     label_variant: bool,
     latency_ms: u64,
+    protocol: ProviderProtocol,
 ) -> ProviderResponseDiagnostics {
     let model_identity_status = if label_variant {
         "LABEL_VARIANT_UNVERIFIED"
@@ -651,14 +737,21 @@ fn response_diagnostics(
     } else {
         "DIFFERENT_MODEL"
     };
-    let finish_reason = value
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|choices| choices.first())
-        .and_then(|choice| choice.get("finish_reason"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let usage = parse_usage(value.get("usage")).ok();
+    let finish_reason = match protocol {
+        ProviderProtocol::ChatCompletions => value
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("finish_reason"))
+            .and_then(Value::as_str),
+        ProviderProtocol::OpenAiResponses => value["status"].as_str(),
+    }
+    .map(str::to_owned);
+    let usage = match protocol {
+        ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
+        ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+    }
+    .ok();
     ProviderResponseDiagnostics {
         http_status,
         response_body_sha256: format!("sha256:{:x}", Sha256::digest(body)),

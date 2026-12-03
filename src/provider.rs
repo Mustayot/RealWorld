@@ -50,7 +50,22 @@ pub struct ProviderProfile {
     pub test_permit_nonce: Option<String>,
 }
 
+/// Wire protocol selected explicitly by the approved profile, never by a model label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderProtocol {
+    ChatCompletions,
+    OpenAiResponses,
+}
+
 impl ProviderProfile {
+    pub(crate) fn protocol(&self) -> ProviderProtocol {
+        if self.capabilities.iter().any(|c| c == "protocol_openai_responses") {
+            ProviderProtocol::OpenAiResponses
+        } else {
+            ProviderProtocol::ChatCompletions
+        }
+    }
+
     pub fn digest(&self) -> Result<String> {
         let bytes = canonical_json(
             &serde_json::to_value(self).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
@@ -275,7 +290,14 @@ impl ProviderPermit {
         if request.model != context.profile.requested_model {
             return Err(Error::new("PROVIDER_PERMIT_REQUEST_MODEL_MISMATCH"));
         }
-        validate_chat_completions_body(&request.body, &request.model)?;
+        match context.profile.protocol() {
+            ProviderProtocol::ChatCompletions => {
+                validate_chat_completions_body(&request.body, &request.model)?;
+            }
+            ProviderProtocol::OpenAiResponses => {
+                validate_responses_body(&request.body, &request.model)?;
+            }
+        }
         self.validate_for_call(
             context.profile(),
             request.role,
@@ -443,6 +465,33 @@ impl ModelRequest {
         validate_chat_completions_body(&request.body, model)?;
         Ok(request)
     }
+}
+
+/// Validate the native request without changing the bytes bound to the permit.
+/// Tools, server-side state and streaming are not part of this contract.
+fn validate_responses_body(bytes: &[u8], expected_model: &str) -> Result<()> {
+    let value = crate::wire::parse_json_persisted(bytes)
+        .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    if object.len() != 5
+        || value["store"] != Value::Bool(false)
+        || value["stream"] != Value::Bool(false)
+        || value["max_output_tokens"].as_u64().is_none_or(|n| !(1..=32768).contains(&n))
+        || !object.contains_key("input")
+        || !object.contains_key("model")
+    {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    // The existing strict text-message contract also applies to Responses.
+    let chat = serde_json::json!({
+        "model": value["model"],
+        "messages": value["input"],
+        "max_tokens": value["max_output_tokens"],
+        "stream": false,
+    });
+    validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
 }
 
 fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {

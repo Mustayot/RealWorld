@@ -30,15 +30,20 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
-    configured_provider(false);
+    configured_provider(false, false);
 }
 
 #[test]
 fn product_uses_profile_bound_user_message_layout() {
-    configured_provider(true);
+    configured_provider(true, false);
 }
 
-fn configured_provider(user_messages: bool) {
+#[test]
+fn product_uses_native_responses_with_exact_request_binding() {
+    configured_provider(false, true);
+}
+
+fn configured_provider(user_messages: bool, responses: bool) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -52,11 +57,28 @@ fn configured_provider(user_messages: bool) {
     let session: Value =
         serde_json::from_slice(&fs::read(world.join("session.json")).unwrap()).unwrap();
 
-    let response = FakeHttpResponse::json(json!({
+    let response = if responses {
+        FakeHttpResponse::json(json!({
+            "id": "configured-provider-response",
+            "object": "response",
+            "model": "custom-demo-model",
+            "status": "completed",
+            "output": [
+                {"type":"reasoning","summary":[]},
+                {"type":"message","role":"assistant","status":"completed",
+                 "content":[{"type":"output_text","text":"{\"kind\":\"idle\"}"}]}
+            ],
+            "usage":{"input_tokens":100,"output_tokens":20,
+                     "input_tokens_details":{"cached_tokens":10},
+                     "output_tokens_details":{"reasoning_tokens":5}}
+        }))
+    } else {
+        FakeHttpResponse::json(json!({
         "id": "configured-provider-response",
         "model": "custom-demo-model",
         "choices": [{"finish_reason":"stop", "message":{"role":"assistant","content":"{\"kind\":\"idle\"}"}}]
-    }));
+        }))
+    };
     let server = FakeHttpServer::start(response.clone());
     let alternate = FakeHttpServer::start(response);
     let mut profile = ProviderProfile {
@@ -78,6 +100,9 @@ fn configured_provider(user_messages: bool) {
     };
     if user_messages {
         profile.capabilities.push("product_user_messages".into());
+    }
+    if responses {
+        profile.capabilities.push("protocol_openai_responses".into());
     }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
@@ -147,17 +172,28 @@ fn configured_provider(user_messages: bool) {
     )
     .unwrap();
     assert_eq!(body["model"], "custom-demo-model");
-    assert_eq!(body["max_tokens"], 256);
+    let messages = if responses {
+        assert_eq!(body["max_output_tokens"], 256);
+        assert_eq!(body["store"], false);
+        assert_eq!(body["stream"], false);
+        assert!(body.get("messages").is_none());
+        assert!(body.get("max_tokens").is_none());
+        assert!(body.get("temperature").is_none());
+        &body["input"]
+    } else {
+        assert_eq!(body["max_tokens"], 256);
+        &body["messages"]
+    };
     if user_messages {
         assert!(
-            body["messages"]
+            messages
                 .as_array()
                 .unwrap()
                 .iter()
                 .all(|message| message["role"] == "user")
         );
     } else {
-        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(messages[0]["role"], "system");
     }
     assert!(body.get("thinking").is_none());
     assert!(body.get("prompt_cache_key").is_none());

@@ -12518,6 +12518,7 @@ where
             model: PRODUCT_ACTOR_MODEL_ID,
             layout: ProductPromptLayout::OrderedRoles,
             workbuddy_extensions: true,
+            protocol: crate::provider::ProviderProtocol::ChatCompletions,
         },
         None,
         provider,

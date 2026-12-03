@@ -323,6 +323,10 @@ impl ProductRunMode {
             model,
             layout: self.prompt_layout(),
             workbuddy_extensions,
+            protocol: match self {
+                Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,
+                Self::Live(config) => config.profile.protocol(),
+            },
         }
     }
 
@@ -378,6 +382,8 @@ impl ProductRunMode {
             || (requires_session_binding && input.bound_session_id.is_none())
             || input.approval.approval_id.trim().is_empty()
             || input.profile.test_permit_nonce.is_some()
+            || (workbuddy
+                && input.profile.protocol() != crate::provider::ProviderProtocol::ChatCompletions)
             || input.profile.limits.max_calls == 0
             || input.profile.limits.max_completion_tokens == 0
             || (matches!(

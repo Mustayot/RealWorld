@@ -52,6 +52,7 @@ pub(crate) struct ProductProviderWire<'a> {
     pub model: &'a str,
     pub layout: ProductPromptLayout,
     pub workbuddy_extensions: bool,
+    pub protocol: crate::provider::ProviderProtocol,
 }
 
 /// Finish the product request before its exact bytes are reserved and authorized.
@@ -70,6 +71,18 @@ pub(crate) fn finalize_product_provider_request(
         body.as_object_mut()
             .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?
             .remove("prompt_cache_key");
+    }
+    if wire.protocol == crate::provider::ProviderProtocol::OpenAiResponses {
+        if wire.workbuddy_extensions {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        body = json!({
+            "model": body["model"],
+            "input": body["messages"],
+            "max_output_tokens": body["max_tokens"],
+            "stream": false,
+            "store": false,
+        });
     }
     ModelRequest::new(
         &request.request_id,
