@@ -92,7 +92,8 @@ impl FakeHttpServer {
                             stop: &stop_thread,
                             deadline: Instant::now() + Duration::from_secs(30),
                         };
-                        let _ = handle(&mut connection, response.clone(), expected_nonce.as_deref());
+                        let _ =
+                            handle(&mut connection, response.clone(), expected_nonce.as_deref());
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
@@ -143,10 +144,16 @@ fn retry_io<T>(
 ) -> io::Result<T> {
     loop {
         if stop.load(Ordering::Acquire) {
-            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "fake stopped"));
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "fake stopped",
+            ));
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "fake request deadline"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "fake request deadline",
+            ));
         }
         match operation() {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {

@@ -147,10 +147,7 @@ fn wait_for_any(first: &Path, second: &Path, timeout: Duration) -> usize {
 
 fn spawn_child(test_name: &str, variables: &[(&str, String)]) -> Child {
     let mut command = Command::new(env::current_exe().expect("test executable"));
-    command
-        .arg("--exact")
-        .arg(test_name)
-        .arg("--nocapture");
+    command.arg("--exact").arg(test_name).arg("--nocapture");
     for (name, value) in variables {
         command.env(name, value);
     }

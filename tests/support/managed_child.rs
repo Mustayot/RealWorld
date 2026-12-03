@@ -56,6 +56,10 @@ impl ManagedChild {
         }
     }
 
+    pub(super) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     pub(super) fn kill(&mut self) -> io::Result<()> {
         self.child.kill()
     }
@@ -73,7 +77,7 @@ impl ManagedChild {
                 });
             }
             if Instant::now() >= self.deadline {
-                let pid = self.child.id();
+                let pid = self.id();
                 let stdout = fs::read(self.capture.join("stdout")).unwrap_or_default();
                 let stderr = fs::read(self.capture.join("stderr")).unwrap_or_default();
                 return Err(io::Error::new(
@@ -108,7 +112,7 @@ impl Drop for ManagedChild {
                 }
             }
             if !self.reaped {
-                eprintln!("failed to reap child {}", self.child.id());
+                eprintln!("failed to reap child {}", self.id());
                 if !thread::panicking() {
                     panic!("child cleanup failed");
                 }

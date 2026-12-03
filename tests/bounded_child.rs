@@ -28,11 +28,9 @@ fn child_command(mode: &str) -> Command {
 
 #[test]
 fn child_guard_timeout_is_not_an_exit_status() {
-    let child = ManagedChild::spawn_with_budget(
-        &mut child_command("stall"),
-        Duration::from_secs(1),
-    )
-    .expect("spawn");
+    let child =
+        ManagedChild::spawn_with_budget(&mut child_command("stall"), Duration::from_secs(1))
+            .expect("spawn");
     let error = child.wait_with_output().expect_err("timeout must fail");
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }
