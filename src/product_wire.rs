@@ -22,6 +22,7 @@ pub(crate) enum ProductPromptLayout {
     #[default]
     OrderedRoles,
     WorkbuddyUserMessages,
+    UserMessages,
 }
 
 impl ProductPromptLayout {

@@ -30,6 +30,15 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
+    configured_provider(false);
+}
+
+#[test]
+fn product_uses_profile_bound_user_message_layout() {
+    configured_provider(true);
+}
+
+fn configured_provider(user_messages: bool) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -67,6 +76,9 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
         pricing_snapshot_ref: None,
         test_permit_nonce: None,
     };
+    if user_messages {
+        profile.capabilities.push("product_user_messages".into());
+    }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
         approval_id: "configured-provider-test".into(),
@@ -89,7 +101,10 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
         fs::write(
             &config,
             to_vec(&json!({
-                "profile": profile, "approval": approval, "review_catalog": ["loopback-review"]
+                "profile": profile,
+                "approval": approval,
+                "review_catalog": ["loopback-review"],
+                "prompt_layout": if user_messages { "user_messages" } else { "ordered_roles" }
             }))
             .unwrap(),
         )
@@ -117,7 +132,17 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
     .unwrap();
     assert_eq!(body["model"], "custom-demo-model");
     assert_eq!(body["max_tokens"], 256);
-    assert_eq!(body["messages"][0]["role"], "system");
+    if user_messages {
+        assert!(
+            body["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|message| message["role"] == "user")
+        );
+    } else {
+        assert_eq!(body["messages"][0]["role"], "system");
+    }
     assert!(body.get("thinking").is_none());
     assert!(body.get("prompt_cache_key").is_none());
     assert!(

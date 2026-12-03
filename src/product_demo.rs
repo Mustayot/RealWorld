@@ -384,6 +384,12 @@ impl ProductRunMode {
                 input.prompt_layout,
                 ProductPromptLayout::WorkbuddyUserMessages
             ) && !workbuddy)
+            || (matches!(input.prompt_layout, ProductPromptLayout::UserMessages)
+                != input
+                    .profile
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability == "product_user_messages"))
             || input
                 .response_model_alias
                 .as_deref()

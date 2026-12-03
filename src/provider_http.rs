@@ -314,99 +314,17 @@ impl HttpModelTransport {
             {
                 return classify_and_error(sink, &capture, "TEST_PERMIT_NONCE_MISMATCH");
             }
-            if body.len() > self.profile.limits.max_response_bytes as usize
-                || has_duplicate_object_key(&body)
-            {
-                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-            }
-            let value: Value = match serde_json::from_slice(&body) {
-                Ok(value) => value,
-                Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let id = match value.get("id").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let model = match value.get("model").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let label_variant = is_research_label_variant(
-                self.allow_research_label_variant,
-                &request.model,
-                model,
-                self.research_response_model_alias.as_deref(),
-            );
-            if (model != request.model || model != self.profile.requested_model) && !label_variant {
-                record_diagnostics(
-                    &self.last_diagnostics,
-                    response_diagnostics(
-                        status,
-                        &body,
-                        &request.model,
-                        model,
-                        Some(id),
-                        &value,
-                        label_variant,
-                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                    ),
-                );
-                return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
-            }
-            if !label_variant
-                && !self
-                    .profile
-                    .allowed_model_ids
-                    .iter()
-                    .any(|allowed| allowed == model)
-            {
-                return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
-            }
-            let choices = match value.get("choices").and_then(Value::as_array) {
-                Some(value) if value.len() == 1 => value,
-                _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let choice = &choices[0];
-            let finish = match choice.get("finish_reason").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            if finish != "stop" {
-                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-            }
-            let content = match response_content(choice) {
-                Ok(value) => value,
-                Err(error) => return classify_and_error(sink, &capture, error.code()),
-            };
-            let usage = match parse_usage(value.get("usage")) {
-                Ok(value) => value,
-                Err(error) => return classify_and_error(sink, &capture, error.code()),
-            };
-            record_diagnostics(
+            decode_chat_completion(
+                &self.profile,
+                request,
+                &capture,
                 &self.last_diagnostics,
-                response_diagnostics(
-                    status,
-                    &body,
-                    &request.model,
-                    model,
-                    Some(id),
-                    &value,
-                    label_variant,
-                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                ),
-            );
-            Ok(ProviderResult {
-                provider_request_id: id.into(),
-                request_digest: request.request_digest.clone(),
-                reported_model: model.into(),
-                raw_body_digest: capture.raw_body_digest,
-                raw_body_bytes: Some(body),
-                content_bytes: content.as_bytes().to_vec(),
-                finish_reason: finish.into(),
-                usage,
-                latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                transport_status: status,
-            })
+                self.allow_research_label_variant,
+                self.research_response_model_alias.as_deref(),
+                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                cancel,
+                sink,
+            )
         }
     }
 }
@@ -592,20 +510,52 @@ fn invoke_reqwest(
         };
         return classify_and_error(sink, &capture, code);
     }
-    if !content_type.starts_with("application/json") || has_duplicate_object_key(&body) {
-        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+    decode_chat_completion(
+        profile,
+        request,
+        &capture,
+        last_diagnostics,
+        allow_research_label_variant,
+        research_response_model_alias,
+        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        cancel,
+        sink,
+    )
+}
+
+// Interpret the exact captured bytes identically in both transports.
+fn decode_chat_completion(
+    profile: &ProviderProfile,
+    request: &ModelRequest,
+    capture: &TransportResponseCapture,
+    last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
+    allow_research_label_variant: bool,
+    research_response_model_alias: Option<&str>,
+    latency_ms: u64,
+    cancel: &CancellationToken,
+    sink: &mut dyn ResponseCaptureSink,
+) -> Result<ProviderResult> {
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, capture, "CANCELLED");
     }
-    let value: Value = match serde_json::from_slice(&body) {
+    let body = &capture.raw_body;
+    let status = capture.http_status;
+    if body.len() > profile.limits.max_response_bytes as usize
+        || !is_json_content_type(&capture.content_type)
+        || has_duplicate_object_key(body) {
+        return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE");
+    }
+    let value: Value = match serde_json::from_slice(body) {
         Ok(value) => value,
-        Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+        Err(_) => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let id = match value.get("id").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+        Some(value) if !value.trim().is_empty() => value,
+        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let model = match value.get("model").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+        Some(value) if !value.trim().is_empty() => value,
+        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let label_variant = is_research_label_variant(
         allow_research_label_variant,
@@ -613,21 +563,21 @@ fn invoke_reqwest(
         model,
         research_response_model_alias,
     );
+    record_diagnostics(
+        last_diagnostics,
+        response_diagnostics(
+            status,
+            body,
+            &request.model,
+            model,
+            Some(id),
+            &value,
+            label_variant,
+            latency_ms,
+        ),
+    );
     if (model != request.model || model != profile.requested_model) && !label_variant {
-        record_diagnostics(
-            last_diagnostics,
-            response_diagnostics(
-                status,
-                &body,
-                &request.model,
-                model,
-                Some(id),
-                &value,
-                label_variant,
-                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            ),
-        );
-        return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
+        return classify_and_error(sink, capture, "MODEL_ID_MISMATCH");
     }
     if !label_variant
         && !profile
@@ -635,51 +585,38 @@ fn invoke_reqwest(
             .iter()
             .any(|allowed| allowed == model)
     {
-        return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
+        return classify_and_error(sink, capture, "MODEL_NOT_APPROVED");
     }
     let choices = match value.get("choices").and_then(Value::as_array) {
         Some(value) if value.len() == 1 => value,
-        _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let choice = &choices[0];
     let finish = match choice.get("finish_reason").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+        Some(value) if !value.trim().is_empty() => value,
+        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     if finish != "stop" {
-        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
+        return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE");
     }
     let content = match response_content(choice) {
         Ok(value) => value,
-        Err(error) => return classify_and_error(sink, &capture, error.code()),
+        Err(error) => return classify_and_error(sink, capture, error.code()),
     };
     let usage = match parse_usage(value.get("usage")) {
         Ok(value) => value,
-        Err(error) => return classify_and_error(sink, &capture, error.code()),
+        Err(error) => return classify_and_error(sink, capture, error.code()),
     };
-    record_diagnostics(
-        last_diagnostics,
-        response_diagnostics(
-            status,
-            &body,
-            &request.model,
-            model,
-            Some(id),
-            &value,
-            label_variant,
-            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-        ),
-    );
     Ok(ProviderResult {
         provider_request_id: id.into(),
         request_digest: request.request_digest.clone(),
         reported_model: model.into(),
-        raw_body_digest: capture.raw_body_digest,
+        raw_body_digest: capture.raw_body_digest.clone(),
         raw_body_bytes: Some(body.clone()),
         content_bytes: content.as_bytes().to_vec(),
         finish_reason: finish.into(),
         usage,
-        latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        latency_ms: latency_ms,
         transport_status: status,
     })
 }
@@ -789,9 +726,13 @@ fn response_content(choice: &Value) -> Result<&str> {
         .get("message")
         .and_then(Value::as_object)
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
-    if message.get("refusal").is_some_and(|value| !value.is_null())
+    if message.get("role").and_then(Value::as_str) != Some("assistant")
+        || message.get("refusal").is_some_and(|value| !value.is_null())
         || message
             .get("tool_calls")
+            .is_some_and(|value| !value.is_null())
+        || message
+            .get("function_call")
             .is_some_and(|value| !value.is_null())
     {
         return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
@@ -799,7 +740,7 @@ fn response_content(choice: &Value) -> Result<&str> {
     message
         .get("content")
         .and_then(Value::as_str)
-        .filter(|content| !content.is_empty())
+        .filter(|content| !content.trim().is_empty())
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
 }
 
@@ -890,14 +831,21 @@ fn parse_usage(value: Option<&Value>) -> Result<ProviderUsage> {
     })
 }
 
+fn is_json_content_type(value: &str) -> bool {
+    value
+        .split(';')
+        .next()
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+}
+
 fn has_duplicate_object_key(bytes: &[u8]) -> bool {
     let text = String::from_utf8_lossy(bytes);
-    let mut stack: Vec<Vec<String>> = Vec::new();
+    let mut stack: Vec<std::collections::HashSet<String>> = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
-            '{' => stack.push(Vec::new()),
+            '{' => stack.push(std::collections::HashSet::new()),
             '}' => {
                 stack.pop();
             }
@@ -910,20 +858,22 @@ fn has_duplicate_object_key(bytes: &[u8]) -> bool {
                     }
                     i += 1;
                 }
-                let key: String = chars[start..i].iter().collect();
+                if i >= chars.len() {
+                    return true;
+                }
                 let mut j = i + 1;
                 while j < chars.len() && chars[j].is_whitespace() {
                     j += 1;
                 }
                 if j < chars.len() && chars[j] == ':' {
-                    if stack
-                        .last()
-                        .is_some_and(|keys| keys.iter().any(|old| old == &key))
+                    let quoted: String = chars[start - 1..=i].iter().collect();
+                    let Ok(key) = serde_json::from_str::<String>(&quoted) else {
+                        return true;
+                    };
+                    if let Some(keys) = stack.last_mut()
+                        && !keys.insert(key)
                     {
                         return true;
-                    }
-                    if let Some(keys) = stack.last_mut() {
-                        keys.push(key);
                     }
                 }
             }
@@ -937,6 +887,26 @@ fn has_duplicate_object_key(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod cache_usage_tests {
     use super::*;
+
+    #[test]
+    fn rejects_escaped_duplicate_keys_and_invalid_completion_content() {
+        assert!(has_duplicate_object_key(br#"{"model":1,"\u006dodel":2}"#));
+        assert!(has_duplicate_object_key(br#"{"outer":{"id":1,"id":2}}"#));
+        assert!(!has_duplicate_object_key(br#"{"a":{"id":1},"b":{"id":2}}"#));
+        assert!(is_json_content_type("Application/JSON; charset=utf-8"));
+        assert!(!is_json_content_type("application/json-seq"));
+
+        for message in [
+            serde_json::json!({"role":"user","content":"{}"}),
+            serde_json::json!({"role":"assistant","content":"  "}),
+            serde_json::json!({"role":"assistant","content":"{}","function_call":{}}),
+        ] {
+            let choice = serde_json::json!({"message": message});
+            assert!(response_content(&choice).is_err());
+        }
+        let choice = serde_json::json!({"message":{"role":"assistant","content":"{}"}});
+        assert_eq!(response_content(&choice).unwrap(), "{}");
+    }
 
     #[test]
     fn preserves_workbuddy_cache_read_miss_and_write_counters() {

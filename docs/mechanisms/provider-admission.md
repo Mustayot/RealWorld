@@ -162,3 +162,63 @@ earlier with `LIVE_MODEL_UNAVAILABLE`.
 
 Prohibited changes: a second transport entry point, CLI send bypass,
 caller-supplied expiry clock, or treating an `unknown` slot as reusable.
+
+## 9. Configured compatibility contract
+
+The existing product configuration accepts a complete Chat Completions
+endpoint, provider alias, explicit model ID, credential environment variable
+and limits. An approval is bound to the exact profile digest. For gateways
+that cannot preserve system messages, a new profile may explicitly declare
+`product_user_messages` in its `capabilities` and select
+`"prompt_layout": "user_messages"` in the product configuration. Both must
+agree; a changed profile requires a new approval. This layout rewrites system
+roles to user roles without changing message order or content. It does not
+enable legacy gateway-specific request extensions. Ordered roles remain the
+default; the historical WorkBuddy option remains unchanged.
+
+The loopback and live transports share one Chat Completions response decoder.
+A complete response is captured before interpretation. A successful envelope
+requires a nonempty request ID and reported model, an allowed label, exactly
+one assistant message with nonblank string content, and a stop disposition.
+Tool calls, function calls, refusals and duplicate JSON object keys (including
+escaped aliases of the same key) are rejected. HTTP media type must be JSON.
+Cancellation after capture is a rejection, not permission to resend.
+The semantic validator remains separate from the provider envelope.
+
+Usage remains provider-reported, with absent counters represented by
+`None`, not a measured zero. A matching response label is not independent
+proof of the upstream model. The historical label exceptions do not qualify
+other aliases.
+
+### Remaining qualification
+
+This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
+not full multi-protocol support. Native Anthropic Messages, OpenAI Responses,
+Gemini, model discovery, independent parameter capabilities, transport
+cancellation guarantees and the L-12 two-ledger discrepancy remain open.
+The historical G3 captures and L-11 readers are unchanged. The public evidence
+index does not supply the original slot-level captures needed to establish a
+root cause for L-12.
+
+A future A3 qualification requires a separately approved endpoint, exact
+model and profile digest, role-scoped material digests, request-byte
+fingerprints, explicit call and token budgets, expiry, review attestations
+and a frozen G2 ledger for research calls. Start with one bounded call per
+approved role only if separately authorized. Stop on ambiguous delivery,
+non-stop disposition, invalid schema, identity mismatch, budget exhaustion or
+stale authority; preserve request, raw response, classification and ledger
+readback, with no retry or fallback. Offline conformance cannot prove upstream
+identity or real-model reliability.
+
+### Design references
+
+- [SillyTavern Chat Completions backend](https://github.com/SillyTavern/SillyTavern/blob/release/src/endpoints/backends/chat-completions.js):
+  custom URLs, separate provider-specific request paths and model discovery.
+- [LiteLLM OpenAI transformation](https://github.com/BerriAI/litellm/blob/main/litellm/llms/openai/chat/gpt_transformation.py):
+  supported parameter declarations, request/response transformations and model discovery.
+- [Vercel OpenAI-compatible package](https://github.com/vercel/ai/tree/main/packages/openai-compatible)
+  and [Rig](https://github.com/0xPlaygrounds/rig): additional architectural
+  references, not dependencies.
+
+No upstream source code was copied and no dependencies were added. RealWorld
+must retain its own single-send authorization and evidence semantics.
