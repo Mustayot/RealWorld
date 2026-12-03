@@ -45,9 +45,10 @@ a patch.
    relaxed.
 7. **No concealed regression or coverage loss.** Do not delete tests, weaken
    assertions or reduce required validation to obtain a pass. Tests may be
-   replaced, consolidated or retired for justified changes to the supported
-   behavior; preserve applicable regression coverage and record the rationale
-   and evidence in review. Preserve frozen research evidence. Use `#[ignore]`
+   replaced, consolidated or retired for justified reasons, such as redundant
+   coverage or approved changes to supported behavior. Preserve applicable
+   regression coverage and record the rationale and evidence in review.
+   Preserve frozen research evidence. Use `#[ignore]`
    only with an inline reason identifying required operator material or
    authorization.
 

@@ -106,8 +106,9 @@ combined diff against this guide, not just accept each worker's report.
 Prefer the smallest sufficient change, as defined in AGENTS.md. Necessary
 refactoring is appropriate when a local patch would leave the root cause or
 compromise the architecture. Apply these rules to the task at hand; existing
-code is not a mandate for repository-wide cleanup. If a recommendation conflicts with a necessary
-compatibility or design constraint, record the rationale in the PR. A style
+code is not a mandate for repository-wide cleanup. If a recommendation
+conflicts with a necessary compatibility or design constraint, record the
+rationale in the PR. A style
 exception never authorizes breaking an architecture invariant or skipping
 required validation. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for
 submission and review.
