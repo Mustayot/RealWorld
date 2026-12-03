@@ -327,7 +327,7 @@ fn rewrite_section(bundle_dir: &Path, role: &str, mutate: impl FnOnce(&mut Value
         .as_str()
         .expect("section path")
         .to_owned();
-    let section_path = bundle_dir.join(path.replace('/', "\\"));
+    let section_path = bundle_member_path(bundle_dir, &path);
     let mut section: Value =
         serde_json::from_slice(&std::fs::read(&section_path).expect("section"))
             .expect("section JSON");
@@ -383,6 +383,23 @@ fn rewrite_config_object(bundle_dir: &Path, mutate: impl FnOnce(&mut Value)) {
     write_canonical(&manifest_path, &manifest);
 }
 
+/// Resolve a manifest-declared relative member path.
+///
+/// The bundle manifest always spells member paths with `/` separators, and the
+/// format forbids `\` (see `validate_descriptor_path` in
+/// `src/bin/wp5b0_bundle_guard.rs`). `Path::join` keeps separators that are
+/// already inside the pushed component, so joining the manifest spelling
+/// directly is the portable resolution; rewriting `/` to the local separator
+/// instead produced a literal backslash file name on Unix and every helper
+/// below failed with `NotFound`.
+fn bundle_member_path(bundle_dir: &Path, relative: &str) -> PathBuf {
+    let mut path = bundle_dir.to_path_buf();
+    for part in relative.split('/') {
+        path.push(part);
+    }
+    path
+}
+
 fn object_path(bundle_dir: &Path, reference: &str) -> PathBuf {
     bundle_dir
         .join("objects")
@@ -434,7 +451,7 @@ fn readdress_referenced_object(
             .as_str()
             .expect("section path")
             .to_owned();
-        let section_path = bundle_dir.join(path.replace('/', "\\"));
+        let section_path = bundle_member_path(bundle_dir, &path);
         let mut section: Value =
             serde_json::from_slice(&std::fs::read(&section_path).expect("section bytes"))
                 .expect("section JSON");
