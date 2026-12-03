@@ -438,15 +438,24 @@ fn invoke_reqwest(
     let endpoint = permit.endpoint_url.clone();
     let request_body = request.body.clone();
     let test_nonce = permit.test_permit_nonce.clone();
+    let protocol = profile.protocol();
     std::thread::spawn(move || {
         let mut builder = client
             .post(endpoint)
             .header("Content-Type", "application/json")
             .body(request_body);
+        if protocol == ProviderProtocol::AnthropicMessages {
+            builder = builder.header("anthropic-version", "2023-06-01");
+        }
         if let Some(nonce) = test_nonce {
             builder = builder.header("X-WP4AB-Test-Nonce", nonce);
         } else if let Some(credential) = credential {
-            builder = builder.bearer_auth(credential);
+            builder = match protocol {
+                ProviderProtocol::AnthropicMessages => builder.header("x-api-key", credential),
+                ProviderProtocol::ChatCompletions | ProviderProtocol::OpenAiResponses => {
+                    builder.bearer_auth(credential)
+                }
+            };
         }
         let result = builder.send().map_err(|_| ()).and_then(|response| {
             let status = response.status().as_u16();
@@ -601,6 +610,7 @@ fn decode_provider_response(
     let content = match protocol {
         ProviderProtocol::ChatCompletions => decode_chat_text(&value),
         ProviderProtocol::OpenAiResponses => decode_responses_text(&value),
+        ProviderProtocol::AnthropicMessages => decode_anthropic_text(&value),
     };
     let content = match content {
         Ok(content) => content,
@@ -609,6 +619,7 @@ fn decode_provider_response(
     let usage = match protocol {
         ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
         ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+        ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
     };
     let usage = match usage {
         Ok(value) => value,
@@ -731,6 +742,67 @@ fn parse_responses_usage(value: Option<&Value>) -> Result<ProviderUsage> {
     })
 }
 
+fn decode_anthropic_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if value["type"].as_str() != Some("message")
+        || value["role"].as_str() != Some("assistant")
+        || value["stop_reason"].as_str() != Some("end_turn")
+        || !value["stop_sequence"].is_null()
+    {
+        return Err(invalid());
+    }
+    let mut content = String::new();
+    for block in value["content"].as_array().ok_or_else(invalid)? {
+        if block["type"].as_str() != Some("text") {
+            return Err(invalid());
+        }
+        content.push_str(block["text"].as_str().ok_or_else(invalid)?);
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+/// Anthropic input_tokens excludes cache reads and cache creation. Do not
+/// report a total unless all three component counts are available.
+fn parse_anthropic_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    let count = |key: &str| -> Result<Option<u64>> {
+        if value[key].is_null() {
+            Ok(None)
+        } else {
+            value[key].as_u64().map(Some).ok_or_else(invalid)
+        }
+    };
+    let cache_miss_input = count("input_tokens")?;
+    let cached_input = count("cache_read_input_tokens")?;
+    let cache_write_input = count("cache_creation_input_tokens")?;
+    let input_total = match (cache_miss_input, cached_input, cache_write_input) {
+        (Some(input), Some(read), Some(write)) => Some(
+            input
+                .checked_add(read)
+                .and_then(|total| total.checked_add(write))
+                .ok_or_else(invalid)?,
+        ),
+        _ => None,
+    };
+    Ok(ProviderUsage {
+        input_total,
+        completion_total: count("output_tokens")?,
+        cache_miss_input,
+        cached_input,
+        cache_write_input,
+        ..Default::default()
+    })
+}
+
 fn response_diagnostics(
     http_status: u16,
     body: &[u8],
@@ -757,11 +829,13 @@ fn response_diagnostics(
             .and_then(|choice| choice.get("finish_reason"))
             .and_then(Value::as_str),
         ProviderProtocol::OpenAiResponses => value["status"].as_str(),
+        ProviderProtocol::AnthropicMessages => value["stop_reason"].as_str(),
     }
     .map(str::to_owned);
     let usage = match protocol {
         ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
         ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+        ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
     }
     .ok();
     ProviderResponseDiagnostics {
@@ -1061,6 +1135,52 @@ mod cache_usage_tests {
         let mut impossible = usage;
         impossible["output_tokens_details"]["reasoning_tokens"] = serde_json::json!(21);
         assert!(parse_responses_usage(Some(&impossible)).is_err());
+    }
+
+    #[test]
+    fn anthropic_rejects_non_text_and_non_stop_responses() {
+        let body = serde_json::json!({
+            "type":"message",
+            "role":"assistant",
+            "stop_reason":"end_turn",
+            "content":[{"type":"text","text":"{}"}]
+        });
+        assert_eq!(decode_anthropic_text(&body).unwrap(), "{}");
+        let mut truncated = body.clone();
+        truncated["stop_reason"] = serde_json::json!("max_tokens");
+        assert!(decode_anthropic_text(&truncated).is_err());
+        let mut tool = body.clone();
+        tool["content"][0]["type"] = serde_json::json!("tool_use");
+        assert!(decode_anthropic_text(&tool).is_err());
+        let mut empty = body;
+        empty["content"][0]["text"] = serde_json::json!(" ");
+        assert!(decode_anthropic_text(&empty).is_err());
+    }
+
+    #[test]
+    fn anthropic_usage_keeps_missing_counts_unknown() {
+        let mut usage = serde_json::json!({
+            "input_tokens": 10,
+            "output_tokens": 20,
+            "cache_read_input_tokens": 30,
+            "cache_creation_input_tokens": 40
+        });
+        let parsed = parse_anthropic_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(80));
+        assert_eq!(parsed.completion_total, Some(20));
+        assert_eq!(parsed.cache_miss_input, Some(10));
+        assert_eq!(parsed.cached_input, Some(30));
+        assert_eq!(parsed.cache_write_input, Some(40));
+        usage
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_creation_input_tokens");
+        let parsed = parse_anthropic_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, None);
+        assert_eq!(parsed.cache_write_input, None);
+        usage["input_tokens"] = serde_json::json!(u64::MAX);
+        usage["cache_creation_input_tokens"] = serde_json::json!(1);
+        assert!(parse_anthropic_usage(Some(&usage)).is_err());
     }
 
     #[test]

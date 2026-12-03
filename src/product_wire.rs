@@ -84,6 +84,12 @@ pub(crate) fn finalize_product_provider_request(
             "store": false,
         });
     }
+    if wire.protocol == crate::provider::ProviderProtocol::AnthropicMessages {
+        if wire.workbuddy_extensions {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        body = anthropic_product_body(&body)?;
+    }
     ModelRequest::new(
         &request.request_id,
         &request.job_id,
@@ -91,6 +97,35 @@ pub(crate) fn finalize_product_provider_request(
         &request.model,
         canonical_json(&body)?,
     )
+}
+
+/// Messages has a separate system prefix. Never reorder an interleaved role.
+fn anthropic_product_body(body: &Value) -> Result<Value> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let mut system = Vec::new();
+    let mut messages = Vec::new();
+    for message in body["messages"].as_array().ok_or_else(invalid)? {
+        match message["role"].as_str() {
+            Some("system") if messages.is_empty() => {
+                system.push(json!({"type":"text","text":message["content"]}));
+            }
+            Some("user") => messages.push(message.clone()),
+            _ => return Err(invalid()),
+        }
+    }
+    if messages.is_empty() {
+        return Err(invalid());
+    }
+    let mut native = json!({
+        "model": body["model"],
+        "messages": messages,
+        "max_tokens": body["max_tokens"],
+        "stream": false,
+    });
+    if !system.is_empty() {
+        native["system"] = json!(system);
+    }
+    Ok(native)
 }
 
 /// Remove the persisted UTF-8 witness from a model-facing copy of a research

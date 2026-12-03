@@ -55,6 +55,7 @@ pub struct ProviderProfile {
 pub(crate) enum ProviderProtocol {
     ChatCompletions,
     OpenAiResponses,
+    AnthropicMessages,
 }
 
 impl ProviderProfile {
@@ -65,6 +66,12 @@ impl ProviderProfile {
             .any(|c| c == "protocol_openai_responses")
         {
             ProviderProtocol::OpenAiResponses
+        } else if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_anthropic_messages")
+        {
+            ProviderProtocol::AnthropicMessages
         } else {
             ProviderProtocol::ChatCompletions
         }
@@ -78,6 +85,20 @@ impl ProviderProfile {
     }
 
     pub fn validate(&self) -> Result<()> {
+        let mut protocols = self
+            .capabilities
+            .iter()
+            .filter(|capability| capability.starts_with("protocol_"));
+        if let Some(protocol) = protocols.next()
+            && (!matches!(
+                protocol.as_str(),
+                "protocol_openai_chat_completions"
+                    | "protocol_openai_responses"
+                    | "protocol_anthropic_messages"
+            ) || protocols.next().is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
         if self.version != PROVIDER_PROTOCOL_VERSION
             || self.provider_alias.is_empty()
             || self.endpoint_url.is_empty()
@@ -307,6 +328,15 @@ impl ProviderPermit {
                         .min(context.profile.limits.max_completion_tokens),
                 )?;
             }
+            ProviderProtocol::AnthropicMessages => {
+                validate_anthropic_body(
+                    &request.body,
+                    &request.model,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
         }
         self.validate_for_call(
             context.profile(),
@@ -501,6 +531,58 @@ fn validate_responses_body(bytes: &[u8], expected_model: &str, max_tokens: u64) 
         "model": value["model"],
         "messages": value["input"],
         "max_tokens": value["max_output_tokens"],
+        "stream": false,
+    });
+    validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
+}
+
+/// Validate only the stateless, text-only product subset of Messages.
+fn validate_anthropic_body(bytes: &[u8], expected_model: &str, max_tokens: u64) -> Result<()> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "model" | "messages" | "system" | "stream" | "max_tokens"
+        )
+    }) || value["stream"] != Value::Bool(false)
+        || value["max_tokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
+    {
+        return Err(invalid());
+    }
+    let messages = value["messages"].as_array().ok_or_else(invalid)?;
+    if messages
+        .iter()
+        .any(|message| message["role"].as_str() != Some("user"))
+    {
+        return Err(invalid());
+    }
+    let mut ordered = Vec::new();
+    if let Some(system) = object.get("system") {
+        let blocks = system.as_array().ok_or_else(invalid)?;
+        if blocks.is_empty() || blocks.len() > 128 {
+            return Err(invalid());
+        }
+        for block in blocks {
+            if block.as_object().is_none_or(|block| block.len() != 2)
+                || block["type"].as_str() != Some("text")
+            {
+                return Err(invalid());
+            }
+            ordered.push(serde_json::json!({"role":"system","content":block["text"]}));
+        }
+    }
+    if messages.is_empty() || messages.len() > 128 - ordered.len() {
+        return Err(invalid());
+    }
+    ordered.extend(messages.iter().cloned());
+    let chat = serde_json::json!({
+        "model": value["model"],
+        "messages": ordered,
+        "max_tokens": value["max_tokens"],
         "stream": false,
     });
     validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
@@ -899,6 +981,34 @@ mod cache_request_tests {
             let mut invalid = body.clone();
             invalid[key] = value;
             assert!(validate_responses_body(&encode(&invalid), "model", 16).is_err());
+        }
+    }
+
+    #[test]
+    fn anthropic_request_rejects_tools_roles_and_excess_budget() {
+        let body = serde_json::json!({
+            "model": "model",
+            "system": [{"type":"text","text":"contract"}],
+            "messages": [{"role":"user","content":"task"}],
+            "stream": false,
+            "max_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_anthropic_body(&encode(&body), "model", 16).is_ok());
+        assert!(validate_anthropic_body(&encode(&body), "other", 16).is_err());
+        assert!(validate_anthropic_body(&encode(&body), "model", 15).is_err());
+        for (key, value) in [
+            ("tools", serde_json::json!([])),
+            ("stream", Value::Bool(true)),
+            ("system", serde_json::json!([{"type":"image","text":"bad"}])),
+            (
+                "messages",
+                serde_json::json!([{"role":"assistant","content":"bad"}]),
+            ),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = value;
+            assert!(validate_anthropic_body(&encode(&invalid), "model", 16).is_err());
         }
     }
 

@@ -30,20 +30,25 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
-    configured_provider(false, false);
+    configured_provider(false, false, false);
 }
 
 #[test]
 fn product_uses_profile_bound_user_message_layout() {
-    configured_provider(true, false);
+    configured_provider(true, false, false);
 }
 
 #[test]
 fn product_uses_native_responses_with_exact_request_binding() {
-    configured_provider(false, true);
+    configured_provider(false, true, false);
 }
 
-fn configured_provider(user_messages: bool, responses: bool) {
+#[test]
+fn product_uses_native_anthropic_messages_with_exact_request_binding() {
+    configured_provider(false, false, true);
+}
+
+fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -57,7 +62,22 @@ fn configured_provider(user_messages: bool, responses: bool) {
     let session: Value =
         serde_json::from_slice(&fs::read(world.join("session.json")).unwrap()).unwrap();
 
-    let response = if responses {
+    let response = if anthropic {
+        FakeHttpResponse::json(json!({
+            "id": "configured-provider-response",
+            "type": "message",
+            "role": "assistant",
+            "model": "custom-demo-model",
+            "stop_reason": "end_turn",
+            "content": [{"type":"text","text":"{\"kind\":\"idle\"}"}],
+            "usage": {
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 0
+            }
+        }))
+    } else if responses {
         FakeHttpResponse::json(json!({
             "id": "configured-provider-response",
             "object": "response",
@@ -105,6 +125,11 @@ fn configured_provider(user_messages: bool, responses: bool) {
         profile
             .capabilities
             .push("protocol_openai_responses".into());
+    }
+    if anthropic {
+        profile
+            .capabilities
+            .push("protocol_anthropic_messages".into());
     }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
@@ -174,7 +199,15 @@ fn configured_provider(user_messages: bool, responses: bool) {
     )
     .unwrap();
     assert_eq!(body["model"], "custom-demo-model");
-    let messages = if responses {
+    let messages = if anthropic {
+        assert_eq!(body["max_tokens"], 256);
+        assert_eq!(body["stream"], false);
+        assert!(body.get("temperature").is_none());
+        let system = body["system"].as_array().unwrap();
+        assert!(!system.is_empty());
+        assert!(system.iter().all(|block| block["type"] == "text"));
+        &body["messages"]
+    } else if responses {
         assert_eq!(body["max_output_tokens"], 256);
         assert_eq!(body["store"], false);
         assert_eq!(body["stream"], false);
@@ -186,7 +219,7 @@ fn configured_provider(user_messages: bool, responses: bool) {
         assert_eq!(body["max_tokens"], 256);
         &body["messages"]
     };
-    if user_messages {
+    if user_messages || anthropic {
         assert!(
             messages
                 .as_array()

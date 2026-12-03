@@ -196,8 +196,8 @@ or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 ### Remaining qualification
 
 This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Native Anthropic Messages, Gemini,
-model discovery, independent parameter capabilities, transport
+not full multi-protocol support. Native Gemini, model discovery,
+independent parameter capabilities, transport
 cancellation guarantees and the L-12 two-ledger discrepancy remain open.
 The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
@@ -255,3 +255,32 @@ This adapter is opt-in, and does not migrate historical G2 request contracts.
 The existing Chat Completions default and its profile digests are unchanged.
 Local fixture tests cover the native adapter; successful CI and separate
 live qualification remain required. No upstream identity claim is made.
+
+### Native Anthropic Messages (product path)
+
+Select `protocol_anthropic_messages` in the approved profile and configure
+its complete Messages endpoint, requested model and credential environment
+variable. This selects `x-api-key` and the explicit `anthropic-version:
+2023-06-01` header rather than Bearer authentication. Protocol declarations
+are mutually exclusive; unknown `protocol_*` declarations fail validation.
+The unmarked profile continues to use Chat Completions.
+
+The ordered system prefix becomes the native system text-block array; user
+messages retain their order and content. Interleaved or unsupported roles
+are rejected instead of reordered. The approved user-message layout remains
+an explicit alternative. Native requests are finalized before digest and
+reservation, and the permit checks their text-only shape and output budget.
+Only non-streaming, stateless calls are supported. Tool calls, remote state,
+unsupported roles and unsolicited reasoning blocks are not admitted.
+
+Only an assistant message with nonblank text and an `end_turn` disposition
+is accepted. The shared capture, exact model-label checks and semantic
+boundary remain unchanged. Input totals are computed from the three
+provider-reported input, cache-read and cache-creation counts only when all
+are available; missing counters remain unknown. See the
+[Messages API](https://platform.claude.com/docs/en/api/messages/create),
+[LiteLLM transformation](https://github.com/BerriAI/litellm/blob/main/litellm/llms/anthropic/chat/transformation.py)
+and [Rig adapter](https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core/src/providers/anthropic/completion.rs).
+No upstream code or dependency was imported. The native path is not a
+migration of historical research requests or evidence; real-model behavior
+and identity require separate authorization and qualification.
