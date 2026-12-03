@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use rusqlite::ffi;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -587,6 +589,8 @@ pub fn verify_managed_destination_staged(
         prepare_operation_id,
         target_dir,
         stage_operation_id,
+        &StagedSnapshotSource::Fresh,
+        None,
         public_stage_grant_proof,
     )
     .map(|verified| verified.report)
@@ -623,6 +627,8 @@ fn verify_managed_destination_staged_core<F>(
     prepare_operation_id: &str,
     target_dir: impl AsRef<Path>,
     stage_operation_id: &str,
+    snapshots: &StagedSnapshotSource<'_>,
+    family_reader: Option<&ReservedFamilyReader<'_>>,
     grant_proof: F,
 ) -> Result<VerifiedManagedStage, BundleImportError>
 where
@@ -647,8 +653,8 @@ where
     require_real_directory(&target).map_err(|_| BundleImportError::new("STAGED_PROOF_INVALID"))?;
     canonical_authority_root(source_registry)?;
     canonical_authority_root(destination_registry)?;
-    let source_snapshot = read_registry_snapshot(source_registry)?;
-    let destination_snapshot = read_registry_snapshot(destination_registry)?;
+    let source_snapshot = snapshots.source_snapshot(source_registry)?;
+    let destination_snapshot = snapshots.destination_snapshot(destination_registry)?;
     let destination_control = destination_snapshot.control.clone();
     if destination_control.state != crate::AuthorityState::Inactive
         || destination_control.destination_state != crate::DestinationState::Staged
@@ -669,6 +675,7 @@ where
         &destination_control,
         &source_snapshot.control,
         &destination_snapshot.operations,
+        family_reader,
         grant_proof,
     )?;
     let staged_operation = destination_snapshot
@@ -706,8 +713,8 @@ where
     if destination_control.revision != scan.offered_operation.record.revision + 1 {
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
-    let final_source_snapshot = read_registry_snapshot(source_registry)?;
-    let final_destination_snapshot = read_registry_snapshot(destination_registry)?;
+    let final_source_snapshot = snapshots.source_snapshot(source_registry)?;
+    let final_destination_snapshot = snapshots.destination_snapshot(destination_registry)?;
     let final_offered_operation = final_destination_snapshot
         .operations
         .iter()
@@ -743,8 +750,9 @@ where
     if final_source_snapshot.control != scan.source_control {
         return Err(BundleImportError::new("STALE_REVISION"));
     }
-    let source_family = registry_file_family_sha256(source_registry.path())?;
-    let destination_family = registry_file_family_sha256(destination_registry.path())?;
+    let source_family = registry_file_family_sha256_with(source_registry.path(), family_reader)?;
+    let destination_family =
+        registry_file_family_sha256_with(destination_registry.path(), family_reader)?;
     if source_family != scan.source_authority_family_sha256
         || destination_family != scan.destination_authority_family_sha256
     {
@@ -774,6 +782,8 @@ fn verify_managed_destination_staged_reserved(
     source_registry: &crate::AuthorityRegistry,
     destination_registry: &crate::AuthorityRegistry,
     source_guard: &crate::authority_fence::AdmissionSourceGuard<'_>,
+    destination_connection: &Connection,
+    family_reader: &ReservedFamilyReader<'_>,
     source_sealing_operation_id: &str,
     source_sealed_operation_id: &str,
     grant: &crate::TransferGrant,
@@ -784,6 +794,10 @@ fn verify_managed_destination_staged_reserved(
     if source_guard.key() != source_registry.key() {
         return Err(BundleImportError::new("TRANSFER_MISMATCH"));
     }
+    let snapshots = StagedSnapshotSource::Reserved {
+        source: source_guard.connection(),
+        destination: destination_connection,
+    };
     verify_managed_destination_staged_core(
         source_db,
         candidate_dir,
@@ -795,6 +809,8 @@ fn verify_managed_destination_staged_reserved(
         prepare_operation_id,
         target_dir,
         stage_operation_id,
+        &snapshots,
+        Some(family_reader),
         |source_db,
          candidate_dir,
          source_registry,
@@ -923,12 +939,25 @@ pub fn admit_managed_destination_activation_verified(
     }
 
     let source_guard = locks.source_guard();
+    // The reserved verifier must never open a descriptor on an authority store:
+    // POSIX advisory locks belong to the process, so closing any descriptor for
+    // those inodes would release the admission lock this verifier is proving.
+    // It reads the exact family bytes through the SQLite connections that
+    // already hold the locks instead.
+    let authority_family_reader = ReservedFamilyReader::new(
+        source_registry,
+        source_guard.connection(),
+        destination_registry,
+        locks.destination_connection(),
+    );
     let verified = verify_managed_destination_staged_reserved(
         &source_db,
         &candidate_dir,
         source_registry,
         destination_registry,
         &source_guard,
+        locks.destination_connection(),
+        &authority_family_reader,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
@@ -2019,6 +2048,9 @@ fn verify_pending_activation(
         destination_control,
         source_control,
         &offered[0],
+        // The publication path keeps its historical transient reads; only the
+        // admission reserved verification retains authority descriptors.
+        None,
         |source_db,
          candidate_dir,
          source_registry,
@@ -3005,6 +3037,61 @@ fn read_registry_snapshot(
     })
 }
 
+/// Where the staged verifier reads registry snapshots from.
+enum StagedSnapshotSource<'a> {
+    /// The public, unlocked verifier opens its own read-only connection.
+    Fresh,
+    /// The reserved admission must not open a second connection to an authority
+    /// store: closing it releases the process's POSIX locks, including the
+    /// admission lock, while Windows keeps working. Read the snapshot through
+    /// the connections that already own the locks instead.
+    Reserved {
+        source: &'a Connection,
+        destination: &'a Connection,
+    },
+}
+
+impl StagedSnapshotSource<'_> {
+    fn source_snapshot(
+        &self,
+        registry: &crate::AuthorityRegistry,
+    ) -> Result<RegistrySnapshot, BundleImportError> {
+        match self {
+            Self::Fresh => read_registry_snapshot(registry),
+            Self::Reserved { source, .. } => {
+                read_registry_snapshot_connection(source, registry.key())
+            }
+        }
+    }
+
+    fn destination_snapshot(
+        &self,
+        registry: &crate::AuthorityRegistry,
+    ) -> Result<RegistrySnapshot, BundleImportError> {
+        match self {
+            Self::Fresh => read_registry_snapshot(registry),
+            Self::Reserved { destination, .. } => {
+                read_registry_snapshot_connection(destination, registry.key())
+            }
+        }
+    }
+}
+
+/// Read a registry snapshot through a connection that already holds the
+/// admission lock, preserving the codes the fresh-connection reader reports.
+fn read_registry_snapshot_connection(
+    connection: &Connection,
+    key: &crate::AuthorityKey,
+) -> Result<RegistrySnapshot, BundleImportError> {
+    let control = crate::authority_registry::read_control_connection(connection, key)
+        .map_err(|_| BundleImportError::new("STAGED_PROOF_INVALID"))?;
+    let operations = read_registry_operations_connection(connection)?;
+    Ok(RegistrySnapshot {
+        control,
+        operations,
+    })
+}
+
 fn read_registry_operations_connection(
     connection: &Connection,
 ) -> Result<Vec<RegistryOperationSnapshot>, BundleImportError> {
@@ -3396,6 +3483,7 @@ fn build_staged_preflight<F>(
     destination_control: &crate::WriterControl,
     source_control: &crate::WriterControl,
     offered_operation: &RegistryOperationSnapshot,
+    family_reader: Option<&ReservedFamilyReader<'_>>,
     grant_proof: F,
 ) -> Result<ManagedPreflight, BundleImportError>
 where
@@ -3496,9 +3584,13 @@ where
         candidate_path_sha256: canonical_path_digest(&candidate_dir)?,
         target_path_sha256: canonical_path_digest(&target)?,
         grant_sha256: grant_digest(grant)?,
-        source_authority_family_sha256: registry_file_family_sha256(source_registry.path())?,
-        destination_authority_family_sha256: registry_file_family_sha256(
+        source_authority_family_sha256: registry_file_family_sha256_with(
+            source_registry.path(),
+            family_reader,
+        )?,
+        destination_authority_family_sha256: registry_file_family_sha256_with(
             destination_registry.path(),
+            family_reader,
         )?,
         source_db,
         candidate_dir,
@@ -3530,6 +3622,7 @@ fn scan_staged_stage_binding<F>(
     destination_control: &crate::WriterControl,
     source_control: &crate::WriterControl,
     operations: &[RegistryOperationSnapshot],
+    family_reader: Option<&ReservedFamilyReader<'_>>,
     grant_proof: F,
 ) -> Result<StageBindingScan, BundleImportError>
 where
@@ -3578,6 +3671,7 @@ where
         destination_control,
         source_control,
         &offered[0],
+        family_reader,
         grant_proof,
     )?;
     let mut scan = build_stage_binding_scan(
@@ -4443,6 +4537,25 @@ fn grant_digest(grant: &crate::TransferGrant) -> Result<String, BundleImportErro
 }
 
 fn registry_file_family_sha256(path: &Path) -> Result<String, BundleImportError> {
+    registry_file_family_sha256_with(path, None)
+}
+
+/// Byte-family digest of an authority store, its sidecars and their absence
+/// markers.
+///
+/// The digest does not depend on where the bytes come from: the same members are
+/// read in the same order and the same separators are fed to the hasher, so a
+/// reserved read and a fresh path read produce identical bytes for identical
+/// content.
+///
+/// `reader` is present only for a reserved admission, where the bytes have to
+/// come from the SQLite file objects that already own the admission lock. A
+/// reserved admission never falls back to a path read: an unverifiable member
+/// fails closed.
+fn registry_file_family_sha256_with(
+    path: &Path,
+    reader: Option<&ReservedFamilyReader<'_>>,
+) -> Result<String, BundleImportError> {
     let mut bytes = Vec::new();
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let member = PathBuf::from(format!("{}{}", path.display(), suffix));
@@ -4461,12 +4574,241 @@ fn registry_file_family_sha256(path: &Path) -> Result<String, BundleImportError>
         }
         bytes.extend_from_slice(suffix.as_bytes());
         bytes.push(0);
-        let member_bytes =
-            fs::read(&member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))?;
+        let member_bytes = match reader {
+            Some(reader) => reader.member_bytes(path, suffix, metadata.len())?,
+            None => {
+                fs::read(&member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))?
+            }
+        };
         bytes.extend_from_slice(&member_bytes);
         bytes.push(0);
     }
     Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+}
+
+/// Exact byte-family reader for a reserved activation admission.
+///
+/// POSIX advisory locks belong to the *process*, not to a descriptor: closing
+/// any descriptor for an inode releases every `fcntl` lock this process holds on
+/// that inode, including the SQLite `RESERVED` lock that is the admission fence.
+/// A reserved admission therefore never opens an authority store, its
+/// `-journal` or any sidecar. It reads exactly the bytes the path reader would
+/// have read, through the `sqlite3_file` objects of the connections that already
+/// hold the locks: `xFileSize` and `xRead` are an `fstat` and a `pread` on an
+/// existing descriptor, so no lock can be cancelled and no lock that a
+/// competing same-process transaction takes later can be released by a stale
+/// close.
+///
+/// The digest stays bound to the pathname through `SQLITE_FCNTL_HAS_MOVED`, so a
+/// store that was renamed, deleted or replaced while the connection held it is
+/// detected instead of silently hashing a stale inode.
+///
+/// Windows releases no `fcntl` locks when a descriptor closes, so the reserved
+/// admission keeps its historical open/read/close behaviour there.
+#[cfg(unix)]
+struct ReservedFamilyReader<'a> {
+    source_path: PathBuf,
+    source: &'a Connection,
+    destination_path: PathBuf,
+    destination: &'a Connection,
+}
+
+/// Windows carries no authority-store handle for the reserved path.
+#[cfg(not(unix))]
+struct ReservedFamilyReader<'a> {
+    _lifetime: std::marker::PhantomData<&'a ()>,
+}
+
+#[cfg(unix)]
+impl<'a> ReservedFamilyReader<'a> {
+    fn new(
+        source_registry: &crate::AuthorityRegistry,
+        source: &'a Connection,
+        destination_registry: &crate::AuthorityRegistry,
+        destination: &'a Connection,
+    ) -> Self {
+        Self {
+            source_path: source_registry.path().to_path_buf(),
+            source,
+            destination_path: destination_registry.path().to_path_buf(),
+            destination,
+        }
+    }
+
+    /// Exact bytes of one family member of `store`, read without any descriptor
+    /// event. `stat_len` is the length the path currently reports.
+    fn member_bytes(
+        &self,
+        store: &Path,
+        suffix: &str,
+        stat_len: u64,
+    ) -> Result<Vec<u8>, BundleImportError> {
+        let connection = self.connection(store)?;
+        // Bytes taken from a handle are only witness for the path that names it.
+        if sqlite_main_has_moved(connection) != Some(false) {
+            return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
+        }
+        let bytes = match suffix {
+            "" => sqlite_main_file(connection)
+                .and_then(|file| sqlite_file_bytes(file, stat_len))
+                .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID")),
+            // A regular rollback journal is the only sidecar the authority
+            // preflight tolerates, and SQLite exposes its own descriptor for it.
+            // Without that descriptor the bytes cannot be verified without
+            // poisoning the admission lock, so fail closed instead.
+            "-journal" => sqlite_journal_file(connection)
+                .and_then(|file| sqlite_file_bytes(file, stat_len))
+                .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID")),
+            // The authority preflight rejects WAL and shared memory, and SQLite
+            // exposes no file control for either of them.
+            _ => Err(BundleImportError::new("MANAGED_PREPARE_INVALID")),
+        }?;
+        if sqlite_main_has_moved(connection) != Some(false) {
+            return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
+        }
+        Ok(bytes)
+    }
+
+    fn connection(&self, store: &Path) -> Result<&'a Connection, BundleImportError> {
+        if store == self.source_path {
+            Ok(self.source)
+        } else if store == self.destination_path {
+            Ok(self.destination)
+        } else {
+            Err(BundleImportError::new("MANAGED_PREPARE_INVALID"))
+        }
+    }
+}
+
+#[cfg(not(unix))]
+impl<'a> ReservedFamilyReader<'a> {
+    fn new(
+        source_registry: &crate::AuthorityRegistry,
+        source: &'a Connection,
+        destination_registry: &crate::AuthorityRegistry,
+        destination: &'a Connection,
+    ) -> Self {
+        let _ = (source_registry, source, destination_registry, destination);
+        Self {
+            _lifetime: std::marker::PhantomData,
+        }
+    }
+
+    fn member_bytes(
+        &self,
+        store: &Path,
+        suffix: &str,
+        _stat_len: u64,
+    ) -> Result<Vec<u8>, BundleImportError> {
+        let member = PathBuf::from(format!("{}{}", store.display(), suffix));
+        fs::read(&member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))
+    }
+}
+
+/// `sqlite3_file` object of the connection's `main` database.
+#[cfg(unix)]
+fn sqlite_main_file(connection: &Connection) -> Option<*mut ffi::sqlite3_file> {
+    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
+    // SAFETY: `connection` is borrowed for the whole call, so its database and
+    // the `sqlite3_file` it reports stay open. `sqlite3_file_control` only
+    // stores the file pointer through `arg2` and takes no ownership of it.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            connection.handle(),
+            c"main".as_ptr(),
+            ffi::SQLITE_FCNTL_FILE_POINTER,
+            (&mut file as *mut *mut ffi::sqlite3_file).cast::<core::ffi::c_void>(),
+        )
+    };
+    (rc == ffi::SQLITE_OK && !file.is_null()).then_some(file)
+}
+
+/// `sqlite3_file` object of the connection's rollback journal, when SQLite has
+/// one open.
+#[cfg(unix)]
+fn sqlite_journal_file(connection: &Connection) -> Option<*mut ffi::sqlite3_file> {
+    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
+    // SAFETY: as in `sqlite_main_file`; the journal descriptor belongs to the
+    // connection and is only read here.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            connection.handle(),
+            c"main".as_ptr(),
+            ffi::SQLITE_FCNTL_JOURNAL_POINTER,
+            (&mut file as *mut *mut ffi::sqlite3_file).cast::<core::ffi::c_void>(),
+        )
+    };
+    (rc == ffi::SQLITE_OK && !file.is_null()).then_some(file)
+}
+
+/// Report whether the file the connection holds is no longer the file its path
+/// names. `None` means the VFS cannot answer, which callers treat as
+/// unverifiable rather than as "unchanged".
+#[cfg(unix)]
+fn sqlite_main_has_moved(connection: &Connection) -> Option<bool> {
+    let mut moved: core::ffi::c_int = 0;
+    // SAFETY: as in `sqlite_main_file`; `sqlite3_file_control` writes a single
+    // `c_int` through `arg2` and the pointee is a live local.
+    let rc = unsafe {
+        ffi::sqlite3_file_control(
+            connection.handle(),
+            c"main".as_ptr(),
+            ffi::SQLITE_FCNTL_HAS_MOVED,
+            (&mut moved as *mut core::ffi::c_int).cast::<core::ffi::c_void>(),
+        )
+    };
+    (rc == ffi::SQLITE_OK).then_some(moved != 0)
+}
+
+/// Exact contents of an already-open `sqlite3_file`, read through its
+/// `io_methods`.
+///
+/// `expected_len` is the length the path currently reports. A disagreement means
+/// these bytes are not the ones the path designates, so the caller fails closed
+/// instead of hashing a different image.
+#[cfg(unix)]
+fn sqlite_file_bytes(file: *mut ffi::sqlite3_file, expected_len: u64) -> Option<Vec<u8>> {
+    const CHUNK: usize = 64 * 1024;
+    // SAFETY: `file` comes from `sqlite_main_file` or `sqlite_journal_file` on a
+    // live connection and stays valid for this call. `pMethods` is null-checked,
+    // `iVersion` guards the v1 methods used here, `xFileSize` bounds every read,
+    // and each buffer is sized from the length SQLite reports, so no read can
+    // write outside `buffer`.
+    unsafe {
+        let methods = (*file).pMethods.as_ref()?;
+        if methods.iVersion < 1 {
+            return None;
+        }
+        let file_size = methods.xFileSize?;
+        let read = methods.xRead?;
+        let mut size: ffi::sqlite3_int64 = 0;
+        if file_size(file, &mut size) != ffi::SQLITE_OK || size < 0 {
+            return None;
+        }
+        if u64::try_from(size).ok()? != expected_len {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(usize::try_from(size).ok()?).ok()?;
+        let mut buffer = [0_u8; CHUNK];
+        let mut offset: ffi::sqlite3_int64 = 0;
+        while offset < size {
+            let want = (size - offset).min(CHUNK as ffi::sqlite3_int64);
+            let rc = read(
+                file,
+                buffer.as_mut_ptr().cast::<core::ffi::c_void>(),
+                want as core::ffi::c_int,
+                offset,
+            );
+            if rc != ffi::SQLITE_OK {
+                // Includes SQLITE_IOERR_SHORT_READ: the image changed size.
+                return None;
+            }
+            bytes.extend_from_slice(&buffer[..want as usize]);
+            offset += want;
+        }
+        Some(bytes)
+    }
 }
 
 fn validate_destination_operations(

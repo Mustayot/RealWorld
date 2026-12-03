@@ -42,7 +42,7 @@ Files covered: 87
       1833  src/bin/wp5b2a_export.rs
       1701  src/bin/wp5b2b_stage_import.rs
     140267  src/bundle.rs
-    281927  src/bundle_import.rs
+    295461  src/bundle_import.rs
      26289  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs

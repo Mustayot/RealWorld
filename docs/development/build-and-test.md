@@ -405,7 +405,7 @@ setting exercised by the paired experiments.
 
 The first successful [hosted Windows comparisons](https://github.com/Mustayot/RealWorld/actions/runs/47140912539)
 used a proposed merge at `402765e9e5b4e2771471a4400f354ded786f6f6e`
-and four logical CPUs. All five rows below passed outcome and inventory
+and four logical CPUs. All eight rows below passed outcome and inventory
 parity. These are single samples per row, in seconds. The run also
 contains separately labeled historical incident reproductions.
 
@@ -416,9 +416,12 @@ contains separately labeled historical incident reproductions.
 | Default | 2 | 666.02 | 0.44 | 969.81 | 947.25 | 3.50 |
 | Default | 3 | 461.83 | 0.33 | 974.23 | 956.72 | 2.61 |
 | Research | 0 | 252.52 | 0.59 | 1372.58 | 1156.99 | 4.22 |
+| Research | 1 | 337.17 | 1.88 | 1398.14 | 1337.34 | 2.77 |
+| Research | 2 | 687.88 | 0.42 | 1294.38 | 1239.64 | 3.56 |
+| Research | 3 | 752.69 | 0.48 | 1378.27 | 1374.33 | 3.58 |
 
-The default lane keeps opt-level 0 because it had the shortest measured
-cold compile plus nextest run. At opt-level 0, nextest cut measured
+Both lanes keep opt-level 0 because it had the shortest measured cold
+compile plus nextest run for each feature set. At opt-level 0, nextest cut measured
 ordinary execution by 245.27 seconds for default and 215.59 seconds for
 research. The gate keeps debug assertions and overflow checks, which
 the runner comparisons also enabled. The performance objectives for
@@ -452,6 +455,24 @@ the real database import and persistence. The remaining time covers
 witnesses, mutation, revalidation and cleanup. This single sample
 guided the scheduling change. Every scheduled case still builds its
 own fixture and uses the original persistence and digest checks.
+
+### Linux portability probe
+
+The first Ubuntu runs exposed fixture path-separator, directory-link
+cleanup and stage database identification problems. After those fixes, the
+[second Ubuntu run](https://github.com/Mustayot/RealWorld/actions/runs/47149993366)
+reproduced two activation admission races. Each had one durable pending
+winner, but the losing operation returned a stale revision while the
+caller expected its normal conflict disposition.
+
+The reserved verifier now reads logical state through its held SQLite
+connections. On Unix it also reads the exact registry bytes through
+SQLite's file interface and checks that the file still matches its
+path. This preserves the byte-family comparison across verification.
+Closing a separately opened file descriptor can release a process's
+advisory locks, as described in the
+[SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
+The Linux comparison is separate from the required Windows gate.
 
 ### Planner hotspot
 
