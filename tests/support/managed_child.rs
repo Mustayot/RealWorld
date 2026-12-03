@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -24,6 +24,14 @@ impl ManagedChild {
     }
 
     pub(super) fn spawn_with_budget(command: &mut Command, budget: Duration) -> io::Result<Self> {
+        Self::spawn_inner(command, budget, None)
+    }
+
+    fn spawn_inner(
+        command: &mut Command,
+        budget: Duration,
+        input: Option<&[u8]>,
+    ) -> io::Result<Self> {
         let id = NEXT_CAPTURE.fetch_add(1, Ordering::Relaxed);
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -35,6 +43,11 @@ impl ManagedChild {
         ));
         fs::create_dir(&capture)?;
         let result = (|| {
+            if let Some(input) = input {
+                let path = capture.join("stdin");
+                fs::write(&path, input)?;
+                command.stdin(Stdio::from(File::open(path)?));
+            }
             let stdout = File::create(capture.join("stdout"))?;
             let stderr = File::create(capture.join("stderr"))?;
             command
@@ -64,33 +77,53 @@ impl ManagedChild {
         self.child.kill()
     }
 
-    pub(super) fn wait_with_output(mut self) -> io::Result<Output> {
-        // File-backed output avoids pipe-capacity deadlocks during rendezvous.
+    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        if let Some(status) = self.child.try_wait()? {
+            self.reaped = true;
+            return Ok(Some(status));
+        }
+        if Instant::now() >= self.deadline {
+            let (stdout, stderr) = self.captured_output().unwrap_or_default();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "child {} deadline exceeded; stdout={:?}; stderr={:?}",
+                    self.id(),
+                    String::from_utf8_lossy(&stdout),
+                    String::from_utf8_lossy(&stderr),
+                ),
+            ));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
         drop(self.child.stdin.take());
         loop {
-            if let Some(status) = self.child.try_wait()? {
-                self.reaped = true;
-                return Ok(Output {
-                    status,
-                    stdout: fs::read(self.capture.join("stdout"))?,
-                    stderr: fs::read(self.capture.join("stderr"))?,
-                });
-            }
-            if Instant::now() >= self.deadline {
-                let pid = self.id();
-                let stdout = fs::read(self.capture.join("stdout")).unwrap_or_default();
-                let stderr = fs::read(self.capture.join("stderr")).unwrap_or_default();
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    format!(
-                        "child {pid} deadline exceeded; stdout={:?}; stderr={:?}",
-                        String::from_utf8_lossy(&stdout),
-                        String::from_utf8_lossy(&stderr),
-                    ),
-                ));
+            if let Some(status) = self.try_wait()? {
+                return Ok(status);
             }
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    pub(super) fn captured_output(&self) -> io::Result<(Vec<u8>, Vec<u8>)> {
+        Ok((
+            fs::read(self.capture.join("stdout"))?,
+            fs::read(self.capture.join("stderr"))?,
+        ))
+    }
+
+    // This shared module is compiled independently in each integration binary.
+    #[allow(dead_code)]
+    pub(super) fn wait_with_output(mut self) -> io::Result<Output> {
+        let status = self.wait()?;
+        let (stdout, stderr) = self.captured_output()?;
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
     }
 }
 
@@ -119,5 +152,28 @@ impl Drop for ManagedChild {
             }
         }
         let _ = fs::remove_dir_all(&self.capture);
+    }
+}
+
+// Each integration target uses only the operations it needs.
+#[allow(dead_code)]
+pub(super) trait BoundedCommand {
+    fn spawn_bounded(&mut self) -> io::Result<ManagedChild>;
+    fn output_bounded(&mut self) -> io::Result<Output>;
+    fn output_with_input(&mut self, input: &[u8]) -> io::Result<Output>;
+}
+
+impl BoundedCommand for Command {
+    fn spawn_bounded(&mut self) -> io::Result<ManagedChild> {
+        ManagedChild::spawn(self)
+    }
+
+    fn output_bounded(&mut self) -> io::Result<Output> {
+        self.stdin(Stdio::null()).spawn_bounded()?.wait_with_output()
+    }
+
+    fn output_with_input(&mut self, input: &[u8]) -> io::Result<Output> {
+        ManagedChild::spawn_inner(self, Duration::from_secs(120), Some(input))?
+            .wait_with_output()
     }
 }

@@ -4040,6 +4040,12 @@ mod tests {
             &root.join("provider"),
         )
         .expect_err("fault must stop the batch");
+        if let Err(profile_error) = profile.validate() {
+            eprintln!(
+                "G3 loopback {case_name}: profile validation={}",
+                profile_error.code()
+            );
+        }
         let snapshot = ledger.snapshot().expect("ledger snapshot");
         eprintln!(
             "G3 loopback {case_name}: error={}, slot={}, batch={}, reserved={}, started={}, posts={}",

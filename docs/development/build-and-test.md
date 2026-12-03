@@ -310,8 +310,7 @@ slow tests every 60 seconds, terminates at 10 minutes per test, and writes JUnit
 under `target/nextest/issue10/`. Save each report before running another
 feature set. Compare binary-qualified test identities, ignored and conditional
 cases, child-harness behavior and outcomes with Cargo before selecting a runner.
-The default Cargo gate remains authoritative. No performance improvement or
-incident reproduction has been established yet.
+The default Cargo gate remains authoritative. No performance improvement has been established yet.
 
 The shared synthetic `FakeHttpServer` also cancels and joins its worker on
 drop, with a 30-second deadline per accepted connection. Its listener remains
@@ -336,3 +335,27 @@ as a successful exit. The guard reaps direct children; nextest uses Windows
 job objects for process-tree isolation. The new candidate remains unqualified
 until the inventory and outcome checks pass. See the workflow logs and
 artifacts for actual measured results, not the configuration alone.
+
+### Incident reproduction and cross-PR diagnosis
+
+The original isolated run on PR #9 head
+`f71711e1cf1ec7a7038cb5de43c4b7c132e45a9a`
+[timed out after eight minutes](https://github.com/Mustayot/RealWorld/actions/runs/47122614399/job/144310462355).
+The [known-good isolated run](https://github.com/Mustayot/RealWorld/actions/runs/47122614399/job/144310461650)
+at `4a81056e687cbe38e3fa69a7e8c3f15233e330c7` completed in 35.67 seconds.
+This establishes that concurrent tests are not required to reproduce the
+original hang. Static inspection identifies a specific compatibility defect:
+PR #9's new `chat_` capability guard rejects the historical
+`chat_completions` capability used by G3 before a permit or connection is
+created. PR #9 commit
+[`cf822ac`](https://github.com/Mustayot/RealWorld/commit/cf822ac8a38a9efe637c88bb87d1946c2af6822f)
+corrects that guard while continuing to reject unknown policy flags.
+
+The [diagnostic workflow](../../.github/workflows/g3-incident-diagnosis.yml)
+overlays only the bounded G3 test fixture onto the exact original and
+corrected provider revisions. It checks the original fixture blob identity,
+records both revisions, and executes the same five-case test with visible
+diagnostics. The original negative outcome remains a failed job; the
+corrected candidate must pass all assertions. These are instrumented
+comparisons, not unmodified revisions or a full integrated merge gate.
+The ordinary Cargo quality workflow remains authoritative.
