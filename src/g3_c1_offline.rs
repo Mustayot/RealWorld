@@ -3755,6 +3755,170 @@ pub fn run_g3_c1_real(
 mod tests {
     use super::*;
 
+    // Test-only raw HTTP fixtures must finish even if admission rejects before TCP connect.
+    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    mod bounded_loopback {
+        use std::io::{self, Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread::{self, JoinHandle};
+        use std::time::{Duration, Instant};
+
+        const POLL: Duration = Duration::from_millis(10);
+        const IO_TIMEOUT: Duration = Duration::from_secs(3);
+
+        fn retry<T>(
+            stop: &AtomicBool,
+            deadline: Instant,
+            phase: &str,
+            mut operation: impl FnMut() -> io::Result<T>,
+        ) -> io::Result<T> {
+            loop {
+                if stop.load(Ordering::Acquire) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::ConnectionAborted,
+                        format!("loopback {phase}: cancelled"),
+                    ));
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("loopback {phase}: deadline exceeded"),
+                    ));
+                }
+                match operation() {
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(POLL);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    result => return result,
+                }
+            }
+        }
+
+        pub(super) struct Stream {
+            socket: TcpStream,
+            stop: Arc<AtomicBool>,
+            deadline: Instant,
+        }
+
+        impl Read for Stream {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let deadline = self.deadline.min(Instant::now() + IO_TIMEOUT);
+                retry(&self.stop, deadline, "read", || self.socket.read(buffer))
+            }
+        }
+
+        impl Write for Stream {
+            fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+                let deadline = self.deadline.min(Instant::now() + IO_TIMEOUT);
+                retry(&self.stop, deadline, "write", || self.socket.write(buffer))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                self.socket.flush()
+            }
+        }
+
+        pub(super) fn spawn(
+            listener: TcpListener,
+            handler: impl FnOnce(Stream) -> io::Result<()> + Send + 'static,
+        ) -> Worker {
+            Worker::spawn(listener, Duration::from_secs(30), handler)
+        }
+
+        pub(super) struct Worker {
+            stop: Arc<AtomicBool>,
+            handle: Option<JoinHandle<io::Result<()>>>,
+        }
+
+        impl Worker {
+            fn spawn(
+                listener: TcpListener,
+                budget: Duration,
+                handler: impl FnOnce(Stream) -> io::Result<()> + Send + 'static,
+            ) -> Self {
+                listener.set_nonblocking(true).expect("nonblocking listener");
+                let stop = Arc::new(AtomicBool::new(false));
+                let worker_stop = Arc::clone(&stop);
+                let deadline = Instant::now() + budget;
+                let handle = thread::spawn(move || {
+                    let (socket, _) = retry(&worker_stop, deadline, "accept", || listener.accept())?;
+                    socket.set_nonblocking(true)?;
+                    handler(Stream {
+                        socket,
+                        stop: worker_stop,
+                        deadline,
+                    })
+                });
+                Self {
+                    stop,
+                    handle: Some(handle),
+                }
+            }
+
+            fn join(&mut self) -> io::Result<()> {
+                self.handle
+                    .take()
+                    .expect("loopback worker not joined")
+                    .join()
+                    .expect("loopback worker panicked")
+            }
+
+            pub(super) fn finish(mut self) -> io::Result<()> {
+                self.stop.store(true, Ordering::Release);
+                self.join()
+            }
+        }
+
+        impl Drop for Worker {
+            fn drop(&mut self) {
+                self.stop.store(true, Ordering::Release);
+                if let Some(handle) = self.handle.take() {
+                    // Do not mask the original assertion during unwinding.
+                    let _ = handle.join();
+                }
+            }
+        }
+
+        #[test]
+        fn no_connection_cancels_and_joins_worker() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let worker = Worker::spawn(listener, Duration::from_secs(30), |_| {
+                panic!("unexpected connection")
+            });
+            let error = worker.finish().expect_err("missing connection");
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+            assert!(error.to_string().contains("accept"));
+        }
+
+        #[test]
+        fn stalled_peer_hits_absolute_deadline_and_joins_worker() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let peer = TcpStream::connect(listener.local_addr().expect("address")).expect("peer");
+            let mut worker = Worker::spawn(listener, Duration::from_secs(1), |mut stream| {
+                stream.read(&mut [0_u8; 1]).map(|_| ())
+            });
+            let error = worker.join().expect_err("stalled peer");
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert!(error.to_string().contains("read"));
+            assert!(worker.handle.is_none());
+            drop(peer);
+        }
+
+        #[test]
+        fn dropping_worker_without_connection_reaps_listener() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let worker = Worker::spawn(listener, Duration::from_secs(30), |_| {
+                panic!("unexpected connection")
+            });
+            drop(worker);
+            assert!(TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err());
+        }
+    }
+
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
     enum C1R4LoopbackReply {
         Http { status: u16, body: Vec<u8> },
@@ -3771,8 +3935,6 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::sync::{Arc, Mutex};
-        use std::thread;
-        use std::time::Duration;
 
         let root = std::env::temp_dir().join(format!(
             "g3-c1r4-loopback-{}-{}-{}",
@@ -3802,12 +3964,8 @@ mod tests {
         let accepted = Arc::new(Mutex::new(0_u64));
         let captured_for_server = Arc::clone(&captured);
         let accepted_for_server = Arc::clone(&accepted);
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("one accepted connection");
+        let server = bounded_loopback::spawn(listener, move |mut stream| {
             *accepted_for_server.lock().expect("accepted lock") += 1;
-            stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .expect("read timeout");
             let mut request = Vec::new();
             let mut buffer = [0_u8; 4096];
             let mut body_start = None;
@@ -3854,6 +4012,7 @@ mod tests {
                     stream.write_all(&body).expect("response body");
                 }
             }
+            Ok(())
         });
 
         let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
@@ -3878,7 +4037,17 @@ mod tests {
             &root.join("provider"),
         )
         .expect_err("fault must stop the batch");
-        server.join().expect("server");
+        let snapshot = ledger.snapshot().expect("ledger snapshot");
+        eprintln!(
+            "G3 loopback {case_name}: error={}, slot={}, batch={}, reserved={}, started={}, posts={}",
+            error.code(),
+            snapshot["slots"][0]["state"],
+            snapshot["state"],
+            snapshot["reserved_attempt_count"],
+            snapshot["transport_started_count"],
+            snapshot["actual_post_count"],
+        );
+        server.finish().expect("loopback worker completion");
         let request = captured.lock().expect("capture lock").clone();
         let split = request
             .windows(4)
@@ -3898,7 +4067,6 @@ mod tests {
         assert!(!headers.contains_key("x-wp4ab-test-nonce"));
         let request_body = &request[split + 4..];
         assert_eq!(request_body, expected_request_body.as_slice());
-        let snapshot = ledger.snapshot().expect("ledger snapshot");
         assert_eq!(snapshot["state"], expected_batch_state);
         assert_eq!(snapshot["slots"][0]["state"], expected_slot_state);
         assert_eq!(snapshot["actual_post_count"], 1);
@@ -4091,8 +4259,6 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::sync::{Arc, Mutex};
-        use std::thread;
-        use std::time::Duration;
 
         let root = std::env::temp_dir().join(format!(
             "g3-c1r4-real-path-{}-{}",
@@ -4135,11 +4301,7 @@ mod tests {
         })
         .to_string();
         let response_bytes = response.as_bytes().to_vec();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("one accepted connection");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .expect("read timeout");
+        let server = bounded_loopback::spawn(listener, move |mut stream| {
             let mut request = Vec::new();
             let mut buffer = [0_u8; 4096];
             let mut body_start = None;
@@ -4176,6 +4338,7 @@ mod tests {
             );
             stream.write_all(head.as_bytes()).expect("response header");
             stream.write_all(&response_bytes).expect("response body");
+            Ok(())
         });
 
         let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
@@ -4200,7 +4363,7 @@ mod tests {
             &root.join("provider"),
         )
         .expect("real local path");
-        server.join().expect("server");
+        server.finish().expect("loopback worker completion");
         let request = captured.lock().expect("capture lock").clone();
         let split = request
             .windows(4)
@@ -4270,8 +4433,6 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::sync::{Arc, Mutex};
-        use std::thread;
-        use std::time::Duration;
 
         let root = std::env::temp_dir().join(format!(
             "g3-c1r4-idle-path-{}-{}",
@@ -4308,11 +4469,7 @@ mod tests {
         })
         .to_string();
         let response_bytes = response.as_bytes().to_vec();
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("one accepted connection");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .expect("read timeout");
+        let server = bounded_loopback::spawn(listener, move |mut stream| {
             let mut request = Vec::new();
             let mut buffer = [0_u8; 4096];
             loop {
@@ -4332,6 +4489,7 @@ mod tests {
             );
             stream.write_all(head.as_bytes()).expect("response header");
             stream.write_all(&response_bytes).expect("response body");
+            Ok(())
         });
 
         let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
@@ -4357,7 +4515,7 @@ mod tests {
             &root.join("provider"),
         )
         .expect("idle local path");
-        server.join().expect("server");
+        server.finish().expect("loopback worker completion");
         assert_eq!(result["authority_receipt_present"], false);
         assert_eq!(result["authority_event_range"], json!([]));
         assert_eq!(result["pre_head_seq"], result["post_head_seq"]);
@@ -4457,12 +4615,15 @@ mod tests {
         ];
         let mut evidence = Vec::new();
         for (case_name, reply, slot_state, batch_state) in cases {
+            let started = std::time::Instant::now();
+            eprintln!("G3 loopback {case_name}: start");
             evidence.push(run_c1r4_loopback_error_case(
                 case_name,
                 reply,
                 slot_state,
                 batch_state,
             ));
+            eprintln!("G3 loopback {case_name}: end ({:?})", started.elapsed());
         }
         if let Ok(evidence_dir) = std::env::var("G3_C1R4_LOCAL_EVIDENCE_DIR") {
             let evidence_dir = PathBuf::from(evidence_dir);

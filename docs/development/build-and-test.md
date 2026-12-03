@@ -274,3 +274,41 @@ After building, run
 to verify init, offline round, pause, reopen, BOM commands, zero POSTs
 and replay in an independent temporary session. Actual CI conclusions
 come from the corresponding commit's Actions logs.
+
+## Issue #10: bounded G3 fixtures and runner evaluation
+
+The raw G3 socket fixtures retain the existing request, header, ledger and
+fault-matrix assertions. A test-only worker uses nonblocking socket operations,
+an absolute 30-second budget, a three-second per-operation I/O budget and
+cancellation on join or unwind. Missing connections fail instead of waiting
+forever. The 30-second budget is an initial fixture limit, not a measured
+product deadline. Diagnose the five cases using:
+
+```powershell
+cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
+cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
+```
+
+For comparable compilation measurements use `cargo test --timings` with the
+same feature set, checkout and toolchain. Record cold and warm runs separately.
+The experimental nextest profile is not a replacement for Cargo or the required
+gate. Install the pinned candidate with
+`cargo install cargo-nextest --version 0.9.145 --locked` and check its version.
+After fetching dependencies, run:
+
+```powershell
+cargo nextest list --locked --offline --message-format json
+cargo nextest run --locked --offline --profile issue10
+cargo test --locked --offline --doc
+cargo nextest list --locked --offline --features r1-research-pilot,g2-admission-offline --message-format json
+cargo nextest run --locked --offline --profile issue10 --features r1-research-pilot,g2-admission-offline
+cargo test --locked --offline --doc --features r1-research-pilot,g2-admission-offline
+```
+
+The experimental profile has no retries, runs ordinary test cases, reports
+slow tests every 60 seconds, terminates at 10 minutes per test, and writes JUnit
+under `target/nextest/issue10/`. Save each report before running another
+feature set. Compare binary-qualified test identities, ignored and conditional
+cases, child-harness behavior and outcomes with Cargo before selecting a runner.
+The default Cargo gate remains authoritative. No performance improvement or
+incident reproduction has been established yet.

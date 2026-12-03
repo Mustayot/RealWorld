@@ -16,6 +16,7 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Bound G3 loopback test socket operations and cancel workers on early failure; retain the existing wire and ledger assertions.
 - Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
 - Restored offline NPC mind persistence by reading the current-task section of the product wire.
 - Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.
