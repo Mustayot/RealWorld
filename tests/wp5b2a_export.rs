@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::bundle::{ExportOptions, canonical_digest, export, parse_cli};
 use realworld::{MockEffect, MockScenario, MockTaskSpec, Runtime};
 use rusqlite::{Connection, params};
@@ -401,7 +405,7 @@ fn current_build_head() -> String {
     let output = Command::new("git")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["rev-parse", "HEAD"])
-        .output()
+        .output_bounded()
         .expect("read build HEAD");
     assert!(output.status.success(), "git rev-parse failed: {output:?}");
     let revision = String::from_utf8(output.stdout).expect("HEAD utf8");
@@ -496,7 +500,7 @@ fn run_export_with_file_family_mutation(
             "--producer-revision",
             "0123456789abcdef0123456789abcdef01234567",
         ])
-        .output()
+        .output_bounded()
         .expect("run exporter");
     (result, watcher.join().expect("file-family watcher"))
 }
@@ -590,7 +594,7 @@ fn binary_help_is_a_stable_non_json_help_path() {
         .expect("Cargo must provide the exporter binary for integration tests");
     let output = Command::new(binary)
         .arg("--help")
-        .output()
+        .output_bounded()
         .expect("run exporter help");
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("wp5b2a_export --source-db"));
@@ -1070,7 +1074,7 @@ fn binary_success_and_failure_envelopes_have_exact_fields() {
             "--producer-revision",
             "0123456789abcdef0123456789abcdef01234567",
         ])
-        .output()
+        .output_bounded()
         .expect("run exporter");
     assert!(success.status.success());
     assert!(success.stderr.is_empty());
@@ -1099,7 +1103,7 @@ fn binary_success_and_failure_envelopes_have_exact_fields() {
 
     let failure = Command::new(&binary)
         .args(["--source-db", "only-source"])
-        .output()
+        .output_bounded()
         .expect("run invalid exporter");
     assert_eq!(failure.status.code(), Some(2));
     assert!(failure.stdout.is_empty());
@@ -1168,7 +1172,7 @@ fn injected_object_write_failure_never_publishes_final_directory() {
             "--producer-revision",
             "0123456789abcdef0123456789abcdef01234567",
         ])
-        .output()
+        .output_bounded()
         .expect("run exporter");
     assert_eq!(result.status.code(), Some(1));
     assert!(!output.exists());
@@ -1564,7 +1568,7 @@ fn generate_sample_bundle_for_independent_verifier_when_requested() {
             "--producer-revision",
         ])
         .arg(&revision)
-        .output()
+        .output_bounded()
         .expect("run exporter binary");
     assert!(result.status.success(), "export failed: {result:?}");
     assert!(

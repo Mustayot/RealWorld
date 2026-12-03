@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::bundle::{ExportOptions, export};
 use realworld::bundle_import::{ImportOptions, import, parse_cli};
 use realworld::{AuthContext, ConfigPatch, InterventionEffect, MockScenario, Runtime};
@@ -183,7 +187,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
             "--target-dir",
             target_dir.to_str().expect("target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("stage import binary");
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
@@ -219,7 +223,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
             "--target-dir",
             failed_target.to_str().expect("failed target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("stage import rejection");
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
@@ -1583,7 +1587,7 @@ fn private_memory_and_receipt_objects_are_retained_without_stdout_leakage() {
             "--target-dir",
             binary_target.to_str().expect("target path"),
         ])
-        .output()
+        .output_bounded()
         .expect("private-state binary");
     assert!(output.status.success());
     assert!(!String::from_utf8_lossy(&output.stdout).contains("S-DEMO-7Q"));
