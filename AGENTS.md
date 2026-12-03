@@ -12,7 +12,7 @@ world semantics; the program maintains trusted history. The authoritative record
 is a hash-chained event log. See [README.md](README.md) and
 [docs/architecture/overview.md](docs/architecture/overview.md).
 
-Read first:
+Use the references relevant to your change:
 
 1. [docs/development/build-and-test.md](docs/development/build-and-test.md) — the real commands and the feature matrix.
 2. [docs/architecture/module-map.md](docs/architecture/module-map.md) — where code lives.
@@ -21,8 +21,7 @@ Read first:
 
 ## Invariants
 
-Changing any of these is an architecture change and needs a decision record, not
-a patch.
+Record the architectural decision when changing any of the following contracts.
 
 1. **Fail closed.** An unknown, unbound, expired or ambiguous condition stops the
    operation with a stable error code. There is no implicit retry and no
@@ -43,28 +42,23 @@ a patch.
 6. **Private cognition stays private.** Role views are scoped; an actor sees its
    own mind, its location, and its receipts. Leak tests exist and are not to be
    relaxed.
-7. **No concealed regression or coverage loss.** Do not delete tests, weaken
-   assertions or reduce required validation to obtain a pass. Tests may be
-   replaced, consolidated or retired for justified reasons, such as redundant
-   coverage or approved changes to supported behavior. Preserve applicable
-   regression coverage and record the rationale and evidence in review.
-   Preserve frozen research evidence. Use `#[ignore]`
-   only with an inline reason identifying required operator material or
-   authorization.
+
+## Test coverage
+
+**No concealed regression or coverage loss.** Do not delete tests, weaken
+assertions or reduce required validation to obtain a pass. Tests may be
+replaced, consolidated or retired for justified reasons, such as redundant
+coverage or approved changes to supported behavior. Preserve applicable
+regression coverage and record the rationale and evidence in review.
+Preserve frozen research evidence. Use `#[ignore]` only with an inline reason
+identifying required operator material or authorization.
 
 ## Repository language
 
-English is the canonical language for active engineering and research
-documentation, agent instructions, work plans, task specifications, handoffs,
-review and validation reports, code comments, commit messages and PR
-descriptions. Use English for inter-agent engineering communication. Direct
-communication with the maintainer may use their preferred language.
-
-Preserve the bilingual root declarations and public technical overviews.
-Do not translate or rewrite immutable evidence, fixtures, original quotations,
-historical records or legally constrained material merely to comply with this
-policy. Follow the [documentation policy](docs/development/documentation-style.md)
-for scope and exceptions.
+Write active engineering work and inter-agent handoffs in English. Direct
+communication may use the maintainer's preferred language. The
+[documentation policy](docs/development/documentation-style.md) defines the
+scope, bilingual surfaces and evidence exceptions.
 
 ## Maintenance rules
 
@@ -77,18 +71,15 @@ for scope and exceptions.
 - Keep the public surface curated in `src/lib.rs`; do not widen exports merely
   to simplify tests. Stable error codes are contractual; never repurpose them.
 - Trace downstream readers before changing provider wire shapes. Add tests
-  that fail without the change; network tests require explicit operator
-  authorization and must not run in the ordinary suite.
+  that fail without the change. Ordinary tests may use a self-contained
+  loopback fake. Calls to real providers require explicit operator
+  authorization and run outside the ordinary suite.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commits, PRs, integration and
   release mechanics, and [the build matrix](docs/development/build-and-test.md)
   for change-specific validation. Never use `--all-features`.
 - Establish the starting HEAD, tracked tree and worktree status. Preserve
   unrelated changes. Investigate and fix in-scope problems rather than handing
   them off; report commands, exits, evidence and unresolved blockers honestly.
-- In parallel work, assign disjoint file ownership before editing; coordinate
-  shared files with the integrator. The integrating agent independently
-  reviews the combined diff and reruns applicable validation. A worker report
-  is not acceptance evidence.
 - Use [the documentation policy](docs/development/documentation-style.md).
   Preserve the root READMEs as project declarations; technical claims belong
   in the overview. Update linked canonical facts and paired translations.
@@ -109,11 +100,10 @@ for scope and exceptions.
   evidence and an authorized release decision.
 - Do not present historical measurements as fresh results or unrun checks as
   passes.
-- A future research verdict or stronger capability claim requires new scoped
-  evidence, applicable criteria, independent review and explicit maintainer
-  approval under the [research methodology](research/methodology/README.md).
-  Record a new adjudication without rewriting historical verdicts or granting
-  live authorization implicitly. Until then, retain the existing conclusions.
+- Support engineering claims with scoped, reproducible evidence in normal PR
+  review. Follow the [research methodology](research/methodology/README.md)
+  for a new research verdict or a stronger claim about real-model behavior,
+  semantic quality or model identity.
 
 Engineering closeout and R1 research adjudication are separate. Preserve
 scope, evidence identifiers, failures and NOT_RUN distinctions. A change to

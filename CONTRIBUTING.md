@@ -13,10 +13,11 @@ affected checks after integration. Open a draft PR while verification is
 incomplete. Before merging, review the actual diff, CI and any recorded
 limitations. Do not merge or publish without the maintainer's authorization.
 
-For parallel agents, assign file ownership and an integration owner. Agree on
-shared manifests, generated outputs and interfaces before editing them.
-Integrate in a deliberate order, inspect conflicts, and validate the final
-combined tree rather than treating worker reports as proof.
+For parallel edits, name an integrator and agree on ownership of overlapping
+files, interfaces and generated outputs. The integrator reviews the combined
+diff and verifies the applicable checks on the combined tree. A matching
+CI run can supply those results. Recheck affected behavior if integration
+changes the tree after validation.
 
 ## Commits
 
@@ -51,12 +52,11 @@ uses `!` and/or a `BREAKING CHANGE:` footer per the specification.
 | style | Formatting without behavior change |
 | revert | Revert a prior change |
 
-Each commit should be a coherent, independently reviewable change. The repository checker validates new non-merge subjects on PRs; fixup/squash commits must be resolved before review-ready integration. Inspect
-`git diff`, `git diff --cached`, and `git diff --cached --check`; run applicable
-checks before committing. Never include unrelated artifacts, secrets or
-original evidence. Ordinary merge commits and Git-generated revert messages
-are acceptable; temporary fixup/squash commits are for local work and should
-be resolved before merging. Do not rewrite published history for style.
+Each commit should be independently reviewable. Inspect the staged diff,
+check whitespace and run applicable checks. The repository checker validates
+new non-merge subjects and accepts Git-generated revert messages. Fold local
+fixup/squash commits before marking the PR ready. Preserve published history
+when correcting style.
 
 Examples:
 
@@ -86,8 +86,8 @@ as a substitute for offline verification. See the
 ## Pull request descriptions
 
 Use English titles in the same Conventional Commits format as commit subjects.
-Follow the [PR template](.github/pull_request_template.md). Keep descriptions
-proportional to the change; mark inapplicable sections explicitly. Report actual
+Use the [PR template](.github/pull_request_template.md) to explain the change
+and its verification. Omit optional sections that do not apply. Report actual
 validation commands and results, including skipped or blocked checks. Do not
 claim unexecuted checks passed. Describe compatibility impacts and changes to
 public claims where applicable. A CI success is not an R1 research GO.

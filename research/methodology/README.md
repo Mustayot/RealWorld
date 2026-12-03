@@ -58,8 +58,9 @@ Research-specific rules:
 
 ### Updating research conclusions
 
-The recorded R1 adjudication remains CONDITIONAL / NOT_READY. A new
-adjudication or stronger capability claim requires:
+The recorded R1 adjudication remains CONDITIONAL / NOT_READY. The following
+requirements apply to a new research verdict or a stronger conclusion about
+real-model behavior, semantic quality or model identity:
 
 - A defined research scope and applicable acceptance criteria, with changes to
   the governing criteria explicitly recorded and approved before evaluation.
