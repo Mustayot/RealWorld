@@ -592,8 +592,8 @@ pub(crate) fn discover_models(
     use crate::provider::ProviderAuthentication;
     profile.validate()?;
     validate_http_endpoint(&profile.endpoint_url)?;
-    let endpoint = reqwest::Url::parse(&profile.endpoint_url)
-        .map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
+    let endpoint =
+        reqwest::Url::parse(&profile.endpoint_url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
     let protocol = profile.protocol();
     let mut url = if let Some(url) = models_url {
         validate_http_endpoint(url)?;
@@ -603,12 +603,10 @@ pub(crate) fn discover_models(
             ProviderProtocol::ChatCompletions => endpoint.path().strip_suffix("/chat/completions"),
             ProviderProtocol::OpenAiResponses => endpoint.path().strip_suffix("/responses"),
             ProviderProtocol::AnthropicMessages => endpoint.path().strip_suffix("/messages"),
-            ProviderProtocol::GeminiGenerateContent => {
-                endpoint
-                    .path()
-                    .rsplit_once("/models/")
-                    .map(|(prefix, _)| prefix)
-            }
+            ProviderProtocol::GeminiGenerateContent => endpoint
+                .path()
+                .rsplit_once("/models/")
+                .map(|(prefix, _)| prefix),
         }
         .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
         let mut url = endpoint.clone();
@@ -729,7 +727,12 @@ fn parse_model_catalog(protocol: ProviderProtocol, value: &Value) -> Result<Valu
         if !seen.insert(id) {
             return Err(invalid());
         }
-        let display_name = row[if gemini { "displayName" } else { "display_name" }].as_str();
+        let display_name = row[if gemini {
+            "displayName"
+        } else {
+            "display_name"
+        }]
+        .as_str();
         let supports_generation = if gemini {
             row["supportedGenerationMethods"]
                 .as_array()
@@ -1593,11 +1596,10 @@ mod cache_usage_tests {
                 "test-key",
             ),
         ] {
-            let request =
-                apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
-                    .unwrap()
-                    .build()
-                    .unwrap();
+            let request = apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
+                .unwrap()
+                .build()
+                .unwrap();
             for name in ["authorization", "x-api-key", "x-goog-api-key"] {
                 if name == expected {
                     assert_eq!(request.headers()[name], value);
