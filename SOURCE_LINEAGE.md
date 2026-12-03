@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 87
+Files covered: 88
 
 ```text
      70134  src/action.rs
@@ -42,7 +42,8 @@ Files covered: 87
       1833  src/bin/wp5b2a_export.rs
       1701  src/bin/wp5b2b_stage_import.rs
     140267  src/bundle.rs
-    295461  src/bundle_import.rs
+    298311  src/bundle_import.rs
+      6344  src/bundle_import_unix_tests.rs
      26289  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs

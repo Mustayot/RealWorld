@@ -10,6 +10,7 @@ a semantic package version plus a separate research snapshot name.
 
 - Run Windows offline regressions with per-test timeouts and JUnit reports.
   The required release build and offline Demo smoke run in parallel.
+- Schedule the 39 registry stage-binding mutation cases independently.
 - Made the product host and model configurable through the approved provider profile. The session remembers the profile digest across restarts.
 - Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.
 - Added hash-verified local archive restoration for standalone assets and packaged members.
@@ -22,6 +23,7 @@ a semantic package version plus a separate research snapshot name.
   The fault matrix retains its wire and ledger assertions.
 - Terminate Windows fixture process trees on timeout and when a direct child
   has exited with descendants still running.
+- Preserve Unix SQLite authority locks during activation admission and publication.
 - Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
 - Restored offline NPC mind persistence by reading the current-task section of the product wire.
 - Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.

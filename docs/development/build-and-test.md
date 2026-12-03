@@ -407,7 +407,8 @@ The first successful [hosted Windows comparisons](https://github.com/Mustayot/Re
 used a proposed merge at `402765e9e5b4e2771471a4400f354ded786f6f6e`
 and four logical CPUs. All eight rows below passed outcome and inventory
 parity. These are single samples per row, in seconds. The run also
-contains separately labeled historical incident reproductions.
+contains separately labeled historical incident reproductions. Current
+workflow dispatches run the comparison or the historical reproduction.
 
 | Feature set | Opt level | Cold test compile | Warm test compile | Cargo run | Nextest run | Cargo doctests |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -465,14 +466,23 @@ reproduced two activation admission races. Each had one durable pending
 winner, but the losing operation returned a stale revision while the
 caller expected its normal conflict disposition.
 
-The reserved verifier now reads logical state through its held SQLite
-connections. On Unix it also reads the exact registry bytes through
-SQLite's file interface and checks that the file still matches its
-path. This preserves the byte-family comparison across verification.
+The reserved verifier reads logical state through the SQLite connections
+that hold the source and destination locks. Before registry writes,
+admission and publication read the exact registry family through SQLite's
+file interface on Unix and verify that the main file still matches its
+path. A sidecar without an available SQLite file object fails closed.
 Closing a separately opened file descriptor can release a process's
 advisory locks, as described in the
 [SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
-The Linux comparison is separate from the required Windows gate.
+
+With the admission fix, the
+[Ubuntu default comparison](https://github.com/Mustayot/RealWorld/actions/runs/47187815892/job/144544614082)
+passed both original race assertions under Cargo and nextest. The
+comparison matched 651 ordinary passes and four ignored tests. Unix
+coverage also compares the reserved digest with the ordinary path digest,
+observes the reservation from a separate process, and checks that a
+same-size file replacement is rejected. The Linux comparison is separate
+from the required Windows gate.
 
 ### Planner hotspot
 

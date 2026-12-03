@@ -1257,6 +1257,17 @@ pub fn publish_managed_destination_activation_verified(
     }
 
     let source_guard = locks.source_guard();
+    // Publication holds the same pair reservation as the admission and inherits
+    // its constraint: on POSIX, closing any descriptor for a locked inode
+    // releases every `fcntl` lock this process holds on it. Every authority
+    // family byte read in this window therefore comes from the connections that
+    // already own the locks.
+    let authority_family_reader = ReservedFamilyReader::new(
+        source_registry,
+        source_guard.connection(),
+        destination_registry,
+        locks.destination_connection(),
+    );
     let verified = verify_pending_activation(
         &source_db,
         &candidate_dir,
@@ -1274,6 +1285,7 @@ pub fn publish_managed_destination_activation_verified(
         &source_control,
         &destination_control,
         &operations,
+        &authority_family_reader,
     )?;
     let pending = verified.pending.clone();
     let stage_tree = stage_tree_sha256(
@@ -1993,6 +2005,7 @@ fn verify_pending_activation(
     source_control: &crate::WriterControl,
     destination_control: &crate::WriterControl,
     operations: &[RegistryOperationSnapshot],
+    family_reader: &ReservedFamilyReader<'_>,
 ) -> Result<VerifiedPendingActivation, BundleImportError> {
     if source_guard.key() != source_registry.key()
         || operations.len() != 3
@@ -2048,9 +2061,10 @@ fn verify_pending_activation(
         destination_control,
         source_control,
         &offered[0],
-        // The publication path keeps its historical transient reads; only the
-        // admission reserved verification retains authority descriptors.
-        None,
+        // Publication is a reserved verifier as well: a transient path read of
+        // either authority family here would release the pair lock this
+        // operation is still about to commit against.
+        Some(family_reader),
         |source_db,
          candidate_dir,
          source_registry,
@@ -4548,9 +4562,9 @@ fn registry_file_family_sha256(path: &Path) -> Result<String, BundleImportError>
 /// reserved read and a fresh path read produce identical bytes for identical
 /// content.
 ///
-/// `reader` is present only for a reserved admission, where the bytes have to
+/// `reader` is present only for a reserved verification, where the bytes have to
 /// come from the SQLite file objects that already own the admission lock. A
-/// reserved admission never falls back to a path read: an unverifiable member
+/// reserved verification never falls back to a path read: an unverifiable member
 /// fails closed.
 fn registry_file_family_sha256_with(
     path: &Path,
@@ -4586,12 +4600,12 @@ fn registry_file_family_sha256_with(
     Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
 }
 
-/// Exact byte-family reader for a reserved activation admission.
+/// Exact byte-family reader for a reserved activation admission or publication.
 ///
 /// POSIX advisory locks belong to the *process*, not to a descriptor: closing
 /// any descriptor for an inode releases every `fcntl` lock this process holds on
 /// that inode, including the SQLite `RESERVED` lock that is the admission fence.
-/// A reserved admission therefore never opens an authority store, its
+/// A reserved verifier therefore never opens an authority store, its
 /// `-journal` or any sidecar. It reads exactly the bytes the path reader would
 /// have read, through the `sqlite3_file` objects of the connections that already
 /// hold the locks: `xFileSize` and `xRead` are an `fstat` and a `pread` on an
@@ -4603,8 +4617,28 @@ fn registry_file_family_sha256_with(
 /// store that was renamed, deleted or replaced while the connection held it is
 /// detected instead of silently hashing a stale inode.
 ///
+/// Sidecars are classified by the path with `symlink_metadata` only, never by a
+/// descriptor: an absent member contributes its absence marker, `-wal` and
+/// `-shm` are rejected because the authority preflight rejects WAL stores and
+/// SQLite exposes no file control for either of them, and `-journal` is read
+/// through SQLite's own journal handle. A journal present on disk with no
+/// handle behind it fails closed rather than being opened by path, since a hot
+/// journal means the authority image is uncertain anyway.
+///
+/// `xFileSize` and `xRead` bypass the pager cache and return on-disk bytes, so a
+/// reader is only meaningful *before the first write statement* on the borrowed
+/// connection. Every call site captures the family ahead of its transaction's
+/// first write, where the on-disk bytes are exactly the committed image the path
+/// reader sees.
+///
+/// Both connections are borrowed for the whole life of the reader and are used
+/// exclusively for these reads: `rusqlite::Connection` is not `Sync`, so the
+/// shared borrow keeps each handle open and out of reach of other threads while
+/// the `sqlite3_file` pointers are in use, and no write may run on either
+/// connection meanwhile.
+///
 /// Windows releases no `fcntl` locks when a descriptor closes, so the reserved
-/// admission keeps its historical open/read/close behaviour there.
+/// verifier keeps its historical open/read/close behaviour there.
 #[cfg(unix)]
 struct ReservedFamilyReader<'a> {
     source_path: PathBuf,
@@ -4613,7 +4647,10 @@ struct ReservedFamilyReader<'a> {
     destination: &'a Connection,
 }
 
-/// Windows carries no authority-store handle for the reserved path.
+/// Windows carries no authority-store handle for the reserved path: mandatory
+/// byte-range locks are released only by the handle that owns them, so a
+/// transient read cannot cancel a peer's lock and the reserved verifier keeps
+/// the historical path read instead of reaching into SQLite's descriptor.
 #[cfg(not(unix))]
 struct ReservedFamilyReader<'a> {
     _lifetime: std::marker::PhantomData<&'a ()>,
@@ -4637,6 +4674,11 @@ impl<'a> ReservedFamilyReader<'a> {
 
     /// Exact bytes of one family member of `store`, read without any descriptor
     /// event. `stat_len` is the length the path currently reports.
+    ///
+    /// The pathname binding is checked before and after the read, so a store the
+    /// connection no longer names fails closed instead of yielding bytes of a
+    /// replaced inode. Only `""` and `-journal` have a readable handle; every
+    /// other member is rejected.
     fn member_bytes(
         &self,
         store: &Path,
@@ -4766,6 +4808,11 @@ fn sqlite_main_has_moved(connection: &Connection) -> Option<bool> {
 /// `expected_len` is the length the path currently reports. A disagreement means
 /// these bytes are not the ones the path designates, so the caller fails closed
 /// instead of hashing a different image.
+///
+/// No descriptor is opened or closed here: `file` is SQLite's own descriptor for
+/// a file the connection keeps open, and it is dereferenced only inside this
+/// call, so the borrow held by `ReservedFamilyReader` bounds its lifetime and
+/// nothing else may touch that connection meanwhile.
 #[cfg(unix)]
 fn sqlite_file_bytes(file: *mut ffi::sqlite3_file, expected_len: u64) -> Option<Vec<u8>> {
     const CHUNK: usize = 64 * 1024;
@@ -7615,3 +7662,7 @@ mod tests {
             .expect("optional actor fairness reference");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "bundle_import_unix_tests.rs"]
+mod unix_reserved_lock_regressions;
