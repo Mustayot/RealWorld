@@ -312,3 +312,7 @@ feature set. Compare binary-qualified test identities, ignored and conditional
 cases, child-harness behavior and outcomes with Cargo before selecting a runner.
 The default Cargo gate remains authoritative. No performance improvement or
 incident reproduction has been established yet.
+
+The shared synthetic `FakeHttpServer` also cancels and joins its worker on
+drop, with a 30-second deadline per accepted connection. Its listener remains
+available for multiple requests until the owning fixture is dropped.
