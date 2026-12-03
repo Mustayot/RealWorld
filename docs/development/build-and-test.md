@@ -403,6 +403,28 @@ threads in 337.18 seconds. Other local builds and tests were active
 during these samples. The hosted Windows gate uses the four-thread
 setting exercised by the paired experiments.
 
+The first successful [hosted Windows comparisons](https://github.com/Mustayot/RealWorld/actions/runs/47140912539)
+used a proposed merge at `402765e9e5b4e2771471a4400f354ded786f6f6e`
+and four logical CPUs. All five rows below passed outcome and inventory
+parity. These are single samples per row, in seconds. The run also
+contains separately labeled historical incident reproductions.
+
+| Feature set | Opt level | Cold test compile | Warm test compile | Cargo run | Nextest run | Cargo doctests |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 0 | 137.59 | 0.41 | 1250.95 | 1005.69 | 3.73 |
+| Default | 1 | 317.73 | 0.34 | 1035.06 | 978.91 | 2.92 |
+| Default | 2 | 666.02 | 0.44 | 969.81 | 947.25 | 3.50 |
+| Default | 3 | 461.83 | 0.33 | 974.23 | 956.72 | 2.61 |
+| Research | 0 | 252.52 | 0.59 | 1372.58 | 1156.99 | 4.22 |
+
+The default lane keeps opt-level 0 because it had the shortest measured
+cold compile plus nextest run. At opt-level 0, nextest cut measured
+ordinary execution by 245.27 seconds for default and 215.59 seconds for
+research. The gate keeps debug assertions and overflow checks, which
+the runner comparisons also enabled. The performance objectives for
+full hosted runs include compilation, runner setup and release jobs,
+so the table is not a critical-path measurement.
+
 ### Stage binding mutation coverage
 
 The S05 typed-grant matrix is represented by the 13 tests with the

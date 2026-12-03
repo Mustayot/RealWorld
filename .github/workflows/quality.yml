@@ -155,6 +155,10 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           cargo nextest run --locked --offline --lib --bins --tests --profile ci --test-threads 4 --no-tests fail @flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath 'target/nextest/ci/junit.xml' -PathType Leaf)) {
+            throw 'Ordinary tests did not emit JUnit'
+          }
       - name: Run offline doctests
         timeout-minutes: 10
         shell: pwsh
@@ -169,7 +173,13 @@ jobs:
       - name: Check fault injection regression targets
         timeout-minutes: 20
         if: matrix.name == 'default'
-        run: cargo nextest run --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+        shell: pwsh
+        run: |
+          cargo nextest run --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
+            throw 'Fault-injection tests did not emit JUnit'
+          }
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.name == 'default'
