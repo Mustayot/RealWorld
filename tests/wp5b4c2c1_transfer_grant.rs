@@ -26,7 +26,7 @@ use std::{
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
     env,
-    process::{Command},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };

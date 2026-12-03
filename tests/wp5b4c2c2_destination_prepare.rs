@@ -1859,7 +1859,13 @@ fn write_child_context(
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, release: &Path) -> ManagedChild {
+fn spawn_child(
+    context_path: &Path,
+    mode: &str,
+    gate: &str,
+    ready: &Path,
+    release: &Path,
+) -> ManagedChild {
     Command::new(std::env::current_exe().expect("current test executable"))
         .args(["--exact", "child_prepare_entry", "--nocapture"])
         .env("WP5B4C2C2_CHILD_MODE", mode)

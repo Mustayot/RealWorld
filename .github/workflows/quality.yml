@@ -137,6 +137,10 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           cargo test --locked --offline --timings @flags
+      - name: Check fault-injection target compilation
+        timeout-minutes: 20
+        if: matrix.name == 'default'
+        run: cargo check --locked --offline --all-targets --features fault-injection
       - name: Check fault injection regression targets
         timeout-minutes: 20
         if: matrix.name == 'default'
