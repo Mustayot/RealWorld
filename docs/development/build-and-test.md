@@ -316,3 +316,23 @@ incident reproduction has been established yet.
 The shared synthetic `FakeHttpServer` also cancels and joins its worker on
 drop, with a 30-second deadline per accepted connection. Its listener remains
 available for multiple requests until the owning fixture is dropped.
+
+The [regression evaluation workflow](../../.github/workflows/regression-evaluation.yml)
+runs separately from the required gate. On the Issue #10 branch it compares
+both formal features and optimization levels 0–3 with debug assertions and
+overflow checks enabled. The script records exact commands, cold and warm
+compilation, binary-qualified inventories including ignored tests, complete
+ordinary outcomes, nextest JUnit and Cargo timings. It fails on any mismatch,
+timeout or missing outcome and runs Cargo doctests separately. The initial
+screen uses one paired run per configuration; use three repetitions for
+shortlisted candidates before making a performance claim. Change the thread
+count for a controlled concurrency experiment. The historical incident jobs
+check out the two exact revisions and run the isolated and concurrent scopes;
+their timeouts remain failed outcomes, not equivalent to successful timings.
+
+Direct authority/crash child fixtures use a shared guard with file-backed
+output and a 120-second absolute budget. A timed-out child is never reported
+as a successful exit. The guard reaps direct children; nextest uses Windows
+job objects for process-tree isolation. The new candidate remains unqualified
+until the inventory and outcome checks pass. See the workflow logs and
+artifacts for actual measured results, not the configuration alone.
