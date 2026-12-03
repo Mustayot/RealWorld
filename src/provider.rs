@@ -56,6 +56,7 @@ pub(crate) enum ProviderProtocol {
     ChatCompletions,
     OpenAiResponses,
     AnthropicMessages,
+    GeminiGenerateContent,
 }
 
 impl ProviderProfile {
@@ -72,6 +73,12 @@ impl ProviderProfile {
             .any(|c| c == "protocol_anthropic_messages")
         {
             ProviderProtocol::AnthropicMessages
+        } else if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_gemini_generate_content")
+        {
+            ProviderProtocol::GeminiGenerateContent
         } else {
             ProviderProtocol::ChatCompletions
         }
@@ -95,7 +102,13 @@ impl ProviderProfile {
                 "protocol_openai_chat_completions"
                     | "protocol_openai_responses"
                     | "protocol_anthropic_messages"
+                    | "protocol_gemini_generate_content"
             ) || protocols.next().is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.protocol() == ProviderProtocol::GeminiGenerateContent
+            && !gemini_endpoint_matches_model(&self.endpoint_url, &self.requested_model)
         {
             return Err(Error::new("INVALID_SCHEMA"));
         }
@@ -116,6 +129,17 @@ impl ProviderProfile {
         }
         Ok(())
     }
+}
+
+/// The Gemini wire has no model field: bind the model in the approved URL.
+fn gemini_endpoint_matches_model(endpoint: &str, model: &str) -> bool {
+    !model.is_empty()
+        && model
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && !endpoint.contains('?')
+        && !endpoint.contains('#')
+        && endpoint.ends_with(&format!("/models/{model}:generateContent"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,6 +356,14 @@ impl ProviderPermit {
                 validate_anthropic_body(
                     &request.body,
                     &request.model,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
+            ProviderProtocol::GeminiGenerateContent => {
+                validate_gemini_body(
+                    &request.body,
                     self.limits
                         .max_completion_tokens
                         .min(context.profile.limits.max_completion_tokens),
@@ -586,6 +618,62 @@ fn validate_anthropic_body(bytes: &[u8], expected_model: &str, max_tokens: u64) 
         "stream": false,
     });
     validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
+}
+
+fn validate_gemini_body(bytes: &[u8], max_tokens: u64) -> Result<()> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "contents" | "systemInstruction" | "generationConfig"
+        )
+    }) {
+        return Err(invalid());
+    }
+    let config = value["generationConfig"].as_object().ok_or_else(invalid)?;
+    if config.len() != 2
+        || value["generationConfig"]["candidateCount"].as_u64() != Some(1)
+        || value["generationConfig"]["maxOutputTokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
+    {
+        return Err(invalid());
+    }
+    let contents = value["contents"].as_array().ok_or_else(invalid)?;
+    if contents.len() != 1
+        || contents[0]
+            .as_object()
+            .is_none_or(|content| content.len() != 2)
+        || contents[0]["role"].as_str() != Some("user")
+    {
+        return Err(invalid());
+    }
+    let validate_parts = |parts: &Value| -> Result<usize> {
+        let parts = parts.as_array().ok_or_else(invalid)?;
+        if parts.is_empty()
+            || parts.len() > 128
+            || parts.iter().any(|part| {
+                part.as_object().is_none_or(|part| part.len() != 1)
+                    || part["text"].as_str().is_none_or(str::is_empty)
+            })
+        {
+            return Err(invalid());
+        }
+        Ok(parts.len())
+    };
+    let mut count = validate_parts(&contents[0]["parts"])?;
+    if let Some(system) = object.get("systemInstruction") {
+        if system.as_object().is_none_or(|system| system.len() != 1) {
+            return Err(invalid());
+        }
+        count += validate_parts(&system["parts"])?;
+    }
+    if count > 128 {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {
@@ -1010,6 +1098,36 @@ mod cache_request_tests {
             invalid[key] = value;
             assert!(validate_anthropic_body(&encode(&invalid), "model", 16).is_err());
         }
+    }
+
+    #[test]
+    fn gemini_request_binds_model_url_and_rejects_unapproved_fields() {
+        assert!(gemini_endpoint_matches_model(
+            "https://example.com/v1beta/models/model:generateContent",
+            "model"
+        ));
+        assert!(!gemini_endpoint_matches_model(
+            "https://example.com/v1beta/models/other:generateContent",
+            "model"
+        ));
+        assert!(!gemini_endpoint_matches_model(
+            "https://example.com/?path=/models/model:generateContent",
+            "model"
+        ));
+        let body = serde_json::json!({
+            "systemInstruction": {"parts":[{"text":"contract"}]},
+            "contents": [{"role":"user","parts":[{"text":"task"}]}],
+            "generationConfig": {"candidateCount":1,"maxOutputTokens":16}
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_gemini_body(&encode(&body), 16).is_ok());
+        assert!(validate_gemini_body(&encode(&body), 15).is_err());
+        let mut invalid = body.clone();
+        invalid["tools"] = serde_json::json!([]);
+        assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
+        let mut invalid = body;
+        invalid["contents"][0]["parts"][0]["functionCall"] = serde_json::json!({});
+        assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
     }
 
     #[test]

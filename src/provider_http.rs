@@ -452,6 +452,9 @@ fn invoke_reqwest(
         } else if let Some(credential) = credential {
             builder = match protocol {
                 ProviderProtocol::AnthropicMessages => builder.header("x-api-key", credential),
+                ProviderProtocol::GeminiGenerateContent => {
+                    builder.header("x-goog-api-key", credential)
+                }
                 ProviderProtocol::ChatCompletions | ProviderProtocol::OpenAiResponses => {
                     builder.bearer_auth(credential)
                 }
@@ -562,17 +565,21 @@ fn decode_provider_response(
         Ok(value) => value,
         Err(_) => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
-    let id = match value.get("id").and_then(Value::as_str) {
+    let protocol = profile.protocol();
+    let (id_key, model_key) = match protocol {
+        ProviderProtocol::GeminiGenerateContent => ("responseId", "modelVersion"),
+        _ => ("id", "model"),
+    };
+    let id = match value.get(id_key).and_then(Value::as_str) {
         Some(value) if !value.trim().is_empty() => value,
         _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     // A present but blank label is an identity mismatch, not a malformed
     // envelope. Preserve diagnostics for the research quarantine ledger.
-    let model = match value.get("model").and_then(Value::as_str) {
+    let model = match value.get(model_key).and_then(Value::as_str) {
         Some(value) => value,
         None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
-    let protocol = profile.protocol();
     let label_variant = protocol == ProviderProtocol::ChatCompletions
         && is_research_label_variant(
             allow_research_label_variant,
@@ -611,6 +618,7 @@ fn decode_provider_response(
         ProviderProtocol::ChatCompletions => decode_chat_text(&value),
         ProviderProtocol::OpenAiResponses => decode_responses_text(&value),
         ProviderProtocol::AnthropicMessages => decode_anthropic_text(&value),
+        ProviderProtocol::GeminiGenerateContent => decode_gemini_text(&value),
     };
     let content = match content {
         Ok(content) => content,
@@ -620,6 +628,7 @@ fn decode_provider_response(
         ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
         ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
         ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
+        ProviderProtocol::GeminiGenerateContent => parse_gemini_usage(value.get("usageMetadata")),
     };
     let usage = match usage {
         Ok(value) => value,
@@ -803,6 +812,108 @@ fn parse_anthropic_usage(value: Option<&Value>) -> Result<ProviderUsage> {
     })
 }
 
+fn decode_gemini_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value["promptFeedback"]["blockReason"].is_null() {
+        return Err(invalid());
+    }
+    let candidates = value["candidates"].as_array().ok_or_else(invalid)?;
+    if candidates.len() != 1 {
+        return Err(invalid());
+    }
+    let candidate = &candidates[0];
+    if candidate["finishReason"].as_str() != Some("STOP")
+        || candidate["content"]["role"].as_str() != Some("model")
+        || candidate
+            .get("index")
+            .is_some_and(|index| index.as_u64() != Some(0))
+    {
+        return Err(invalid());
+    }
+    let mut content = String::new();
+    for part in candidate["content"]["parts"].as_array().ok_or_else(invalid)? {
+        let object = part.as_object().ok_or_else(invalid)?;
+        if object
+            .keys()
+            .any(|key| !matches!(key.as_str(), "text" | "thought" | "thoughtSignature"))
+            || part
+                .get("thought")
+                .is_some_and(|thought| !thought.is_boolean())
+            || part
+                .get("thoughtSignature")
+                .is_some_and(|signature| !signature.is_string())
+        {
+            return Err(invalid());
+        }
+        let text = part["text"].as_str().ok_or_else(invalid)?;
+        if part["thought"].as_bool() != Some(true) {
+            content.push_str(text);
+        }
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+/// Use reported counts only; a tool-use charge is outside this text contract.
+fn parse_gemini_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    let count = |key: &str| -> Result<Option<u64>> {
+        if value[key].is_null() {
+            Ok(None)
+        } else {
+            value[key].as_u64().map(Some).ok_or_else(invalid)
+        }
+    };
+    let input_total = count("promptTokenCount")?;
+    let cached_input = count("cachedContentTokenCount")?;
+    let candidates = count("candidatesTokenCount")?;
+    let reasoning_subset = count("thoughtsTokenCount")?;
+    let total = count("totalTokenCount")?;
+    if count("toolUsePromptTokenCount")?.is_some_and(|count| count > 0)
+        || input_total
+            .zip(cached_input)
+            .is_some_and(|(input, cached)| cached > input)
+        || input_total
+            .zip(total)
+            .is_some_and(|(input, total)| input > total)
+    {
+        return Err(invalid());
+    }
+    let completion_total = match (candidates, reasoning_subset) {
+        (Some(visible), Some(reasoning)) => {
+            Some(visible.checked_add(reasoning).ok_or_else(invalid)?)
+        }
+        (Some(visible), None)
+            if total
+                .zip(input_total)
+                .is_some_and(|(total, input)| total - input == visible) =>
+        {
+            Some(visible)
+        }
+        _ => None,
+    };
+    if let (Some(input), Some(completion), Some(total)) = (input_total, completion_total, total)
+        && input.checked_add(completion) != Some(total)
+    {
+        return Err(invalid());
+    }
+    Ok(ProviderUsage {
+        input_total,
+        completion_total,
+        reasoning_subset,
+        cached_input,
+        ..Default::default()
+    })
+}
+
 fn response_diagnostics(
     http_status: u16,
     body: &[u8],
@@ -830,12 +941,17 @@ fn response_diagnostics(
             .and_then(Value::as_str),
         ProviderProtocol::OpenAiResponses => value["status"].as_str(),
         ProviderProtocol::AnthropicMessages => value["stop_reason"].as_str(),
+        ProviderProtocol::GeminiGenerateContent => value["candidates"]
+            .as_array()
+            .and_then(|candidates| candidates.first())
+            .and_then(|candidate| candidate["finishReason"].as_str()),
     }
     .map(str::to_owned);
     let usage = match protocol {
         ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
         ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
         ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
+        ProviderProtocol::GeminiGenerateContent => parse_gemini_usage(value.get("usageMetadata")),
     }
     .ok();
     ProviderResponseDiagnostics {
@@ -1181,6 +1297,52 @@ mod cache_usage_tests {
         usage["input_tokens"] = serde_json::json!(u64::MAX);
         usage["cache_creation_input_tokens"] = serde_json::json!(1);
         assert!(parse_anthropic_usage(Some(&usage)).is_err());
+    }
+
+    #[test]
+    fn gemini_rejects_ambiguous_candidates_and_excludes_thoughts() {
+        let body = serde_json::json!({
+            "candidates": [{
+                "finishReason":"STOP",
+                "content":{"role":"model","parts":[
+                    {"text":"private reasoning","thought":true},
+                    {"text":"{}","thoughtSignature":"opaque"}
+                ]}
+            }]
+        });
+        assert_eq!(decode_gemini_text(&body).unwrap(), "{}");
+        let mut invalid = body.clone();
+        invalid["candidates"][0]["finishReason"] = serde_json::json!("MAX_TOKENS");
+        assert!(decode_gemini_text(&invalid).is_err());
+        let mut invalid = body.clone();
+        invalid["candidates"][0]["content"]["parts"][1]["functionCall"] =
+            serde_json::json!({});
+        assert!(decode_gemini_text(&invalid).is_err());
+        let mut invalid = body.clone();
+        invalid["candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(body["candidates"][0].clone());
+        assert!(decode_gemini_text(&invalid).is_err());
+    }
+
+    #[test]
+    fn gemini_usage_separates_prompt_and_reasoning() {
+        let mut usage = serde_json::json!({
+            "promptTokenCount":100,
+            "cachedContentTokenCount":10,
+            "candidatesTokenCount":20,
+            "thoughtsTokenCount":5,
+            "totalTokenCount":125
+        });
+        let parsed = parse_gemini_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(100));
+        assert_eq!(parsed.cached_input, Some(10));
+        assert_eq!(parsed.completion_total, Some(25));
+        assert_eq!(parsed.reasoning_subset, Some(5));
+        assert_eq!(parsed.visible_output(), Some(20));
+        usage["totalTokenCount"] = serde_json::json!(124);
+        assert!(parse_gemini_usage(Some(&usage)).is_err());
     }
 
     #[test]

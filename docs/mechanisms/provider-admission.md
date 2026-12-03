@@ -196,8 +196,8 @@ or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 ### Remaining qualification
 
 This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Native Gemini, model discovery,
-independent parameter capabilities, transport
+not full multi-protocol support. Model discovery, independent parameter
+capabilities, transport
 cancellation guarantees and the L-12 two-ledger discrepancy remain open.
 The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
@@ -284,3 +284,24 @@ and [Rig adapter](https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core
 No upstream code or dependency was imported. The native path is not a
 migration of historical research requests or evidence; real-model behavior
 and identity require separate authorization and qualification.
+
+### Native Gemini GenerateContent (product path)
+
+Select `protocol_gemini_generate_content` in an approved profile. The full
+non-streaming endpoint must end in `/models/<requested_model>:generateContent`
+without a query or fragment; the model is bound by the approved URL rather
+than a body field. Credentials use `x-goog-api-key`. The system prefix is
+converted to `systemInstruction.parts` and ordered user text to a single
+user content's parts; the approved user-message layout is also supported.
+The request admits only text, one candidate and an explicit output budget.
+
+The response must contain one model candidate with a `STOP` disposition,
+nonblank visible text, a response ID and an exact reported model version.
+Thought text is never forwarded to the semantic validator; opaque thought
+signatures remain in the raw capture only. Tool parts and blocked or
+ambiguous replies are rejected. The provider-reported prompt, cache,
+candidate, thought and total token counts are checked for consistency;
+unknown counters are not fabricated. See the
+[GenerateContent API](https://ai.google.dev/api/generate-content).
+This is an offline-testable product adapter, not a research-wire migration
+or a qualification of a real Gemini endpoint.

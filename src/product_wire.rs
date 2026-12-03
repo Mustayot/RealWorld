@@ -90,6 +90,12 @@ pub(crate) fn finalize_product_provider_request(
         }
         body = anthropic_product_body(&body)?;
     }
+    if wire.protocol == crate::provider::ProviderProtocol::GeminiGenerateContent {
+        if wire.workbuddy_extensions {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        body = gemini_product_body(&body)?;
+    }
     ModelRequest::new(
         &request.request_id,
         &request.job_id,
@@ -124,6 +130,35 @@ fn anthropic_product_body(body: &Value) -> Result<Value> {
     });
     if !system.is_empty() {
         native["system"] = json!(system);
+    }
+    Ok(native)
+}
+
+/// Preserve the system prefix and ordered task text as native text parts.
+fn gemini_product_body(body: &Value) -> Result<Value> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let mut system = Vec::new();
+    let mut user = Vec::new();
+    for message in body["messages"].as_array().ok_or_else(invalid)? {
+        let part = json!({"text":message["content"]});
+        match message["role"].as_str() {
+            Some("system") if user.is_empty() => system.push(part),
+            Some("user") => user.push(part),
+            _ => return Err(invalid()),
+        }
+    }
+    if user.is_empty() {
+        return Err(invalid());
+    }
+    let mut native = json!({
+        "contents": [{"role":"user","parts":user}],
+        "generationConfig": {
+            "candidateCount": 1,
+            "maxOutputTokens": body["max_tokens"],
+        },
+    });
+    if !system.is_empty() {
+        native["systemInstruction"] = json!({"parts":system});
     }
     Ok(native)
 }

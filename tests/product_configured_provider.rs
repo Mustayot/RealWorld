@@ -30,25 +30,30 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
-    configured_provider(false, false, false);
+    configured_provider(false, false, false, false);
 }
 
 #[test]
 fn product_uses_profile_bound_user_message_layout() {
-    configured_provider(true, false, false);
+    configured_provider(true, false, false, false);
 }
 
 #[test]
 fn product_uses_native_responses_with_exact_request_binding() {
-    configured_provider(false, true, false);
+    configured_provider(false, true, false, false);
 }
 
 #[test]
 fn product_uses_native_anthropic_messages_with_exact_request_binding() {
-    configured_provider(false, false, true);
+    configured_provider(false, false, true, false);
 }
 
-fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
+#[test]
+fn product_uses_native_gemini_with_exact_request_binding() {
+    configured_provider(false, false, false, true);
+}
+
+fn configured_provider(user_messages: bool, responses: bool, anthropic: bool, gemini: bool) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -62,7 +67,21 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
     let session: Value =
         serde_json::from_slice(&fs::read(world.join("session.json")).unwrap()).unwrap();
 
-    let response = if anthropic {
+    let response = if gemini {
+        FakeHttpResponse::json(json!({
+            "responseId": "configured-provider-response",
+            "modelVersion": "custom-demo-model",
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": {"role":"model","parts":[{"text":"{\"kind\":\"idle\"}"}]}
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 100,
+                "candidatesTokenCount": 20,
+                "totalTokenCount": 120
+            }
+        }))
+    } else if anthropic {
         FakeHttpResponse::json(json!({
             "id": "configured-provider-response",
             "type": "message",
@@ -101,10 +120,20 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
     };
     let server = FakeHttpServer::start(response.clone());
     let alternate = FakeHttpServer::start(response);
+    let endpoint = |server: &FakeHttpServer| {
+        if gemini {
+            server.url().replace(
+                "/v1/chat/completions",
+                "/v1beta/models/custom-demo-model:generateContent",
+            )
+        } else {
+            server.url()
+        }
+    };
     let mut profile = ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "independent-loopback".into(),
-        endpoint_url: server.url(),
+        endpoint_url: endpoint(&server),
         requested_model: "custom-demo-model".into(),
         allowed_model_ids: vec!["custom-demo-model".into()],
         credential_env_name: "REALWORLD_TEST_PROVIDER_KEY".into(),
@@ -130,6 +159,11 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
         profile
             .capabilities
             .push("protocol_anthropic_messages".into());
+    }
+    if gemini {
+        profile
+            .capabilities
+            .push("protocol_gemini_generate_content".into());
     }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
@@ -198,8 +232,24 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
         &fs::read(world.join("evidence/step-000-npc-a-ActorIntent.request.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(body["model"], "custom-demo-model");
-    let messages = if anthropic {
+    if gemini {
+        assert!(body.get("model").is_none());
+        assert_eq!(body["generationConfig"]["maxOutputTokens"], 256);
+        assert_eq!(body["generationConfig"]["candidateCount"], 1);
+        assert!(
+            !body["systemInstruction"]["parts"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(body["contents"][0]["role"], "user");
+        assert_eq!(body["contents"].as_array().unwrap().len(), 1);
+    } else {
+        assert_eq!(body["model"], "custom-demo-model");
+    }
+    let messages = if gemini {
+        &body["contents"]
+    } else if anthropic {
         assert_eq!(body["max_tokens"], 256);
         assert_eq!(body["stream"], false);
         assert!(body.get("temperature").is_none());
@@ -219,7 +269,7 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
         assert_eq!(body["max_tokens"], 256);
         &body["messages"]
     };
-    if user_messages || anthropic {
+    if user_messages || anthropic || gemini {
         assert!(
             messages
                 .as_array()
@@ -238,7 +288,7 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool) {
             .contains("\"kind\":\"product_actor_step\"")
     );
 
-    profile.endpoint_url = alternate.url();
+    profile.endpoint_url = endpoint(&alternate);
     approval.provider_profile_digest = profile.digest().unwrap();
     write_config(&profile, &approval, layout);
     let changed = play(&world, &config, "/resume\n/wait\n/quit\n");
