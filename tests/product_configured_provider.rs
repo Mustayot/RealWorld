@@ -321,3 +321,61 @@ fn configured_provider(
     assert_eq!(alternate.request_count(), 0);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn model_discovery_is_explicit_metadata_only_and_same_origin() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "realworld-model-discovery-{}-{nonce}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("profile.json");
+    let response = FakeHttpResponse::json(json!({
+        "data": [{"id":"model-a"},{"id":"model-b"}]
+    }));
+    let server = FakeHttpServer::start(response.clone());
+    let alternate = FakeHttpServer::start(response);
+    let profile = ProviderProfile {
+        version: "r1.provider/1.0".into(),
+        provider_alias: "catalog-test".into(),
+        endpoint_url: server.url(),
+        allowed_model_ids: vec!["model-a".into()],
+        requested_model: "model-a".into(),
+        credential_env_name: String::new(),
+        capabilities: vec!["auth_none_loopback".into()],
+        sampling: json!({}),
+        limits: ProviderLimits::default(),
+        pricing_snapshot_ref: None,
+        test_permit_nonce: None,
+    };
+    fs::write(&path, to_vec(&profile).unwrap()).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["models", "--profile"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let page: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(page["models"][1]["id"], "model-b");
+    assert_eq!(page["complete"], true);
+    assert_eq!(server.request_count(), 1);
+    let denied = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["models", "--profile"])
+        .arg(&path)
+        .arg("--models-url")
+        .arg(alternate.url().replace("/chat/completions", "/models"))
+        .output()
+        .unwrap();
+    assert!(!denied.status.success());
+    assert_eq!(alternate.request_count(), 0);
+    assert_eq!(server.request_count(), 1);
+    fs::remove_dir_all(root).unwrap();
+}

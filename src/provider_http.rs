@@ -1,5 +1,6 @@
-//! Small non-streaming Chat Completions adapter used by the local conformance
-//! suite.  It has no redirect, proxy, cookie, tool, or implicit retry path.
+//! Non-streaming provider transport and read-only model catalog discovery.
+//! Inference has one permit-bound send path, with no redirect, proxy, cookie,
+//! tool, or implicit retry path.
 
 use crate::g2_admission::G2AdmissionLedger;
 use crate::g2_live_admission::G2AdmissionAttempt;
@@ -578,6 +579,191 @@ fn apply_provider_auth(
         ProviderAuthentication::GoogleApiKey => builder.header("x-goog-api-key", value),
         ProviderAuthentication::NoneLoopback => builder,
     })
+}
+
+/// Explicit catalog requests are GET-only metadata operations. They never
+/// take world material, issue permits, reserve inference slots or send POSTs.
+#[cfg(feature = "live-model")]
+pub(crate) fn discover_models(
+    profile: &ProviderProfile,
+    models_url: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Value> {
+    use crate::provider::ProviderAuthentication;
+    profile.validate()?;
+    validate_http_endpoint(&profile.endpoint_url)?;
+    let endpoint = reqwest::Url::parse(&profile.endpoint_url)
+        .map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
+    let protocol = profile.protocol();
+    let mut url = if let Some(url) = models_url {
+        validate_http_endpoint(url)?;
+        reqwest::Url::parse(url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?
+    } else {
+        let prefix = match protocol {
+            ProviderProtocol::ChatCompletions => endpoint.path().strip_suffix("/chat/completions"),
+            ProviderProtocol::OpenAiResponses => endpoint.path().strip_suffix("/responses"),
+            ProviderProtocol::AnthropicMessages => endpoint.path().strip_suffix("/messages"),
+            ProviderProtocol::GeminiGenerateContent => {
+                endpoint
+                    .path()
+                    .rsplit_once("/models/")
+                    .map(|(prefix, _)| prefix)
+            }
+        }
+        .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
+        let mut url = endpoint.clone();
+        url.set_path(&format!("{prefix}/models"));
+        url.set_query(None);
+        url
+    };
+    if url.origin() != endpoint.origin()
+        || !url.path().ends_with("/models")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    if let Some(cursor) = cursor {
+        if !valid_catalog_cursor(cursor) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let parameter = match protocol {
+            ProviderProtocol::GeminiGenerateContent => "pageToken",
+            ProviderProtocol::AnthropicMessages => "after_id",
+            _ => "after",
+        };
+        url.query_pairs_mut().append_pair(parameter, cursor);
+    }
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .http1_only()
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let mut request = client.get(url);
+    if protocol == ProviderProtocol::AnthropicMessages {
+        request = request.header("anthropic-version", "2023-06-01");
+    }
+    let auth = profile.authentication();
+    if auth != ProviderAuthentication::NoneLoopback {
+        let credential = std::env::var(&profile.credential_env_name)
+            .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
+        if credential.trim().is_empty() {
+            return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
+        }
+        request = apply_provider_auth(request, auth, &credential)?;
+    } else if !is_loopback_endpoint(&profile.endpoint_url) {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    let response = request
+        .send()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(Error::new(if matches!(status, 429 | 502 | 503 | 504) {
+            "PROVIDER_RETRYABLE"
+        } else {
+            "PROVIDER_AUTH_OR_MODEL"
+        }));
+    }
+    if !response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(is_json_content_type)
+    {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let limit = profile.limits.max_response_bytes.min(2 * 1024 * 1024);
+    let mut body = Vec::new();
+    response
+        .take(limit + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    if body.len() as u64 > limit {
+        return Err(Error::new("RESPONSE_TOO_LARGE"));
+    }
+    if has_duplicate_object_key(&body) {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let value: Value =
+        serde_json::from_slice(&body).map_err(|_| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+    let page = parse_model_catalog(protocol, &value)?;
+    if cursor.is_some_and(|cursor| page["next_cursor"].as_str() == Some(cursor)) {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(page)
+}
+
+#[cfg(any(feature = "live-model", test))]
+fn valid_catalog_cursor(cursor: &str) -> bool {
+    !cursor.is_empty() && cursor.len() <= 2048 && !cursor.chars().any(char::is_control)
+}
+
+#[cfg(any(feature = "live-model", test))]
+fn parse_model_catalog(protocol: ProviderProtocol, value: &Value) -> Result<Value> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    let gemini = protocol == ProviderProtocol::GeminiGenerateContent;
+    let rows = value[if gemini { "models" } else { "data" }]
+        .as_array()
+        .ok_or_else(invalid)?;
+    if rows.len() > 4096 {
+        return Err(invalid());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut models = Vec::new();
+    for row in rows {
+        let id = if gemini {
+            row["name"]
+                .as_str()
+                .and_then(|name| name.strip_prefix("models/"))
+        } else {
+            row["id"].as_str()
+        }
+        .filter(|id| valid_catalog_cursor(id) && !id.trim().is_empty())
+        .ok_or_else(invalid)?;
+        if !seen.insert(id) {
+            return Err(invalid());
+        }
+        let display_name = row[if gemini { "displayName" } else { "display_name" }].as_str();
+        let supports_generation = if gemini {
+            row["supportedGenerationMethods"]
+                .as_array()
+                .map(|methods| methods.iter().any(|method| method == "generateContent"))
+        } else {
+            None
+        };
+        models.push(serde_json::json!({
+            "id": id,
+            "display_name": display_name,
+            "supports_generate_content": supports_generation,
+        }));
+    }
+    let next_cursor = if gemini {
+        if value["nextPageToken"].is_null() {
+            None
+        } else {
+            Some(value["nextPageToken"].as_str().ok_or_else(invalid)?)
+        }
+    } else {
+        match value.get("has_more") {
+            Some(Value::Bool(true)) => Some(value["last_id"].as_str().ok_or_else(invalid)?),
+            None | Some(Value::Bool(false)) => None,
+            _ => return Err(invalid()),
+        }
+    };
+    if next_cursor.is_some_and(|cursor| !valid_catalog_cursor(cursor)) {
+        return Err(invalid());
+    }
+    Ok(serde_json::json!({
+        "models": models,
+        "next_cursor": next_cursor,
+        "complete": next_cursor.is_none(),
+    }))
 }
 
 // Interpret the exact captured bytes identically in both transports.
@@ -1421,6 +1607,32 @@ mod cache_usage_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn catalogs_preserve_model_ids_and_report_pagination() {
+        let chat = serde_json::json!({"data":[{"id":"a"},{"id":"b"}]});
+        let page = parse_model_catalog(ProviderProtocol::ChatCompletions, &chat).unwrap();
+        assert_eq!(page["models"][1]["id"], "b");
+        assert_eq!(page["complete"], true);
+        let anthropic = serde_json::json!({
+            "data":[{"id":"claude","display_name":"Claude"}],
+            "has_more":true,
+            "last_id":"claude"
+        });
+        let page = parse_model_catalog(ProviderProtocol::AnthropicMessages, &anthropic).unwrap();
+        assert_eq!(page["next_cursor"], "claude");
+        assert_eq!(page["complete"], false);
+        let gemini = serde_json::json!({
+            "models":[{"name":"models/gemini","supportedGenerationMethods":["generateContent"]}],
+            "nextPageToken":"page-2"
+        });
+        let page = parse_model_catalog(ProviderProtocol::GeminiGenerateContent, &gemini).unwrap();
+        assert_eq!(page["models"][0]["id"], "gemini");
+        assert_eq!(page["models"][0]["supports_generate_content"], true);
+        assert_eq!(page["next_cursor"], "page-2");
+        let duplicate = serde_json::json!({"data":[{"id":"a"},{"id":"a"}]});
+        assert!(parse_model_catalog(ProviderProtocol::ChatCompletions, &duplicate).is_err());
     }
 
     #[test]

@@ -196,8 +196,7 @@ or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 ### Remaining qualification
 
 This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Model discovery, broader parameter
-capabilities, transport
+not full multi-protocol support. Broader parameter capabilities, transport
 cancellation guarantees and the L-12 two-ledger discrepancy remain open.
 The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
@@ -329,3 +328,31 @@ Cancellation is checked again in the live worker before entering HTTP send;
 the test-only loopback reader also has an absolute transport deadline.
 Cancellation of an already-started blocking call is still an ambiguous
 outcome, not evidence that the upstream operation was stopped.
+
+### Explicit model catalog discovery and selection
+
+Build with `live-model`, then run the following operator-initiated metadata
+query using a candidate provider profile (no world session is opened):
+
+```text
+realworld_demo models --profile profile.json
+realworld_demo models --profile profile.json --models-url https://gateway.example/v1/models
+realworld_demo models --profile profile.json --cursor <returned-next-cursor>
+```
+
+The default catalog URL is derived only from a recognized inference path.
+An explicit override must use the same origin and a path ending in
+`/models`, with no supplied query or fragment. The operation performs a
+bounded GET using the selected authentication method, with redirects,
+proxies and implicit retries disabled. It accepts no world material, sends
+no inference POST, creates no permit, and changes no approval or ledger.
+It never runs automatically when opening a world or selecting a model.
+
+The response lists reported model IDs, optional display names and Gemini
+reported generation support. A non-null next cursor means another explicit
+page request is required. A catalog entry is not identity proof, permission
+to run inference, or proof of semantic capability. To choose a model, edit
+the candidate profile's requested and allowed model IDs (and the model-bound
+Gemini endpoint where applicable), compute its new digest using
+`profile-digest`, and obtain fresh applicable authorization before inference.
+Manual model selection remains available when a gateway has no catalog.
