@@ -6,8 +6,7 @@ use crate::g2_live_admission::G2AdmissionAttempt;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
     ProviderProfile, ProviderProtocol, ProviderResult, ProviderSendReservation, ProviderUsage,
-    ResponseCaptureSink,
-    TransportResponseCapture,
+    ResponseCaptureSink, TransportResponseCapture,
 };
 use crate::{Error, Result};
 #[cfg(feature = "live-model")]
@@ -563,12 +562,13 @@ fn decode_provider_response(
         _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let protocol = profile.protocol();
-    let label_variant = protocol == ProviderProtocol::ChatCompletions && is_research_label_variant(
-        allow_research_label_variant,
-        &request.model,
-        model,
-        research_response_model_alias,
-    );
+    let label_variant = protocol == ProviderProtocol::ChatCompletions
+        && is_research_label_variant(
+            allow_research_label_variant,
+            &request.model,
+            model,
+            research_response_model_alias,
+        );
     record_diagnostics(
         last_diagnostics,
         response_diagnostics(
@@ -662,9 +662,10 @@ fn decode_responses_text(value: &Value) -> Result<String> {
     for item in output {
         match item["type"].as_str() {
             Some("reasoning") => {}
-            Some("message") if message.is_none()
-                && item["role"].as_str() == Some("assistant")
-                && item["status"].as_str() == Some("completed") =>
+            Some("message")
+                if message.is_none()
+                    && item["role"].as_str() == Some("assistant")
+                    && item["status"].as_str() == Some("completed") =>
             {
                 message = Some(item);
             }
@@ -698,15 +699,22 @@ fn parse_responses_usage(value: Option<&Value>) -> Result<ProviderUsage> {
         if value.is_null() {
             Ok(None)
         } else {
-            value.as_u64().map(Some).ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
+            value
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
         }
     };
     let input_total = count(&value["input_tokens"])?;
     let completion_total = count(&value["output_tokens"])?;
     let cached_input = count(&value["input_tokens_details"]["cached_tokens"])?;
     let reasoning_subset = count(&value["output_tokens_details"]["reasoning_tokens"])?;
-    if input_total.zip(cached_input).is_some_and(|(total, part)| part > total)
-        || completion_total.zip(reasoning_subset).is_some_and(|(total, part)| part > total)
+    if input_total
+        .zip(cached_input)
+        .is_some_and(|(total, part)| part > total)
+        || completion_total
+            .zip(reasoning_subset)
+            .is_some_and(|(total, part)| part > total)
     {
         return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
     }
@@ -1003,6 +1011,52 @@ mod cache_usage_tests {
         }
         let choice = serde_json::json!({"message":{"role":"assistant","content":"{}"}});
         assert_eq!(response_content(&choice).unwrap(), "{}");
+    }
+
+    #[test]
+    fn responses_rejects_incomplete_refusal_and_tool_output() {
+        let body = serde_json::json!({
+            "object": "response",
+            "status": "completed",
+            "output": [{"type": "message", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "text": "{}"}]}]
+        });
+        assert_eq!(decode_responses_text(&body).unwrap(), "{}");
+        let mut incomplete = body.clone();
+        incomplete["status"] = serde_json::json!("incomplete");
+        assert!(decode_responses_text(&incomplete).is_err());
+        let mut refusal = body.clone();
+        refusal["output"][0]["content"][0]["type"] = serde_json::json!("refusal");
+        assert!(decode_responses_text(&refusal).is_err());
+        let mut tool = body.clone();
+        tool["output"][0]["type"] = serde_json::json!("function_call");
+        assert!(decode_responses_text(&tool).is_err());
+        let mut ambiguous = body.clone();
+        ambiguous["output"]
+            .as_array_mut()
+            .unwrap()
+            .push(body["output"][0].clone());
+        assert!(decode_responses_text(&ambiguous).is_err());
+
+        let usage = serde_json::json!({
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "input_tokens_details": {"cached_tokens": 10},
+            "output_tokens_details": {"reasoning_tokens": 5}
+        });
+        let parsed = parse_responses_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(100));
+        assert_eq!(parsed.cached_input, Some(10));
+        assert_eq!(parsed.completion_total, Some(20));
+        assert_eq!(parsed.reasoning_subset, Some(5));
+        assert_eq!(parsed.visible_output(), Some(15));
+        assert_eq!(
+            parse_responses_usage(None).unwrap(),
+            ProviderUsage::default()
+        );
+        let mut impossible = usage;
+        impossible["output_tokens_details"]["reasoning_tokens"] = serde_json::json!(21);
+        assert!(parse_responses_usage(Some(&impossible)).is_err());
     }
 
     #[test]

@@ -86,9 +86,9 @@ Files covered: 87
      26178  src/product_view.rs
      65417  src/product_wire.rs
      53823  src/product_world.rs
-     30040  src/provider.rs
+     31416  src/provider.rs
       8695  src/provider_fake.rs
-     37375  src/provider_http.rs
+     39568  src/provider_http.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
      97304  src/research_host.rs

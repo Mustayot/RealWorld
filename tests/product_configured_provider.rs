@@ -102,7 +102,9 @@ fn configured_provider(user_messages: bool, responses: bool) {
         profile.capabilities.push("product_user_messages".into());
     }
     if responses {
-        profile.capabilities.push("protocol_openai_responses".into());
+        profile
+            .capabilities
+            .push("protocol_openai_responses".into());
     }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),

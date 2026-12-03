@@ -176,7 +176,8 @@ roles to user roles without changing message order or content. It does not
 enable legacy gateway-specific request extensions. Ordered roles remain the
 default; the historical WorkBuddy option remains unchanged.
 
-The loopback and live transports share one Chat Completions response decoder.
+The loopback and live transports share one response interpretation boundary.
+For Chat Completions, the following envelope rules apply.
 A complete response is captured before interpretation. A successful envelope
 requires a nonempty request ID and reported model, an allowed label, exactly
 one assistant message with nonblank string content, and a stop disposition.
@@ -193,8 +194,8 @@ other aliases.
 ### Remaining qualification
 
 This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Native Anthropic Messages, OpenAI Responses,
-Gemini, model discovery, independent parameter capabilities, transport
+not full multi-protocol support. Native Anthropic Messages, Gemini,
+model discovery, independent parameter capabilities, transport
 cancellation guarantees and the L-12 two-ledger discrepancy remain open.
 The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
@@ -250,5 +251,5 @@ Native token fields are mapped separately without estimating missing counters.
 
 This adapter is opt-in, and does not migrate historical G2 request contracts.
 The existing Chat Completions default and its profile digests are unchanged.
-The native adapter is initially qualified only through local fixture tests;
-no real-model or upstream identity claim is made.
+Local fixture tests cover the native adapter; successful CI and separate
+live qualification remain required. No upstream identity claim is made.

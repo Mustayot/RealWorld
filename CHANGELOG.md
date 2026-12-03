@@ -8,6 +8,7 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Added an opt-in native OpenAI Responses wire for the product provider path.
 - Added a profile-bound user-message layout for configured compatible gateways and shared Chat Completions response interpretation across transports.
 - Made the product host and model configurable through the approved provider profile. The session remembers the profile digest across restarts.
 - Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.

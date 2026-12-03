@@ -59,7 +59,11 @@ pub(crate) enum ProviderProtocol {
 
 impl ProviderProfile {
     pub(crate) fn protocol(&self) -> ProviderProtocol {
-        if self.capabilities.iter().any(|c| c == "protocol_openai_responses") {
+        if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_openai_responses")
+        {
             ProviderProtocol::OpenAiResponses
         } else {
             ProviderProtocol::ChatCompletions
@@ -295,7 +299,13 @@ impl ProviderPermit {
                 validate_chat_completions_body(&request.body, &request.model)?;
             }
             ProviderProtocol::OpenAiResponses => {
-                validate_responses_body(&request.body, &request.model)?;
+                validate_responses_body(
+                    &request.body,
+                    &request.model,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
             }
         }
         self.validate_for_call(
@@ -469,7 +479,7 @@ impl ModelRequest {
 
 /// Validate the native request without changing the bytes bound to the permit.
 /// Tools, server-side state and streaming are not part of this contract.
-fn validate_responses_body(bytes: &[u8], expected_model: &str) -> Result<()> {
+fn validate_responses_body(bytes: &[u8], expected_model: &str, max_tokens: u64) -> Result<()> {
     let value = crate::wire::parse_json_persisted(bytes)
         .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
     let object = value
@@ -478,7 +488,9 @@ fn validate_responses_body(bytes: &[u8], expected_model: &str) -> Result<()> {
     if object.len() != 5
         || value["store"] != Value::Bool(false)
         || value["stream"] != Value::Bool(false)
-        || value["max_output_tokens"].as_u64().is_none_or(|n| !(1..=32768).contains(&n))
+        || value["max_output_tokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
         || !object.contains_key("input")
         || !object.contains_key("model")
     {
@@ -864,6 +876,31 @@ mod cut5_followup_tests {
 #[cfg(test)]
 mod cache_request_tests {
     use super::*;
+
+    #[test]
+    fn responses_request_rejects_unapproved_model_state_and_budget() {
+        let body = serde_json::json!({
+            "model": "model",
+            "input": [{"role": "user", "content": "test"}],
+            "stream": false,
+            "store": false,
+            "max_output_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_responses_body(&encode(&body), "model", 16).is_ok());
+        assert!(validate_responses_body(&encode(&body), "other", 16).is_err());
+        assert!(validate_responses_body(&encode(&body), "model", 15).is_err());
+        for (key, value) in [
+            ("store", Value::Bool(true)),
+            ("stream", Value::Bool(true)),
+            ("previous_response_id", serde_json::json!("previous")),
+            ("tools", serde_json::json!([])),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = value;
+            assert!(validate_responses_body(&encode(&invalid), "model", 16).is_err());
+        }
+    }
 
     #[test]
     fn prompt_cache_key_is_a_bounded_provider_request_field() {
