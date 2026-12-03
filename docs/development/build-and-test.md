@@ -293,7 +293,7 @@ For comparable compilation measurements use `cargo test --timings` with the
 same feature set, checkout and toolchain. Record cold and warm runs separately.
 The experimental nextest profile is not a replacement for Cargo or the required
 gate. Install the pinned candidate with
-`cargo install cargo-nextest --version 0.9.145 --locked` and check its version.
+`cargo install cargo-nextest --version 0.9.152 --locked` and check its version.
 After fetching dependencies, run:
 
 ```powershell

@@ -3839,12 +3839,15 @@ mod tests {
                 budget: Duration,
                 handler: impl FnOnce(Stream) -> io::Result<()> + Send + 'static,
             ) -> Self {
-                listener.set_nonblocking(true).expect("nonblocking listener");
+                listener
+                    .set_nonblocking(true)
+                    .expect("nonblocking listener");
                 let stop = Arc::new(AtomicBool::new(false));
                 let worker_stop = Arc::clone(&stop);
                 let deadline = Instant::now() + budget;
                 let handle = thread::spawn(move || {
-                    let (socket, _) = retry(&worker_stop, deadline, "accept", || listener.accept())?;
+                    let (socket, _) =
+                        retry(&worker_stop, deadline, "accept", || listener.accept())?;
                     socket.set_nonblocking(true)?;
                     handler(Stream {
                         socket,

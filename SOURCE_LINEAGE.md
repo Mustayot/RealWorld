@@ -49,7 +49,7 @@ Files covered: 87
      41974  src/g2_admission.rs
      13514  src/g2_live_admission.rs
      39502  src/g3_c0_offline.rs
-    206819  src/g3_c1_offline.rs
+    206885  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6060  src/implementation_manifest.rs
      11771  src/lib.rs
