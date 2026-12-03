@@ -157,6 +157,9 @@ impl HttpModelTransport {
         cancel: &CancellationToken,
         sink: &mut dyn ResponseCaptureSink,
     ) -> Result<ProviderResult> {
+        if let Ok(mut diagnostics) = self.last_diagnostics.lock() {
+            *diagnostics = None;
+        }
         #[cfg(feature = "live-model")]
         {
             return invoke_reqwest(
@@ -542,7 +545,8 @@ fn decode_chat_completion(
     let status = capture.http_status;
     if body.len() > profile.limits.max_response_bytes as usize
         || !is_json_content_type(&capture.content_type)
-        || has_duplicate_object_key(body) {
+        || has_duplicate_object_key(body)
+    {
         return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE");
     }
     let value: Value = match serde_json::from_slice(body) {
@@ -616,7 +620,7 @@ fn decode_chat_completion(
         content_bytes: content.as_bytes().to_vec(),
         finish_reason: finish.into(),
         usage,
-        latency_ms: latency_ms,
+        latency_ms,
         transport_status: status,
     })
 }

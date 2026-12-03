@@ -97,27 +97,43 @@ fn configured_provider(user_messages: bool) {
         review_attestation_refs: vec!["loopback-review".into()],
     };
     let config = root.join("provider.json");
-    let write_config = |profile: &ProviderProfile, approval: &LiveApproval| {
+    let write_config = |profile: &ProviderProfile, approval: &LiveApproval, layout: &str| {
         fs::write(
             &config,
             to_vec(&json!({
                 "profile": profile,
                 "approval": approval,
                 "review_catalog": ["loopback-review"],
-                "prompt_layout": if user_messages { "user_messages" } else { "ordered_roles" }
+                "prompt_layout": layout
             }))
             .unwrap(),
         )
         .unwrap();
     };
-    write_config(&profile, &approval);
+    let layout = if user_messages {
+        "user_messages"
+    } else {
+        "ordered_roles"
+    };
+    write_config(&profile, &approval, layout);
     let denied = play(&world, &config, "/wait\n/quit\n");
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("LIVE_AUTH_BLOCKED"));
     assert_eq!(server.request_count(), 0);
 
     approval.provider_profile_digest = profile.digest().unwrap();
-    write_config(&profile, &approval);
+    let other_layout = if user_messages {
+        "ordered_roles"
+    } else {
+        "user_messages"
+    };
+    write_config(&profile, &approval, other_layout);
+    let denied = play(&world, &config, "/wait\n/quit\n");
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("LIVE_AUTH_BLOCKED"));
+    assert_eq!(server.request_count(), 0);
+
+    write_config(&profile, &approval, layout);
     let accepted = play(&world, &config, "/wait\n/quit\n");
     assert!(
         accepted.status.success(),
@@ -153,7 +169,7 @@ fn configured_provider(user_messages: bool) {
 
     profile.endpoint_url = alternate.url();
     approval.provider_profile_digest = profile.digest().unwrap();
-    write_config(&profile, &approval);
+    write_config(&profile, &approval, layout);
     let changed = play(&world, &config, "/resume\n/wait\n/quit\n");
     assert!(!changed.status.success());
     assert!(String::from_utf8_lossy(&changed.stderr).contains("LIVE_AUTH_BLOCKED"));

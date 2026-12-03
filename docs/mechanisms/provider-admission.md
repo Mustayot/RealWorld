@@ -200,6 +200,16 @@ The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
 root cause for L-12.
 
+The existing G2 capture-aware path records `record_real_http_post` after
+reserving the slot but before entering the transport, so that counter alone
+does not prove a request reached a server. The product's durable HTTP response
+count is also not a count of all sends, since ambiguous delivery may leave no
+response. Do not equate either with valid semantic results or committed world
+effects. Reconciliation must join the frozen slot identity, provider request
+digest, transport-start witness, raw response capture and authority readback.
+The historical counter and ledger schema are intentionally unchanged pending
+review of the original L-12 evidence.
+
 A future A3 qualification requires a separately approved endpoint, exact
 model and profile digest, role-scoped material digests, request-byte
 fingerprints, explicit call and token budgets, expiry, review attestations
