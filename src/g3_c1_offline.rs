@@ -3761,7 +3761,7 @@ mod tests {
         use std::io::{self, Read, Write};
         use std::net::{TcpListener, TcpStream};
         use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
         use std::thread::{self, JoinHandle};
         use std::time::{Duration, Instant};
 
@@ -3885,6 +3885,156 @@ mod tests {
             }
         }
 
+        fn budget_exceeded() -> io::Error {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "loopback observer: budget exceeded before the operation finished",
+            )
+        }
+
+        /// Counts a connection that is already queued when the observation ends.
+        ///
+        /// `finish` asks the owner to stop as soon as the guarded operation
+        /// returned, so a connection the operation opened may still be sitting
+        /// in the listen backlog.  One non-blocking accept therefore decides the
+        /// answer: a single reported connection already falsifies the
+        /// "nothing connected" assertion, and a second poll would only widen the
+        /// window the count is supposed to describe.
+        fn accept_queued(
+            listener: &TcpListener,
+            accepted: &AtomicU64,
+            deadline: Instant,
+        ) -> io::Result<()> {
+            loop {
+                if Instant::now() >= deadline {
+                    return Err(budget_exceeded());
+                }
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        accepted.fetch_add(1, Ordering::SeqCst);
+                        // The peer is closed at once: the connection is already
+                        // the failure this observer reports.
+                        drop(stream);
+                        return Ok(());
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => {
+                        return Err(io::Error::new(
+                            error.kind(),
+                            format!("loopback observer: accept failed: {error}"),
+                        ));
+                    }
+                }
+            }
+        }
+
+        /// Observes a listener for the whole lifetime of an enclosing operation.
+        ///
+        /// Unlike a fixed accept-poll count, it keeps observing until the owner
+        /// calls `finish`, so a "no connection was accepted" assertion covers
+        /// the entire operation instead of one fixed window.  A stop request
+        /// performs one final non-blocking accept first, so a connection that is
+        /// only queued at that moment is reported instead of a false zero.  The
+        /// observer's own absolute budget, an accept failure or a worker panic
+        /// is returned as an error instead of being folded into a zero count.
+        /// Drop cancels and joins the worker on every path, including unwinding.
+        pub(super) struct Observer {
+            accepted: Arc<AtomicU64>,
+            stop: Arc<AtomicBool>,
+            handle: Option<JoinHandle<io::Result<()>>>,
+        }
+
+        impl Observer {
+            pub(super) fn start(listener: TcpListener, budget: Duration) -> Self {
+                Self::start_with_poll(listener, budget, POLL)
+            }
+
+            /// `start` with an explicit sleep between accept polls.
+            ///
+            /// A long interval lets a test hold a connection in the backlog
+            /// while the observer sleeps, so the final accept on stop is the
+            /// only place that can report it.
+            pub(super) fn start_with_poll(
+                listener: TcpListener,
+                budget: Duration,
+                poll: Duration,
+            ) -> Self {
+                listener
+                    .set_nonblocking(true)
+                    .expect("nonblocking listener");
+                let accepted = Arc::new(AtomicU64::new(0));
+                let stop = Arc::new(AtomicBool::new(false));
+                let accepted_worker = Arc::clone(&accepted);
+                let stop_worker = Arc::clone(&stop);
+                let deadline = Instant::now() + budget;
+                let handle = thread::spawn(move || {
+                    loop {
+                        // The budget is checked before the stop request, so a
+                        // late stop cannot rewrite a breached budget as a clean
+                        // zero count.
+                        if Instant::now() >= deadline {
+                            return Err(budget_exceeded());
+                        }
+                        if stop_worker.load(Ordering::Acquire) {
+                            return accept_queued(&listener, &accepted_worker, deadline);
+                        }
+                        match listener.accept() {
+                            Ok((stream, _)) => {
+                                accepted_worker.fetch_add(1, Ordering::SeqCst);
+                                drop(stream);
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                                thread::sleep(poll);
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                            Err(error) => {
+                                return Err(io::Error::new(
+                                    error.kind(),
+                                    format!("loopback observer: accept failed: {error}"),
+                                ));
+                            }
+                        }
+                    }
+                });
+                Self {
+                    accepted,
+                    stop,
+                    handle: Some(handle),
+                }
+            }
+
+            /// Connections accepted so far; readable while the observer runs.
+            pub(super) fn observed(&self) -> u64 {
+                self.accepted.load(Ordering::SeqCst)
+            }
+
+            /// Cancel, join and report the accepted count for the observed window.
+            pub(super) fn finish(mut self) -> io::Result<u64> {
+                self.stop.store(true, Ordering::Release);
+                self.join()?;
+                Ok(self.observed())
+            }
+
+            fn join(&mut self) -> io::Result<()> {
+                self.handle
+                    .take()
+                    .expect("loopback observer not joined")
+                    .join()
+                    .expect("loopback observer panicked")
+            }
+        }
+
+        impl Drop for Observer {
+            fn drop(&mut self) {
+                self.stop.store(true, Ordering::Release);
+                if let Some(handle) = self.handle.take() {
+                    // Do not mask the original assertion during unwinding.
+                    let _ = handle.join();
+                }
+            }
+        }
+
         #[test]
         fn no_connection_cancels_and_joins_worker() {
             let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
@@ -3918,6 +4068,64 @@ mod tests {
                 panic!("unexpected connection")
             });
             drop(worker);
+            assert!(TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err());
+        }
+
+        #[test]
+        fn observer_counts_connections_for_the_whole_operation() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let observer = Observer::start(listener, Duration::from_secs(5));
+            let peer = TcpStream::connect_timeout(&address, Duration::from_secs(5)).expect("peer");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while observer.observed() == 0 {
+                assert!(Instant::now() < deadline, "observer missed a connection");
+                thread::sleep(POLL);
+            }
+            assert_eq!(observer.finish().expect("observer completion"), 1);
+            drop(peer);
+        }
+
+        // Regression: a connection that is still queued when the guarded
+        // operation returns must not be reported as a false zero.  The long
+        // poll interval keeps the observer asleep across the connect, so only
+        // the final accept performed on stop can see the queued connection.
+        #[test]
+        fn finish_reports_a_connection_queued_at_stop_without_waiting_for_the_counter() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let observer = Observer::start_with_poll(
+                listener,
+                Duration::from_secs(5),
+                Duration::from_millis(150),
+            );
+            // Let the observer reach its sleep before the connection exists.
+            thread::sleep(Duration::from_millis(30));
+            let peer = TcpStream::connect_timeout(&address, Duration::from_secs(5)).expect("peer");
+            // No wait for `observed()`: the decision is taken while the
+            // connection is only queued.
+            assert_eq!(observer.finish().expect("observer completion"), 1);
+            drop(peer);
+        }
+
+        #[test]
+        fn observer_budget_breach_is_not_a_silent_zero() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let observer = Observer::start(listener, Duration::from_millis(150));
+            thread::sleep(Duration::from_millis(400));
+            let error = observer
+                .finish()
+                .expect_err("a breached budget must fail the observation");
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert!(error.to_string().contains("observer"), "{error}");
+        }
+
+        #[test]
+        fn dropping_observer_reaps_listener() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let observer = Observer::start(listener, Duration::from_secs(30));
+            drop(observer);
             assert!(TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err());
         }
     }
@@ -3974,7 +4182,7 @@ mod tests {
             let mut body_start = None;
             let mut content_length = None;
             loop {
-                let count = stream.read(&mut buffer).expect("request bytes");
+                let count = stream.read(&mut buffer)?;
                 if count == 0 {
                     break;
                 }
@@ -4011,8 +4219,8 @@ mod tests {
                         "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
-                    stream.write_all(head.as_bytes()).expect("response header");
-                    stream.write_all(&body).expect("response body");
+                    stream.write_all(head.as_bytes())?;
+                    stream.write_all(&body)?;
                 }
             }
             Ok(())
@@ -4316,7 +4524,7 @@ mod tests {
             let mut body_start = None;
             let mut content_length = None;
             loop {
-                let count = stream.read(&mut buffer).expect("request bytes");
+                let count = stream.read(&mut buffer)?;
                 if count == 0 {
                     break;
                 }
@@ -4345,8 +4553,8 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 response_bytes.len()
             );
-            stream.write_all(head.as_bytes()).expect("response header");
-            stream.write_all(&response_bytes).expect("response body");
+            stream.write_all(head.as_bytes())?;
+            stream.write_all(&response_bytes)?;
             Ok(())
         });
 
@@ -4482,7 +4690,7 @@ mod tests {
             let mut request = Vec::new();
             let mut buffer = [0_u8; 4096];
             loop {
-                let count = stream.read(&mut buffer).expect("request bytes");
+                let count = stream.read(&mut buffer)?;
                 if count == 0 {
                     break;
                 }
@@ -4496,8 +4704,8 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 response_bytes.len()
             );
-            stream.write_all(head.as_bytes()).expect("response header");
-            stream.write_all(&response_bytes).expect("response body");
+            stream.write_all(head.as_bytes())?;
+            stream.write_all(&response_bytes)?;
             Ok(())
         });
 
@@ -4652,9 +4860,7 @@ mod tests {
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
     #[test]
     fn c1r4_stale_head_and_invalid_permit_or_body_never_reserve_or_connect() {
-        use std::io;
         use std::net::TcpListener;
-        use std::thread;
         use std::time::Duration;
 
         let cases = ["stale_head", "invalid_permit", "invalid_frozen_body"];
@@ -4689,25 +4895,17 @@ mod tests {
                 .expect("mutate frozen body");
             }
             let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-            listener
-                .set_nonblocking(true)
-                .expect("nonblocking listener");
             let endpoint = format!(
                 "http://{}/v1/chat/completions",
                 listener.local_addr().expect("address")
             );
-            let monitor = thread::spawn(move || {
-                for _ in 0..200 {
-                    match listener.accept() {
-                        Ok((_stream, _)) => return 1_u64,
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(5));
-                        }
-                        Err(_) => return 2_u64,
-                    }
-                }
-                0_u64
-            });
+            // The observer keeps watching until this attempt has finished, so
+            // the zero-connection assertion below covers the whole decision
+            // instead of one fixed poll window, and a breached budget fails the
+            // test instead of reporting a silent zero.  The budget is a
+            // backstop well above the slowest observed attempt, so the observer
+            // is never the reason a healthy run fails.
+            let observer = bounded_loopback::Observer::start(listener, Duration::from_secs(120));
             let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
             let approved_material = digest_bytes(b"approved-material");
             let approval = real_approval(&profile, &approved_material, &digest_bytes(b"study"))
@@ -4748,7 +4946,7 @@ mod tests {
                 &root.join("provider"),
             )
             .expect_err("pre-send guard must reject");
-            let accepted = monitor.join().expect("listener monitor");
+            let accepted = observer.finish().expect("pre-send listener observer");
             let snapshot = ledger.snapshot().expect("ledger snapshot");
             assert_eq!(accepted, 0);
             assert_eq!(snapshot["state"], "FROZEN");
@@ -4780,6 +4978,31 @@ mod tests {
                 }),
             )
             .expect("pre-send evidence");
+        }
+    }
+
+    // The fixtures must report a bounded socket failure through the worker
+    // result with its phase instead of panicking inside the worker thread.
+    // Neither property is observable from a single runtime case, so the source
+    // shape is pinned; the literals are assembled so this test cannot match its
+    // own text.
+    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[test]
+    fn loopback_fixture_socket_failures_stay_in_the_worker_result() {
+        let source = fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/g3_c1_offline.rs"),
+        )
+        .expect("fixture source");
+        for forbidden in [
+            concat!(".expect(", "\"request bytes\"", ")"),
+            concat!(".expect(", "\"response header\"", ")"),
+            concat!(".expect(", "\"response body\"", ")"),
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "G3 loopback fixtures must propagate socket failures through the \
+                 bounded worker result instead of using {forbidden}"
+            );
         }
     }
 

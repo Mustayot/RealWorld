@@ -1787,6 +1787,29 @@ fn joint_power_successes(
     seed: u64,
     specs: &[GoMetricSpec],
 ) -> u64 {
+    joint_power_successes_traced(blocks, candidate, trials, stress, seed, specs, |_, _, _| {})
+}
+
+/// Registered empirical-block joint power simulation.
+///
+/// The registered draw order is protocol: one contamination decision per
+/// replicate row, then one uniform draw per registered metric, with every draw
+/// consumed on both branches. `observe_trial` receives each replicate's
+/// per-metric accumulators and the RNG state after that replicate so the
+/// equivalence test can compare the entire arithmetic sequence with the frozen
+/// pre-optimization loop. It consumes no RNG and changes no arithmetic.
+fn joint_power_successes_traced<F>(
+    blocks: &[PilotBlock],
+    candidate: u64,
+    trials: u64,
+    stress: usize,
+    seed: u64,
+    specs: &[GoMetricSpec],
+    mut observe_trial: F,
+) -> u64
+where
+    F: FnMut(&[f64], &[f64], u64),
+{
     if blocks.is_empty() || candidate == 0 {
         return 0;
     }
@@ -1820,24 +1843,36 @@ fn joint_power_successes(
             )
         })
         .collect::<Vec<_>>();
-    let dgp = DgpParameters {
-        contamination,
-        shifts,
-        specs: specs.to_vec(),
-    };
+    // The clean draw of a pilot row depends only on that row, the column mean
+    // and the calibrated shift, never on the RNG state, so each pilot row is
+    // transformed once here instead of once per replicate draw.
+    let mut clean_draws = Vec::with_capacity(rows.len() * specs.len());
+    for row in &rows {
+        for (((value, mean), shift), spec) in row.iter().zip(&means).zip(&shifts).zip(specs) {
+            clean_draws.push((value - mean + shift).clamp(spec.lower_bound, spec.upper_bound));
+        }
+    }
+    let stride = specs.len();
     let mut state = seed ^ candidate.rotate_left((stress as u32) + 1);
+    let mut sums = vec![0.0; stride];
+    let mut squares = vec![0.0; stride];
     let mut successes = 0;
     for _ in 0..trials {
-        let mut sums = vec![0.0; specs.len()];
-        let mut squares = vec![0.0; specs.len()];
+        sums.fill(0.0);
+        squares.fill(0.0);
         for _ in 0..candidate {
             let sampled = sample_index(&mut state, blocks.len());
-            let vector = dgp_vector(&rows[sampled], &means, &dgp, &mut state);
-            for (index, value) in vector.iter().enumerate() {
-                sums[index] += value;
-                squares[index] += value * value;
-            }
+            let row = sampled * stride;
+            accumulate_dgp_draw(
+                &clean_draws[row..row + stride],
+                specs,
+                contamination,
+                &mut state,
+                &mut sums,
+                &mut squares,
+            );
         }
+        observe_trial(&sums, &squares, state);
         if joint_go_bounds_pass(&sums, &squares, candidate, specs) {
             successes += 1;
         }
@@ -1920,27 +1955,43 @@ fn calibrated_shift(
     (low + high) / 2.0
 }
 
-struct DgpParameters {
+/// One replicate draw of the registered empirical-block DGP.
+///
+/// The draw order is protocol: a single contamination decision for the
+/// replicate row, then one uniform draw per registered metric. The per-metric
+/// uniform draw is consumed on both branches, so the RNG stream never depends
+/// on which branch is taken. Each value is accumulated into `sums` and
+/// `squares` in registration order.
+fn accumulate_dgp_draw(
+    clean_draws: &[f64],
+    specs: &[GoMetricSpec],
     contamination: f64,
-    shifts: Vec<f64>,
-    specs: Vec<GoMetricSpec>,
-}
-
-fn dgp_vector(sampled: &[f64], means: &[f64], dgp: &DgpParameters, state: &mut u64) -> Vec<f64> {
-    let contaminated = unit_random(state) < dgp.contamination;
-    let mut vector = Vec::with_capacity(sampled.len());
-    for (index, spec) in dgp.specs.iter().enumerate() {
-        let contamination_value =
-            spec.lower_bound + unit_random(state) * (spec.upper_bound - spec.lower_bound);
-        let clean = (sampled[index] - means[index] + dgp.shifts[index])
-            .clamp(spec.lower_bound, spec.upper_bound);
-        vector.push(if contaminated {
-            contamination_value
+    state: &mut u64,
+    sums: &mut [f64],
+    squares: &mut [f64],
+) {
+    debug_assert_eq!(clean_draws.len(), specs.len());
+    debug_assert_eq!(sums.len(), specs.len());
+    debug_assert_eq!(squares.len(), specs.len());
+    let contaminated = unit_random(state) < contamination;
+    for (((sum, square), clean), spec) in sums
+        .iter_mut()
+        .zip(squares.iter_mut())
+        .zip(clean_draws)
+        .zip(specs)
+    {
+        // The registered per-metric draw is consumed on both branches; only the
+        // contaminated branch uses its value.
+        let value = if contaminated {
+            let draw = unit_random(state);
+            spec.lower_bound + draw * (spec.upper_bound - spec.lower_bound)
         } else {
-            clean
-        });
+            next_random(state);
+            *clean
+        };
+        *sum += value;
+        *square += value * value;
     }
-    vector
 }
 
 fn joint_go_bounds_pass(sums: &[f64], squares: &[f64], n: u64, specs: &[GoMetricSpec]) -> bool {
@@ -2078,6 +2129,7 @@ fn wilson_lower_bound(successes: u64, trials: u64, z: f64) -> f64 {
 
 #[cfg(test)]
 mod v9_b04_tests {
+    use super::legacy_joint_power::{DgpParameters, dgp_vector};
     use super::*;
 
     fn block(block_id: &str, values: &[(&str, Option<&str>)]) -> PilotBlock {
@@ -2335,5 +2387,563 @@ mod v9_b04_tests {
         let error = reconstruct_strict_metric_blocks(&[row])
             .expect_err("missing metric must not become a complete block");
         assert_eq!(error.code(), "INCONCLUSIVE_MISSING_GO_METRIC");
+    }
+}
+
+/// Frozen pre-optimization joint planner loop.
+///
+/// This is a straight copy of the registered simulation that the optimized
+/// implementation replaced, including its per-draw vector allocation and its
+/// per-draw recomputation of the deterministic clean value, together with the
+/// RNG primitives it draws from. It exists only as the independent oracle for
+/// `joint_power_equivalence_tests`, so that bit-for-bit equivalence is
+/// established between two independent implementations rather than between two
+/// callers of one implementation. The only addition is the observation hook,
+/// which consumes no RNG and changes no arithmetic.
+#[cfg(test)]
+mod legacy_joint_power {
+    use super::*;
+
+    pub(super) struct DgpParameters {
+        pub(super) contamination: f64,
+        pub(super) shifts: Vec<f64>,
+        pub(super) specs: Vec<GoMetricSpec>,
+    }
+
+    fn next_random(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    fn sample_index(state: &mut u64, len: usize) -> usize {
+        let len = len as u64;
+        let limit = u64::MAX - (u64::MAX % len);
+        loop {
+            let value = next_random(state);
+            if value < limit {
+                return (value % len) as usize;
+            }
+        }
+    }
+
+    fn unit_random(state: &mut u64) -> f64 {
+        next_random(state) as f64 / u64::MAX as f64
+    }
+
+    fn metric_vector(block: &PilotBlock, specs: &[GoMetricSpec]) -> Option<Vec<f64>> {
+        specs
+            .iter()
+            .map(|spec| {
+                block
+                    .go_metrics
+                    .get(&spec.id)
+                    .and_then(Option::as_deref)
+                    .and_then(|value| parse_metric_value(spec, value).ok())
+            })
+            .collect()
+    }
+
+    fn column_means(rows: &[Vec<f64>]) -> Vec<f64> {
+        let mut means = vec![0.0; rows.first().map_or(0, Vec::len)];
+        for row in rows {
+            for (index, value) in row.iter().enumerate() {
+                means[index] += value;
+            }
+        }
+        let count = rows.len().max(1) as f64;
+        means.iter_mut().for_each(|mean| *mean /= count);
+        means
+    }
+
+    fn calibrated_shift(
+        residuals: &[f64],
+        target: f64,
+        contamination: f64,
+        lower_bound: f64,
+        upper_bound: f64,
+    ) -> f64 {
+        let contamination_target = (lower_bound + upper_bound) / 2.0;
+        let clean_target = ((target - contamination * contamination_target)
+            / (1.0 - contamination))
+            .clamp(lower_bound, upper_bound);
+        let mut low = lower_bound - upper_bound.abs() - 1.0;
+        let mut high = upper_bound.abs() + 1.0;
+        for _ in 0..100 {
+            let shift = (low + high) / 2.0;
+            let mean = residuals
+                .iter()
+                .map(|residual| (residual + shift).clamp(lower_bound, upper_bound))
+                .sum::<f64>()
+                / residuals.len().max(1) as f64;
+            if mean < clean_target {
+                low = shift;
+            } else {
+                high = shift;
+            }
+        }
+        (low + high) / 2.0
+    }
+
+    pub(super) fn dgp_vector(
+        sampled: &[f64],
+        means: &[f64],
+        dgp: &DgpParameters,
+        state: &mut u64,
+    ) -> Vec<f64> {
+        let contaminated = unit_random(state) < dgp.contamination;
+        let mut vector = Vec::with_capacity(sampled.len());
+        for (index, spec) in dgp.specs.iter().enumerate() {
+            let contamination_value =
+                spec.lower_bound + unit_random(state) * (spec.upper_bound - spec.lower_bound);
+            let clean = (sampled[index] - means[index] + dgp.shifts[index])
+                .clamp(spec.lower_bound, spec.upper_bound);
+            vector.push(if contaminated {
+                contamination_value
+            } else {
+                clean
+            });
+        }
+        vector
+    }
+
+    pub(super) fn joint_power_successes_traced<F>(
+        blocks: &[PilotBlock],
+        candidate: u64,
+        trials: u64,
+        stress: usize,
+        seed: u64,
+        specs: &[GoMetricSpec],
+        mut observe_trial: F,
+    ) -> u64
+    where
+        F: FnMut(&[f64], &[f64], u64),
+    {
+        if blocks.is_empty() || candidate == 0 {
+            return 0;
+        }
+        let rows = blocks
+            .iter()
+            .map(|block| metric_vector(block, specs))
+            .collect::<Option<Vec<_>>>();
+        let Some(rows) = rows else {
+            return 0;
+        };
+        let means = column_means(&rows);
+        let contamination = match stress {
+            1 => 0.05,
+            2 => 0.10,
+            _ => 0.0,
+        };
+        let shifts = specs
+            .iter()
+            .enumerate()
+            .map(|(column, spec)| {
+                let residuals = rows
+                    .iter()
+                    .map(|row| row[column] - means[column])
+                    .collect::<Vec<_>>();
+                calibrated_shift(
+                    &residuals,
+                    spec.calibration_target,
+                    contamination,
+                    spec.lower_bound,
+                    spec.upper_bound,
+                )
+            })
+            .collect::<Vec<_>>();
+        let dgp = DgpParameters {
+            contamination,
+            shifts,
+            specs: specs.to_vec(),
+        };
+        let mut state = seed ^ candidate.rotate_left((stress as u32) + 1);
+        let mut successes = 0;
+        for _ in 0..trials {
+            let mut sums = vec![0.0; specs.len()];
+            let mut squares = vec![0.0; specs.len()];
+            for _ in 0..candidate {
+                let sampled = sample_index(&mut state, blocks.len());
+                let vector = dgp_vector(&rows[sampled], &means, &dgp, &mut state);
+                for (index, value) in vector.iter().enumerate() {
+                    sums[index] += value;
+                    squares[index] += value * value;
+                }
+            }
+            observe_trial(&sums, &squares, state);
+            if joint_go_bounds_pass(&sums, &squares, candidate, specs) {
+                successes += 1;
+            }
+        }
+        successes
+    }
+}
+
+/// Equivalence oracle for the registered empirical-block joint planner loop.
+///
+/// Every case runs the frozen pre-optimization loop and the optimized loop on
+/// the same pilot rows, candidate block count, replicate count, stress level and
+/// seed, then requires an identical success count, an identical replicate count
+/// and an identical per-replicate sequence of accumulator bits and RNG states.
+#[cfg(test)]
+mod joint_power_equivalence_tests {
+    use super::legacy_joint_power;
+    use super::*;
+
+    /// Registered seeds of the screening, secondary-screening and validation
+    /// entry points, byte-grouped. They spell the same values as the production
+    /// call sites, written there as `0x51_4352_4545_4e`, `0x53_4543_4f_4e_44`
+    /// and `0x56_414c_4944_4154`.
+    const REGISTERED_SCREENING_SEED: u64 = 0x5143_5245_454e_u64;
+    const REGISTERED_SECONDARY_SCREENING_SEED: u64 = 0x5345_434f_4e44_u64;
+    const REGISTERED_VALIDATION_SEED: u64 = 0x56_414c_4944_4154_u64;
+
+    /// Fractions include both registered bounds and interior values, so the
+    /// clean draw is exercised clamped, unclamped and exactly at a bound.
+    const HETEROGENEOUS_FRACTIONS: [f64; 7] = [0.0, 1.0, 0.125, 0.5, 0.875, 0.25, 0.75];
+
+    /// Success counts of the registered seeded run, recorded from the frozen
+    /// pre-optimization loop. They are engineering regression pins, not research
+    /// evidence.
+    const REGISTERED_FROZEN_SUCCESSES: [(u64, u64, u64); 3] = [(0, 0, 1_000), (0, 0, 0), (0, 0, 0)];
+
+    /// Digests of the same registered seeded run, recorded from the frozen
+    /// pre-optimization loop: one digest per stress level over the screening,
+    /// secondary and validation cases. Engineering regression pins only.
+    const REGISTERED_FROZEN_SEQUENCE_DIGESTS: [(&str, &str, &str); 3] = [
+        (
+            "67277a2d133760960cdf98d955d3f2d5b7d85ba8a1f44c5c76ae1703174c2beb",
+            "9756a606bd3c639da82854b6960fe9257920f9d6c6ae700684e5a3d55b279ba6",
+            "4f73260028966a67a4540477d0216a79b7de958626331fc2374d5fc5d80114b6",
+        ),
+        (
+            "f0180fd2547f6d3d15d4ce8f375d16f03202892fc2f4a6dd0d6be8ac09b934cb",
+            "8f9d118ace8efb836984b7acdefc3c47aefbf42b86a235d4323ef3824795c135",
+            "3f5b3c2b44aa118f0fdcf323d9448581d5838926f5fc452fde614afae4ddb56b",
+        ),
+        (
+            "cdbb7642b34b25a3885d184d59c99d20e8abe361c80475c2d8a6cc486452ac7e",
+            "35b2626032ae26088c3bf593dc5895981c8ccd37005b6c16cb1f7ead96876e0d",
+            "f4415aa827bce59b8ce8ab3ae496dee46e54cf3c01bdf36480fd2aba57f30c7a",
+        ),
+    ];
+
+    /// Replicate count for the secondary and validation cases of the seeded run.
+    /// The screening case keeps the exact registered replicate count; the other
+    /// two use a reduced count so the frozen per-draw-allocating loop stays
+    /// affordable inside the ordinary suite.
+    const REDUCED_GOLDEN_REPLICATES: u64 = 1_000;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct TrialObservation {
+        sums: Vec<u64>,
+        squares: Vec<u64>,
+        state: u64,
+    }
+
+    impl TrialObservation {
+        fn capture(sums: &[f64], squares: &[f64], state: u64) -> Self {
+            Self {
+                sums: sums.iter().map(|value| value.to_bits()).collect(),
+                squares: squares.iter().map(|value| value.to_bits()).collect(),
+                state,
+            }
+        }
+    }
+
+    fn heterogeneous_blocks(specs: &[GoMetricSpec], rows: usize) -> Vec<PilotBlock> {
+        (0..rows)
+            .map(|row| {
+                let go_metrics = specs
+                    .iter()
+                    .enumerate()
+                    .map(|(column, spec)| {
+                        let fraction =
+                            HETEROGENEOUS_FRACTIONS[(row + column) % HETEROGENEOUS_FRACTIONS.len()];
+                        let value =
+                            spec.lower_bound + (spec.upper_bound - spec.lower_bound) * fraction;
+                        (spec.id, Some(format!("{value:.6}")))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                PilotBlock {
+                    block_id: format!("heterogeneous-{row}"),
+                    trajectory_ids: vec![format!("trajectory-{row}")],
+                    estimate: Some("0.50".into()),
+                    go_metrics,
+                    go_metric_source_refs: BTreeMap::new(),
+                    go_metric_source_digests: BTreeMap::new(),
+                    paired_contrasts: BTreeMap::new(),
+                    missing_reason: None,
+                    complete: true,
+                }
+            })
+            .collect()
+    }
+
+    /// Pilot rows that preserve the registered direction while still differing
+    /// row by row, so the seeded run exercises interior clean draws and reaches a
+    /// non-zero success count. The registered screen is close to binary at the
+    /// registered candidate sizes, so the pinned sequence digest, not the success
+    /// count, carries the precision of this regression pin.
+    fn positive_pilot_blocks(specs: &[GoMetricSpec], rows: usize) -> Vec<PilotBlock> {
+        const JITTER: [f64; 6] = [-0.03, 0.0, 0.02, -0.01, 0.03, -0.02];
+        (0..rows)
+            .map(|row| {
+                let go_metrics = specs
+                    .iter()
+                    .enumerate()
+                    .map(|(column, spec)| {
+                        let offset = JITTER[(row * 3 + column) % JITTER.len()];
+                        let value = (spec.calibration_target + offset)
+                            .clamp(spec.lower_bound, spec.upper_bound);
+                        (spec.id, Some(format!("{value:.6}")))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                PilotBlock {
+                    block_id: format!("positive-{row}"),
+                    trajectory_ids: vec![format!("trajectory-{row}")],
+                    estimate: Some("0.50".into()),
+                    go_metrics,
+                    go_metric_source_refs: BTreeMap::new(),
+                    go_metric_source_digests: BTreeMap::new(),
+                    paired_contrasts: BTreeMap::new(),
+                    missing_reason: None,
+                    complete: true,
+                }
+            })
+            .collect()
+    }
+
+    fn frozen_run(
+        blocks: &[PilotBlock],
+        candidate: u64,
+        trials: u64,
+        stress: usize,
+        seed: u64,
+        specs: &[GoMetricSpec],
+    ) -> (u64, Vec<TrialObservation>) {
+        let mut observed = Vec::new();
+        let successes = legacy_joint_power::joint_power_successes_traced(
+            blocks,
+            candidate,
+            trials,
+            stress,
+            seed,
+            specs,
+            |sums, squares, state| observed.push(TrialObservation::capture(sums, squares, state)),
+        );
+        (successes, observed)
+    }
+
+    fn optimized_run(
+        blocks: &[PilotBlock],
+        candidate: u64,
+        trials: u64,
+        stress: usize,
+        seed: u64,
+        specs: &[GoMetricSpec],
+    ) -> (u64, Vec<TrialObservation>) {
+        let mut observed = Vec::new();
+        let successes = joint_power_successes_traced(
+            blocks,
+            candidate,
+            trials,
+            stress,
+            seed,
+            specs,
+            |sums, squares, state| observed.push(TrialObservation::capture(sums, squares, state)),
+        );
+        (successes, observed)
+    }
+
+    /// Digest of one full replicate sequence: the per-replicate RNG state and
+    /// the per-metric accumulator bits, in replicate and metric order.
+    fn sequence_digest(observations: &[TrialObservation]) -> String {
+        let mut hasher = Sha256::new();
+        for observation in observations {
+            hasher.update(observation.state.to_le_bytes());
+            for value in &observation.sums {
+                hasher.update(value.to_le_bytes());
+            }
+            for value in &observation.squares {
+                hasher.update(value.to_le_bytes());
+            }
+        }
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn assert_same_accumulation_sequence(
+        blocks: &[PilotBlock],
+        candidate: u64,
+        trials: u64,
+        stress: usize,
+        seed: u64,
+        specs: &[GoMetricSpec],
+    ) -> (u64, String) {
+        let (frozen_successes, frozen) = frozen_run(blocks, candidate, trials, stress, seed, specs);
+        let (optimized_successes, optimized) =
+            optimized_run(blocks, candidate, trials, stress, seed, specs);
+        assert_eq!(
+            optimized.len() as u64,
+            trials,
+            "replicate accounting differs for stress {stress}, candidate {candidate}, seed {seed}"
+        );
+        assert_eq!(
+            optimized.len(),
+            frozen.len(),
+            "replicate count differs for stress {stress}, candidate {candidate}, seed {seed}"
+        );
+        for (trial, (optimized_trial, frozen_trial)) in optimized.iter().zip(&frozen).enumerate() {
+            assert_eq!(
+                optimized_trial, frozen_trial,
+                "accumulated sequence diverged at replicate {trial} for stress {stress}, \
+                 candidate {candidate}, seed {seed}"
+            );
+        }
+        assert_eq!(
+            optimized_successes, frozen_successes,
+            "success count differs for stress {stress}, candidate {candidate}, seed {seed}"
+        );
+        (optimized_successes, sequence_digest(&optimized))
+    }
+
+    #[test]
+    fn optimized_joint_planner_reproduces_the_frozen_accumulation_sequence() {
+        let families: [(&[GoMetricSpec], usize); 2] = [
+            (&MAIN_GO_METRICS, VERIFIED_MAIN_PILOT_BLOCKS),
+            (&SECONDARY_GO_METRICS, VERIFIED_SECONDARY_PILOT_BLOCKS),
+        ];
+        let seeds = [
+            REGISTERED_SCREENING_SEED,
+            REGISTERED_SECONDARY_SCREENING_SEED,
+            REGISTERED_VALIDATION_SEED,
+            0,
+            1,
+            u64::MAX,
+        ];
+        for (specs, rows) in families {
+            let blocks = heterogeneous_blocks(specs, rows);
+            for stress in 0..REGISTERED_STRESS_LEVELS.len() {
+                for seed in seeds {
+                    for candidate in [1_u64, 2, 3, 30] {
+                        let _ = assert_same_accumulation_sequence(
+                            &blocks, candidate, 16, stress, seed, specs,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Representative seeded run of the registered planner: the registered
+    /// seeds and the registered screening replicate count, across all registered
+    /// stress levels and both metric families. The pinned counts and the pinned
+    /// per-replicate sequence digests are the frozen-loop values, so a change to
+    /// the RNG stream, the arithmetic sequence or the replicate accounting shows
+    /// up twice.
+    #[test]
+    fn optimized_joint_planner_keeps_the_registered_seeded_run_identical() {
+        let main_blocks = positive_pilot_blocks(&MAIN_GO_METRICS, VERIFIED_MAIN_PILOT_BLOCKS);
+        let secondary_blocks =
+            positive_pilot_blocks(&SECONDARY_GO_METRICS, VERIFIED_SECONDARY_PILOT_BLOCKS);
+        for stress in 0..REGISTERED_STRESS_LEVELS.len() {
+            let screening = assert_same_accumulation_sequence(
+                &main_blocks,
+                30,
+                REGISTERED_SCREENING_REPLICATES,
+                stress,
+                REGISTERED_SCREENING_SEED,
+                &MAIN_GO_METRICS,
+            );
+            let secondary = assert_same_accumulation_sequence(
+                &secondary_blocks,
+                30,
+                REDUCED_GOLDEN_REPLICATES,
+                stress,
+                REGISTERED_SECONDARY_SCREENING_SEED,
+                &SECONDARY_GO_METRICS,
+            );
+            let validation = assert_same_accumulation_sequence(
+                &main_blocks,
+                60,
+                REDUCED_GOLDEN_REPLICATES,
+                stress,
+                REGISTERED_VALIDATION_SEED,
+                &MAIN_GO_METRICS,
+            );
+            assert_eq!(
+                (screening.0, secondary.0, validation.0),
+                REGISTERED_FROZEN_SUCCESSES[stress]
+            );
+            assert_eq!(
+                (
+                    screening.1.as_str(),
+                    secondary.1.as_str(),
+                    validation.1.as_str()
+                ),
+                REGISTERED_FROZEN_SEQUENCE_DIGESTS[stress]
+            );
+            assert_eq!(
+                joint_power_successes(
+                    &main_blocks,
+                    30,
+                    REGISTERED_SCREENING_REPLICATES,
+                    stress,
+                    REGISTERED_SCREENING_SEED,
+                    &MAIN_GO_METRICS,
+                ),
+                screening.0,
+                "the untraced entry point must agree with the observed sequence"
+            );
+        }
+    }
+
+    #[test]
+    fn optimized_joint_planner_preserves_the_frozen_degenerate_guards() {
+        let blocks = heterogeneous_blocks(&MAIN_GO_METRICS, VERIFIED_MAIN_PILOT_BLOCKS);
+        let mut incomplete = blocks.clone();
+        incomplete[0].go_metrics.remove(&GoMetricId::ReloadEq01);
+        let no_blocks: &[PilotBlock] = &[];
+        let cases: [(&[PilotBlock], u64); 4] = [
+            (&blocks, 0),
+            (no_blocks, 0),
+            (no_blocks, 30),
+            (&incomplete, 30),
+        ];
+        for (candidate_blocks, candidate) in cases {
+            let (frozen_successes, frozen) = frozen_run(
+                candidate_blocks,
+                candidate,
+                8,
+                1,
+                REGISTERED_SCREENING_SEED,
+                &MAIN_GO_METRICS,
+            );
+            let (optimized_successes, optimized) = optimized_run(
+                candidate_blocks,
+                candidate,
+                8,
+                1,
+                REGISTERED_SCREENING_SEED,
+                &MAIN_GO_METRICS,
+            );
+            assert_eq!(optimized_successes, frozen_successes);
+            assert_eq!(
+                optimized_successes,
+                0,
+                "candidate {candidate} over {} blocks must stay at zero successes",
+                candidate_blocks.len()
+            );
+            assert!(
+                optimized.is_empty(),
+                "a guarded run must not record replicates"
+            );
+            assert_eq!(optimized, frozen);
+        }
     }
 }

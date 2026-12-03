@@ -32,7 +32,9 @@ use crate::provider_http::HttpModelTransport;
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::RESEARCH_PROTOCOL_VERSION;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
+use crate::research_pilot::{
+    ListenerAudit, WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener,
+};
 use crate::{
     Action, ActionIntent, ActionStep, AuthContext, CancellationToken, Error, ModelRequest,
     ModelTransport, OpenRuntime, OpenSubmission, OpenSubmissionStatus, OpenVisibilityReceipt,
@@ -16417,6 +16419,14 @@ fn b03j_write_local_preflight(
 /// registration, and all measured gates pass.
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 pub fn g2_b03j_measure_local_preflight(config_path: &Path) -> Result<(Value, Value)> {
+    measure_local_preflight(config_path, inspect_tcp_listener)
+}
+
+#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+fn measure_local_preflight(
+    config_path: &Path,
+    inspect_listener: impl FnOnce(u16) -> Result<ListenerAudit>,
+) -> Result<(Value, Value)> {
     let config_bytes =
         fs::read(config_path).map_err(|_| Error::new("G2_B03J_STOP_PREFLIGHT_UNVERIFIED"))?;
     let config: Value = serde_json::from_slice(&config_bytes)
@@ -16444,7 +16454,7 @@ pub fn g2_b03j_measure_local_preflight(config_path: &Path) -> Result<(Value, Val
         .and_then(|(_, value)| value.trim_end_matches('/').parse::<u16>().ok())
         .unwrap_or(0);
     let config_sha256 = digest_bytes(&config_bytes);
-    let listener_observation = match inspect_tcp_listener(port) {
+    let listener_observation = match inspect_listener(port) {
         Ok(audit) => {
             let risk = assess_local_listener_risk(listen, &audit, process_name);
             let measured = risk.is_ok()
@@ -19896,7 +19906,12 @@ mod b03k_tests {
             br#"{"listen":"127.0.0.1:7863","model_id":"cn:deepseek-v4.1-flash"}"#,
         )
         .expect("config");
-        let (_, catalog) = g2_b03j_measure_local_preflight(&config).expect("measure");
+        let unavailable = |port| {
+            assert_eq!(port, 7863);
+            Err(Error::new("RESEARCH_PILOT_LISTENER_CHECK_UNAVAILABLE"))
+        };
+        let (listener, catalog) = measure_local_preflight(&config, unavailable).expect("measure");
+        assert_eq!(listener["status"], "NOT_VERIFIED");
         assert_eq!(catalog["status"], "CONFIG_UNVERIFIED");
         assert_eq!(catalog["catalog_model_ids"], json!([]));
         assert_eq!(catalog["provider_catalog_verified"], false);
@@ -19906,7 +19921,8 @@ mod b03k_tests {
             br#"{"listen":"127.0.0.1:7863","model_id":"cn:deepseek-v4.1-flash","models":[{"id":"cn:deepseek-v4.1-flash"}]}"#,
         )
         .expect("explicit catalog config");
-        let (_, catalog) = g2_b03j_measure_local_preflight(&config).expect("measure");
+        let (listener, catalog) = measure_local_preflight(&config, unavailable).expect("measure");
+        assert_eq!(listener["status"], "NOT_VERIFIED");
         assert_eq!(catalog["status"], "CONFIG_MATCHED_NOT_PROVIDER_VERIFIED");
         assert_eq!(catalog["provider_catalog_verified"], false);
     }

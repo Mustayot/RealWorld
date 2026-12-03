@@ -384,13 +384,74 @@ controlled speedup or an inventory for the new revision.
 
 The first verified local Windows comparison used Rust 1.99.1, nextest
 0.9.152, opt-level 0, and four test threads at commit
-`8a1c5a3434c04e73099d804f8755d432b3c3ccd3`. The default inventory
-matched by binary and test name, with 604 passed and 4 ignored under each
-runner. Warm test execution took 319.28 seconds with Cargo and 217.22 seconds
-with nextest, a 32% reduction in this one paired sample. Cargo doctests
-completed in 2.79 seconds. The local run isolates runner scheduling and JUnit
-parity from the subsequent fixture and workflow changes. Hosted critical
-path measurements must use the same runner image and compare complete gates.
+`8a1c5a3434c04e73099d804f8755d432b3c3ccd3`. Cargo and nextest matched
+every binary-qualified identity, ignore disposition and ordinary outcome
+in both feature sets. Cargo ran all doctests separately.
+
+| Feature set | Ordinary passed | Ignored | Cargo warm execution | Nextest warm execution | Cargo doctests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 604 | 4 | 319.28s | 217.22s | 2.79s |
+| Research | 730 | 17 | 714.02s | 310.55s | 4.45s |
+
+Each row reports one pair. These samples isolate runner scheduling and JUnit
+parity from later fixture and workflow changes. Hosted critical path
+measurements use the same runner image and compare complete gates.
+
+On the same 16-logical-CPU Windows host, the default nextest suite also
+passed all 604 cases with eight threads in 189.30 seconds and with four
+threads in 337.18 seconds. Other local builds and tests were active
+during these samples. The hosted Windows gate uses the four-thread
+setting exercised by the paired experiments.
+
+### Stage binding mutation coverage
+
+The S05 typed-grant matrix is represented by the 13 tests with the
+`s05_` prefix. The S10 durable-payload matrix is represented by the
+26 tests with the `s10_` prefix. Each generated test executes one old
+loop iteration, with its own fixture and the original mutation and
+assertions. The matrix case lists give the mapping from field value
+to test identity. Run either group by passing its prefix to
+`cargo test --locked --offline --test wp5b4c2c3_registry_stage_binding`.
+
+With four Cargo test threads on the local Windows host, three warm runs
+per version produced these wall times in seconds. Every selected case
+passed.
+
+| Group | Original matrix | Independently scheduled cases |
+| --- | --- | --- |
+| S05 | 21.21, 13.87, 20.03 | 7.52, 6.08, 6.41 |
+| S10 | 41.04, 36.06, 36.69 | 15.85, 13.98, 23.21 |
+
+One instrumented S10 run for the stage-tree digest mutation took 1.05
+seconds. Fixture initialization and registry setup used 76 ms, bundle
+export 62 ms, source seal 52 ms, and the first grant issuance 48 ms.
+Destination prepare used 413 ms, including its own grant issuance and
+the real database import and persistence. The remaining time covers
+witnesses, mutation, revalidation and cleanup. This single sample
+guided the scheduling change. Every scheduled case still builds its
+own fixture and uses the original persistence and digest checks.
+
+### Planner hotspot
+
+The registered joint planner test was measured three times per version on
+the same Windows host and Rust 1.99.1, with the unoptimized test profile
+and a warm binary. The baseline is commit `8a1c5a3`.
+
+```powershell
+cargo test --locked --offline --lib study_analysis::v9_b04_tests::joint_planner_keeps_main_and_secondary_pools_separate -- --exact
+```
+
+| Version | Warm wall times (s) | Process CPU times (s) |
+| --- | --- | --- |
+| Original | 108.01, 101.99, 104.97 | 95.73, 92.06, 94.34 |
+| Reused deterministic draw values | 48.24, 55.77, 41.64 | 46.53, 48.28, 39.86 |
+
+The median wall time fell from 104.97 to 48.24 seconds and the median CPU
+time fell from 94.34 to 46.53 seconds for this test. Equivalence tests
+compare accumulator bits, RNG state and seeded outcomes against the
+original computation across the registered stress levels, main and
+secondary pools, and representative data. The simulator consumes the
+same draws in the same order and uses the registered replicate counts.
 
 ### Cache evaluation
 

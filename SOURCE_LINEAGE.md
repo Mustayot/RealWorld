@@ -49,7 +49,7 @@ Files covered: 87
      41974  src/g2_admission.rs
      13514  src/g2_live_admission.rs
      39502  src/g3_c0_offline.rs
-    207093  src/g3_c1_offline.rs
+    217544  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6060  src/implementation_manifest.rs
      11771  src/lib.rs
@@ -88,20 +88,20 @@ Files covered: 87
      53823  src/product_world.rs
      28106  src/provider.rs
      12737  src/provider_fake.rs
-     35600  src/provider_http.rs
+     49676  src/provider_http.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    952038  src/research_multinpc.rs
-     45443  src/research_pilot.rs
+    952637  src/research_multinpc.rs
+     45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
      21901  src/retrieval.rs
     214316  src/runtime.rs
      20062  src/scheduler.rs
      44555  src/storage.rs
-     82535  src/study_analysis.rs
+    105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
     457334  src/study_runner.rs

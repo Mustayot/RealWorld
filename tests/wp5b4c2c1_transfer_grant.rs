@@ -669,7 +669,7 @@ fn release_g09_child(child: ManagedChild, release: &Path, result: &Path) -> Stri
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 #[test]
-#[ignore]
+#[ignore = "spawned with --ignored by the transfer grant parent fixture"]
 fn child_g09_grant() {
     let key = AuthorityKey::new(
         child_value("WP5B4C2C1_CHILD_DEVICE"),

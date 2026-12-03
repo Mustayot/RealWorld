@@ -1368,7 +1368,7 @@ fn s10b_sealed_retry_rejects_each_tampered_control_evidence_field() {
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 #[test]
-#[ignore]
+#[ignore = "spawned with --ignored by the source seal parent fixture"]
 fn child_s11_seal() {
     let gate = child_value("WP5B4C2B_CHILD_GATE");
     assert!(

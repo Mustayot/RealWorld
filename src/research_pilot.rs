@@ -1028,20 +1028,20 @@ mod tests {
 
     #[test]
     fn ledger_path_is_anchored_to_the_g1_root() {
-        let frozen_root = PathBuf::from(r"C:\r1\G1\source\wp4a-fixed-candidate\core");
+        let frozen_root = PathBuf::from("r1/G1/source/wp4a-fixed-candidate/core");
         assert_eq!(
             stable_ledger_path(&frozen_root).expect("stable ledger path"),
-            PathBuf::from(r"C:\r1\G1\state\g1-s1-real-pilot.sqlite",)
+            PathBuf::from("r1/G1/state/g1-s1-real-pilot.sqlite")
         );
     }
 
     #[test]
     fn exp03_ledger_path_is_distinct_from_consumed_exp02_path() {
-        let frozen_root = PathBuf::from(r"C:\r1\G1\source\wp4a-fixed-candidate\core");
+        let frozen_root = PathBuf::from("r1/G1/source/wp4a-fixed-candidate/core");
         let exp02 = stable_multinpc_exp02_ledger_path(&frozen_root).expect("exp02 path");
         let exp03 = stable_multinpc_exp03_ledger_path(&frozen_root).expect("exp03 path");
-        assert!(exp02.ends_with(r"state\g1-multinpc-live-exp02.sqlite"));
-        assert!(exp03.ends_with(r"state\g1-multinpc-live-exp03.sqlite"));
+        assert!(exp02.ends_with("state/g1-multinpc-live-exp02.sqlite"));
+        assert!(exp03.ends_with("state/g1-multinpc-live-exp03.sqlite"));
         assert_ne!(exp02, exp03);
     }
 
