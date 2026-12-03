@@ -763,6 +763,8 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
     let started = Instant::now();
     let deadline = started + Duration::from_secs(60);
     let status = loop {
+        // Read the status once more even when the deadline has just expired.
+        let expired = Instant::now() >= deadline;
         if let Ok(status) = std::fs::read_to_string(&status_path) {
             if status == "READY" || status.starts_with("ERROR ") {
                 break Some(status);
@@ -771,20 +773,27 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
         if let Some(exit) = child.try_wait().expect("poll hot-journal child") {
             break Some(format!("child exited before readiness: {exit}"));
         }
-        if Instant::now() >= deadline {
+        if expired {
             break None;
         }
         thread::sleep(Duration::from_millis(20));
     };
     if status.as_deref() != Some("READY") {
-        let _ = child.kill();
+        let reason = status.unwrap_or_else(|| "child readiness timed out".into());
+        eprintln!(
+            "W13 hot-journal readiness failed after {:?}: {reason}",
+            started.elapsed()
+        );
+        if let Err(error) = child.kill() {
+            eprintln!("W13 hot-journal child termination failed: {error}");
+        }
         let output = child
             .wait_with_output()
             .expect("collect failed hot-journal child");
         panic!(
             "W13 hot-journal child did not reach READY after {:?}: reason={} exit={} journal_bytes={:?}\nstdout:\n{}\nstderr:\n{}",
             started.elapsed(),
-            status.unwrap_or_else(|| "child readiness timed out".into()),
+            reason,
             output.status,
             std::fs::metadata(&journal)
                 .ok()
