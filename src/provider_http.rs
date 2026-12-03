@@ -240,6 +240,9 @@ impl HttpModelTransport {
                 if cancel.is_cancelled() {
                     return Err(Error::new("CANCELLED"));
                 }
+                if started.elapsed() >= Duration::from_secs(90) {
+                    return Err(Error::new("PROVIDER_TRANSPORT"));
+                }
                 match stream.read(&mut buffer) {
                     Ok(0) => break,
                     Ok(read) => {
@@ -257,7 +260,14 @@ impl HttpModelTransport {
                             return Err(Error::new("RESPONSE_TOO_LARGE"));
                         }
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::TimedOut => continue,
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        continue;
+                    }
                     Err(_) => return Err(Error::new("PROVIDER_TRANSPORT")),
                 }
             }
@@ -413,7 +423,15 @@ fn invoke_reqwest(
         .timeout(Duration::from_secs(90))
         .build()
         .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-    let credential = if permit.test_permit_nonce.is_none() {
+    let auth = profile.authentication();
+    if auth == crate::provider::ProviderAuthentication::NoneLoopback
+        && !is_loopback_endpoint(&permit.endpoint_url)
+    {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    let credential = if auth != crate::provider::ProviderAuthentication::NoneLoopback
+        && permit.test_permit_nonce.is_none()
+    {
         if let Some(credential) = explicit_credential {
             if credential.is_empty() {
                 return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
@@ -439,6 +457,7 @@ fn invoke_reqwest(
     let request_body = request.body.clone();
     let test_nonce = permit.test_permit_nonce.clone();
     let protocol = profile.protocol();
+    let worker_cancel = cancel.clone();
     std::thread::spawn(move || {
         let mut builder = client
             .post(endpoint)
@@ -450,15 +469,17 @@ fn invoke_reqwest(
         if let Some(nonce) = test_nonce {
             builder = builder.header("X-WP4AB-Test-Nonce", nonce);
         } else if let Some(credential) = credential {
-            builder = match protocol {
-                ProviderProtocol::AnthropicMessages => builder.header("x-api-key", credential),
-                ProviderProtocol::GeminiGenerateContent => {
-                    builder.header("x-goog-api-key", credential)
-                }
-                ProviderProtocol::ChatCompletions | ProviderProtocol::OpenAiResponses => {
-                    builder.bearer_auth(credential)
+            builder = match apply_provider_auth(builder, auth, &credential) {
+                Ok(builder) => builder,
+                Err(_) => {
+                    let _ = body_tx.send(Err(()));
+                    return;
                 }
             };
+        }
+        if worker_cancel.is_cancelled() {
+            let _ = body_tx.send(Err(()));
+            return;
         }
         let result = builder.send().map_err(|_| ()).and_then(|response| {
             let status = response.status().as_u16();
@@ -536,6 +557,27 @@ fn invoke_reqwest(
         cancel,
         sink,
     )
+}
+
+#[cfg(feature = "live-model")]
+fn apply_provider_auth(
+    builder: reqwest::blocking::RequestBuilder,
+    auth: crate::provider::ProviderAuthentication,
+    credential: &str,
+) -> Result<reqwest::blocking::RequestBuilder> {
+    use crate::provider::ProviderAuthentication;
+    if auth == ProviderAuthentication::NoneLoopback {
+        return Ok(builder);
+    }
+    let mut value = reqwest::header::HeaderValue::from_str(credential)
+        .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
+    value.set_sensitive(true);
+    Ok(match auth {
+        ProviderAuthentication::Bearer => builder.bearer_auth(credential),
+        ProviderAuthentication::XApiKey => builder.header("x-api-key", value),
+        ProviderAuthentication::GoogleApiKey => builder.header("x-goog-api-key", value),
+        ProviderAuthentication::NoneLoopback => builder,
+    })
 }
 
 // Interpret the exact captured bytes identically in both transports.
@@ -831,7 +873,10 @@ fn decode_gemini_text(value: &Value) -> Result<String> {
         return Err(invalid());
     }
     let mut content = String::new();
-    for part in candidate["content"]["parts"].as_array().ok_or_else(invalid)? {
+    for part in candidate["content"]["parts"]
+        .as_array()
+        .ok_or_else(invalid)?
+    {
         let object = part.as_object().ok_or_else(invalid)?;
         if object
             .keys()
@@ -1315,8 +1360,7 @@ mod cache_usage_tests {
         invalid["candidates"][0]["finishReason"] = serde_json::json!("MAX_TOKENS");
         assert!(decode_gemini_text(&invalid).is_err());
         let mut invalid = body.clone();
-        invalid["candidates"][0]["content"]["parts"][1]["functionCall"] =
-            serde_json::json!({});
+        invalid["candidates"][0]["content"]["parts"][1]["functionCall"] = serde_json::json!({});
         assert!(decode_gemini_text(&invalid).is_err());
         let mut invalid = body.clone();
         invalid["candidates"]
@@ -1343,6 +1387,40 @@ mod cache_usage_tests {
         assert_eq!(parsed.visible_output(), Some(20));
         usage["totalTokenCount"] = serde_json::json!(124);
         assert!(parse_gemini_usage(Some(&usage)).is_err());
+    }
+
+    #[cfg(feature = "live-model")]
+    #[test]
+    fn configured_authentication_emits_only_selected_header() {
+        use crate::provider::ProviderAuthentication;
+        let client = Client::new();
+        for (auth, expected, value) in [
+            (
+                ProviderAuthentication::Bearer,
+                "authorization",
+                "Bearer test-key",
+            ),
+            (ProviderAuthentication::XApiKey, "x-api-key", "test-key"),
+            (
+                ProviderAuthentication::GoogleApiKey,
+                "x-goog-api-key",
+                "test-key",
+            ),
+        ] {
+            let request =
+                apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
+                    .unwrap()
+                    .build()
+                    .unwrap();
+            for name in ["authorization", "x-api-key", "x-goog-api-key"] {
+                if name == expected {
+                    assert_eq!(request.headers()[name], value);
+                    assert!(request.headers()[name].is_sensitive());
+                } else {
+                    assert!(!request.headers().contains_key(name));
+                }
+            }
+        }
     }
 
     #[test]

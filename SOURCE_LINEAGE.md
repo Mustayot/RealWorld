@@ -81,19 +81,19 @@ Files covered: 87
      34321  src/open_study.rs
      18544  src/open_trusted.rs
      18004  src/open_wire.rs
-    139697  src/product_demo.rs
+    140411  src/product_demo.rs
      30785  src/product_mind.rs
      26178  src/product_view.rs
-     67893  src/product_wire.rs
+     68779  src/product_wire.rs
      53823  src/product_world.rs
-     40230  src/provider.rs
+     46768  src/provider.rs
       8695  src/provider_fake.rs
-     50709  src/provider_http.rs
+     53412  src/provider_http.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    952112  src/research_multinpc.rs
+    952190  src/research_multinpc.rs
      45443  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs

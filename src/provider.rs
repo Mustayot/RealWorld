@@ -59,7 +59,53 @@ pub(crate) enum ProviderProtocol {
     GeminiGenerateContent,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderAuthentication {
+    Bearer,
+    XApiKey,
+    GoogleApiKey,
+    NoneLoopback,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ChatParameterPolicy {
+    pub max_completion_tokens: bool,
+    pub omit_temperature: bool,
+}
+
 impl ProviderProfile {
+    pub(crate) fn authentication(&self) -> ProviderAuthentication {
+        for capability in &self.capabilities {
+            match capability.as_str() {
+                "auth_bearer" => return ProviderAuthentication::Bearer,
+                "auth_x_api_key" => return ProviderAuthentication::XApiKey,
+                "auth_x_goog_api_key" => return ProviderAuthentication::GoogleApiKey,
+                "auth_none_loopback" => return ProviderAuthentication::NoneLoopback,
+                _ => {}
+            }
+        }
+        match self.protocol() {
+            ProviderProtocol::ChatCompletions | ProviderProtocol::OpenAiResponses => {
+                ProviderAuthentication::Bearer
+            }
+            ProviderProtocol::AnthropicMessages => ProviderAuthentication::XApiKey,
+            ProviderProtocol::GeminiGenerateContent => ProviderAuthentication::GoogleApiKey,
+        }
+    }
+
+    pub(crate) fn chat_parameters(&self) -> ChatParameterPolicy {
+        ChatParameterPolicy {
+            max_completion_tokens: self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "chat_max_completion_tokens"),
+            omit_temperature: self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "chat_omit_temperature"),
+        }
+    }
+
     pub(crate) fn protocol(&self) -> ProviderProtocol {
         if self
             .capabilities
@@ -107,6 +153,34 @@ impl ProviderProfile {
         {
             return Err(Error::new("INVALID_SCHEMA"));
         }
+        let mut auth = self
+            .capabilities
+            .iter()
+            .filter(|capability| capability.starts_with("auth_"));
+        if let Some(method) = auth.next()
+            && (!matches!(
+                method.as_str(),
+                "auth_bearer" | "auth_x_api_key" | "auth_x_goog_api_key" | "auth_none_loopback"
+            ) || auth.next().is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.capabilities.iter().any(|capability| {
+            capability.starts_with("chat_")
+                && (!matches!(
+                    capability.as_str(),
+                    "chat_max_completion_tokens" | "chat_omit_temperature"
+                ) || self.protocol() != ProviderProtocol::ChatCompletions)
+        }) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.authentication() == ProviderAuthentication::NoneLoopback {
+            if !self.credential_env_name.is_empty() || !explicit_loopback_url(&self.endpoint_url) {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+        } else if self.credential_env_name.trim().is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
         if self.protocol() == ProviderProtocol::GeminiGenerateContent
             && !gemini_endpoint_matches_model(&self.endpoint_url, &self.requested_model)
         {
@@ -120,7 +194,6 @@ impl ProviderProfile {
                 .allowed_model_ids
                 .iter()
                 .any(|id| id == &self.requested_model)
-            || self.credential_env_name.is_empty()
             || self.limits.max_request_bytes == 0
             || self.limits.max_response_bytes == 0
             || self.test_permit_nonce.as_deref().is_some_and(str::is_empty)
@@ -129,6 +202,27 @@ impl ProviderProfile {
         }
         Ok(())
     }
+}
+
+/// No-auth profiles are restricted to explicitly named loopback hosts.
+fn explicit_loopback_url(endpoint: &str) -> bool {
+    let Some(rest) = endpoint
+        .strip_prefix("http://")
+        .or_else(|| endpoint.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = if let Some((host, port)) = authority.rsplit_once(':') {
+        if port.parse::<u16>().is_ok_and(|port| port > 0) {
+            host
+        } else {
+            authority
+        }
+    } else {
+        authority
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
 /// The Gemini wire has no model field: bind the model in the approved URL.
@@ -341,7 +435,14 @@ impl ProviderPermit {
         }
         match context.profile.protocol() {
             ProviderProtocol::ChatCompletions => {
-                validate_chat_completions_body(&request.body, &request.model)?;
+                validate_profile_chat_body(
+                    &request.body,
+                    &request.model,
+                    context.profile.chat_parameters(),
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
             }
             ProviderProtocol::OpenAiResponses => {
                 validate_responses_body(
@@ -674,6 +775,38 @@ fn validate_gemini_body(bytes: &[u8], max_tokens: u64) -> Result<()> {
         return Err(invalid());
     }
     Ok(())
+}
+
+fn validate_profile_chat_body(
+    bytes: &[u8],
+    expected_model: &str,
+    policy: ChatParameterPolicy,
+    max_tokens: u64,
+) -> Result<()> {
+    if policy == ChatParameterPolicy::default() {
+        return validate_chat_completions_body(bytes, expected_model);
+    }
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let mut value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object_mut().ok_or_else(invalid)?;
+    if policy.omit_temperature && object.contains_key("temperature") {
+        return Err(invalid());
+    }
+    if policy.max_completion_tokens {
+        if object.contains_key("max_tokens") {
+            return Err(invalid());
+        }
+        let limit = object.remove("max_completion_tokens").ok_or_else(invalid)?;
+        object.insert("max_tokens".to_owned(), limit);
+    }
+    if object
+        .get("max_tokens")
+        .and_then(Value::as_u64)
+        .is_none_or(|limit| !(1..=32768.min(max_tokens)).contains(&limit))
+    {
+        return Err(invalid());
+    }
+    validate_chat_completions_body(&canonical_json(&value)?, expected_model)
 }
 
 fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {
@@ -1128,6 +1261,47 @@ mod cache_request_tests {
         let mut invalid = body;
         invalid["contents"][0]["parts"][0]["functionCall"] = serde_json::json!({});
         assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
+    }
+
+    #[test]
+    fn configured_chat_parameters_require_exact_bounded_request() {
+        let policy = ChatParameterPolicy {
+            max_completion_tokens: true,
+            omit_temperature: true,
+        };
+        let body = serde_json::json!({
+            "model": "model",
+            "messages": [{"role":"user","content":"task"}],
+            "stream": false,
+            "max_completion_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 16).is_ok());
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 15).is_err());
+        assert!(validate_chat_completions_body(&encode(&body), "model").is_err());
+        for key in ["max_tokens", "temperature"] {
+            let mut invalid = body.clone();
+            invalid[key] = serde_json::json!(16);
+            assert!(validate_profile_chat_body(&encode(&invalid), "model", policy, 16).is_err());
+        }
+    }
+
+    #[test]
+    fn no_auth_loopback_does_not_match_remote_or_userinfo() {
+        for endpoint in [
+            "http://127.0.0.1:11434/v1/chat/completions",
+            "http://localhost:8080/v1/chat/completions",
+            "http://[::1]:8080/v1/chat/completions",
+        ] {
+            assert!(explicit_loopback_url(endpoint));
+        }
+        for endpoint in [
+            "https://localhost.example.com/v1/chat/completions",
+            "https://localhost@remote.example/v1/chat/completions",
+            "https://remote.example/localhost",
+        ] {
+            assert!(!explicit_loopback_url(endpoint));
+        }
     }
 
     #[test]

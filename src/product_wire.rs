@@ -53,6 +53,7 @@ pub(crate) struct ProductProviderWire<'a> {
     pub layout: ProductPromptLayout,
     pub workbuddy_extensions: bool,
     pub protocol: crate::provider::ProviderProtocol,
+    pub chat_parameters: crate::provider::ChatParameterPolicy,
 }
 
 /// Finish the product request before its exact bytes are reserved and authorized.
@@ -71,6 +72,25 @@ pub(crate) fn finalize_product_provider_request(
         body.as_object_mut()
             .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?
             .remove("prompt_cache_key");
+    }
+    if wire.chat_parameters != crate::provider::ChatParameterPolicy::default() {
+        if wire.workbuddy_extensions
+            || wire.protocol != crate::provider::ProviderProtocol::ChatCompletions
+        {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        let object = body
+            .as_object_mut()
+            .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        if wire.chat_parameters.omit_temperature {
+            object.remove("temperature");
+        }
+        if wire.chat_parameters.max_completion_tokens {
+            let limit = object
+                .remove("max_tokens")
+                .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+            object.insert("max_completion_tokens".to_owned(), limit);
+        }
     }
     if wire.protocol == crate::provider::ProviderProtocol::OpenAiResponses {
         if wire.workbuddy_extensions {

@@ -327,6 +327,10 @@ impl ProductRunMode {
                 Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,
                 Self::Live(config) => config.profile.protocol(),
             },
+            chat_parameters: match self {
+                Self::OfflineFixture => crate::provider::ChatParameterPolicy::default(),
+                Self::Live(config) => config.profile.chat_parameters(),
+            },
         }
     }
 
@@ -383,7 +387,11 @@ impl ProductRunMode {
             || input.approval.approval_id.trim().is_empty()
             || input.profile.test_permit_nonce.is_some()
             || (workbuddy
-                && input.profile.protocol() != crate::provider::ProviderProtocol::ChatCompletions)
+                && (input.profile.protocol() != crate::provider::ProviderProtocol::ChatCompletions
+                    || input.profile.chat_parameters()
+                        != crate::provider::ChatParameterPolicy::default()
+                    || input.profile.authentication()
+                        != crate::provider::ProviderAuthentication::Bearer))
             || input.profile.limits.max_calls == 0
             || input.profile.limits.max_completion_tokens == 0
             || (matches!(
@@ -439,11 +447,18 @@ impl ProductRunMode {
         {
             return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
         }
-        let credential = std::env::var(&input.profile.credential_env_name)
-            .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
-        if credential.trim().is_empty() {
-            return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
-        }
+        let credential = if input.profile.authentication()
+            == crate::provider::ProviderAuthentication::NoneLoopback
+        {
+            String::new()
+        } else {
+            let credential = std::env::var(&input.profile.credential_env_name)
+                .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+            if credential.trim().is_empty() {
+                return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
+            }
+            credential
+        };
         Ok(Self::Live(LiveConfig {
             profile: input.profile,
             approval: input.approval,

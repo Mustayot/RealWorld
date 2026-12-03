@@ -196,7 +196,7 @@ or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 ### Remaining qualification
 
 This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Model discovery, independent parameter
+not full multi-protocol support. Model discovery, broader parameter
 capabilities, transport
 cancellation guarantees and the L-12 two-ledger discrepancy remain open.
 The historical G3 captures and L-11 readers are unchanged. The public evidence
@@ -305,3 +305,27 @@ unknown counters are not fabricated. See the
 [GenerateContent API](https://ai.google.dev/api/generate-content).
 This is an offline-testable product adapter, not a research-wire migration
 or a qualification of a real Gemini endpoint.
+
+### Authentication and Chat Completions compatibility
+
+An approved profile may select one authentication capability:
+`auth_bearer`, `auth_x_api_key`, `auth_x_goog_api_key` or
+`auth_none_loopback`. The last requires an empty credential environment
+name and an explicit loopback endpoint, allowing local servers without an
+API key. Other profiles still require a credential reference. Protocol
+specific defaults remain unchanged; incompatible or unknown authentication
+capabilities are rejected. Credential-free loopback does not waive the
+permit, profile digest, session binding or send reservation.
+
+For modern Chat Completions-compatible models, the opt-in capabilities
+`chat_max_completion_tokens` and `chat_omit_temperature` select the newer
+output-limit field and omit the legacy temperature setting respectively.
+The final request bytes are validated against the exact selected fields and
+the approved output budget. These tags are valid only for Chat Completions;
+legacy WorkBuddy requests keep their historical layout and parameters.
+Arbitrary parameter injection and silent fallback are not supported.
+
+Cancellation is checked again in the live worker before entering HTTP send;
+the test-only loopback reader also has an absolute transport deadline.
+Cancellation of an already-started blocking call is still an ambiguous
+outcome, not evidence that the upstream operation was stopped.

@@ -30,30 +30,41 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
-    configured_provider(false, false, false, false);
+    configured_provider(false, false, false, false, false);
 }
 
 #[test]
 fn product_uses_profile_bound_user_message_layout() {
-    configured_provider(true, false, false, false);
+    configured_provider(true, false, false, false, false);
 }
 
 #[test]
 fn product_uses_native_responses_with_exact_request_binding() {
-    configured_provider(false, true, false, false);
+    configured_provider(false, true, false, false, false);
 }
 
 #[test]
 fn product_uses_native_anthropic_messages_with_exact_request_binding() {
-    configured_provider(false, false, true, false);
+    configured_provider(false, false, true, false, false);
 }
 
 #[test]
 fn product_uses_native_gemini_with_exact_request_binding() {
-    configured_provider(false, false, false, true);
+    configured_provider(false, false, false, true, false);
 }
 
-fn configured_provider(user_messages: bool, responses: bool, anthropic: bool, gemini: bool) {
+#[test]
+fn product_supports_credential_free_loopback_and_modern_chat_parameters() {
+    configured_provider(false, false, false, false, true);
+}
+
+fn configured_provider(
+    user_messages: bool,
+    responses: bool,
+    anthropic: bool,
+    gemini: bool,
+    modern_local: bool,
+) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -165,6 +176,14 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool, ge
             .capabilities
             .push("protocol_gemini_generate_content".into());
     }
+    if modern_local {
+        profile.credential_env_name.clear();
+        profile.capabilities.extend([
+            "auth_none_loopback".into(),
+            "chat_max_completion_tokens".into(),
+            "chat_omit_temperature".into(),
+        ]);
+    }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
         approval_id: "configured-provider-test".into(),
@@ -265,6 +284,11 @@ fn configured_provider(user_messages: bool, responses: bool, anthropic: bool, ge
         assert!(body.get("max_tokens").is_none());
         assert!(body.get("temperature").is_none());
         &body["input"]
+    } else if modern_local {
+        assert_eq!(body["max_completion_tokens"], 256);
+        assert!(body.get("max_tokens").is_none());
+        assert!(body.get("temperature").is_none());
+        &body["messages"]
     } else {
         assert_eq!(body["max_tokens"], 256);
         &body["messages"]
