@@ -167,6 +167,7 @@ impl ProviderProfile {
         }
         if self.capabilities.iter().any(|capability| {
             capability.starts_with("chat_")
+                && capability != "chat_completions"
                 && (!matches!(
                     capability.as_str(),
                     "chat_max_completion_tokens" | "chat_omit_temperature"
@@ -1179,6 +1180,28 @@ mod cut5_followup_tests {
 #[cfg(test)]
 mod cache_request_tests {
     use super::*;
+
+    #[test]
+    fn legacy_chat_completions_capability_preserves_profile_validation() {
+        let mut profile = ProviderProfile {
+            version: PROVIDER_PROTOCOL_VERSION.into(),
+            provider_alias: "loopback-legacy".into(),
+            endpoint_url: "http://127.0.0.1:1/v1/chat/completions".into(),
+            allowed_model_ids: vec!["fake-model".into()],
+            requested_model: "fake-model".into(),
+            credential_env_name: "UNUSED_LOOPBACK_CREDENTIAL".into(),
+            capabilities: vec!["json".into(), "chat_completions".into()],
+            sampling: serde_json::json!({"temperature": 0}),
+            limits: Default::default(),
+            pricing_snapshot_ref: None,
+            test_permit_nonce: None,
+        };
+        assert!(profile.validate().is_ok());
+        assert_eq!(profile.protocol(), ProviderProtocol::ChatCompletions);
+        assert_eq!(profile.chat_parameters(), ChatParameterPolicy::default());
+        profile.capabilities.push("chat_unknown".into());
+        assert_eq!(profile.validate().unwrap_err().code(), "INVALID_SCHEMA");
+    }
 
     #[test]
     fn responses_request_rejects_unapproved_model_state_and_budget() {
