@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -20,7 +26,7 @@ use std::{
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
     env,
-    process::{Child, Command, Stdio},
+    process::{Command},
     thread,
     time::{Duration, Instant},
 };
@@ -612,7 +618,7 @@ fn spawn_g09_child(
     ready: &Path,
     release: &Path,
     result: &Path,
-) -> Child {
+) -> ManagedChild {
     let key = fixture.registry.key();
     let mut command = Command::new(env::current_exe().expect("grant test executable"));
     command
@@ -620,8 +626,6 @@ fn spawn_g09_child(
         .arg("--exact")
         .arg("child_g09_grant")
         .arg("--nocapture")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .env(
             "WP5B4C2C1_CHILD_ROOT",
             fixture.registry.root().display().to_string(),
@@ -645,11 +649,11 @@ fn spawn_g09_child(
             "WP5B4C2C1_GRANT_FAULT_RELEASE",
             release.display().to_string(),
         );
-    command.spawn().expect("spawn G09 child process")
+    command.spawn_bounded().expect("spawn G09 child process")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn release_g09_child(child: Child, release: &Path, result: &Path) -> String {
+fn release_g09_child(child: ManagedChild, release: &Path, result: &Path) -> String {
     fs::write(release, b"release").expect("release G09 child");
     let output = child.wait_with_output().expect("wait for G09 child");
     assert!(

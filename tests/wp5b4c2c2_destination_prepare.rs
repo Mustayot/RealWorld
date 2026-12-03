@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -24,7 +30,7 @@ use std::{
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
     io::Write,
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     time::{Duration, Instant},
 };
 
@@ -1853,7 +1859,7 @@ fn write_child_context(
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, release: &Path) -> Child {
+fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, release: &Path) -> ManagedChild {
     Command::new(std::env::current_exe().expect("current test executable"))
         .args(["--exact", "child_prepare_entry", "--nocapture"])
         .env("WP5B4C2C2_CHILD_MODE", mode)
@@ -1861,14 +1867,12 @@ fn spawn_child(context_path: &Path, mode: &str, gate: &str, ready: &Path, releas
         .env("WP5B4C2C2_PREPARE_FAULT_GATE", gate)
         .env("WP5B4C2C2_PREPARE_FAULT_READY", ready)
         .env("WP5B4C2C2_PREPARE_FAULT_RELEASE", release)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_bounded()
         .expect("fault child process")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn wait_for_ready(path: &Path, child: &mut Child) {
+fn wait_for_ready(path: &Path, child: &mut ManagedChild) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if path.is_file() {

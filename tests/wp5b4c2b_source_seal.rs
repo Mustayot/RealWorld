@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export, export_managed_source, finalize_managed_source_seal,
 };
@@ -18,7 +24,7 @@ use std::{
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
-    process::{Child, Command, Stdio},
+    process::{Command},
     thread,
     time::{Duration, Instant},
 };
@@ -67,7 +73,7 @@ fn spawn_s11_child(
     ready: &Path,
     result: &Path,
     release: &Path,
-) -> Child {
+) -> ManagedChild {
     let key = fixture.registry.key();
     let mut command = Command::new(env::current_exe().expect("source-seal test executable"));
     command
@@ -75,8 +81,6 @@ fn spawn_s11_child(
         .arg("--exact")
         .arg("child_s11_seal")
         .arg("--nocapture")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .env("WP5B4C2B_CHILD_GATE", gate)
         .env(
             "WP5B4C2B_CHILD_ROOT",
@@ -98,11 +102,11 @@ fn spawn_s11_child(
         .env("WP5B4C2B_SEAL_FAULT_GATE", gate)
         .env("WP5B4C2B_SEAL_FAULT_READY", ready.display().to_string())
         .env("WP5B4C2B_SEAL_FAULT_RELEASE", release.display().to_string());
-    command.spawn().expect("spawn S11 child process")
+    command.spawn_bounded().expect("spawn S11 child process")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn kill_after_child_ack(mut child: Child, ready: &Path, result: &Path) {
+fn kill_after_child_ack(mut child: ManagedChild, ready: &Path, result: &Path) {
     wait_for_file(ready);
     assert!(
         !result.exists(),
@@ -128,7 +132,7 @@ fn kill_after_child_ack(mut child: Child, ready: &Path, result: &Path) {
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn release_child(child: Child, release: &Path, result: &Path) -> String {
+fn release_child(child: ManagedChild, release: &Path, result: &Path) -> String {
     fs::write(release, b"release").expect("release child gate");
     let output = child.wait_with_output().expect("wait for released child");
     assert!(

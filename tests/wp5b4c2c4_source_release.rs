@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -19,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command};
 use std::thread;
 use std::time::Duration;
 
@@ -423,7 +427,7 @@ fn spawn_release_child(
     release_id: &str,
     result_path: &Path,
     gate: Option<(&str, &Path, &Path)>,
-) -> Child {
+) -> ManagedChild {
     let authority_root = fixture.source_registry.root().to_path_buf();
     let mut command = Command::new(std::env::current_exe().expect("test executable"));
     command
@@ -463,9 +467,7 @@ fn spawn_release_child(
         .env(
             "SOURCE_RELEASE_CHILD_BRANCH",
             fixture.source_registry.key().branch_id(),
-        )
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        );
     if let Some((selected, ready, release)) = gate {
         command
             .env("WP5B4C2C4_SOURCE_RELEASE_FAULT_GATE", selected)
@@ -477,7 +479,7 @@ fn spawn_release_child(
             .env_remove("WP5B4C2C4_SOURCE_RELEASE_FAULT_READY")
             .env_remove("WP5B4C2C4_SOURCE_RELEASE_FAULT_RELEASE");
     }
-    command.spawn().expect("spawn source release child")
+    command.spawn_bounded().expect("spawn source release child")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
