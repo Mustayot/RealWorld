@@ -292,7 +292,9 @@ fn wp5b4a_hot_journal_child() {
     let status_path = PathBuf::from(status_path);
     let journal = sibling_path(&db, "-journal");
     let result = (|| -> std::result::Result<(), String> {
-        let conn = Connection::open(&db).map_err(|error| format!("open: {error}"))?;
+        let started = Instant::now();
+        eprintln!("W13 hot-journal child started");
+        let mut conn = Connection::open(&db).map_err(|error| format!("open: {error}"))?;
         conn.pragma_update(None, "journal_mode", "DELETE")
             .map_err(|error| format!("journal mode: {error}"))?;
         conn.pragma_update(None, "synchronous", "FULL")
@@ -306,13 +308,21 @@ fn wp5b4a_hot_journal_child() {
              )",
         )
         .map_err(|error| format!("probe table: {error}"))?;
+        // Commit the complete seed together before the separate transaction
+        // that will deliberately leave an uncommitted rollback journal.
+        let seed = conn
+            .transaction()
+            .map_err(|error| format!("begin probe seed: {error}"))?;
         for id in 1_i64..=64 {
-            conn.execute(
+            seed.execute(
                 "INSERT OR REPLACE INTO wp5b4a_hot_journal_probe(id, payload) VALUES (?1, ?2)",
                 params![id, vec![b'A'; 900]],
             )
             .map_err(|error| format!("probe seed {id}: {error}"))?;
         }
+        seed.commit()
+            .map_err(|error| format!("commit probe seed: {error}"))?;
+        eprintln!("W13 probe seed committed after {:?}", started.elapsed());
         conn.execute_batch("BEGIN IMMEDIATE")
             .map_err(|error| format!("begin immediate: {error}"))?;
         for id in 1_i64..=64 {
@@ -748,7 +758,10 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
         .env(HOT_JOURNAL_STATUS_ENV, &status_path)
         .spawn_bounded()
         .expect("spawn hot-journal child");
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // Allow the loaded runner to launch the harness, seed the database and
+    // publish the journal status. The managed child has its own 120 s limit.
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(60);
     let status = loop {
         if let Ok(status) = std::fs::read_to_string(&status_path) {
             if status == "READY" || status.starts_with("ERROR ") {
@@ -765,12 +778,22 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
     };
     if status.as_deref() != Some("READY") {
         let _ = child.kill();
-        let exit = child.wait().expect("wait for failed hot-journal child");
+        let output = child
+            .wait_with_output()
+            .expect("collect failed hot-journal child");
         panic!(
-            "W13 hot-journal child did not reach READY: reason={} exit={exit}",
-            status.unwrap_or_else(|| "child readiness timed out".into())
+            "W13 hot-journal child did not reach READY after {:?}: reason={} exit={} journal_bytes={:?}\nstdout:\n{}\nstderr:\n{}",
+            started.elapsed(),
+            status.unwrap_or_else(|| "child readiness timed out".into()),
+            output.status,
+            std::fs::metadata(&journal)
+                .ok()
+                .map(|metadata| metadata.len()),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
     }
+    println!("W13 hot-journal child READY after {:?}", started.elapsed());
 
     child
         .kill()
