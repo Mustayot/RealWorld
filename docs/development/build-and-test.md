@@ -256,8 +256,11 @@ only non-merge subjects after the specified base. Automated checks cannot
 determine prose meaning or English quality.
 
 [GitHub Actions workflow](../../.github/workflows/quality.yml) runs
-documentation and source lineage checks on all main PRs. Markdown-only
-changes (excluding frozen fixtures) skip Rust. Other changes run the
+documentation and source lineage checks on all main PRs. PR jobs check out
+the event's test merge commit. The diff from its base determines the matrix,
+including both paths of a rename. Commit-subject checks cover the authored
+commits in the PR. Markdown-only changes outside fixture trees skip Rust.
+Other changes run the
 Windows default and research matrices, specified fault-injection regressions,
 legal test-authority compilation, Clippy and research release build. Fetch
 locked dependencies first, then run Cargo with `--offline`. No operator
