@@ -49,11 +49,32 @@ Experimental, Unsupported, Unresolved. See
 
 Research-specific rules:
 
-- **Verified** is limited to engineering and local determinism, with scope
-  stated explicitly.
-- Real-model findings are at most **Experimental**.
+- For the recorded R1 evidence, **Verified** is limited to engineering and
+  local determinism, with scope stated explicitly.
+- The existing R1 real-model findings are at most **Experimental**. Stronger
+  future claims require new evidence and review as specified below.
 - A claim refuted by evidence is **Unsupported**; give the counterevidence
   ID. Insufficient evidence is **Unresolved**; state the resolution action.
+
+### Updating research conclusions
+
+The recorded R1 adjudication remains CONDITIONAL / NOT_READY. A new
+adjudication or stronger capability claim requires:
+
+- A defined research scope and applicable acceptance criteria, with changes to
+  the governing criteria explicitly recorded and approved before evaluation.
+- New traceable evidence satisfying those criteria, including independent
+  evaluation, model identity, negative results and limitations where relevant.
+- Review independent of the execution owner and explicit maintainer approval
+  of the new adjudication. A green CI run or a worker report is not sufficient.
+- A separately identified, dated decision with evidence references, scope and
+  unresolved blockers. Preserve the original R1 records, verdict and evidence
+  identifiers; update current summaries and paired translations consistently.
+
+Existing authorization requirements remain in force. A new research plan or
+adjudication does not itself authorize live model calls or replay of failed
+batches. See the [R1 results](../results/README.md) for the existing verdict
+and resolution conditions.
 
 ## 4. Reproduction methods and limitations (state together)
 

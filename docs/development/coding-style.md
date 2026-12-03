@@ -82,6 +82,8 @@ and the [build matrix](build-and-test.md) for validation.
 - Make ordinary tests deterministic and isolated. Use controlled inputs,
   temporary state and existing fake providers rather than live model calls.
   Do not modify frozen fixtures or weaken assertions to obtain a pass.
+  Justify test replacement, consolidation or retirement in review; preserve
+  applicable regression coverage and follow the test policy in AGENTS.md.
 - Run the applicable checks in the [build matrix](build-and-test.md).
   Rustfmt checks are automated; Clippy warnings are currently non-fatal.
 - Do not introduce avoidable new Clippy warnings. Investigate warnings in
@@ -101,8 +103,10 @@ For parallel work, follow the ownership and independent integration review
 requirements in [AGENTS.md](../../AGENTS.md). The integrator must review the
 combined diff against this guide, not just accept each worker's report.
 
-Apply these rules to the task at hand; existing code is not a mandate for
-repository-wide cleanup. If a recommendation conflicts with a necessary
+Prefer the smallest sufficient change, as defined in AGENTS.md. Necessary
+refactoring is appropriate when a local patch would leave the root cause or
+compromise the architecture. Apply these rules to the task at hand; existing
+code is not a mandate for repository-wide cleanup. If a recommendation conflicts with a necessary
 compatibility or design constraint, record the rationale in the PR. A style
 exception never authorizes breaking an architecture invariant or skipping
 required validation. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for

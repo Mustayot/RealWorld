@@ -43,9 +43,13 @@ a patch.
 6. **Private cognition stays private.** Role views are scoped; an actor sees its
    own mind, its location, and its receipts. Leak tests exist and are not to be
    relaxed.
-7. **No silent test shrinkage.** Tests are not deleted, assertions are not
-   loosened, and `#[ignore]` is used only with an inline reason string that
-   describes the operator material or authorization the test needs.
+7. **No concealed regression or coverage loss.** Do not delete tests, weaken
+   assertions or reduce required validation to obtain a pass. Tests may be
+   replaced, consolidated or retired for justified changes to the supported
+   behavior; preserve applicable regression coverage and record the rationale
+   and evidence in review. Preserve frozen research evidence. Use `#[ignore]`
+   only with an inline reason identifying required operator material or
+   authorization.
 
 ## Repository language
 
@@ -63,6 +67,10 @@ for scope and exceptions.
 
 ## Maintenance rules
 
+- Prefer the smallest sufficient change, not the smallest diff. Resolve root
+  causes completely; do not sacrifice correctness, safety, task completeness,
+  architectural integrity or maintainability to reduce the change size.
+  Include necessary refactoring and justify its scope in review.
 - Follow [the coding style guide](docs/development/coding-style.md) for new
   and modified code. Review the combined diff against it before acceptance.
 - Keep the public surface curated in `src/lib.rs`; do not widen exports merely
@@ -91,14 +99,20 @@ for scope and exceptions.
   `pwsh -File scripts/gen_source_lineage.ps1` when source bytes change.
   The runtime fingerprint is computed by `build.rs`, not read from Markdown.
 
-## Claims that must not appear
+## Evidence and claim boundaries
 
-- That the research verdict is GO, or that the project passed research review.
-  The verdict is CONDITIONAL / NOT_READY.
-- That model identity is verified: it is `LABEL_VARIANT_UNVERIFIED`.
-- That this research prototype is production ready or generally available.
-- That historical measurements are fresh test results, or that unrun checks
-  passed.
+- Preserve the recorded R1 verdict, CONDITIONAL / NOT_READY; do not present
+  that adjudication as GO or as a passed research review.
+- Do not claim verified model identity for records marked
+  `LABEL_VARIANT_UNVERIFIED`, or production readiness without supporting
+  evidence and an authorized release decision.
+- Do not present historical measurements as fresh results or unrun checks as
+  passes.
+- A future research verdict or stronger capability claim requires new scoped
+  evidence, applicable criteria, independent review and explicit maintainer
+  approval under the [research methodology](research/methodology/README.md).
+  Record a new adjudication without rewriting historical verdicts or granting
+  live authorization implicitly. Until then, retain the existing conclusions.
 
 Engineering closeout and R1 research adjudication are separate. Preserve
 scope, evidence identifiers, failures and NOT_RUN distinctions. A change to
