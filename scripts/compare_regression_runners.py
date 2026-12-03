@@ -18,6 +18,7 @@ def run(command, name, timeout, *, merge=True):
     print(f"START {name}: {subprocess.list2cmdline(command)}", flush=True)
     start = time.monotonic()
     timed_out = False
+    cleanup_error = None
     with log.open("wb") as stdout, err.open("wb") as stderr:
         process = subprocess.Popen(
             command,
@@ -30,23 +31,35 @@ def run(command, name, timeout, *, merge=True):
             code = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(process.pid)],
-                    timeout=30,
-                    check=False,
-                )
-            else:
-                os.killpg(process.pid, signal.SIGKILL)
-            if process.poll() is None:
-                process.kill()
-            code = process.wait(timeout=30)
+            try:
+                if os.name == "nt":
+                    tree = subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                        timeout=30,
+                        stdout=stderr,
+                        stderr=subprocess.STDOUT,
+                        check=False,
+                    )
+                    if tree.returncode != 0:
+                        cleanup_error = f"taskkill exited {tree.returncode}"
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                cleanup_error = str(error)
+            try:
+                if process.poll() is None:
+                    process.kill()
+                code = process.wait(timeout=30)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                code = process.poll()
+                cleanup_error = "; ".join(filter(None, (cleanup_error, str(error))))
     record = {
         "name": name,
         "command": command,
         "seconds": round(time.monotonic() - start, 3),
         "exit_code": code,
         "timeout": timed_out,
+        "cleanup_error": cleanup_error,
     }
     RECORDS.append(record)
     (OUTPUT / "measurements.json").write_text(
@@ -56,7 +69,7 @@ def run(command, name, timeout, *, merge=True):
     print(json.dumps(record), flush=True)
     if code != 0 or timed_out:
         print(log.read_text(encoding="utf-8", errors="replace")[-16000:], flush=True)
-        if not merge:
+        if not merge or cleanup_error:
             print(err.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
         raise RuntimeError(f"{name} failed; see saved logs")
     return log.read_text(encoding="utf-8", errors="replace")
@@ -263,15 +276,18 @@ def main():
                 require_equal(expected, cargo_outcomes(log, paths), "Cargo outcomes")
             else:
                 report.unlink(missing_ok=True)
-                run(
-                    ["cargo", "nextest", "run", *flags, *targets, "--profile", "issue10",
-                     "--config-file", str(config), "--test-threads", str(args.threads)],
-                    f"nextest-test-{repeat}", 2700,
-                )
-                if not report.is_file():
-                    raise RuntimeError(f"nextest did not emit the expected JUnit report: {report}")
                 saved = OUTPUT / f"nextest-test-{repeat}.xml"
-                shutil.copyfile(report, saved)
+                try:
+                    run(
+                        ["cargo", "nextest", "run", *flags, *targets, "--profile", "issue10",
+                         "--config-file", str(config), "--test-threads", str(args.threads)],
+                        f"nextest-test-{repeat}", 2700,
+                    )
+                finally:
+                    if report.is_file():
+                        shutil.copyfile(report, saved)
+                if not saved.is_file():
+                    raise RuntimeError(f"nextest did not emit the expected JUnit report: {report}")
                 require_equal(expected, junit_outcomes(saved, ids), "nextest outcomes")
     run(["cargo", "test", *flags, "--doc"], "doctests", 600)
     print(f"Parity passed: {len(expected)} cases; ignored={sum(v == 'ignored' for v in expected.values())}")

@@ -9,11 +9,20 @@ on:
       - '.config/nextest.toml'
   workflow_dispatch:
     inputs:
+      reproduce-incident:
+        description: Run the historical incident reproduction instead of comparing runners
+        type: boolean
+        default: false
       repeats:
         description: Successful repetitions per runner and profile
         type: choice
         options: ['1', '2', '3']
         default: '3'
+      os:
+        description: Runner for the paired comparison
+        type: choice
+        options: ['windows-latest', 'ubuntu-latest']
+        default: 'windows-latest'
       threads:
         description: Test concurrency for the paired comparison
         type: choice
@@ -29,19 +38,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: regression-evaluation-${{ github.ref }}
+  group: regression-evaluation-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
   compare:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'test/bounded-regression-feedback' && github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: windows-latest
+    if: (github.event_name == 'workflow_dispatch' && !inputs.reproduce-incident) || (github.head_ref == 'test/bounded-regression-feedback' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest"]' || format('["{0}"]', inputs.os)) }}
         feature: [default, research]
-        opt-level: ${{ fromJSON((github.event_name == 'pull_request' || inputs.opt-level == 'all') && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
+        opt-level: ${{ fromJSON(github.event_name == 'pull_request' && '["0"]' || inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
         threads: ["${{ inputs.threads || '4' }}"]
     env:
       FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
@@ -76,7 +86,9 @@ jobs:
       - name: Compare on a cold target and repeat on warm builds
         shell: pwsh
         run: |
-          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Format-List
+          if ($IsWindows) {
+            Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Format-List
+          } else { lscpu }
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           python scripts/compare_regression_runners.py --opt-level $env:OPT_LEVEL --threads $env:THREADS --repeats $env:REPEATS --output regression-evaluation @flags
@@ -84,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regression-${{ matrix.feature }}-opt${{ matrix.opt-level }}-threads${{ matrix.threads }}
+          name: regression-${{ matrix.os }}-${{ matrix.feature }}-opt${{ matrix.opt-level }}-threads${{ matrix.threads }}
           path: |
             regression-evaluation/*.log
             regression-evaluation/*.json
@@ -95,7 +107,7 @@ jobs:
           retention-days: 14
 
   incident:
-    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'test/bounded-regression-feedback' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && inputs.reproduce-incident
     runs-on: windows-latest
     timeout-minutes: 75
     strategy:

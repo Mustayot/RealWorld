@@ -237,7 +237,7 @@ Run in a normal Git checkout (Python 3.12):
 
 ```powershell
 python -m pip install -r scripts/requirements-docs.txt
-python -m unittest discover -s scripts -p test_repository_checks.py -v
+python -m unittest discover -s scripts -p 'test_*.py' -v
 python scripts/check_repository.py
 python scripts/check_repository.py --base <base-commit>
 pwsh -File scripts/gen_source_lineage.ps1 -Check
@@ -264,10 +264,9 @@ Other changes run the
 Windows default and research matrices, specified fault-injection regressions,
 legal test-authority compilation, Clippy and research release build. Fetch
 locked dependencies first, then run Cargo with `--offline`. No operator
-configuration, real-model credentials or `--ignored`. Build artifacts are
-not cached by default. The final Quality gate aggregates applicable jobs;
-unrun jobs must not be recorded as passes. Linux document checks do not
-establish Linux product builds.
+configuration, real-model credentials or `--ignored`. The final Quality gate
+requires every applicable job. The separate Linux comparisons assess
+portability without replacing the Windows gate.
 
 After building, run
 `python scripts/smoke_offline_demo.py target/release/realworld_demo.exe`
@@ -289,55 +288,54 @@ cargo test --locked --offline --features r1-research-pilot,g2-admission-offline 
 cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
 ```
 
-For comparable compilation measurements use `cargo test --timings` with the
-same feature set, checkout and toolchain. Record cold and warm runs separately.
-The experimental nextest profile is not a replacement for Cargo or the required
-gate. Install the pinned candidate with
-`cargo install cargo-nextest --version 0.9.152 --locked` and check its version.
-After fetching dependencies, run:
+The Windows quality gate runs the default and research feature sets in
+separate jobs. Both compile all targets, build test binaries with Cargo
+timings, run the pinned nextest 0.9.152 profile, and execute doctests with
+Cargo. The default job also compiles the legal fault-injection and
+test-authority configurations and runs both designated fault test targets.
+The research job runs Clippy with its established warning policy. A parallel
+Windows job builds the research release and runs the separate offline Demo
+smoke. The gate requires every applicable job to succeed. The workflows check
+out the proposed merge, validate source lineage, and cancel stale gate runs.
+
+For a targeted local check use an exact Cargo filter or a nextest filter,
+leaving both feature sets available.
 
 ```powershell
-cargo nextest list --locked --offline --message-format json
-cargo nextest run --locked --offline --profile issue10
-cargo test --locked --offline --doc
-cargo nextest list --locked --offline --features r1-research-pilot,g2-admission-offline --message-format json
-cargo nextest run --locked --offline --profile issue10 --features r1-research-pilot,g2-admission-offline
+cargo test --locked --offline --test bounded_child child_guard_preserves_output_and_exit_status -- --exact
+cargo nextest run --locked --offline --profile ci --test bounded_child
+cargo nextest run --locked --offline --profile ci --features r1-research-pilot,g2-admission-offline --lib -E 'test(/bounded_loopback/)'
 cargo test --locked --offline --doc --features r1-research-pilot,g2-admission-offline
 ```
 
-The experimental profile has no retries, runs ordinary test cases, reports
-slow tests every 60 seconds, terminates at 10 minutes per test, and writes JUnit
-under `target/nextest/issue10/`. Save each report before running another
-feature set. Compare binary-qualified test identities, ignored and conditional
-cases, child-harness behavior and outcomes with Cargo before selecting a runner.
-The default Cargo gate remains authoritative. No performance improvement has been established yet.
-
-The shared synthetic `FakeHttpServer` also cancels and joins its worker on
-drop, with a 30-second deadline per accepted connection. Its listener remains
-available for multiple requests until the owning fixture is dropped.
+Install the pinned runner with
+`cargo install cargo-nextest --version 0.9.152 --locked` and check its version.
+The CI profiles report slow tests every minute and fail each test still
+running after ten minutes. They use no retries and publish binary-qualified
+JUnit, including registered ignored cases. Use Cargo as the local fallback
+for environments without nextest. Cargo does not provide per-test timeouts.
 
 The [regression evaluation workflow](../../.github/workflows/regression-evaluation.yml)
-runs separately from the required gate. On the Issue #10 branch it compares
-both formal features and optimization levels 0–3 with debug assertions and
-overflow checks enabled. The script records exact commands, cold and warm
-compilation, binary-qualified inventories including ignored tests, complete
-ordinary outcomes, nextest JUnit and Cargo timings. It fails on any mismatch,
-timeout or missing outcome and runs Cargo doctests separately. The initial
-screen uses one paired run per configuration; use three repetitions for
-shortlisted candidates before making a performance claim. Change the thread
-count for a controlled concurrency experiment. The historical incident jobs
-check out the two exact revisions and run the isolated and concurrent scopes;
-their timeouts remain failed outcomes, not equivalent to successful timings.
+compares Cargo and nextest on the same checkout. A separate comparison runs for
+each feature set and operating system. Manual Windows runs can screen opt-level
+0–3, set test concurrency and repeat shortlisted comparisons up to three times.
+The script records cold and warm compilation, exact commands and feature
+sets, the binary-qualified runnable and ignored inventories, every ordinary
+outcome, nextest JUnit and Cargo timings. It rejects mismatches, missing
+results and timeouts. Cargo doctests run separately. Compare the generated
+inventory with the feature-gating table and the operator runbook for tests
+compiled out of a feature set or requiring external authorization. The
+benchmark's historical incident mode retains expected failures as failed
+outcomes and keeps them out of the successful timing samples.
 
-Direct authority/crash child fixtures and CLI regression subprocesses use a
-shared guard with file-backed input/output and a 120-second absolute budget.
-Readiness polling and status-only waits use the same absolute budget; panic
-unwinding kills and reaps the direct child. File-backed input avoids waiting
-for a child to drain an input pipe. A timed-out child is never reported
-as a successful exit. The guard reaps direct children; nextest uses Windows
-job objects for process-tree isolation. The new candidate remains unqualified
-until the inventory and outcome checks pass. See the workflow logs and
-artifacts for actual measured results, not the configuration alone.
+The shared synthetic `FakeHttpServer` cancels and joins its worker on drop.
+Each accepted connection has a 30-second deadline. Direct authority, crash
+and CLI subprocess fixtures use file-backed I/O and a 120-second deadline.
+The Windows guard associates the suspended child with a Job Object before
+resuming it. Closing the guard terminates descendants even after the direct
+child exits. Tests observe a running grandchild through a process handle
+before verifying its termination after both timeout and normal parent exit.
+The guard retains direct-child cleanup on other platforms.
 
 ### Incident reproduction and cross-PR diagnosis
 
@@ -361,12 +359,11 @@ records both revisions, and executes the same five-case test with visible
 diagnostics. The original negative outcome remains a failed job; the
 corrected candidate must pass all assertions. These are instrumented
 comparisons, not unmodified revisions or a full integrated merge gate.
-The ordinary Cargo quality workflow remains authoritative.
 
 The fixture guard is applied to the ordinary CLI, bundle, source inventory,
 import and managed transfer tests, including fault-injection child harnesses.
 These migrations preserve the existing commands, environments, exit statuses
-and assertions. Full Windows fault-feature validation is still required.
+and assertions. The fault-feature gate exercises the two designated targets.
 
 The bounded original-provider run
 [144336890387](https://github.com/Mustayot/RealWorld/actions/runs/47130029574/job/144336890387)
@@ -383,17 +380,42 @@ harness execution time was 1,756.09 seconds and the preceding cold compile
 was 3m31s. These are observations from one revision and runner, not a
 controlled speedup or an inventory for the new revision.
 
+### Runner baseline
+
+The first verified local Windows comparison used Rust 1.99.1, nextest
+0.9.152, opt-level 0, and four test threads at commit
+`8a1c5a3434c04e73099d804f8755d432b3c3ccd3`. The default inventory
+matched by binary and test name, with 604 passed and 4 ignored under each
+runner. Warm test execution took 319.28 seconds with Cargo and 217.22 seconds
+with nextest, a 32% reduction in this one paired sample. Cargo doctests
+completed in 2.79 seconds. The local run isolates runner scheduling and JUnit
+parity from the subsequent fixture and workflow changes. Hosted critical
+path measurements must use the same runner image and compare complete gates.
+
 ### Cache evaluation
 
 The [cache evaluation workflow](../../.github/workflows/regression-cache-evaluation.yml)
-runs paired clean and cache-hit builds on Windows for both formal feature
-sets using pinned Swatinem/rust-cache v2.9.3. It isolates experiments by
-run, proposed-merge SHA and feature configuration; Cargo's lockfile and
-toolchain remain part of the cache key. Only dependency build outputs are
-eligible, not workspace crates, runtime evidence, operator data or Cargo
-binaries. Both runs check the exact cache-hit disposition, source lineage,
-locked offline compilation and the independent runtime lineage test.
-The research lane measures release compilation separately. Review the
-step durations and cache-action logs for restoration/save overhead and
-archive size before making a cache adoption decision. This is an
-experimental workflow, not a replacement for the ordinary merge gate.
+compares a fresh runner with a second runner that restores the pinned
+Swatinem/rust-cache v2.9.3 dependency build cache. It isolates experiments
+by run, proposed-merge SHA and features, verifies independent runtime source
+lineage, and keeps runtime state, workspace crate outputs and operator
+material outside the cache.
+
+The first
+[paired Windows experiment](https://github.com/Mustayot/RealWorld/actions/runs/47131148447)
+used proposed merge `038773440d70506e9549798e787c49eb0eb7e20a` with a
+single cold/hit comparison per feature set. Times below are build steps;
+restoration time is shown separately. The sample does not establish how
+often a production CI run will get a cache hit.
+
+| Windows feature set | Cold test compile | Cached test compile | Cold release | Cached release | Cache restore |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 1m 33s | 1m 57s | — | — | 7s / 94 MB |
+| Research | 3m 51s | 2m 13s | 5m 24s | 2m 34s | 10s / 263 MB |
+
+The quality workflow keeps the registry cache for default builds and uses
+separate dependency build caches for research tests and research release.
+The pinned action keys the Rust toolchain, lockfile, and selected build
+environment. Only successful main-branch pushes can save the research
+caches. PR jobs can restore caches and still run locked offline builds and
+source-lineage validation.

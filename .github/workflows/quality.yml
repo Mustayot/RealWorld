@@ -110,13 +110,24 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List
           Write-Host "Features: $env:FEATURES"
       - uses: actions/cache@v4
+        if: matrix.name == 'default'
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.name == 'research'
+        with:
+          shared-key: quality-research-test
+          env-vars: FEATURES CARGO_PROFILE RUSTFLAGS RUSTDOCFLAGS
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Fetch locked dependencies
         timeout-minutes: 15
         run: cargo fetch --locked
@@ -130,13 +141,27 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           cargo check --locked --offline --all-targets @flags
+      - name: Build ordinary offline test binaries
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --lib --bins --tests --no-run --timings @flags
       - name: Run ordinary offline tests
         timeout-minutes: 45
         shell: pwsh
         run: |
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
-          cargo test --locked --offline --timings @flags
+          cargo nextest run --locked --offline --lib --bins --tests --profile ci --test-threads 4 --no-tests fail @flags
+      - name: Run offline doctests
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $flags = @()
+          if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
+          cargo test --locked --offline --doc @flags
       - name: Check fault-injection target compilation
         timeout-minutes: 20
         if: matrix.name == 'default'
@@ -144,7 +169,7 @@ jobs:
       - name: Check fault injection regression targets
         timeout-minutes: 20
         if: matrix.name == 'default'
-        run: cargo test --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause
+        run: cargo nextest run --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.name == 'default'
@@ -153,25 +178,69 @@ jobs:
         timeout-minutes: 20
         if: matrix.name == 'research'
         run: cargo clippy --locked --offline --all-targets --features r1-research-pilot,g2-admission-offline
+      - name: Verify tracked source is unchanged
+        run: git diff --exit-code
+      - name: Preserve JUnit and Cargo build timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-evidence-${{ matrix.name }}
+          path: |
+            target/cargo-timings/cargo-timing-*.html
+            target/nextest/ci/junit.xml
+            target/nextest/ci-fault/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    name: Release and offline smoke
+    needs: documentation
+    if: needs.documentation.outputs.rust-required == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      FEATURES: r1-research-pilot,g2-admission-offline
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+          git rev-parse HEAD
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quality-research-release
+          env-vars: FEATURES CARGO_PROFILE RUSTFLAGS RUSTDOCFLAGS
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Fetch locked dependencies
+        timeout-minutes: 15
+        run: cargo fetch --locked
       - name: Build release artifacts
         timeout-minutes: 30
-        if: matrix.name == 'research'
         run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
       - uses: actions/setup-python@v5
-        if: matrix.name == 'research'
         with:
           python-version: '3.12'
       - name: Smoke test offline Demo from clean checkout
         timeout-minutes: 10
-        if: matrix.name == 'research'
         run: python scripts/smoke_offline_demo.py target/release/realworld_demo.exe
       - name: Verify tracked source is unchanged
         run: git diff --exit-code
-      - name: Preserve Cargo build timings
+      - name: Preserve release build timings
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cargo-timings-${{ matrix.name }}
+          name: cargo-timings-release
           path: target/cargo-timings/cargo-timing-*.html
           if-no-files-found: warn
           retention-days: 14
@@ -179,12 +248,13 @@ jobs:
   quality:
     name: Quality gate
     if: always()
-    needs: [documentation, rust]
+    needs: [documentation, rust, release]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       DOCS_RESULT: ${{ needs.documentation.result }}
       RUST_RESULT: ${{ needs.rust.result }}
+      RELEASE_RESULT: ${{ needs.release.result }}
       RUST_REQUIRED: ${{ needs.documentation.outputs.rust-required }}
     steps:
       - name: Require applicable jobs to succeed
@@ -193,8 +263,10 @@ jobs:
           test "$DOCS_RESULT" = success
           if [[ "$RUST_REQUIRED" = true ]]; then
             test "$RUST_RESULT" = success
+            test "$RELEASE_RESULT" = success
           elif [[ "$RUST_REQUIRED" = false ]]; then
             test "$RUST_RESULT" = skipped
+            test "$RELEASE_RESULT" = skipped
           else
             exit 1
           fi
