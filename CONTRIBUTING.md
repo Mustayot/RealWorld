@@ -72,6 +72,8 @@ Use English for engineering documents, agent handoffs, review reports and PR
 descriptions, subject to the explicit exceptions in the documentation policy.
 Direct maintainer communication may use the maintainer's preferred language.
 
+Follow the [coding style guide](docs/development/coding-style.md) for new
+and modified code. Review changes against its design and testing principles.
 Use the [build and test matrix](docs/development/build-and-test.md) and
 [documentation policy](docs/development/documentation-style.md). Documentation
 changes require format and internal-link checks and review of paired language

@@ -63,6 +63,8 @@ for scope and exceptions.
 
 ## Maintenance rules
 
+- Follow [the coding style guide](docs/development/coding-style.md) for new
+  and modified code. Review the combined diff against it before acceptance.
 - Keep the public surface curated in `src/lib.rs`; do not widen exports merely
   to simplify tests. Stable error codes are contractual; never repurpose them.
 - Trace downstream readers before changing provider wire shapes. Add tests

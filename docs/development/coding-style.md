@@ -1,0 +1,109 @@
+# Coding style
+
+This guide applies to new and modified code, including tests, build scripts and
+code written by agents. It complements [AGENTS.md](../../AGENTS.md), which
+takes precedence for architecture, authorization and evidence constraints.
+Use the [module map](../architecture/module-map.md) to locate responsibilities
+and the [build matrix](build-and-test.md) for validation.
+
+## Formatting and naming
+
+- Follow the [Rust Style Guide](https://doc.rust-lang.org/style-guide/) and
+  default Rustfmt configuration. Apply the existing EditorConfig and Git
+  attributes; do not introduce personal formatting preferences.
+- Use idiomatic Rust naming: snake case for functions, variables and modules,
+  upper camel case for types and traits, and upper snake case for constants.
+  Use established domain terms consistently; avoid opaque abbreviations.
+- Prefer imports at module scope, grouped according to the surrounding code.
+  Use explicit imports where they improve clarity; avoid unnecessary glob
+  imports outside conventional test modules.
+- Follow the existing language policy for comments, identifiers and technical
+  prose. Preserve contractual error codes, schema fields and historical
+  identifiers; do not rename them for style alone.
+
+## Readability and design
+
+- Prefer straightforward control flow and small, cohesive functions. Use
+  iterators, combinators and generics where they clarify intent, not merely
+  to shorten code. Avoid needless nesting, cloning and allocation.
+- Search for existing domain types, validators and helpers before adding
+  another implementation. Keep authoritative decisions in one place.
+- Extend the module responsible for the behavior. Keep implementation
+  details private or crate-visible where possible; apply the
+  [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/) when
+  designing public interfaces. Do not widen visibility for test convenience.
+- Introduce abstractions to solve demonstrated problems. Prefer concrete
+  implementations until a shared abstraction has a clear purpose.
+- Prefer existing dependencies and standard-library facilities when suitable.
+  Justify new dependencies, features and changes to the lockfile in review.
+- Keep unrelated renames, formatting changes and structural refactors out of
+  functional patches. Do not impose arbitrary function or file size limits.
+
+## Types, errors and trust boundaries
+
+- Represent distinct identities, validated values and state transitions with
+  appropriate types where practical. Prefer exhaustive matching over wildcard
+  arms for closed domain enums when each state requires explicit handling.
+- Use `Result` for recoverable failures and `Option` for legitimate absence.
+  Preserve meaningful failure context and stable error codes. Do not collapse
+  authorization, malformed input and absence into an indistinguishable default.
+- Avoid `unwrap()`, `expect()`, unchecked indexing and panics on fallible
+  production paths. They may be appropriate in tests or for demonstrably
+  enforced internal invariants; make the reason clear when it is not obvious.
+- Validate untrusted input at the responsible boundary. Reuse existing
+  admission, identity and authority mechanisms rather than constructing
+  parallel paths. Do not infer trust from model output or add silent fallback.
+- Keep replay deterministic and free of model calls. Do not introduce
+  uncontrolled time, randomness or external I/O into deterministic reduction.
+- Preserve event, wire, storage and digest semantics. Review compatibility and
+  downstream consumers before changing serialized representations or ordering.
+- Prefer safe Rust. New `unsafe` operations must have a concrete justification
+  and a local safety explanation covering the required invariants.
+
+## Comments and diagnostics
+
+- Explain intent, constraints, non-obvious behavior and the reasons for
+  tradeoffs. Do not narrate obvious statements or preserve transient agent
+  conversations and implementation attempts in source comments.
+- Document public contracts, failure conditions and relevant invariants.
+  Update comments when behavior changes; remove stale explanations in scope.
+- Keep diagnostics actionable and consistent with the existing interface.
+  Do not expose credentials, private cognition or restricted operator data.
+  Preserve stable machine-readable errors and evidence boundaries.
+
+## Tests and static analysis
+
+- Follow the neighboring test structure and naming conventions. Search for
+  relevant coverage before creating new tests; add regression coverage for
+  defects and changed contracts.
+- Test observable behavior rather than incidental implementation details.
+  Include boundary and rejection cases for changes to validation, storage,
+  replay or authorization, with fault cases where applicable.
+- Make ordinary tests deterministic and isolated. Use controlled inputs,
+  temporary state and existing fake providers rather than live model calls.
+  Do not modify frozen fixtures or weaken assertions to obtain a pass.
+- Run the applicable checks in the [build matrix](build-and-test.md).
+  Rustfmt checks are automated; Clippy warnings are currently non-fatal.
+- Do not introduce avoidable new Clippy warnings. Investigate warnings in
+  changed code; fix them or document the reason for an exception in review.
+  Keep necessary lint allowances narrow and explain their justification.
+  Do not perform a blanket cleanup of existing warnings or disable lint
+  categories to hide findings.
+
+## Review and scope
+
+Review the actual change for correctness, readability, unnecessary complexity,
+module boundaries, compatibility and adequate regression coverage. For
+authorization-sensitive code, also check rejection paths and whether the
+existing trust boundaries remain intact.
+
+For parallel work, follow the ownership and independent integration review
+requirements in [AGENTS.md](../../AGENTS.md). The integrator must review the
+combined diff against this guide, not just accept each worker's report.
+
+Apply these rules to the task at hand; existing code is not a mandate for
+repository-wide cleanup. If a recommendation conflicts with a necessary
+compatibility or design constraint, record the rationale in the PR. A style
+exception never authorizes breaking an architecture invariant or skipping
+required validation. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for
+submission and review.
