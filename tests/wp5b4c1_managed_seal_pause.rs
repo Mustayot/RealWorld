@@ -1,3 +1,9 @@
+#[cfg(feature = "fault-injection")]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(feature = "fault-injection")]
+use managed_child::ManagedChild as Child;
+
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, AuthContext, AuthorityBootstrap, AuthorityKey, AuthorityRegistry,
     AuthorityState, DestinationBootstrap, DestinationOffer, DestinationState, MockScenario,
@@ -14,7 +20,7 @@ use std::{
 #[cfg(feature = "fault-injection")]
 use sha2::{Digest, Sha256};
 #[cfg(feature = "fault-injection")]
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output};
 #[cfg(feature = "fault-injection")]
 use std::{
     thread,
@@ -267,8 +273,6 @@ fn spawn_child(
         .arg("--exact")
         .arg("child_c1_managed_source_seal_pause")
         .arg("--nocapture")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .env("WP5B4C1_CHILD_MODE", mode)
         .env("WP5B4C1_CHILD_WORLD", &fixture.world)
         .env(
@@ -294,7 +298,7 @@ fn spawn_child(
     if force_hot_journal {
         command.env("WP5B4B_MANAGED_TEST_FORCE_HOT_JOURNAL", "1");
     }
-    command.spawn().expect("spawn B4C1 child")
+    Child::spawn(&mut command).expect("spawn B4C1 child")
 }
 
 #[cfg(feature = "fault-injection")]

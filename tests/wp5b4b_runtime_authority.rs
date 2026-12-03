@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::ManagedChild as Child;
+
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, Action, ActionIntent, ActionStep, AuthContext, AuthorityBootstrap,
     AuthorityKey, AuthorityRegistry, BOpportunitySpec, BranchRewriteSpec, DestinationBootstrap,
@@ -11,7 +15,7 @@ use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
@@ -183,8 +187,6 @@ fn spawn_managed_child(
         .arg("--exact")
         .arg(test_name)
         .arg("--nocapture")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .env("WP5B4B_CHILD_WORLD", &fixture.world)
         .env(
             "WP5B4B_CHILD_AUTHORITY_ROOT",
@@ -199,7 +201,7 @@ fn spawn_managed_child(
     for (name, value) in variables {
         command.env(name, value);
     }
-    command.spawn().expect("spawn managed child")
+    Child::spawn(&mut command).expect("spawn managed child")
 }
 
 fn finish_child(child: Child) -> Output {
