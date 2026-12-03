@@ -4,6 +4,10 @@
 //! existing public runtime and managed transfer APIs; it never writes
 //! business state through SQL.
 
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -24,7 +28,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command
 
 struct RichFixture {
     root: PathBuf,
@@ -1309,9 +1313,7 @@ fn wp5c_full_state_continuation() {
         )
         .env("WP5C_CHILD_WORLD_DB", &activation.world_db)
         .env("WP5C_CHILD_RESULT", &child_result_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_bounded()
         .expect("spawn continuation child");
     let child_pid = child.id();
     let child_output = child.wait_with_output().expect("wait continuation child");

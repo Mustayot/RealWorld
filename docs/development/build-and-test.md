@@ -329,8 +329,11 @@ count for a controlled concurrency experiment. The historical incident jobs
 check out the two exact revisions and run the isolated and concurrent scopes;
 their timeouts remain failed outcomes, not equivalent to successful timings.
 
-Direct authority/crash child fixtures use a shared guard with file-backed
-output and a 120-second absolute budget. A timed-out child is never reported
+Direct authority/crash child fixtures and CLI regression subprocesses use a
+shared guard with file-backed input/output and a 120-second absolute budget.
+Readiness polling and status-only waits use the same absolute budget; panic
+unwinding kills and reaps the direct child. File-backed input avoids waiting
+for a child to drain an input pipe. A timed-out child is never reported
 as a successful exit. The guard reaps direct children; nextest uses Windows
 job objects for process-tree isolation. The new candidate remains unqualified
 until the inventory and outcome checks pass. See the workflow logs and
@@ -359,3 +362,8 @@ diagnostics. The original negative outcome remains a failed job; the
 corrected candidate must pass all assertions. These are instrumented
 comparisons, not unmodified revisions or a full integrated merge gate.
 The ordinary Cargo quality workflow remains authoritative.
+
+The fixture guard is applied to the ordinary CLI, bundle, source inventory,
+import and managed transfer tests, including fault-injection child harnesses.
+These migrations preserve the existing commands, environments, exit statuses
+and assertions. Full Windows fault-feature validation is still required.

@@ -1,7 +1,7 @@
 #[path = "support/managed_child.rs"]
 mod managed_child;
 
-use managed_child::ManagedChild;
+use managed_child::{BoundedCommand, ManagedChild};
 use std::io;
 use std::process::Command;
 use std::time::Duration;
@@ -44,4 +44,27 @@ fn child_guard_preserves_output_and_exit_status() {
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("guard-stdout"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("guard-stderr"));
+}
+
+#[test]
+fn file_backed_input_and_output_preserve_exact_bytes() {
+    let output = Command::new(std::env::current_exe().expect("test executable"))
+        .args(["--exact", "bounded_input_child", "--nocapture"])
+        .env("REALWORLD_BOUNDED_INPUT_CHILD", "1")
+        .output_with_input(b"bounded input\n")
+        .expect("child output");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("received bounded input"));
+}
+
+#[test]
+fn bounded_input_child() {
+    use std::io::Read;
+    if std::env::var_os("REALWORLD_BOUNDED_INPUT_CHILD").is_none() {
+        return;
+    }
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes).expect("child stdin");
+    assert_eq!(bytes, b"bounded input\n");
+    println!("received bounded input");
 }

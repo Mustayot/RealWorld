@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -19,7 +23,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
 };
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
@@ -1092,7 +1096,7 @@ fn spawn_admission_child(
     result_path: &Path,
     gate: Option<(&str, &Path, &Path)>,
     reverse_key_construction: bool,
-) -> Child {
+) -> ManagedChild {
     let source_key = fixture.source_registry.key();
     let destination_key = fixture.destination_registry.key();
     let mut command = Command::new(std::env::current_exe().expect("test executable"));
@@ -1130,20 +1134,18 @@ fn spawn_admission_child(
         .env(
             "WP5B4C2C4_REVERSE_KEYS",
             if reverse_key_construction { "1" } else { "0" },
-        )
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        );
     if let Some((selected, ready, release)) = gate {
         command
             .env("WP5B4C2C4_ADMISSION_FAULT_GATE", selected)
             .env("WP5B4C2C4_ADMISSION_FAULT_READY", ready)
             .env("WP5B4C2C4_ADMISSION_FAULT_RELEASE", release);
     }
-    command.spawn().expect("admission child")
+    command.spawn_bounded().expect("admission child")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn wait_for_ready(path: &Path, child: &mut Child) {
+fn wait_for_ready(path: &Path, child: &mut ManagedChild) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !path.is_file() {
         if let Some(status) = child.try_wait().expect("child status") {
@@ -1275,7 +1277,7 @@ fn spawn_uncertain_child(
     ready: &Path,
     result: &Path,
     operation_id: &str,
-) -> Child {
+) -> ManagedChild {
     let source_key = fixture.source_registry.key();
     let mut command = Command::new(std::env::current_exe().expect("test executable"));
     command
@@ -1291,10 +1293,8 @@ fn spawn_uncertain_child(
         )
         .env("WP5B4C2C4_UNCERTAIN_READY", ready)
         .env("WP5B4C2C4_UNCERTAIN_RESULT", result)
-        .env("WP5B4C2C4_UNCERTAIN_OPERATION", operation_id)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    command.spawn().expect("uncertain child")
+        .env("WP5B4C2C4_UNCERTAIN_OPERATION", operation_id);
+    command.spawn_bounded().expect("uncertain child")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
