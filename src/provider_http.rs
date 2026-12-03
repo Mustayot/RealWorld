@@ -557,9 +557,11 @@ fn decode_provider_response(
         Some(value) if !value.trim().is_empty() => value,
         _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
+    // A present but blank label is an identity mismatch, not a malformed
+    // envelope. Preserve diagnostics for the research quarantine ledger.
     let model = match value.get("model").and_then(Value::as_str) {
-        Some(value) if !value.trim().is_empty() => value,
-        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
+        Some(value) => value,
+        None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let protocol = profile.protocol();
     let label_variant = protocol == ProviderProtocol::ChatCompletions
@@ -583,7 +585,9 @@ fn decode_provider_response(
             protocol,
         ),
     );
-    if (model != request.model || model != profile.requested_model) && !label_variant {
+    if model.trim().is_empty()
+        || ((model != request.model || model != profile.requested_model) && !label_variant)
+    {
         return classify_and_error(sink, capture, "MODEL_ID_MISMATCH");
     }
     if !label_variant

@@ -189,7 +189,9 @@ The semantic validator remains separate from the provider envelope.
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
 proof of the upstream model. The historical label exceptions do not qualify
-other aliases.
+other aliases. A present but blank or mismatched model label retains
+identity diagnostics and is rejected as `MODEL_ID_MISMATCH`; a missing
+or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 
 ### Remaining qualification
 
