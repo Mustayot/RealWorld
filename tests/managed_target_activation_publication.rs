@@ -355,7 +355,10 @@ fn stage_and_admit(
 }
 
 fn published_dir_for(target: &Path, activation_operation_id: &str) -> PathBuf {
-    let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes())));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes()))
+    );
     target
         .parent()
         .expect("target parent")
@@ -376,7 +379,12 @@ fn file_tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
 fn file_tree_sha256(root: &Path) -> BTreeMap<String, String> {
     file_tree(root)
         .into_iter()
-        .map(|(name, bytes)| (name, format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))))
+        .map(|(name, bytes)| {
+            (
+                name,
+                format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
+            )
+        })
         .collect()
 }
 

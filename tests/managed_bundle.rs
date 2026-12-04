@@ -354,7 +354,10 @@ fn strict_bundle_readback(output: &Path, report: &realworld::bundle::ExportRepor
         assert_eq!(name.len(), 64);
         assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let bytes = fs::read(&path).expect("object bytes");
-        assert_eq!(format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))), name);
+        assert_eq!(
+            format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))),
+            name
+        );
         let _: Value = serde_json::from_slice(&bytes).expect("object JSON");
     }
 

@@ -54,7 +54,10 @@ fn options(source_db: &Path, output_dir: &Path) -> ExportOptions {
 }
 
 fn digest(path: &Path) -> String {
-    format!("{:x}", base16ct::HexDisplay(&Sha256::digest(fs::read(path).expect("digest file"))))
+    format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(fs::read(path).expect("digest file")))
+    )
 }
 
 fn bundle_json(path: &Path) -> Value {
@@ -1047,7 +1050,9 @@ fn manifest_and_emitted_digests_are_independently_recomputable() {
         assert_eq!(
             format!(
                 "{:x}",
-                base16ct::HexDisplay(&Sha256::digest(fs::read(entry.path()).expect("object bytes")))
+                base16ct::HexDisplay(&Sha256::digest(
+                    fs::read(entry.path()).expect("object bytes")
+                ))
             ),
             name
         );
@@ -1280,7 +1285,10 @@ fn branch_objects_are_sanitized_and_raw_digests_are_provenance_only() {
     let lineage = bundle_json(&output.join("sections/03_lineage.json"));
     assert_eq!(
         lineage["source_raw_sha256"],
-        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&main_raw)))
+        format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&main_raw))
+        )
     );
     assert_eq!(lineage["source_raw_retained"], false);
     assert_eq!(lineage["transform"], "branch_path_to_logical_ref");
@@ -1291,7 +1299,10 @@ fn branch_objects_are_sanitized_and_raw_digests_are_provenance_only() {
     let external = &lineage["external_registry"];
     assert_eq!(
         external["source_raw_sha256"],
-        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&registry_raw)))
+        format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&registry_raw))
+        )
     );
     assert_eq!(external["source_raw_retained"], false);
     assert_eq!(external["transform"], "branch_path_to_logical_ref");

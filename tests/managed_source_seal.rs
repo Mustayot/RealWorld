@@ -694,7 +694,10 @@ fn mutate_integrity_digest(candidate: &Path, field: &str) {
         .find(|descriptor| descriptor["path"] == "sections/10_integrity.json")
         .expect("integrity descriptor");
     descriptor["byte_length"] = Value::String(integrity_bytes.len().to_string());
-    descriptor["digest"] = Value::String(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&integrity_bytes))));
+    descriptor["digest"] = Value::String(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&integrity_bytes))
+    ));
     let root_digest = realworld::bundle::canonical_digest(&envelope["manifest_core"])
         .expect("mutated root digest");
     envelope["root_digest"] = Value::String(root_digest);

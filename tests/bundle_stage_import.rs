@@ -335,7 +335,10 @@ fn rewrite_section(bundle_dir: &Path, role: &str, mutate: impl FnOnce(&mut Value
     let bytes = realworld::canonical_json(&section).expect("section canonical JSON");
     std::fs::write(&section_path, &bytes).expect("section bytes");
     descriptor["byte_length"] = json!(bytes.len().to_string());
-    descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))));
+    descriptor["digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&bytes))
+    ));
     manifest["root_digest"] = json!(
         realworld::bundle::canonical_digest(&manifest["manifest_core"]).expect("root digest")
     );
@@ -376,7 +379,10 @@ fn rewrite_config_object(bundle_dir: &Path, mutate: impl FnOnce(&mut Value)) {
     let section_bytes = realworld::canonical_json(&section).expect("lineage canonical JSON");
     std::fs::write(&section_path, &section_bytes).expect("lineage bytes");
     descriptor["byte_length"] = json!(section_bytes.len().to_string());
-    descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&section_bytes))));
+    descriptor["digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&section_bytes))
+    ));
     manifest["root_digest"] = json!(
         realworld::bundle::canonical_digest(&manifest["manifest_core"]).expect("root digest")
     );
@@ -431,7 +437,10 @@ fn readdress_referenced_object(
     old_reference: &str,
     replacement_bytes: &[u8],
 ) -> String {
-    let new_hex = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(replacement_bytes)));
+    let new_hex = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(replacement_bytes))
+    );
     let new_reference = format!("sha256:{new_hex}");
     std::fs::write(
         bundle_dir.join("objects/sha256").join(&new_hex),
@@ -461,7 +470,10 @@ fn readdress_referenced_object(
             let bytes = realworld::canonical_json(&section).expect("section canonical JSON");
             std::fs::write(&section_path, &bytes).expect("section rewrite");
             descriptor["byte_length"] = json!(bytes.len().to_string());
-            descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))));
+            descriptor["digest"] = json!(format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(&bytes))
+            ));
         }
     }
     manifest["root_digest"] = json!(
@@ -565,7 +577,10 @@ fn readdress_section_source_object(bundle_dir: &Path, role: &str, source: &str) 
         .find(|descriptor| descriptor["role"] == role)
         .expect("descriptor");
     descriptor["byte_length"] = json!(bytes.len().to_string());
-    descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))));
+    descriptor["digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&bytes))
+    ));
     manifest["root_digest"] = json!(
         realworld::bundle::canonical_digest(&manifest["manifest_core"]).expect("root digest")
     );
@@ -1523,7 +1538,9 @@ fn clear_resource_manifest(source: &Path) {
                 .remove("branch_id");
             let digest = format!(
                 "{:x}",
-                base16ct::HexDisplay(&Sha256::digest(&realworld::canonical_json(&semantic).expect("semantic JSON"),))
+                base16ct::HexDisplay(&Sha256::digest(
+                    &realworld::canonical_json(&semantic).expect("semantic JSON"),
+                ))
             );
             connection
                 .execute(

@@ -1053,7 +1053,10 @@ fn assert_pending_payload_witness(
     );
     assert_eq!(pending["receipt_json"], Value::Null);
     let canonical_request = canonical_json(&request).expect("canonical persisted request");
-    let recomputed_digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&canonical_request)));
+    let recomputed_digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&canonical_request))
+    );
     assert_eq!(pending["request_digest"], recomputed_digest);
     assert_eq!(pending["request_digest"], report.request_digest);
     assert_eq!(

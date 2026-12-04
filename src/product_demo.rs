@@ -938,7 +938,10 @@ impl ProductSession {
             "speech",
             &recipients,
         )?;
-        let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(text.as_bytes())));
+        let digest = format!(
+            "{:x}",
+            base16ct::HexDisplay(&Sha256::digest(text.as_bytes()))
+        );
         let intent = ActionIntent::with_id(
             format!("product-player-intent-{digest}"),
             vec![ActionStep {
@@ -2305,7 +2308,9 @@ fn parse_duration_ms(text: &str) -> Option<u64> {
 fn player_action_intent(input: &str, label: &str, action: Action) -> Result<ActionIntent> {
     let digest = format!(
         "{:x}",
-        base16ct::HexDisplay(&Sha256::digest(format!("player:{label}:{input}").as_bytes()))
+        base16ct::HexDisplay(&Sha256::digest(
+            format!("player:{label}:{input}").as_bytes()
+        ))
     );
     ActionIntent::with_id(
         format!("product-player-intent-{}", &digest[..32]),
@@ -3102,7 +3107,9 @@ fn make_session_id(root: &Path) -> Result<String> {
     let now = now_seconds()?;
     Ok(format!(
         "product-session-{:x}",
-        base16ct::HexDisplay(&Sha256::digest(format!("{}:{now}", root.display()).as_bytes()))
+        base16ct::HexDisplay(&Sha256::digest(
+            format!("{}:{now}", root.display()).as_bytes()
+        ))
     ))
 }
 
@@ -3117,7 +3124,10 @@ fn digest_json<T: Serialize>(value: &T) -> Result<String> {
     let bytes = crate::canonical_json(
         &serde_json::to_value(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
-    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+    Ok(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {

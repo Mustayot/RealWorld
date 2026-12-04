@@ -703,7 +703,10 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), CliFailure> {
 
 fn digest_value(value: &Value) -> Result<String, CliFailure> {
     let bytes = canonical_json(value).map_err(|error| CliFailure::command(error.code()))?;
-    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+    Ok(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
@@ -765,7 +768,10 @@ fn implementation_fingerprint() -> String {
 
 fn file_digest(path: &Path) -> Result<String, CliFailure> {
     let bytes = fs::read(path).map_err(|_| CliFailure::command("NOT_FOUND"))?;
-    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+    Ok(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn run_state_string(state: RunState) -> &'static str {

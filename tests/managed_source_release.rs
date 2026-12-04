@@ -360,7 +360,10 @@ fn stage_world_path(target: &Path) -> PathBuf {
 }
 
 fn published_dir_for(target: &Path, activation_operation_id: &str) -> PathBuf {
-    let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes())));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes()))
+    );
     target
         .parent()
         .expect("target parent")

@@ -1254,7 +1254,9 @@ impl StudyRunner {
         });
         let assignment_manifest_digest = format!(
             "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&assignment_manifest)?))
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(
+                &assignment_manifest
+            )?))
         );
         let plan_context = serde_json::json!({
             "cell_id": cell.cell_id,
@@ -4276,7 +4278,9 @@ fn run_mock_measurement_v9(
         let legal_actions_digest = if *is_neutral {
             format!(
                 "sha256:{:x}",
-                base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&actor_view["legal_actions"])?))
+                base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(
+                    &actor_view["legal_actions"]
+                )?))
             )
         } else {
             String::new()
@@ -4413,7 +4417,9 @@ fn run_mock_measurement_v9(
             if matches!(condition, "F" | "S") && slot == "goal-attempt" {
                 serde_json::Value::String(format!(
                     "sha256:{:x}",
-                    base16ct::HexDisplay(&Sha256::digest(b"world-rule:mirror-mark|focus-f|goal-shared"))
+                    base16ct::HexDisplay(&Sha256::digest(
+                        b"world-rule:mirror-mark|focus-f|goal-shared"
+                    ))
                 ))
             } else {
                 serde_json::Value::Null
@@ -5259,7 +5265,9 @@ fn qualify_persisted_neutral_opportunities(
             .remove("view_digest");
         let expected_view_digest = format!(
             "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&actor_view_without_digest)?))
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(
+                &actor_view_without_digest
+            )?))
         );
         let stored_view_digest = payload
             .get("actor_view_digest")
@@ -7707,7 +7715,9 @@ fn mock_ratings_for_trace(
             missing_reason: Some("MOCK_REHEARSAL_SYNTHETIC_NOT_HUMAN".into()),
             blind_packet_digest: format!(
                 "sha256:{:x}",
-                base16ct::HexDisplay(&Sha256::digest(format!("blind-packet:{}", probe.probe_id).as_bytes()))
+                base16ct::HexDisplay(&Sha256::digest(
+                    format!("blind-packet:{}", probe.probe_id).as_bytes()
+                ))
             ),
             adjudication_ref_or_none: None,
         })
@@ -9459,7 +9469,9 @@ fn run_mock_probe_workflow_with_mode(
     }
     let action_digest = format!(
         "sha256:{:x}",
-        base16ct::HexDisplay(&Sha256::digest(serde_json::to_vec(&action).map_err(|_| Error::new("SERIALIZE_ERROR"))?))
+        base16ct::HexDisplay(&Sha256::digest(
+            serde_json::to_vec(&action).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+        ))
     );
     let mind_ref = format!("mind-update-{record_id}");
     let payload = serde_json::json!({
@@ -10148,7 +10160,9 @@ mod v9_scenario_contract_tests {
         });
         let view_digest = format!(
             "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&actor_view).expect("view JSON")))
+            base16ct::HexDisplay(&Sha256::digest(
+                crate::canonical_json(&actor_view).expect("view JSON")
+            ))
         );
         actor_view["view_digest"] = serde_json::Value::String(view_digest.clone());
         let selected_action = actor_view["legal_actions"][0]["action"].clone();

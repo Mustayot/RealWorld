@@ -330,7 +330,10 @@ fn rewrite_section_and_manifest(
         .find(|descriptor| descriptor["path"] == section_path)
         .expect("section descriptor");
     descriptor["byte_length"] = json!(bytes.len().to_string());
-    descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))));
+    descriptor["digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&bytes))
+    ));
     envelope["root_digest"] = json!(
         realworld::bundle::canonical_digest(&envelope["manifest_core"])
             .expect("rewritten root digest")

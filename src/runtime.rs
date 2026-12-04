@@ -252,7 +252,10 @@ fn read_retrieval(
 }
 pub(crate) fn hash_value(value: &impl serde::Serialize) -> Result<String> {
     let v = serde_json::to_value(value).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    Ok(format!("{:x}", base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&v)?))))
+    Ok(format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&v)?))
+    ))
 }
 pub(crate) fn semantic_hash_of(state: &WorldState) -> Result<String> {
     let mut v = serde_json::to_value(state).map_err(|_| Error::new("INVALID_SCHEMA"))?;
@@ -923,7 +926,10 @@ fn valid_operation_id(operation_id: &str) -> bool {
 
 fn file_digest(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    Ok(format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+    Ok(format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn preflight_branch_artifact_file_family(path: &Path) -> Result<()> {

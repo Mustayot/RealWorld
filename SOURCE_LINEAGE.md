@@ -34,18 +34,18 @@ Files covered: 88
        554  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
      24962  src/bin/managed_transfer.rs
-     29065  src/bin/mock_experiment_cli.rs
+     29109  src/bin/mock_experiment_cli.rs
       7146  src/bin/offline_admission_runner.rs
-     11870  src/bin/open_execution_crash_probe.rs
+     11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    304909  src/bin/research_experiment_cli.rs
-     28582  src/bin/source_inventory.rs
-    140528  src/bundle.rs
-    298518  src/bundle_import.rs
+    304983  src/bin/research_experiment_cli.rs
+     28604  src/bin/source_inventory.rs
+    140658  src/bundle.rs
+    298672  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
-     39608  src/controlled_intervention_fixture.rs
+     39652  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     106698  src/evidence_verifier.rs
        691  src/fault.rs
@@ -56,7 +56,7 @@ Files covered: 88
      22240  src/mind.rs
       1335  src/mock.rs
     128287  src/mock_runtime.rs
-     11810  src/observation.rs
+     11832  src/observation.rs
       6690  src/open_context.rs
      29675  src/open_context_envelope.rs
       6336  src/open_domain.rs
@@ -67,49 +67,49 @@ Files covered: 88
      84859  src/open_execution_storage.rs
       1712  src/open_gateway.rs
       5600  src/open_jobs.rs
-      4579  src/open_migration.rs
+      4613  src/open_migration.rs
       2824  src/open_narration.rs
       2556  src/open_observation.rs
       4867  src/open_pack.rs
      26324  src/open_reducer.rs
-     19993  src/open_registry.rs
+     20015  src/open_registry.rs
       1788  src/open_research.rs
-    142393  src/open_runtime.rs
+    142525  src/open_runtime.rs
      11706  src/open_semantics.rs
-    262378  src/open_storage.rs
+    262506  src/open_storage.rs
      34321  src/open_study.rs
-     18636  src/open_trusted.rs
+     18658  src/open_trusted.rs
      18050  src/open_wire.rs
-    142109  src/product_demo.rs
+    142209  src/product_demo.rs
      30808  src/product_mind.rs
      26178  src/product_view.rs
-     69055  src/product_wire.rs
+     69317  src/product_wire.rs
      53823  src/product_world.rs
-     48056  src/provider.rs
-     42020  src/provider_admission_ledger.rs
+     48238  src/provider.rs
+     42076  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
      82847  src/provider_http.rs
-     13550  src/provider_live_admission.rs
-     16648  src/research_context.rs
+     13572  src/provider_live_admission.rs
+     16732  src/research_context.rs
      14342  src/research_domain.rs
-     97350  src/research_host.rs
+     97384  src/research_host.rs
       4954  src/research_mind.rs
-    969800  src/research_multinpc.rs
+    969844  src/research_multinpc.rs
      45451  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108580  src/research_store.rs
      21901  src/retrieval.rs
-    214768  src/runtime.rs
+    214812  src/runtime.rs
      20072  src/scheduler.rs
      44707  src/storage.rs
-    105563  src/study_analysis.rs
+    105631  src/study_analysis.rs
       1204  src/study_gate.rs
-     20045  src/study_materials.rs
-    458256  src/study_runner.rs
+     20107  src/study_materials.rs
+    458490  src/study_runner.rs
      10866  src/summary.rs
     221341  src/three_branch_study.rs
-     16092  src/trusted_single_send.rs
-     18276  src/view.rs
+     16138  src/trusted_single_send.rs
+     18298  src/view.rs
      13744  src/wire.rs
       4987  src/world_administration.rs
 ```

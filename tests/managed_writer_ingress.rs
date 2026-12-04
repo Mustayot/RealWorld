@@ -390,7 +390,11 @@ fn directory_identity_snapshot(root: &Path) -> BTreeMap<String, String> {
                 )
             } else if file_type.is_file() {
                 let bytes = std::fs::read(entry.path()).expect("identity bytes");
-                format!("file:{}:{:x}", bytes.len(), base16ct::HexDisplay(&Sha256::digest(bytes)))
+                format!(
+                    "file:{}:{:x}",
+                    bytes.len(),
+                    base16ct::HexDisplay(&Sha256::digest(bytes))
+                )
             } else {
                 format!("other:{}", metadata.len())
             };

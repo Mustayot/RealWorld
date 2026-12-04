@@ -12453,7 +12453,10 @@ fn verify_frozen_call_prior_execution(
     )
     .map_err(|_| stop())?;
     let projection = runtime.projection().map_err(|_| stop())?;
-    let provider_job_id = format!("provider-{:x}", base16ct::HexDisplay(&Sha256::digest(witness_call_id.as_bytes())));
+    let provider_job_id = format!(
+        "provider-{:x}",
+        base16ct::HexDisplay(&Sha256::digest(witness_call_id.as_bytes()))
+    );
     let research_job_id = format!(
         "g2-b03e-provider-job-{}",
         witness["slot"].as_str().ok_or_else(stop)?
@@ -13200,7 +13203,10 @@ fn persist_product_experience(
         return Ok(());
     };
     let content = crate::wire::parse_json_persisted(experience.content.as_bytes())?;
-    let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(experience.content.as_bytes())));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(experience.content.as_bytes()))
+    );
     let memory_id = format!("product-experience:{scheduler_key}:{digest}");
     runtime.append_product_experience(
         actor_id,

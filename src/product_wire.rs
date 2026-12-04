@@ -383,7 +383,9 @@ pub(crate) fn stable_prefix_content(envelope: &Value, role: ResearchRole) -> Res
                 if let Some(stable_source) = stable_projection_source(source)? {
                     let digest = format!(
                         "sha256:{:x}",
-                        base16ct::HexDisplay(&Sha256::digest(canonical_json(&stable_source["payload"]["world_facts"])?))
+                        base16ct::HexDisplay(&Sha256::digest(canonical_json(
+                            &stable_source["payload"]["world_facts"]
+                        )?))
                     );
                     if stable_projection_digests.insert(digest) {
                         stable_sources.push(stable_source);
@@ -495,7 +497,10 @@ impl ProductHistoryStream {
                 "added"
             };
             let record = projection_delta_record(source, &fact_key, change, fact)?;
-            let record_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&record)));
+            let record_digest = format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(&record))
+            );
             self.append(
                 format!("projection\0{source_id}\0{fact_key}\0{record_digest}"),
                 record,
@@ -518,7 +523,10 @@ impl ProductHistoryStream {
                 .strip_prefix(&format!("{source_id}\0"))
                 .unwrap_or(scoped_key);
             let record = projection_delta_record(source, fact_key, "retracted", fact)?;
-            let record_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&record)));
+            let record_digest = format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(&record))
+            );
             self.append(
                 format!("projection\0{source_id}\0{fact_key}\0{record_digest}"),
                 record,
@@ -707,7 +715,9 @@ fn source_record(source: &Value) -> Result<Option<(String, Vec<u8>)>> {
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 canonical_json(source)
-                    .map(|bytes| format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+                    .map(|bytes| {
+                        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
+                    })
                     .unwrap_or_else(|_| "sha256:invalid".into())
             });
         (
@@ -997,7 +1007,10 @@ pub(crate) fn prompt_cache_key(
     material.extend_from_slice(contract.as_bytes());
     material.push(0);
     material.extend_from_slice(stable_prefix.as_bytes());
-    Ok(format!("rw1-{:x}", base16ct::HexDisplay(&Sha256::digest(material))))
+    Ok(format!(
+        "rw1-{:x}",
+        base16ct::HexDisplay(&Sha256::digest(material))
+    ))
 }
 
 /// Attach the cache-stable system segment and the provider's explicit cache
@@ -1106,7 +1119,10 @@ mod tests {
         assert_eq!(context["final_input_ref"]["bytes"], original.len());
         assert_eq!(
             context["final_input_ref"]["sha256"],
-            format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&original)))
+            format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(&original))
+            )
         );
     }
 

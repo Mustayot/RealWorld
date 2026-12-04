@@ -487,7 +487,12 @@ fn file_tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
 fn file_tree_sha256(root: &Path) -> BTreeMap<String, String> {
     file_tree(root)
         .into_iter()
-        .map(|(name, bytes)| (name, format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))))
+        .map(|(name, bytes)| {
+            (
+                name,
+                format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
+            )
+        })
         .collect()
 }
 

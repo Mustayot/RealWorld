@@ -374,7 +374,10 @@ fn build_research_view(state: &WorldState, control: &ControlState) -> Result<Res
 fn token_for<T: Serialize>(value: &T) -> Result<String> {
     let json = serde_json::to_value(value).map_err(|_| Error::new("INVALID_SCHEMA"))?;
     let bytes = crate::canonical_json(&json)?;
-    Ok(format!("wp2v1-{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
+    Ok(format!(
+        "wp2v1-{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn memory_view(record: &MemoryRecord) -> MemoryView {

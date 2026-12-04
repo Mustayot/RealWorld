@@ -294,7 +294,10 @@ where
     let payload_value = Value::Object(payload.clone());
     let request_bytes = canonical_json(&request).expect("canonical request");
     let details_bytes = canonical_json(&payload_value).expect("canonical details");
-    let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&request_bytes)));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&request_bytes))
+    );
     connection
         .execute(
             "UPDATE transfer_operations SET request_digest=?1, details_json=?2, request_json=?3 WHERE operation_id=?4 AND phase='DESTINATION_STAGED'",
@@ -337,7 +340,10 @@ where
         .expect("manifest core");
     mutate(manifest_core);
     let root_bytes = canonical_json(&Value::Object(manifest_core.clone())).expect("root JSON");
-    manifest["root_digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(root_bytes))));
+    manifest["root_digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(root_bytes))
+    ));
     fs::write(
         path,
         canonical_json(&manifest).expect("canonical manifest bytes"),
@@ -696,7 +702,10 @@ fn independent_stage_tree_sha256(target: &Path) -> (String, Vec<String>) {
         .collect::<Vec<_>>();
     let value = Value::Array(rows.into_iter().map(|(_, value)| value).collect());
     let bytes = canonical_json(&value).expect("canonical independent stage tree");
-    (format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))), names)
+    (
+        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
+        names,
+    )
 }
 
 fn evidence_dir() -> Option<PathBuf> {
@@ -841,7 +850,10 @@ fn safe_stage_tree_value(target: &Path) -> (Value, Option<String>) {
         .is_some_and(|values| values.iter().all(|value| value["kind"] == "file"));
     let tree_hash = if all_regular {
         let canonical = canonical_json(&tree).expect("stage evidence tree");
-        Some(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(canonical))))
+        Some(format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(canonical))
+        ))
     } else {
         None
     };
@@ -886,7 +898,9 @@ fn runtime_snapshot(fixture: &Fixture, target: &Path) -> Value {
     let candidate_inventory = recursive_inventory_value(&fixture.candidate);
     let candidate_inventory_sha256 = format!(
         "sha256:{:x}",
-        base16ct::HexDisplay(&Sha256::digest(canonical_json(&candidate_inventory).expect("candidate inventory JSON")))
+        base16ct::HexDisplay(&Sha256::digest(
+            canonical_json(&candidate_inventory).expect("candidate inventory JSON")
+        ))
     );
     let stage_db_sha256 = stage_files.as_array().and_then(|files| {
         files.iter().find_map(|file| {
@@ -1408,7 +1422,10 @@ fn child_process_evidence_with_archive(
     );
     object.insert(
         "raw_result_sha256".to_owned(),
-        Value::String(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw)))),
+        Value::String(format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&raw))
+        )),
     );
     object.insert("raw_result_bytes".to_owned(), json!(raw.len()));
     object.insert("raw_result_archive_verified".to_owned(), Value::Bool(true));

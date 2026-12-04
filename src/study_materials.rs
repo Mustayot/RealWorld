@@ -417,9 +417,13 @@ pub fn export_blind_packets(materials: &[Value], seed: &str) -> Result<Vec<Blind
         .enumerate()
         .map(|(index, content)| {
             let raw = canonical_json(content)?;
-            let material_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw)));
+            let material_digest =
+                format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw)));
             let packet_id = format!("packet-{seed}-{index}");
-            let packet_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(packet_id.as_bytes())));
+            let packet_digest = format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(packet_id.as_bytes()))
+            );
             Ok(BlindPacket {
                 packet_id,
                 probe_id: format!("probe-{index}"),

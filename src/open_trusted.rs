@@ -469,6 +469,8 @@ fn dependency_snapshot_digest(projection: &OpenProjection, read_keys: &[String])
     }
     Ok(format!(
         "sha256:{:x}",
-        base16ct::HexDisplay(&Sha256::digest(canonical_json(&serde_json::Value::Array(snapshot))?))
+        base16ct::HexDisplay(&Sha256::digest(canonical_json(&serde_json::Value::Array(
+            snapshot
+        ))?))
     ))
 }

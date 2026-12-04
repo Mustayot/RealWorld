@@ -628,7 +628,10 @@ impl OpenStore {
             return Err(Error::new("INVALID_REFERENCE"));
         }
         let json = serde_json::to_string(content).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        let content_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(json.as_bytes())));
+        let content_digest = format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(json.as_bytes()))
+        );
         let refs_json = serde_json::to_string(source_receipt_refs)
             .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let fence = self.writer_fence()?;
@@ -1219,7 +1222,10 @@ impl OpenStore {
             "members": members,
             "binding_digests": binding_digests,
         });
-        let group_id = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&key)?)));
+        let group_id = format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&key)?))
+        );
         let (ordered_job_ids, order_meta) = trusted_order(&tx, &members, &group_id)?;
         tx.execute(
             "UPDATE open_v2_dispatch_sets SET group_id=?2,ordered_job_ids_json=?3,order_meta_json=?4,state='SEALED',seal_digest=?2 WHERE dispatch_set_id=?1",
@@ -3230,8 +3236,10 @@ impl OpenStore {
                     &mind.after_version,
                 )?;
                 let mind_id = format!("mind-update-{}", research.record_id);
-                let content_digest =
-                    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(mind.content.as_bytes())));
+                let content_digest = format!(
+                    "sha256:{:x}",
+                    base16ct::HexDisplay(&Sha256::digest(mind.content.as_bytes()))
+                );
                 let mind_json = serde_json::to_string(&serde_json::json!({
                     "mind_id": mind_id,
                     "record_id": research.record_id,
@@ -5129,7 +5137,10 @@ fn resolve_action_ref(reference: &str, resolved: &BTreeMap<String, String>) -> R
 }
 
 fn identifiers_for(change: &OpenChange, seq: u64) -> BTreeMap<String, String> {
-    let suffix = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(change.op_key().as_bytes())));
+    let suffix = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(change.op_key().as_bytes()))
+    );
     let mut map = BTreeMap::new();
     match change {
         OpenChange::EntityCreate { local_ref, .. } => {

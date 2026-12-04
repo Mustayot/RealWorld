@@ -196,7 +196,10 @@ pub(crate) fn public_cursor(
         "barrier_ids": barrier_ids,
     });
     let bytes = crate::canonical_json(&value).expect("cursor input is serializable");
-    format!("wp2c-cursor-{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
+    format!(
+        "wp2c-cursor-{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    )
 }
 
 pub(crate) fn observer_id(auth: &AuthContext) -> Result<String> {

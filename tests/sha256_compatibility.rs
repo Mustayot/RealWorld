@@ -24,5 +24,8 @@ fn streaming_sha256_and_leading_zero_bytes_preserve_format() {
         format!("{:x}", HexDisplay(&hasher.finalize())),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    assert_eq!(format!("{:x}", HexDisplay(&[0x00, 0x01, 0x0a, 0xff])), "00010aff");
+    assert_eq!(
+        format!("{:x}", HexDisplay(&[0x00, 0x01, 0x0a, 0xff])),
+        "00010aff"
+    );
 }
