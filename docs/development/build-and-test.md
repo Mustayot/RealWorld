@@ -552,3 +552,9 @@ The pinned action keys the Rust toolchain, lockfile, and selected build
 environment. Only successful main-branch pushes can save the research
 caches. PR jobs can restore caches and still run locked offline builds and
 source-lineage validation.
+
+## CI infrastructure policy
+
+See [CI infrastructure](ci-infrastructure.md) for the current compiler pin,
+workflow lint, scope policy, dependency audit and quality gate protection.
+The historical measurements above remain unchanged.

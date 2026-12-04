@@ -1,0 +1,5 @@
+# Match the successful integrated provider PR baseline.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
