@@ -76,11 +76,11 @@ Files covered: 88
       1788  src/open_research.rs
     143005  src/open_runtime.rs
      11706  src/open_semantics.rs
-    269685  src/open_storage.rs
+    269887  src/open_storage.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
-    147197  src/product_demo.rs
+    147314  src/product_demo.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs
