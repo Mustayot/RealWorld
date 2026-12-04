@@ -28,7 +28,10 @@ impl LegacyMigrator {
         }
         ensure_no_sidecars(source)?;
         let before = fs::read(source).map_err(|_| Error::new("CORRUPT_STATE"))?;
-        let source_digest = format!("sha256:{:x}", Sha256::digest(&before));
+        let source_digest = format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&before))
+        );
         let schema_version = inspect_legacy_read_only(source)?;
         if !is_known_legacy_version(&schema_version) {
             return Err(Error::new("UNSUPPORTED_VERSION"));

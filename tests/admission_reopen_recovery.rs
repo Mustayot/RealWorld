@@ -60,7 +60,7 @@ fn test_root(label: &str) -> PathBuf {
 fn digest(path: &Path) -> String {
     format!(
         "sha256:{:x}",
-        Sha256::digest(fs::read(path).expect("bytes"))
+        base16ct::HexDisplay(&Sha256::digest(fs::read(path).expect("bytes")))
     )
 }
 
@@ -343,11 +343,11 @@ fn retry_same_c0(probe: &Path, frozen: &Path, c1: &G2AdmissionIdentity) -> Value
 }
 
 fn request_digest_from_provider(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn envelope_public_source_ids(envelope_bytes: &[u8]) -> Vec<String> {

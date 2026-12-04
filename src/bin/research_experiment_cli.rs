@@ -1187,7 +1187,9 @@ fn run_mock(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Str
         };
         let digest = format!(
             "sha256:{:x}",
-            sha2::Sha256::digest(fs::read(&path).map_err(|_| (1, "STORAGE_ERROR".into()))?)
+            base16ct::HexDisplay(&sha2::Sha256::digest(
+                fs::read(&path).map_err(|_| (1, "STORAGE_ERROR".into()))?
+            ))
         );
         sqlite_digests.insert(relative.clone(), digest.clone());
         sqlite_inventory.push(json!({
@@ -3168,7 +3170,10 @@ fn run_approved_live(flags: &BTreeMap<String, String>) -> Result<(i32, String), 
         serde_json::from_slice(&fs::read(approval_path).map_err(|_| (1, "STORAGE_ERROR".into()))?)
             .map_err(|_| (2, "INVALID_SCHEMA".into()))?;
     let study_bytes = fs::read(study_path).map_err(|_| (1, "STORAGE_ERROR".into()))?;
-    let study_digest = format!("sha256:{:x}", sha2::Sha256::digest(&study_bytes));
+    let study_digest = format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&sha2::Sha256::digest(&study_bytes))
+    );
     let study = StudyManifestV2::parse(&study_bytes).map_err(|e| (2, e.code().into()))?;
     let profile_digest = profile.digest().map_err(|e| (2, e.code().into()))?;
     if approval.study_manifest_digest != study_digest
@@ -5990,7 +5995,10 @@ fn run_loopback_test_permit(
         serde_json::from_slice(&fs::read(approval_path).map_err(|_| (1, "STORAGE_ERROR".into()))?)
             .map_err(|_| (2, "INVALID_SCHEMA".into()))?;
     let study_bytes = fs::read(study_path).map_err(|_| (1, "STORAGE_ERROR".into()))?;
-    let study_digest = format!("sha256:{:x}", sha2::Sha256::digest(&study_bytes));
+    let study_digest = format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&sha2::Sha256::digest(&study_bytes))
+    );
     let study = StudyManifestV2::parse(&study_bytes).map_err(|e| (2, e.code().into()))?;
     let profile_digest = profile.digest().map_err(|e| (2, e.code().into()))?;
     let implementation_digest = realworld::implementation_manifest::digest();
@@ -6449,7 +6457,7 @@ fn pilot_prefixed_hash(value: &str) -> String {
 }
 
 fn pilot_digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn pilot_frozen_material_digest(raw_bytes: &[u8]) -> Result<String, String> {
@@ -6765,10 +6773,10 @@ fn report_command(
             let replay_projection = host.replay_projection().map_err(|e| (1, e.code().into()))?;
             let replay_projection_digest = format!(
                 "sha256:{:x}",
-                sha2::Sha256::digest(
+                base16ct::HexDisplay(&sha2::Sha256::digest(
                     realworld::canonical_json(&replay_projection)
                         .map_err(|e| (1, e.code().into()))?,
-                )
+                ))
             );
             write_json(
                 &output.join("replay.json"),

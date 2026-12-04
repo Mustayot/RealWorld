@@ -46,7 +46,7 @@ impl TrustedJobBinding {
         let value = serde_json::to_value(self).map_err(|_| Error::new("INVALID_SCHEMA"))?;
         Ok(format!(
             "sha256:{:x}",
-            Sha256::digest(crate::canonical_json(&value)?)
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&value)?))
         ))
     }
 }
@@ -133,7 +133,7 @@ impl<R: WorldPackReader> AuthorizedContextBuilder<R> {
         });
         let payload_digest = format!(
             "sha256:{:x}",
-            Sha256::digest(crate::canonical_json(&payload)?)
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&payload)?))
         );
         Ok(SealedRoleContext {
             binding_digest: binding.digest()?,

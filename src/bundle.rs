@@ -292,7 +292,10 @@ pub fn parse_cli(args: &[String]) -> Result<Option<ExportOptions>, BundleError> 
 
 pub fn canonical_digest(value: &Value) -> Result<String, BundleError> {
     let bytes = crate::canonical_json(value).map_err(|error| BundleError::new(error.code()))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 pub fn export(options: ExportOptions) -> Result<ExportReport, BundleError> {
@@ -2031,7 +2034,10 @@ fn validate_history_and_references(
 fn digest_serializable<T: Serialize>(value: &T) -> Result<String, BundleError> {
     let value = serde_json::to_value(value).map_err(|_| BundleError::new("DIGEST_MISMATCH"))?;
     let bytes = crate::canonical_json(&value).map_err(|_| BundleError::new("DIGEST_MISMATCH"))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn semantic_digest(state: &crate::domain::WorldState) -> Result<String, BundleError> {
@@ -2041,7 +2047,10 @@ fn semantic_digest(state: &crate::domain::WorldState) -> Result<String, BundleEr
         .ok_or_else(|| BundleError::new("DIGEST_MISMATCH"))?
         .remove("branch_id");
     let bytes = crate::canonical_json(&value).map_err(|_| BundleError::new("DIGEST_MISMATCH"))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(bytes))
+    ))
 }
 
 fn independent_event_digest(event: &crate::domain::EventRecord) -> Result<String, BundleError> {
@@ -2402,7 +2411,7 @@ impl ObjectStore {
     }
 
     fn add(&mut self, bytes: &[u8]) -> Result<String, BundleError> {
-        let hex = format!("{:x}", Sha256::digest(bytes));
+        let hex = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)));
         if let Some(existing) = self.objects.get(&hex) {
             if existing.as_slice() != bytes {
                 return Err(BundleError::new("DIGEST_MISMATCH"));
@@ -2970,12 +2979,16 @@ fn verify_bundle_build(bundle: &BundleBuild) -> Result<(), BundleError> {
         return Err(BundleError::new("DIGEST_MISMATCH"));
     }
     for (hex, bytes) in &bundle.objects.objects {
-        if format!("{:x}", Sha256::digest(bytes)) != *hex {
+        if format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))) != *hex {
             return Err(BundleError::new("DIGEST_MISMATCH"));
         }
     }
     for section in &bundle.sections {
-        if format!("sha256:{:x}", Sha256::digest(&section.bytes)) != section.digest {
+        if format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&section.bytes))
+        ) != section.digest
+        {
             return Err(BundleError::new("DIGEST_MISMATCH"));
         }
     }
@@ -3018,7 +3031,7 @@ fn make_section(
     value: Value,
 ) -> Result<SectionOutput, BundleError> {
     let bytes = crate::canonical_json(&value).map_err(|_| BundleError::new("DIGEST_MISMATCH"))?;
-    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes)));
     Ok(SectionOutput {
         path: path.to_owned(),
         role: role.to_owned(),
@@ -3150,7 +3163,7 @@ fn digest_ref(value: &str) -> String {
 }
 
 fn raw_digest_ref(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn canonical_value_bytes(value: &Value) -> Result<Vec<u8>, BundleError> {
@@ -3502,7 +3515,10 @@ fn hash_file(path: &Path) -> Result<String, BundleError> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("sha256:{:x}", digest.finalize()))
+    Ok(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&digest.finalize())
+    ))
 }
 
 fn regular_sha256(family: &FileFamilySnapshot) -> Result<String, BundleError> {

@@ -718,7 +718,7 @@ fn validate_optional_digest(value: &Value) -> Result<(), GuardError> {
 
 fn sha256_digest(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
-    format!("sha256:{digest:x}")
+    format!("sha256:{:x}", base16ct::HexDisplay(&digest))
 }
 
 fn failure(code: &'static str) -> GuardError {

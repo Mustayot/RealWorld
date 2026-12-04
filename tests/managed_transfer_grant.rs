@@ -538,7 +538,7 @@ fn snapshot_descriptor(files: &BTreeMap<String, Vec<u8>>) -> Value {
             json!({
                 "file_type": "regular",
                 "byte_length": bytes.len(),
-                "sha256": format!("sha256:{:x}", Sha256::digest(bytes)),
+                "sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
             }),
         )
     });
@@ -555,7 +555,7 @@ fn family_descriptor(files: &BTreeMap<String, FamilyEntry>) -> Value {
                 "sha256": if entry.bytes.is_empty() {
                     Value::Null
                 } else {
-                    Value::String(format!("sha256:{:x}", Sha256::digest(&entry.bytes)))
+                    Value::String(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&entry.bytes))))
                 },
             }),
         )

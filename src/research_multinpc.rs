@@ -6060,7 +6060,7 @@ fn belief_proposal_request_with_contract(
         json!({
             "encoding": "canonical-json",
             "bytes": final_input_bytes.len(),
-            "sha256": format!("sha256:{:x}", Sha256::digest(&final_input_bytes)),
+            "sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&final_input_bytes))),
             "omitted_redundant_numeric_array": true,
         }),
     );
@@ -6227,7 +6227,7 @@ fn counterfactual_belief_belief_proposal_request_with_contract(
         json!({
             "encoding": "canonical-json",
             "bytes": final_input_bytes.len(),
-            "sha256": format!("sha256:{:x}", Sha256::digest(&final_input_bytes)),
+            "sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&final_input_bytes))),
             "omitted_redundant_numeric_array": true,
         }),
     );
@@ -12397,7 +12397,7 @@ fn verify_frozen_call_prior_execution(
 
     let expected_authority = format!(
         "sha256:{:x}",
-        Sha256::digest(canonical_json(&json!({
+        base16ct::HexDisplay(&Sha256::digest(canonical_json(&json!({
             "schema": "g2.authority-witness/1",
             "batch_id": witness["batch_id"],
             "slot": witness["slot"],
@@ -12413,7 +12413,7 @@ fn verify_frozen_call_prior_execution(
             "event_digest": witness["event_digest"],
             "event_seq": witness_event_seq.to_string(),
             "post_state_digest": witness["post_state_digest"],
-        }))?)
+        }))?))
     );
     if witness_authority != expected_authority {
         return Err(stop());
@@ -12453,7 +12453,10 @@ fn verify_frozen_call_prior_execution(
     )
     .map_err(|_| stop())?;
     let projection = runtime.projection().map_err(|_| stop())?;
-    let provider_job_id = format!("provider-{:x}", Sha256::digest(witness_call_id.as_bytes()));
+    let provider_job_id = format!(
+        "provider-{:x}",
+        base16ct::HexDisplay(&Sha256::digest(witness_call_id.as_bytes()))
+    );
     let research_job_id = format!(
         "g2-b03e-provider-job-{}",
         witness["slot"].as_str().ok_or_else(stop)?
@@ -12980,7 +12983,7 @@ where
 fn product_actor_intent(actor_id: &str, call_id: &str, action: Action) -> Result<ActionIntent> {
     let digest = format!(
         "{:x}",
-        Sha256::digest(format!("{actor_id}:{call_id}").as_bytes())
+        base16ct::HexDisplay(&Sha256::digest(format!("{actor_id}:{call_id}").as_bytes()))
     );
     ActionIntent::with_id(
         format!("product-actor-intent-{}", &digest[..32]),
@@ -13200,7 +13203,10 @@ fn persist_product_experience(
         return Ok(());
     };
     let content = crate::wire::parse_json_persisted(experience.content.as_bytes())?;
-    let digest = format!("{:x}", Sha256::digest(experience.content.as_bytes()));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(experience.content.as_bytes()))
+    );
     let memory_id = format!("product-experience:{scheduler_key}:{digest}");
     runtime.append_product_experience(
         actor_id,
@@ -15701,7 +15707,7 @@ fn copy_sqlite(source: &Path, destination: &Path) -> Result<()> {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 // -------------------------------------------------------------------------

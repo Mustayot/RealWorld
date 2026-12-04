@@ -339,7 +339,7 @@ impl OpenProposalDraft {
         let value = serde_json::to_value(self).map_err(|_| Error::new("INVALID_SCHEMA"))?;
         Ok(format!(
             "sha256:{:x}",
-            Sha256::digest(crate::canonical_json(&value)?)
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&value)?))
         ))
     }
 
@@ -500,7 +500,7 @@ impl OpenProposal {
     pub fn digest(&self) -> Result<String> {
         Ok(format!(
             "sha256:{:x}",
-            Sha256::digest(self.canonical_bytes()?)
+            base16ct::HexDisplay(&Sha256::digest(self.canonical_bytes()?))
         ))
     }
 }

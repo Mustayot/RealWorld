@@ -330,7 +330,7 @@ fn copy_fixture(label: &str, files: &[(&str, &Path)]) {
         report.push_str(&format!(
             "file={name} bytes={} sha256={:x} header100={}\n",
             bytes.len(),
-            Sha256::digest(&bytes),
+            base16ct::HexDisplay(&Sha256::digest(&bytes)),
             bytes
                 .iter()
                 .take(100)
@@ -671,7 +671,7 @@ fn run_crash_recovery_case(
             "{label}-A-pre status=PASS child_exit={:?} journal_bytes={} journal_sha256={:x} header28={}",
             output.status.code(),
             journal_bytes.len(),
-            Sha256::digest(&journal_bytes),
+            base16ct::HexDisplay(&Sha256::digest(&journal_bytes)),
             journal_bytes
                 .iter()
                 .take(28)
@@ -682,7 +682,7 @@ fn run_crash_recovery_case(
         eprintln!(
             "{label}-A-pre status=PASS child_exit={:?} world_sha256={:x} journal_exists={}",
             output.status.code(),
-            Sha256::digest(&world_bytes),
+            base16ct::HexDisplay(&Sha256::digest(&world_bytes)),
             journal.is_file()
         );
     }

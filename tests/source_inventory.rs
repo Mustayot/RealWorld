@@ -574,7 +574,7 @@ fn snapshot_summary(snapshot: &BTreeMap<String, Vec<u8>>) -> String {
             format!(
                 "{member}:{}:sha256:{:x}",
                 bytes.len(),
-                Sha256::digest(bytes)
+                base16ct::HexDisplay(&Sha256::digest(bytes))
             )
         })
         .collect::<Vec<_>>()

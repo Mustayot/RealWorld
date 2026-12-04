@@ -349,7 +349,7 @@ pub fn authenticated_catalog(base_url: &str, api_key: &str) -> Result<CatalogPro
     if body.len() > MAX_CATALOG_BYTES {
         return Err(Error::from_code("RESEARCH_PILOT_CATALOG_TOO_LARGE"));
     }
-    let response_sha256 = format!("sha256:{:x}", Sha256::digest(&body));
+    let response_sha256 = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&body)));
     let model_ids = if status == 200 {
         let value: Value = serde_json::from_slice(&body)
             .map_err(|_| Error::from_code("RESEARCH_PILOT_CATALOG_INVALID"))?;

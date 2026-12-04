@@ -1651,7 +1651,10 @@ impl ResearchHost {
         let bytes = canonical_json(
             &serde_json::to_value(&ticket).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
         )?;
-        ticket.ticket_id = format!("provider-ticket-{:x}", Sha256::digest(bytes));
+        ticket.ticket_id = format!(
+            "provider-ticket-{:x}",
+            base16ct::HexDisplay(&Sha256::digest(bytes))
+        );
         self.store.issue_provider_commit_ticket(&ticket)?;
         Ok(ticket)
     }
@@ -2197,7 +2200,7 @@ fn initial_tasks(pack: &ResearchWorldPack) -> Vec<ResearchTask> {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn is_sha256_digest(value: &str) -> bool {

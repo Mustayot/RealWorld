@@ -270,7 +270,10 @@ impl EvidenceQualification {
         let manifest: crate::evidence_verifier::EvidenceManifest =
             serde_json::from_slice(&manifest_bytes)
                 .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let manifest_digest = format!("sha256:{:x}", Sha256::digest(&manifest_bytes));
+        let manifest_digest = format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&manifest_bytes))
+        );
         if self.verifier_manifest_digest != manifest_digest
             || self.evidence_digest != manifest.stats_input_digest
             || manifest.conclusion == "MOCK_REHEARSAL_ONLY"
@@ -832,7 +835,10 @@ fn reconstruct_verified_pilot_blocks(
         protocol_version: ANALYSIS_PROTOCOL_VERSION.into(),
         study_id: study_id.into(),
         verifier_status: "VERIFIED_EXTERNAL".into(),
-        verifier_manifest_digest: format!("sha256:{:x}", Sha256::digest(&manifest_bytes)),
+        verifier_manifest_digest: format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&manifest_bytes))
+        ),
         evidence_digest: evidence_digest.into(),
         block_ids: rows
             .iter()
@@ -990,7 +996,7 @@ fn read_signed_budget_cap(root: &Path, evidence_digest: &str) -> Result<Option<u
         });
         let expected = format!(
             "sha256:{:x}",
-            Sha256::digest(crate::canonical_json(&payload)?)
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&payload)?))
         );
         if digest != expected {
             return Err(Error::new("UNVERIFIED_EVIDENCE"));

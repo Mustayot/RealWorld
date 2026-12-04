@@ -294,7 +294,10 @@ where
     let payload_value = Value::Object(payload.clone());
     let request_bytes = canonical_json(&request).expect("canonical request");
     let details_bytes = canonical_json(&payload_value).expect("canonical details");
-    let digest = format!("{:x}", Sha256::digest(&request_bytes));
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(&request_bytes))
+    );
     connection
         .execute(
             "UPDATE transfer_operations SET request_digest=?1, details_json=?2, request_json=?3 WHERE operation_id=?4 AND phase='DESTINATION_STAGED'",
@@ -337,7 +340,10 @@ where
         .expect("manifest core");
     mutate(manifest_core);
     let root_bytes = canonical_json(&Value::Object(manifest_core.clone())).expect("root JSON");
-    manifest["root_digest"] = json!(format!("sha256:{:x}", Sha256::digest(root_bytes)));
+    manifest["root_digest"] = json!(format!(
+        "sha256:{:x}",
+        base16ct::HexDisplay(&Sha256::digest(root_bytes))
+    ));
     fs::write(
         path,
         canonical_json(&manifest).expect("canonical manifest bytes"),
@@ -664,7 +670,7 @@ fn snapshot_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 fn file_sha256(path: &Path) -> String {
     format!(
         "sha256:{:x}",
-        Sha256::digest(fs::read(path).expect("file bytes"))
+        base16ct::HexDisplay(&Sha256::digest(fs::read(path).expect("file bytes")))
     )
 }
 
@@ -696,7 +702,10 @@ fn independent_stage_tree_sha256(target: &Path) -> (String, Vec<String>) {
         .collect::<Vec<_>>();
     let value = Value::Array(rows.into_iter().map(|(_, value)| value).collect());
     let bytes = canonical_json(&value).expect("canonical independent stage tree");
-    (format!("sha256:{:x}", Sha256::digest(bytes)), names)
+    (
+        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
+        names,
+    )
 }
 
 fn evidence_dir() -> Option<PathBuf> {
@@ -712,7 +721,7 @@ fn registry_control_value(registry: &AuthorityRegistry) -> Value {
         .expect("registry evidence control");
     serde_json::from_str(&raw).unwrap_or_else(|_| {
         json!({
-            "raw_sha256": format!("sha256:{:x}", Sha256::digest(raw.as_bytes())),
+            "raw_sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(raw.as_bytes()))),
             "parse_error": true
         })
     })
@@ -738,10 +747,10 @@ fn registry_operations_value(registry: &AuthorityRegistry) -> Value {
                 "phase": row.get::<_, String>(2)?,
                 "writer_generation": row.get::<_, String>(3)?,
                 "revision": row.get::<_, String>(4)?,
-                "details_sha256": format!("sha256:{:x}", Sha256::digest(details.as_bytes())),
-                "request_sha256": format!("sha256:{:x}", Sha256::digest(request.as_bytes())),
+                "details_sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(details.as_bytes()))),
+                "request_sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(request.as_bytes()))),
                 "receipt_sha256": receipt.as_deref().map(|value| {
-                    format!("sha256:{:x}", Sha256::digest(value.as_bytes()))
+                    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(value.as_bytes())))
                 }),
             }))
         })
@@ -775,7 +784,7 @@ fn sqlite_family_value(path: &Path) -> Value {
                     "exists": true,
                     "size_bytes": bytes.as_ref().map(|value| value.len()),
                     "sha256": bytes.as_ref().map(|value| {
-                        format!("sha256:{:x}", Sha256::digest(value))
+                        format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(value)))
                     }),
                 })
             }
@@ -792,7 +801,7 @@ fn sqlite_family_value(path: &Path) -> Value {
     let canonical = canonical_json(&Value::Array(members.clone())).expect("family JSON");
     json!({
         "path_suffixes": members,
-        "family_sha256": format!("sha256:{:x}", Sha256::digest(canonical)),
+        "family_sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(canonical))),
     })
 }
 
@@ -828,7 +837,7 @@ fn safe_stage_tree_value(target: &Path) -> (Value, Option<String>) {
                 },
                 "size_bytes": bytes.as_ref().map(|value| value.len()),
                 "sha256": bytes.as_ref().map(|value| {
-                    format!("sha256:{:x}", Sha256::digest(value))
+                    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(value)))
                 }),
             }),
         ));
@@ -841,7 +850,10 @@ fn safe_stage_tree_value(target: &Path) -> (Value, Option<String>) {
         .is_some_and(|values| values.iter().all(|value| value["kind"] == "file"));
     let tree_hash = if all_regular {
         let canonical = canonical_json(&tree).expect("stage evidence tree");
-        Some(format!("sha256:{:x}", Sha256::digest(canonical)))
+        Some(format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(canonical))
+        ))
     } else {
         None
     };
@@ -857,7 +869,7 @@ fn recursive_inventory_value(root: &Path) -> Value {
                 json!({
                     "name": name,
                     "size_bytes": bytes.len(),
-                    "sha256": format!("sha256:{:x}", Sha256::digest(bytes)),
+                    "sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
                 })
             })
             .collect(),
@@ -886,7 +898,9 @@ fn runtime_snapshot(fixture: &Fixture, target: &Path) -> Value {
     let candidate_inventory = recursive_inventory_value(&fixture.candidate);
     let candidate_inventory_sha256 = format!(
         "sha256:{:x}",
-        Sha256::digest(canonical_json(&candidate_inventory).expect("candidate inventory JSON"))
+        base16ct::HexDisplay(&Sha256::digest(
+            canonical_json(&candidate_inventory).expect("candidate inventory JSON")
+        ))
     );
     let stage_db_sha256 = stage_files.as_array().and_then(|files| {
         files.iter().find_map(|file| {
@@ -1012,7 +1026,7 @@ fn write_runtime_evidence(
         "observed_error_code": observed_error_code,
         "passed_assertions": passed_assertions,
         "status": status,
-        "target_path_sha256": format!("sha256:{:x}", Sha256::digest(target.to_string_lossy().as_bytes())),
+        "target_path_sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(target.to_string_lossy().as_bytes()))),
         "null_policy": "null means unavailable or not applicable; null_reasons are included in the adjacent snapshots"
     });
     let bytes = serde_json::to_vec_pretty(&value).expect("runtime evidence JSON");
@@ -1109,7 +1123,7 @@ fn bytes_descriptor(bytes: Option<&[u8]>) -> Value {
         Some(bytes) => json!({
             "exists": true,
             "length": bytes.len(),
-            "sha256": format!("sha256:{:x}", Sha256::digest(bytes)),
+            "sha256": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
         }),
         None => json!({
             "exists": false,
@@ -1193,7 +1207,7 @@ fn write_runtime_case_evidence(
         "status": status,
         "target_path_sha256": format!(
             "sha256:{:x}",
-            Sha256::digest(target.to_string_lossy().as_bytes())
+            base16ct::HexDisplay(&Sha256::digest(target.to_string_lossy().as_bytes()))
         ),
         "null_policy": "null means unavailable or not applicable; null_reasons are included in the adjacent snapshots"
     });
@@ -1408,7 +1422,10 @@ fn child_process_evidence_with_archive(
     );
     object.insert(
         "raw_result_sha256".to_owned(),
-        Value::String(format!("sha256:{:x}", Sha256::digest(&raw))),
+        Value::String(format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(&raw))
+        )),
     );
     object.insert("raw_result_bytes".to_owned(), json!(raw.len()));
     object.insert("raw_result_archive_verified".to_owned(), Value::Bool(true));
@@ -2596,7 +2613,7 @@ fn s12_stage_tree_rejects_unknown_and_noncanonical_material() {
                             "contains_dotdot": true,
                             "normalized_target_path_sha256": format!(
                                 "sha256:{:x}",
-                                Sha256::digest(target.to_string_lossy().as_bytes())
+                                base16ct::HexDisplay(&Sha256::digest(target.to_string_lossy().as_bytes()))
                             ),
                         }),
                     )
@@ -2729,7 +2746,7 @@ fn s12_raw_parent_is_rejected_at_bind_verify_and_benign_basename_remains_valid()
                 "contains_parent_dir": true,
                 "canonical_target_path_sha256": format!(
                     "sha256:{:x}",
-                    Sha256::digest(target.to_string_lossy().as_bytes())
+                    base16ct::HexDisplay(&Sha256::digest(target.to_string_lossy().as_bytes()))
                 ),
             }),
             unchanged_members,

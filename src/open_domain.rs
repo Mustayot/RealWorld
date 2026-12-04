@@ -130,7 +130,7 @@ impl OpenProjection {
         value["head_digest"] = serde_json::Value::String(String::new());
         Ok(format!(
             "sha256:{:x}",
-            sha2::Sha256::digest(crate::canonical_json(&value)?)
+            base16ct::HexDisplay(&sha2::Sha256::digest(crate::canonical_json(&value)?))
         ))
     }
 }

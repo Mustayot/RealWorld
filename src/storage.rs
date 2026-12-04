@@ -454,7 +454,7 @@ pub(crate) fn branch_lineage_digest(
     });
     Ok(format!(
         "{:x}",
-        Sha256::digest(crate::canonical_json(&identity)?)
+        base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&identity)?))
     ))
 }
 
@@ -675,10 +675,10 @@ pub(crate) fn validate_external_branch_open(conn: &Connection, branch_path: &Pat
             .ok_or_else(|| Error::new("BRANCH_REGISTRY_UNAVAILABLE"))?;
         let actual = format!(
             "{:x}",
-            Sha256::digest(
+            base16ct::HexDisplay(&Sha256::digest(
                 std::fs::read(branch_path)
                     .map_err(|_| Error::new("BRANCH_REGISTRY_UNAVAILABLE"))?,
-            )
+            ))
         );
         if actual != artifact_digest {
             return Err(Error::new("BRANCH_REGISTRY_UNAVAILABLE"));

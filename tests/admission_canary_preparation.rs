@@ -26,7 +26,7 @@ fn output_root() -> PathBuf {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn write_json(path: &Path, value: &Value) {

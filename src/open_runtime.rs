@@ -1203,7 +1203,10 @@ impl OpenRuntime {
             binding.read_set_digest = envelope.digest().into();
             binding.job_context_digest = Some(envelope.digest().into());
         }
-        let request_digest = format!("sha256:{:x}", Sha256::digest(text.as_bytes()));
+        let request_digest = format!(
+            "sha256:{:x}",
+            base16ct::HexDisplay(&Sha256::digest(text.as_bytes()))
+        );
         let record = self
             .jobs
             .queue_with_context(binding, request_digest, context_envelope)?;
@@ -1498,7 +1501,9 @@ impl OpenRuntime {
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
         let candidate_id = format!(
             "product-{actor_id}-{:x}",
-            Sha256::digest(format!("{actor_id}:{command_text}").as_bytes())
+            base16ct::HexDisplay(&Sha256::digest(
+                format!("{actor_id}:{command_text}").as_bytes()
+            ))
         );
         let raw = serde_json::to_vec(&serde_json::json!({
             "schema_version": crate::open_wire::OPEN_SCHEMA_VERSION,
@@ -1577,7 +1582,7 @@ impl OpenRuntime {
 
         let provider_job_id = format!(
             "provider-open-{:x}",
-            Sha256::digest(outcome.call_id.as_bytes())
+            base16ct::HexDisplay(&Sha256::digest(outcome.call_id.as_bytes()))
         );
         let candidate_id = format!("provider-open-{}", outcome.response_digest);
         let proposal = draft.to_host_proposal(
@@ -1694,7 +1699,10 @@ impl OpenRuntime {
             .into_iter()
             .next()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        let provider_job_id = format!("provider-{:x}", Sha256::digest(outcome.call_id.as_bytes()));
+        let provider_job_id = format!(
+            "provider-{:x}",
+            base16ct::HexDisplay(&Sha256::digest(outcome.call_id.as_bytes()))
+        );
         let provider_command = serde_json::to_string(&serde_json::json!({
             "provider_role": "actor_intent",
             "provider_call_id": outcome.call_id,
@@ -1822,7 +1830,7 @@ impl OpenRuntime {
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
         let provider_job_id = format!(
             "provider-mind-{:x}",
-            Sha256::digest(outcome.call_id.as_bytes())
+            base16ct::HexDisplay(&Sha256::digest(outcome.call_id.as_bytes()))
         );
         let provider_command = serde_json::to_string(&serde_json::json!({
             "provider_role": "mind_interpreter",
@@ -2356,7 +2364,10 @@ impl OpenRuntime {
             .find(|event| event.event_id == event_ref.event_id)
             .ok_or_else(|| Error::new("G2_ADMISSION_STOP_AUTHORITY_EVENT_REQUIRED"))?;
         let projection = self.projection()?;
-        let provider_job_id = format!("provider-{:x}", Sha256::digest(ticket.call_id.as_bytes()));
+        let provider_job_id = format!(
+            "provider-{:x}",
+            base16ct::HexDisplay(&Sha256::digest(ticket.call_id.as_bytes()))
+        );
         if event_ref.seq != event.seq
             || event_ref.event_digest != event.event_digest
             || submission.job_id != provider_job_id
@@ -2429,7 +2440,7 @@ impl OpenRuntime {
         let projection = self.projection()?;
         let provider_job_id = format!(
             "provider-mind-{:x}",
-            Sha256::digest(ticket.call_id.as_bytes())
+            base16ct::HexDisplay(&Sha256::digest(ticket.call_id.as_bytes()))
         );
         if event_ref.seq != event.seq
             || event_ref.event_digest != event.event_digest
@@ -3379,7 +3390,7 @@ fn trusted_dispatch_id(
     });
     Ok(format!(
         "trusted-dispatch-sha256:{:x}",
-        Sha256::digest(crate::canonical_json(&key)?)
+        base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&key)?))
     ))
 }
 

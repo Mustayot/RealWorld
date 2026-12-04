@@ -292,7 +292,10 @@ impl OwnerAuthority {
             if canonical != signed.payload_bytes {
                 return Err(Error::new("OWNER_CAPABILITY_NONCANONICAL"));
             }
-            let payload_digest = format!("sha256:{:x}", Sha256::digest(&signed.payload_bytes));
+            let payload_digest = format!(
+                "sha256:{:x}",
+                base16ct::HexDisplay(&Sha256::digest(&signed.payload_bytes))
+            );
             return Ok(VerifiedOwnerCapability {
                 payload,
                 payload_digest,

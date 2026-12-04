@@ -22,7 +22,7 @@ const ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 const LOCATIONS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn write_json(path: &Path, value: &Value) {
