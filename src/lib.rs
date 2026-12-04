@@ -8,6 +8,7 @@
 #[cfg(all(feature = "test-authority", feature = "live-model"))]
 compile_error!("test-authority cannot be combined with live-model");
 
+mod autonomy_requests;
 mod domain;
 mod fault;
 mod genesis;
@@ -23,8 +24,7 @@ mod storage;
 mod summary;
 mod view;
 mod wire;
-mod wp3_b;
-mod wp3_c;
+mod world_administration;
 
 mod action;
 mod authority_fence;
@@ -92,6 +92,7 @@ pub use authority_registry::{
     SourcePauseProbe, SourceSealReceipt, TransferBinding, TransferEvidence, TransferGrant,
     TransferOperationRecord, TransferPhase, TransitionReceipt, TransitionRequest, WriterControl,
 };
+pub use autonomy_requests::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
 pub use domain::SummaryRecord;
 pub use mind::{MindInput, MindReceiptInput};
 pub use mock::{MockEffect, MockScenario, MockTaskSpec, TickOutcome};
@@ -174,8 +175,7 @@ pub use view::{
     RelationshipView, ResearchView, StrategyView, SummaryView, WorldFactView,
 };
 pub use wire::{canonical_json, parse_counter, parse_json_strict};
-pub use wp3_b::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
-pub use wp3_c::{
+pub use world_administration::{
     AdminDraft, AdminInterventionAudit, BranchRegistryRecord, BranchRewriteAck, BranchRewriteSpec,
     CheckpointRecord, ConfigPatch, ConfigRevision, InterventionEffect,
 };

@@ -112,8 +112,8 @@ session data uses the path specified by --session.
 | 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `wp4ab_live_provider` |
 | 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `wp5b4b_runtime_authority` (13), `wp5b4c1_managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
 | `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
-| `src/bin/wp4ab_g2_admission.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
-| `src/bin/wp4ab_research.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
+| `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
+| `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
 | Live branch in `src/product_demo.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
 
 ### 4.2 Targets requiring external materials or authorization

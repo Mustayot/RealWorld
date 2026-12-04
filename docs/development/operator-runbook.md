@@ -23,7 +23,7 @@ The eight `research_pilot_tests::*` cases in `--bin wp4ab_research` are **not**
 ignored.  They run from the packaged synthetic material set at
 `fixtures/FROZEN_MATERIALS/` plus `fixtures/g1_wl_a_semantic_fixture_proposal.json`,
 which is the intended contract of `materials()`
-(`src/bin/wp4ab_research.rs:7029-7044`): the packaged default is used unless the
+(`src/bin/research_experiment_cli.rs:7029-7044`): the packaged default is used unless the
 operator points `G123_FROZEN_MATERIAL_ROOT` at an externally reviewed copy, and
 the loader verifies every pinned digest either way.
 

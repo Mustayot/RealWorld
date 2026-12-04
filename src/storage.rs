@@ -474,7 +474,7 @@ pub(crate) fn write_branch_registry(
 pub(crate) fn read_external_operation(
     conn: &Connection,
     operation_id: &str,
-) -> Result<Option<crate::wp3_c::ExternalBranchOperationRecord>> {
+) -> Result<Option<crate::world_administration::ExternalBranchOperationRecord>> {
     let json: Option<String> = conn
         .query_row(
             "SELECT json FROM registry_operations WHERE operation_id = ?1",
@@ -489,7 +489,7 @@ pub(crate) fn read_external_operation(
 
 pub(crate) fn write_external_operation(
     conn: &Connection,
-    record: &crate::wp3_c::ExternalBranchOperationRecord,
+    record: &crate::world_administration::ExternalBranchOperationRecord,
 ) -> Result<()> {
     let json = serde_json::to_string(record).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     conn.execute(

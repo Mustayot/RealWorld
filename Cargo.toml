@@ -31,3 +31,183 @@ serde_json = "=1.0.151"
 sha2 = "=0.10.9"
 ring = "=0.17.14"
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["blocking", "rustls"] }
+
+# Existing executable and test target names are compatibility surfaces.
+# Explicit paths allow semantic source names without changing selectors,
+# CARGO_BIN_EXE variables, or running a second copy of any test harness.
+
+[[bin]]
+name = "wp4ab_crash_probe"
+path = "src/bin/open_execution_crash_probe.rs"
+
+[[bin]]
+name = "wp4ab_g2_admission"
+path = "src/bin/offline_admission_runner.rs"
+
+[[bin]]
+name = "wp4ab_mock"
+path = "src/bin/mock_experiment_cli.rs"
+
+[[bin]]
+name = "wp4ab_research"
+path = "src/bin/research_experiment_cli.rs"
+
+[[bin]]
+name = "wp5b0_bundle_guard"
+path = "src/bin/bundle_format_guard.rs"
+
+[[bin]]
+name = "wp5b1a_source_inventory"
+path = "src/bin/source_inventory.rs"
+
+[[bin]]
+name = "wp5b2a_export"
+path = "src/bin/bundle_export.rs"
+
+[[bin]]
+name = "wp5b2b_stage_import"
+path = "src/bin/bundle_stage_import.rs"
+
+[[bin]]
+name = "r1_managed_transfer"
+path = "src/bin/managed_transfer.rs"
+
+[[test]]
+name = "g1_cross_store_crash_recovery"
+path = "tests/cross_store_crash_recovery.rs"
+
+[[test]]
+name = "g2_b03_rebase"
+path = "tests/admission_host_rebase.rs"
+
+[[test]]
+name = "g2_b03c_ledger_atomic"
+path = "tests/admission_ledger_atomicity.rs"
+
+[[test]]
+name = "g2_b03c_live_entry"
+path = "tests/admission_transport_binding.rs"
+
+[[test]]
+name = "g2_b03d_authority"
+path = "tests/admission_commit_witness.rs"
+
+[[test]]
+name = "g2_b03d_runtime_entry"
+path = "tests/admission_runtime_entry.rs"
+
+[[test]]
+name = "g2_b03e_faults"
+path = "tests/admission_same_entry_faults.rs"
+
+[[test]]
+name = "g2_b03e_prefreeze"
+path = "tests/admission_prepare_and_freeze.rs"
+
+[[test]]
+name = "g2_b03f_faults"
+path = "tests/admission_transport_faults.rs"
+
+[[test]]
+name = "g2_b03f_prior_binding"
+path = "tests/admission_prior_commit_binding.rs"
+
+[[test]]
+name = "g2_b03g_candidate"
+path = "tests/admission_canary_candidate.rs"
+
+[[test]]
+name = "g2_b03g_recovery"
+path = "tests/admission_reopen_recovery.rs"
+
+[[test]]
+name = "g2_b03h_execution"
+path = "tests/admission_external_approval_dry_run.rs"
+
+[[test]]
+name = "g2_b03i_entry"
+path = "tests/admission_live_entry_preflight.rs"
+
+[[test]]
+name = "g2_b03j_live_entry"
+path = "tests/admission_stable_ledger_entry.rs"
+
+[[test]]
+name = "r1_managed_transfer_cli"
+path = "tests/managed_transfer_cli.rs"
+
+[[test]]
+name = "wp4ab_live_provider"
+path = "tests/research_live_provider.rs"
+
+[[test]]
+name = "wp5b0_bundle_guard"
+path = "tests/bundle_format_guard.rs"
+
+[[test]]
+name = "wp5b1a_source_inventory"
+path = "tests/source_inventory.rs"
+
+[[test]]
+name = "wp5b2a_export"
+path = "tests/bundle_export.rs"
+
+[[test]]
+name = "wp5b2b_stage_import"
+path = "tests/bundle_stage_import.rs"
+
+[[test]]
+name = "wp5b3b_authority_registry"
+path = "tests/authority_registry.rs"
+
+[[test]]
+name = "wp5b3b_authority_subprocess"
+path = "tests/authority_subprocess.rs"
+
+[[test]]
+name = "wp5b4a_writer_ingress"
+path = "tests/managed_writer_ingress.rs"
+
+[[test]]
+name = "wp5b4b_runtime_authority"
+path = "tests/managed_runtime_authority.rs"
+
+[[test]]
+name = "wp5b4c1_managed_seal_pause"
+path = "tests/managed_seal_pause.rs"
+
+[[test]]
+name = "wp5b4c2a_managed_bundle"
+path = "tests/managed_bundle.rs"
+
+[[test]]
+name = "wp5b4c2b_source_seal"
+path = "tests/managed_source_seal.rs"
+
+[[test]]
+name = "wp5b4c2c1_transfer_grant"
+path = "tests/managed_transfer_grant.rs"
+
+[[test]]
+name = "wp5b4c2c2_destination_prepare"
+path = "tests/managed_destination_prepare.rs"
+
+[[test]]
+name = "wp5b4c2c3_registry_stage_binding"
+path = "tests/managed_registry_stage_binding.rs"
+
+[[test]]
+name = "wp5b4c2c4_source_release"
+path = "tests/managed_source_release.rs"
+
+[[test]]
+name = "wp5b4c2c4_target_activation_publication"
+path = "tests/managed_target_activation_publication.rs"
+
+[[test]]
+name = "wp5b4c2c4_verified_activation_admission"
+path = "tests/managed_verified_activation_admission.rs"
+
+[[test]]
+name = "wp5c_full_state_continuation"
+path = "tests/managed_full_state_continuation.rs"

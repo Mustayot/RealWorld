@@ -14,6 +14,21 @@ and the [build matrix](build-and-test.md) for validation.
 - Use idiomatic Rust naming: snake case for functions, variables and modules,
   upper camel case for types and traits, and upper snake case for constants.
   Use established domain terms consistently; avoid opaque abbreviations.
+- Name active modules, source files, tests and helpers for the subsystem,
+  operation or behavior they own. Use semantic snake_case for Rust source and
+  integration-test files; do not encode transient delivery milestones in new
+  implementation names. Established terms such as NPC, API and CLI are valid.
+- Keep existing public Rust paths and Cargo executable/test selectors when
+  changing them would break consumers or operator scripts. Use one explicit
+  target path or a narrow re-export, not duplicate implementations or test
+  harnesses. New CLI target names should follow Cargo's kebab-case convention;
+  retain existing target spelling for compatibility. Document exceptions in
+  review and obtain maintainer approval before removing compatibility names.
+- Preserve research protocol identifiers, evidence and test-ledger IDs,
+  serialized strings, feature flags, environment variables, frozen fixture
+  paths and digest domains. A protocol-specific research tool may keep its
+  registered name when it identifies an actual protocol rather than a work
+  package. Do not rename an identifier until its readers are classified.
 - Prefer imports at module scope, grouped according to the surrounding code.
   Use explicit imports where they improve clarity; avoid unnecessary glob
   imports outside conventional test modules.

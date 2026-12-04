@@ -53,7 +53,7 @@ game ready for release.
   `realworld_demo` product world cannot use this capability (L-15).
   Source sealing → export → destination precheck → staged import →
   activation → source release (`src/authority_registry.rs`, `src/bundle.rs`,
-  `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs`).
+  `src/bundle_import.rs`, `src/bin/managed_transfer.rs`).
 - Historical Windows baselines record successful compilation and zero test
   failures for default and formal research configurations
   (see [build and test](../development/build-and-test.md)).
@@ -316,7 +316,7 @@ list, statuses and resolution conditions:
   `WRITER_NOT_ACTIVE`; the fix does not establish other reopen/write
   authority scenarios.
 - 17 `#[ignore]` cases depend on operator material or authorization;
-  `tests/wp5b2a_export.rs` requires `.git`.
+  `tests/bundle_export.rs` requires `.git`.
 - Legacy provider message readers have regression fixes (L-11). Exact
   restoration of historical captured material remains constrained by
   original wire contracts and external evidence; see the operator runbook.
@@ -338,7 +338,7 @@ list, statuses and resolution conditions:
 | Reduce events to projection | `src/open_reducer.rs` (`DeterministicOpenReplay`) |
 | Atomic world commit | `src/open_storage.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
 | World and NPC content | `src/product_world.rs` (`PRODUCT_NPC_IDS`, `PRODUCT_LOCATION_IDS`, `ROUTES`, `ACTORS`, `PRODUCT_UNSUPPORTED`) |
-| Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
+| Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
 | Run tests and configure features | [Build and test](../development/build-and-test.md) |
 | Evidence and gates | `research/`; [known limitations](../limitations/known-limitations.md) for offline artifacts and operator directories |
 | Implementation identity fingerprint | `build.rs` + `src/implementation_manifest.rs`; human-readable `SOURCE_LINEAGE.md` |

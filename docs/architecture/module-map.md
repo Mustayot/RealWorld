@@ -7,6 +7,11 @@ where it lives. See [overview.md](overview.md) for the conceptual flow.
 `src/` contains 87 Rust files, all included in the compile-time source
 lineage fingerprint (`build.rs`; inventory in `SOURCE_LINEAGE.md`).
 
+Source file names describe responsibilities. Cargo executable and integration
+test selectors with historical labels remain explicit compatibility names in
+`Cargo.toml`; they do not identify a second implementation or test harness.
+See the [coding style](../development/coding-style.md).
+
 ## 1. Layers
 
 ```text
@@ -16,7 +21,7 @@ Research host    src/research_*.rs, study_*  Role-based calls, record chain, sch
 Authorization    src/provider*.rs, g2_*.rs, g3_*.rs, trusted_single_send.rs
 Migration        src/authority_*.rs, bundle*.rs, open_registry.rs, open_migration.rs
 Legacy core      src/runtime.rs, storage.rs, domain.rs, action.rs, scheduler.rs, mind.rs,
-                 observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, wp3_*.rs
+                 observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, autonomy_requests.rs, world_administration.rs
 Self-verification build.rs, src/implementation_manifest.rs, src/evidence_verifier.rs
 ```
 
@@ -98,7 +103,7 @@ legacy `Runtime` path, which must not be removed.
 | `src/scheduler.rs` | Legacy deterministic scheduling and pause fence |
 | `src/mind.rs` / `observation.rs` / `view.rs` / `summary.rs` / `retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
 | `src/wire.rs` / `src/mock.rs` / `mock_runtime.rs` | Strict JSON and mock runtime |
-| `src/genesis.rs` / `fault.rs` / `wp3_b.rs` / `wp3_c.rs` | Genesis record, fault injection points, WP3 compatibility types |
+| `src/genesis.rs` / `fault.rs` / `autonomy_requests.rs` / `world_administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
 
 ## 8. Executables (15)
 
@@ -112,22 +117,22 @@ main binary and `src/bin/` contains 14 others.
 | `player_cli.exe` | `src/bin/player_cli.rs` | Early player-view CLI (`Runtime` + authorized query) | None |
 | `research_cli.exe` | `src/bin/research_cli.rs` | Early read-only researcher CLI | None |
 | `crash_probe.exe` | `src/bin/crash_probe.rs` | WP1 crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
-| `wp4ab_crash_probe.exe` | `src/bin/wp4ab_crash_probe.rs` | Open semantics fault-point probe | None |
-| `wp4ab_mock.exe` | `src/bin/wp4ab_mock.rs` | Mock completion experiments and trajectory packs | None |
-| `wp4ab_research.exe` | `src/bin/wp4ab_research.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
-| `wp4ab_g2_admission.exe` | `src/bin/wp4ab_g2_admission.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
+| `wp4ab_crash_probe.exe` | `src/bin/open_execution_crash_probe.rs` | Open semantics fault-point probe | None |
+| `wp4ab_mock.exe` | `src/bin/mock_experiment_cli.rs` | Mock completion experiments and trajectory packs | None |
+| `wp4ab_research.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
+| `wp4ab_g2_admission.exe` | `src/bin/offline_admission_runner.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
 | `g3_c0_offline.exe` | `src/bin/g3_c0_offline.rs` | G3-C0 offline gate evidence generation | None |
-| `r1_managed_transfer.exe` | `src/bin/r1_managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
-| `wp5b0_bundle_guard.exe` | `src/bin/wp5b0_bundle_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
-| `wp5b1a_source_inventory.exe` | `src/bin/wp5b1a_source_inventory.rs` | Source/database inventory and digest | None |
-| `wp5b2a_export.exe` | `src/bin/wp5b2a_export.rs` | Export bundle from existing database | None |
-| `wp5b2b_stage_import.exe` | `src/bin/wp5b2b_stage_import.rs` | Destination staged import | None |
+| `r1_managed_transfer.exe` | `src/bin/managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
+| `wp5b0_bundle_guard.exe` | `src/bin/bundle_format_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
+| `wp5b1a_source_inventory.exe` | `src/bin/source_inventory.rs` | Source/database inventory and digest | None |
+| `wp5b2a_export.exe` | `src/bin/bundle_export.rs` | Export bundle from existing database | None |
+| `wp5b2b_stage_import.exe` | `src/bin/bundle_stage_import.rs` | Destination staged import | None |
 
 ## 9. Test targets
 
 - 42 `tests/*.rs` integration test files.
 - Library `#[cfg(test)]` modules (`src/**`) and `research_pilot_tests` in
-  `src/bin/wp4ab_research.rs`.
+  `src/bin/research_experiment_cli.rs`.
 - Fixtures: `tests/fixtures/wp5b0/**` (277 files, 53 directories, including
   25 frozen cases in `oracle/EXPECTED_CASES.csv`),
   `fixtures/FROZEN_MATERIALS/**`, and synthetic G2 approvals and proposals in

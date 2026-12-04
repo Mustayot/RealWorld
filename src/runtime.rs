@@ -3817,7 +3817,7 @@ impl Runtime {
                 {
                     return Err(Error::new("ALREADY_EXISTS"));
                 }
-                operation = crate::wp3_c::ExternalBranchOperationRecord {
+                operation = crate::world_administration::ExternalBranchOperationRecord {
                     registry_version: storage::EXTERNAL_REGISTRY_VERSION.into(),
                     operation_id: spec.operation_id.clone(),
                     operation_digest: operation_digest.clone(),

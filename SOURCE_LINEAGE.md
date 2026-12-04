@@ -27,20 +27,21 @@ Files covered: 88
      70134  src/action.rs
      14498  src/authority_fence.rs
     137671  src/authority_registry.rs
+      1070  src/autonomy_requests.rs
+      1833  src/bin/bundle_export.rs
+     25360  src/bin/bundle_format_guard.rs
+      1701  src/bin/bundle_stage_import.rs
       4358  src/bin/crash_probe.rs
        536  src/bin/g3_c0_offline.rs
+     24962  src/bin/managed_transfer.rs
+     28978  src/bin/mock_experiment_cli.rs
+      7107  src/bin/offline_admission_runner.rs
+     11847  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
-     24962  src/bin/r1_managed_transfer.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-     11847  src/bin/wp4ab_crash_probe.rs
-      7107  src/bin/wp4ab_g2_admission.rs
-     28978  src/bin/wp4ab_mock.rs
-    300482  src/bin/wp4ab_research.rs
-     25360  src/bin/wp5b0_bundle_guard.rs
-     28321  src/bin/wp5b1a_source_inventory.rs
-      1833  src/bin/wp5b2a_export.rs
-      1701  src/bin/wp5b2b_stage_import.rs
+    300482  src/bin/research_experiment_cli.rs
+     28321  src/bin/source_inventory.rs
     140267  src/bundle.rs
     298311  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
@@ -52,8 +53,8 @@ Files covered: 88
      39502  src/g3_c0_offline.rs
     217544  src/g3_c1_offline.rs
      10850  src/genesis.rs
-      6060  src/implementation_manifest.rs
-     11771  src/lib.rs
+      6078  src/implementation_manifest.rs
+     11825  src/lib.rs
      10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
@@ -99,9 +100,9 @@ Files covered: 88
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
      21901  src/retrieval.rs
-    214316  src/runtime.rs
+    214331  src/runtime.rs
      20062  src/scheduler.rs
-     44555  src/storage.rs
+     44585  src/storage.rs
     105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
@@ -110,8 +111,7 @@ Files covered: 88
      16069  src/trusted_single_send.rs
      18253  src/view.rs
      13744  src/wire.rs
-      1070  src/wp3_b.rs
-      4987  src/wp3_c.rs
+      4987  src/world_administration.rs
 ```
 
 ## Regenerate
