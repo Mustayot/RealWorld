@@ -26,6 +26,41 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
+    configured_provider(false, false, false, false, false);
+}
+
+#[test]
+fn product_uses_profile_bound_user_message_layout() {
+    configured_provider(true, false, false, false, false);
+}
+
+#[test]
+fn product_uses_native_responses_with_exact_request_binding() {
+    configured_provider(false, true, false, false, false);
+}
+
+#[test]
+fn product_uses_native_anthropic_messages_with_exact_request_binding() {
+    configured_provider(false, false, true, false, false);
+}
+
+#[test]
+fn product_uses_native_gemini_with_exact_request_binding() {
+    configured_provider(false, false, false, true, false);
+}
+
+#[test]
+fn product_supports_credential_free_loopback_and_modern_chat_parameters() {
+    configured_provider(false, false, false, false, true);
+}
+
+fn configured_provider(
+    user_messages: bool,
+    responses: bool,
+    anthropic: bool,
+    gemini: bool,
+    modern_local: bool,
+) {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -39,17 +74,73 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
     let session: Value =
         serde_json::from_slice(&fs::read(world.join("session.json")).unwrap()).unwrap();
 
-    let response = FakeHttpResponse::json(json!({
+    let response = if gemini {
+        FakeHttpResponse::json(json!({
+            "responseId": "configured-provider-response",
+            "modelVersion": "custom-demo-model",
+            "candidates": [{
+                "finishReason": "STOP",
+                "content": {"role":"model","parts":[{"text":"{\"kind\":\"idle\"}"}]}
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 100,
+                "candidatesTokenCount": 20,
+                "totalTokenCount": 120
+            }
+        }))
+    } else if anthropic {
+        FakeHttpResponse::json(json!({
+            "id": "configured-provider-response",
+            "type": "message",
+            "role": "assistant",
+            "model": "custom-demo-model",
+            "stop_reason": "end_turn",
+            "content": [{"type":"text","text":"{\"kind\":\"idle\"}"}],
+            "usage": {
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 0
+            }
+        }))
+    } else if responses {
+        FakeHttpResponse::json(json!({
+            "id": "configured-provider-response",
+            "object": "response",
+            "model": "custom-demo-model",
+            "status": "completed",
+            "output": [
+                {"type":"reasoning","summary":[]},
+                {"type":"message","role":"assistant","status":"completed",
+                 "content":[{"type":"output_text","text":"{\"kind\":\"idle\"}"}]}
+            ],
+            "usage":{"input_tokens":100,"output_tokens":20,
+                     "input_tokens_details":{"cached_tokens":10},
+                     "output_tokens_details":{"reasoning_tokens":5}}
+        }))
+    } else {
+        FakeHttpResponse::json(json!({
         "id": "configured-provider-response",
         "model": "custom-demo-model",
         "choices": [{"finish_reason":"stop", "message":{"role":"assistant","content":"{\"kind\":\"idle\"}"}}]
-    }));
+        }))
+    };
     let server = FakeHttpServer::start(response.clone());
     let alternate = FakeHttpServer::start(response);
+    let endpoint = |server: &FakeHttpServer| {
+        if gemini {
+            server.url().replace(
+                "/v1/chat/completions",
+                "/v1beta/models/custom-demo-model:generateContent",
+            )
+        } else {
+            server.url()
+        }
+    };
     let mut profile = ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "independent-loopback".into(),
-        endpoint_url: server.url(),
+        endpoint_url: endpoint(&server),
         requested_model: "custom-demo-model".into(),
         allowed_model_ids: vec!["custom-demo-model".into()],
         credential_env_name: "REALWORLD_TEST_PROVIDER_KEY".into(),
@@ -63,6 +154,32 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
         pricing_snapshot_ref: None,
         test_permit_nonce: None,
     };
+    if user_messages {
+        profile.capabilities.push("product_user_messages".into());
+    }
+    if responses {
+        profile
+            .capabilities
+            .push("protocol_openai_responses".into());
+    }
+    if anthropic {
+        profile
+            .capabilities
+            .push("protocol_anthropic_messages".into());
+    }
+    if gemini {
+        profile
+            .capabilities
+            .push("protocol_gemini_generate_content".into());
+    }
+    if modern_local {
+        profile.credential_env_name.clear();
+        profile.capabilities.extend([
+            "auth_none_loopback".into(),
+            "chat_max_completion_tokens".into(),
+            "chat_omit_temperature".into(),
+        ]);
+    }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
         approval_id: "configured-provider-test".into(),
@@ -81,24 +198,43 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
         review_attestation_refs: vec!["loopback-review".into()],
     };
     let config = root.join("provider.json");
-    let write_config = |profile: &ProviderProfile, approval: &LiveApproval| {
+    let write_config = |profile: &ProviderProfile, approval: &LiveApproval, layout: &str| {
         fs::write(
             &config,
             to_vec(&json!({
-                "profile": profile, "approval": approval, "review_catalog": ["loopback-review"]
+                "profile": profile,
+                "approval": approval,
+                "review_catalog": ["loopback-review"],
+                "prompt_layout": layout
             }))
             .unwrap(),
         )
         .unwrap();
     };
-    write_config(&profile, &approval);
+    let layout = if user_messages {
+        "user_messages"
+    } else {
+        "ordered_roles"
+    };
+    write_config(&profile, &approval, layout);
     let denied = play(&world, &config, "/wait\n/quit\n");
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("LIVE_AUTH_BLOCKED"));
     assert_eq!(server.request_count(), 0);
 
     approval.provider_profile_digest = profile.digest().unwrap();
-    write_config(&profile, &approval);
+    let other_layout = if user_messages {
+        "ordered_roles"
+    } else {
+        "user_messages"
+    };
+    write_config(&profile, &approval, other_layout);
+    let denied = play(&world, &config, "/wait\n/quit\n");
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("LIVE_AUTH_BLOCKED"));
+    assert_eq!(server.request_count(), 0);
+
+    write_config(&profile, &approval, layout);
     let accepted = play(&world, &config, "/wait\n/quit\n");
     assert!(
         accepted.status.success(),
@@ -111,9 +247,59 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
         &fs::read(world.join("evidence/step-000-npc-a-ActorIntent.request.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(body["model"], "custom-demo-model");
-    assert_eq!(body["max_tokens"], 256);
-    assert_eq!(body["messages"][0]["role"], "system");
+    if gemini {
+        assert!(body.get("model").is_none());
+        assert_eq!(body["generationConfig"]["maxOutputTokens"], 256);
+        assert_eq!(body["generationConfig"]["candidateCount"], 1);
+        assert!(
+            !body["systemInstruction"]["parts"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(body["contents"][0]["role"], "user");
+        assert_eq!(body["contents"].as_array().unwrap().len(), 1);
+    } else {
+        assert_eq!(body["model"], "custom-demo-model");
+    }
+    let messages = if gemini {
+        &body["contents"]
+    } else if anthropic {
+        assert_eq!(body["max_tokens"], 256);
+        assert_eq!(body["stream"], false);
+        assert!(body.get("temperature").is_none());
+        let system = body["system"].as_array().unwrap();
+        assert!(!system.is_empty());
+        assert!(system.iter().all(|block| block["type"] == "text"));
+        &body["messages"]
+    } else if responses {
+        assert_eq!(body["max_output_tokens"], 256);
+        assert_eq!(body["store"], false);
+        assert_eq!(body["stream"], false);
+        assert!(body.get("messages").is_none());
+        assert!(body.get("max_tokens").is_none());
+        assert!(body.get("temperature").is_none());
+        &body["input"]
+    } else if modern_local {
+        assert_eq!(body["max_completion_tokens"], 256);
+        assert!(body.get("max_tokens").is_none());
+        assert!(body.get("temperature").is_none());
+        &body["messages"]
+    } else {
+        assert_eq!(body["max_tokens"], 256);
+        &body["messages"]
+    };
+    if user_messages || anthropic || gemini {
+        assert!(
+            messages
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|message| message["role"] == "user")
+        );
+    } else {
+        assert_eq!(messages[0]["role"], "system");
+    }
     assert!(body.get("thinking").is_none());
     assert!(body.get("prompt_cache_key").is_none());
     assert!(
@@ -122,12 +308,70 @@ fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
             .contains("\"kind\":\"product_actor_step\"")
     );
 
-    profile.endpoint_url = alternate.url();
+    profile.endpoint_url = endpoint(&alternate);
     approval.provider_profile_digest = profile.digest().unwrap();
-    write_config(&profile, &approval);
+    write_config(&profile, &approval, layout);
     let changed = play(&world, &config, "/resume\n/wait\n/quit\n");
     assert!(!changed.status.success());
     assert!(String::from_utf8_lossy(&changed.stderr).contains("LIVE_AUTH_BLOCKED"));
     assert_eq!(alternate.request_count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn model_discovery_is_explicit_metadata_only_and_same_origin() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "realworld-model-discovery-{}-{nonce}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("profile.json");
+    let response = FakeHttpResponse::json(json!({
+        "data": [{"id":"model-a"},{"id":"model-b"}]
+    }));
+    let server = FakeHttpServer::start(response.clone());
+    let alternate = FakeHttpServer::start(response);
+    let profile = ProviderProfile {
+        version: "r1.provider/1.0".into(),
+        provider_alias: "catalog-test".into(),
+        endpoint_url: server.url(),
+        allowed_model_ids: vec!["model-a".into()],
+        requested_model: "model-a".into(),
+        credential_env_name: String::new(),
+        capabilities: vec!["auth_none_loopback".into()],
+        sampling: json!({}),
+        limits: ProviderLimits::default(),
+        pricing_snapshot_ref: None,
+        test_permit_nonce: None,
+    };
+    fs::write(&path, to_vec(&profile).unwrap()).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["models", "--profile"])
+        .arg(&path)
+        .output_bounded()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let page: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(page["models"][1]["id"], "model-b");
+    assert_eq!(page["complete"], true);
+    assert_eq!(server.request_count(), 1);
+    let denied = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["models", "--profile"])
+        .arg(&path)
+        .arg("--models-url")
+        .arg(alternate.url().replace("/chat/completions", "/models"))
+        .output_bounded()
+        .unwrap();
+    assert!(!denied.status.success());
+    assert_eq!(alternate.request_count(), 0);
+    assert_eq!(server.request_count(), 1);
     fs::remove_dir_all(root).unwrap();
 }

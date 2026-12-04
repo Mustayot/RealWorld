@@ -323,6 +323,14 @@ impl ProductRunMode {
             model,
             layout: self.prompt_layout(),
             workbuddy_extensions,
+            protocol: match self {
+                Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,
+                Self::Live(config) => config.profile.protocol(),
+            },
+            chat_parameters: match self {
+                Self::OfflineFixture => crate::provider::ChatParameterPolicy::default(),
+                Self::Live(config) => config.profile.chat_parameters(),
+            },
         }
     }
 
@@ -378,12 +386,24 @@ impl ProductRunMode {
             || (requires_session_binding && input.bound_session_id.is_none())
             || input.approval.approval_id.trim().is_empty()
             || input.profile.test_permit_nonce.is_some()
+            || (workbuddy
+                && (input.profile.protocol() != crate::provider::ProviderProtocol::ChatCompletions
+                    || input.profile.chat_parameters()
+                        != crate::provider::ChatParameterPolicy::default()
+                    || input.profile.authentication()
+                        != crate::provider::ProviderAuthentication::Bearer))
             || input.profile.limits.max_calls == 0
             || input.profile.limits.max_completion_tokens == 0
             || (matches!(
                 input.prompt_layout,
                 ProductPromptLayout::WorkbuddyUserMessages
             ) && !workbuddy)
+            || (matches!(input.prompt_layout, ProductPromptLayout::UserMessages)
+                != input
+                    .profile
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability == "product_user_messages"))
             || input
                 .response_model_alias
                 .as_deref()
@@ -427,11 +447,18 @@ impl ProductRunMode {
         {
             return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
         }
-        let credential = std::env::var(&input.profile.credential_env_name)
-            .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
-        if credential.trim().is_empty() {
-            return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
-        }
+        let credential = if input.profile.authentication()
+            == crate::provider::ProviderAuthentication::NoneLoopback
+        {
+            String::new()
+        } else {
+            let credential = std::env::var(&input.profile.credential_env_name)
+                .map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+            if credential.trim().is_empty() {
+                return Err(Error::from_code("LIVE_AUTH_BLOCKED"));
+            }
+            credential
+        };
         Ok(Self::Live(LiveConfig {
             profile: input.profile,
             approval: input.approval,
@@ -2746,6 +2773,41 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             println!("{}", profile.digest()?);
             Ok(())
         }
+        "models" => {
+            #[cfg(not(feature = "live-model"))]
+            {
+                Err(Error::new("LIVE_MODEL_UNAVAILABLE"))
+            }
+            #[cfg(feature = "live-model")]
+            {
+                let options = &args[1..];
+                let mut seen = std::collections::BTreeSet::new();
+                if options.len() % 2 != 0
+                    || options.chunks_exact(2).any(|pair| {
+                        !matches!(pair[0].as_str(), "--profile" | "--models-url" | "--cursor")
+                            || pair[1].starts_with("--")
+                            || !seen.insert(pair[0].as_str())
+                    })
+                {
+                    return Err(Error::new("INVALID_SCHEMA"));
+                }
+                let path = required_arg(args, "--profile")?;
+                let profile: ProviderProfile = read_json(&path)?;
+                let url = optional_string_arg(args, "--models-url");
+                let cursor = optional_string_arg(args, "--cursor");
+                let page = crate::provider_http::discover_models(
+                    &profile,
+                    url.as_deref(),
+                    cursor.as_deref(),
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&page)
+                        .map_err(|_| Error::new("SERIALIZE_ERROR"))?
+                );
+                Ok(())
+            }
+        }
         "init" => {
             let root = required_arg(args, "--session")?;
             let world_id =
@@ -3110,7 +3172,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo profile-digest --profile <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
 }
 

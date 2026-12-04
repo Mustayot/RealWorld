@@ -1,10 +1,11 @@
-//! Small non-streaming Chat Completions adapter used by the local conformance
-//! suite.  It has no redirect, proxy, cookie, tool, or implicit retry path.
+//! Non-streaming provider transport and read-only model catalog discovery.
+//! Inference has one permit-bound send path, with no redirect, proxy, cookie,
+//! tool, or implicit retry path.
 
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
-    ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage, ResponseCaptureSink,
-    TransportResponseCapture,
+    ProviderProfile, ProviderProtocol, ProviderResult, ProviderSendReservation, ProviderUsage,
+    ResponseCaptureSink, TransportResponseCapture,
 };
 use crate::provider_admission_ledger::G2AdmissionLedger;
 use crate::provider_live_admission::G2AdmissionAttempt;
@@ -155,6 +156,9 @@ impl HttpModelTransport {
         cancel: &CancellationToken,
         sink: &mut dyn ResponseCaptureSink,
     ) -> Result<ProviderResult> {
+        if let Ok(mut diagnostics) = self.last_diagnostics.lock() {
+            *diagnostics = None;
+        }
         #[cfg(feature = "live-model")]
         {
             return invoke_reqwest(
@@ -290,99 +294,17 @@ impl HttpModelTransport {
             {
                 return classify_and_error(sink, &capture, "TEST_PERMIT_NONCE_MISMATCH");
             }
-            if body.len() > self.profile.limits.max_response_bytes as usize
-                || has_duplicate_object_key(&body)
-            {
-                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-            }
-            let value: Value = match serde_json::from_slice(&body) {
-                Ok(value) => value,
-                Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let id = match value.get("id").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let model = match value.get("model").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let label_variant = is_research_label_variant(
-                self.allow_research_label_variant,
-                &request.model,
-                model,
-                self.research_response_model_alias.as_deref(),
-            );
-            if (model != request.model || model != self.profile.requested_model) && !label_variant {
-                record_diagnostics(
-                    &self.last_diagnostics,
-                    response_diagnostics(
-                        status,
-                        &body,
-                        &request.model,
-                        model,
-                        Some(id),
-                        &value,
-                        label_variant,
-                        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                    ),
-                );
-                return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
-            }
-            if !label_variant
-                && !self
-                    .profile
-                    .allowed_model_ids
-                    .iter()
-                    .any(|allowed| allowed == model)
-            {
-                return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
-            }
-            let choices = match value.get("choices").and_then(Value::as_array) {
-                Some(value) if value.len() == 1 => value,
-                _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            let choice = &choices[0];
-            let finish = match choice.get("finish_reason").and_then(Value::as_str) {
-                Some(value) => value,
-                None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-            };
-            if finish != "stop" {
-                return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-            }
-            let content = match response_content(choice) {
-                Ok(value) => value,
-                Err(error) => return classify_and_error(sink, &capture, error.code()),
-            };
-            let usage = match parse_usage(value.get("usage")) {
-                Ok(value) => value,
-                Err(error) => return classify_and_error(sink, &capture, error.code()),
-            };
-            record_diagnostics(
+            decode_provider_response(
+                &self.profile,
+                request,
+                &capture,
                 &self.last_diagnostics,
-                response_diagnostics(
-                    status,
-                    &body,
-                    &request.model,
-                    model,
-                    Some(id),
-                    &value,
-                    label_variant,
-                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                ),
-            );
-            Ok(ProviderResult {
-                provider_request_id: id.into(),
-                request_digest: request.request_digest.clone(),
-                reported_model: model.into(),
-                raw_body_digest: capture.raw_body_digest,
-                raw_body_bytes: Some(body),
-                content_bytes: content.as_bytes().to_vec(),
-                finish_reason: finish.into(),
-                usage,
-                latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                transport_status: status,
-            })
+                self.allow_research_label_variant,
+                self.research_response_model_alias.as_deref(),
+                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                cancel,
+                sink,
+            )
         }
     }
 }
@@ -468,7 +390,15 @@ fn invoke_reqwest(
         .timeout(Duration::from_secs(90))
         .build()
         .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
-    let credential = if permit.test_permit_nonce.is_none() {
+    let auth = profile.authentication();
+    if auth == crate::provider::ProviderAuthentication::NoneLoopback
+        && !is_loopback_endpoint(&permit.endpoint_url)
+    {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    let credential = if auth != crate::provider::ProviderAuthentication::NoneLoopback
+        && permit.test_permit_nonce.is_none()
+    {
         if let Some(credential) = explicit_credential {
             if credential.is_empty() {
                 return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
@@ -493,15 +423,30 @@ fn invoke_reqwest(
     let endpoint = permit.endpoint_url.clone();
     let request_body = request.body.clone();
     let test_nonce = permit.test_permit_nonce.clone();
+    let protocol = profile.protocol();
+    let worker_cancel = cancel.clone();
     std::thread::spawn(move || {
         let mut builder = client
             .post(endpoint)
             .header("Content-Type", "application/json")
             .body(request_body);
+        if protocol == ProviderProtocol::AnthropicMessages {
+            builder = builder.header("anthropic-version", "2023-06-01");
+        }
         if let Some(nonce) = test_nonce {
             builder = builder.header("X-WP4AB-Test-Nonce", nonce);
         } else if let Some(credential) = credential {
-            builder = builder.bearer_auth(credential);
+            builder = match apply_provider_auth(builder, auth, &credential) {
+                Ok(builder) => builder,
+                Err(_) => {
+                    let _ = body_tx.send(Err(()));
+                    return;
+                }
+            };
+        }
+        if worker_cancel.is_cancelled() {
+            let _ = body_tx.send(Err(()));
+            return;
         }
         let result = builder.send().map_err(|_| ()).and_then(|response| {
             let status = response.status().as_u16();
@@ -568,42 +513,295 @@ fn invoke_reqwest(
         };
         return classify_and_error(sink, &capture, code);
     }
-    if !content_type.starts_with("application/json") || has_duplicate_object_key(&body) {
-        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-    }
-    let value: Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(_) => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-    };
-    let id = match value.get("id").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-    };
-    let model = match value.get("model").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
-    };
-    let label_variant = is_research_label_variant(
+    decode_provider_response(
+        profile,
+        request,
+        &capture,
+        last_diagnostics,
         allow_research_label_variant,
-        &request.model,
-        model,
         research_response_model_alias,
-    );
-    if (model != request.model || model != profile.requested_model) && !label_variant {
-        record_diagnostics(
-            last_diagnostics,
-            response_diagnostics(
-                status,
-                &body,
-                &request.model,
-                model,
-                Some(id),
-                &value,
-                label_variant,
-                started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            ),
+        started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        cancel,
+        sink,
+    )
+}
+
+#[cfg(feature = "live-model")]
+fn apply_provider_auth(
+    builder: reqwest::blocking::RequestBuilder,
+    auth: crate::provider::ProviderAuthentication,
+    credential: &str,
+) -> Result<reqwest::blocking::RequestBuilder> {
+    use crate::provider::ProviderAuthentication;
+    if auth == ProviderAuthentication::NoneLoopback {
+        return Ok(builder);
+    }
+    let mut value = reqwest::header::HeaderValue::from_str(credential)
+        .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
+    value.set_sensitive(true);
+    Ok(match auth {
+        ProviderAuthentication::Bearer => builder.bearer_auth(credential),
+        ProviderAuthentication::XApiKey => builder.header("x-api-key", value),
+        ProviderAuthentication::GoogleApiKey => builder.header("x-goog-api-key", value),
+        ProviderAuthentication::NoneLoopback => builder,
+    })
+}
+
+/// Explicit catalog requests are GET-only metadata operations. They never
+/// take world material, issue permits, reserve inference slots or send POSTs.
+#[cfg(feature = "live-model")]
+pub(crate) fn discover_models(
+    profile: &ProviderProfile,
+    models_url: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Value> {
+    use crate::provider::ProviderAuthentication;
+    profile.validate()?;
+    validate_http_endpoint(&profile.endpoint_url)?;
+    let endpoint =
+        reqwest::Url::parse(&profile.endpoint_url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
+    let protocol = profile.protocol();
+    let mut url = if let Some(url) = models_url {
+        validate_http_endpoint(url)?;
+        reqwest::Url::parse(url).map_err(|_| Error::new("PROVIDER_ENDPOINT"))?
+    } else {
+        let prefix = match protocol {
+            ProviderProtocol::ChatCompletions => endpoint.path().strip_suffix("/chat/completions"),
+            ProviderProtocol::OpenAiResponses => endpoint.path().strip_suffix("/responses"),
+            ProviderProtocol::AnthropicMessages => endpoint.path().strip_suffix("/messages"),
+            ProviderProtocol::GeminiGenerateContent => endpoint
+                .path()
+                .rsplit_once("/models/")
+                .map(|(prefix, _)| prefix),
+        }
+        .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
+        let mut url = endpoint.clone();
+        url.set_path(&format!("{prefix}/models"));
+        url.set_query(None);
+        url
+    };
+    if url.origin() != endpoint.origin()
+        || !url.path().ends_with("/models")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    if let Some(cursor) = cursor {
+        if !valid_catalog_cursor(cursor) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let parameter = match protocol {
+            ProviderProtocol::GeminiGenerateContent => "pageToken",
+            ProviderProtocol::AnthropicMessages => "after_id",
+            _ => "after",
+        };
+        url.query_pairs_mut().append_pair(parameter, cursor);
+    }
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .http1_only()
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let mut request = client.get(url);
+    if protocol == ProviderProtocol::AnthropicMessages {
+        request = request.header("anthropic-version", "2023-06-01");
+    }
+    let auth = profile.authentication();
+    if auth != ProviderAuthentication::NoneLoopback {
+        let credential = std::env::var(&profile.credential_env_name)
+            .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
+        if credential.trim().is_empty() {
+            return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
+        }
+        request = apply_provider_auth(request, auth, &credential)?;
+    } else if !is_loopback_endpoint(&profile.endpoint_url) {
+        return Err(Error::new("PROVIDER_ENDPOINT"));
+    }
+    let response = request
+        .send()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(Error::new(if matches!(status, 429 | 502 | 503 | 504) {
+            "PROVIDER_RETRYABLE"
+        } else {
+            "PROVIDER_AUTH_OR_MODEL"
+        }));
+    }
+    if !response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(is_json_content_type)
+    {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let limit = profile.limits.max_response_bytes.min(2 * 1024 * 1024);
+    let mut body = Vec::new();
+    response
+        .take(limit + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    if body.len() as u64 > limit {
+        return Err(Error::new("RESPONSE_TOO_LARGE"));
+    }
+    if has_duplicate_object_key(&body) {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let value: Value =
+        serde_json::from_slice(&body).map_err(|_| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+    let page = parse_model_catalog(protocol, &value)?;
+    if cursor.is_some_and(|cursor| page["next_cursor"].as_str() == Some(cursor)) {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(page)
+}
+
+#[cfg(any(feature = "live-model", test))]
+fn valid_catalog_cursor(cursor: &str) -> bool {
+    !cursor.is_empty() && cursor.len() <= 2048 && !cursor.chars().any(char::is_control)
+}
+
+#[cfg(any(feature = "live-model", test))]
+fn parse_model_catalog(protocol: ProviderProtocol, value: &Value) -> Result<Value> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    let gemini = protocol == ProviderProtocol::GeminiGenerateContent;
+    let rows = value[if gemini { "models" } else { "data" }]
+        .as_array()
+        .ok_or_else(invalid)?;
+    if rows.len() > 4096 {
+        return Err(invalid());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut models = Vec::new();
+    for row in rows {
+        let id = if gemini {
+            row["name"]
+                .as_str()
+                .and_then(|name| name.strip_prefix("models/"))
+        } else {
+            row["id"].as_str()
+        }
+        .filter(|id| valid_catalog_cursor(id) && !id.trim().is_empty())
+        .ok_or_else(invalid)?;
+        if !seen.insert(id) {
+            return Err(invalid());
+        }
+        let display_name = row[if gemini {
+            "displayName"
+        } else {
+            "display_name"
+        }]
+        .as_str();
+        let supports_generation = if gemini {
+            row["supportedGenerationMethods"]
+                .as_array()
+                .map(|methods| methods.iter().any(|method| method == "generateContent"))
+        } else {
+            None
+        };
+        models.push(serde_json::json!({
+            "id": id,
+            "display_name": display_name,
+            "supports_generate_content": supports_generation,
+        }));
+    }
+    let next_cursor = if gemini {
+        if value["nextPageToken"].is_null() {
+            None
+        } else {
+            Some(value["nextPageToken"].as_str().ok_or_else(invalid)?)
+        }
+    } else {
+        match value.get("has_more") {
+            Some(Value::Bool(true)) => Some(value["last_id"].as_str().ok_or_else(invalid)?),
+            None | Some(Value::Bool(false)) => None,
+            _ => return Err(invalid()),
+        }
+    };
+    if next_cursor.is_some_and(|cursor| !valid_catalog_cursor(cursor)) {
+        return Err(invalid());
+    }
+    Ok(serde_json::json!({
+        "models": models,
+        "next_cursor": next_cursor,
+        "complete": next_cursor.is_none(),
+    }))
+}
+
+// Interpret the exact captured bytes identically in both transports.
+fn decode_provider_response(
+    profile: &ProviderProfile,
+    request: &ModelRequest,
+    capture: &TransportResponseCapture,
+    last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
+    allow_research_label_variant: bool,
+    research_response_model_alias: Option<&str>,
+    latency_ms: u64,
+    cancel: &CancellationToken,
+    sink: &mut dyn ResponseCaptureSink,
+) -> Result<ProviderResult> {
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, capture, "CANCELLED");
+    }
+    let body = &capture.raw_body;
+    let status = capture.http_status;
+    if body.len() > profile.limits.max_response_bytes as usize
+        || !is_json_content_type(&capture.content_type)
+        || has_duplicate_object_key(body)
+    {
+        return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE");
+    }
+    let value: Value = match serde_json::from_slice(body) {
+        Ok(value) => value,
+        Err(_) => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let protocol = profile.protocol();
+    let (id_key, model_key) = match protocol {
+        ProviderProtocol::GeminiGenerateContent => ("responseId", "modelVersion"),
+        _ => ("id", "model"),
+    };
+    let id = match value.get(id_key).and_then(Value::as_str) {
+        Some(value) if !value.trim().is_empty() => value,
+        _ => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    // A present but blank label is an identity mismatch, not a malformed
+    // envelope. Preserve diagnostics for the research quarantine ledger.
+    let model = match value.get(model_key).and_then(Value::as_str) {
+        Some(value) => value,
+        None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
+    };
+    let label_variant = protocol == ProviderProtocol::ChatCompletions
+        && is_research_label_variant(
+            allow_research_label_variant,
+            &request.model,
+            model,
+            research_response_model_alias,
         );
-        return classify_and_error(sink, &capture, "MODEL_ID_MISMATCH");
+    record_diagnostics(
+        last_diagnostics,
+        response_diagnostics(
+            status,
+            body,
+            &request.model,
+            model,
+            Some(id),
+            &value,
+            label_variant,
+            latency_ms,
+            protocol,
+        ),
+    );
+    if model.trim().is_empty()
+        || ((model != request.model || model != profile.requested_model) && !label_variant)
+    {
+        return classify_and_error(sink, capture, "MODEL_ID_MISMATCH");
     }
     if !label_variant
         && !profile
@@ -611,51 +809,38 @@ fn invoke_reqwest(
             .iter()
             .any(|allowed| allowed == model)
     {
-        return classify_and_error(sink, &capture, "MODEL_NOT_APPROVED");
+        return classify_and_error(sink, capture, "MODEL_NOT_APPROVED");
     }
-    let choices = match value.get("choices").and_then(Value::as_array) {
-        Some(value) if value.len() == 1 => value,
-        _ => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    let content = match protocol {
+        ProviderProtocol::ChatCompletions => decode_chat_text(&value),
+        ProviderProtocol::OpenAiResponses => decode_responses_text(&value),
+        ProviderProtocol::AnthropicMessages => decode_anthropic_text(&value),
+        ProviderProtocol::GeminiGenerateContent => decode_gemini_text(&value),
     };
-    let choice = &choices[0];
-    let finish = match choice.get("finish_reason").and_then(Value::as_str) {
-        Some(value) => value,
-        None => return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE"),
+    let content = match content {
+        Ok(content) => content,
+        Err(error) => return classify_and_error(sink, capture, error.code()),
     };
-    if finish != "stop" {
-        return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
-    }
-    let content = match response_content(choice) {
+    let usage = match protocol {
+        ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
+        ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+        ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
+        ProviderProtocol::GeminiGenerateContent => parse_gemini_usage(value.get("usageMetadata")),
+    };
+    let usage = match usage {
         Ok(value) => value,
-        Err(error) => return classify_and_error(sink, &capture, error.code()),
+        Err(error) => return classify_and_error(sink, capture, error.code()),
     };
-    let usage = match parse_usage(value.get("usage")) {
-        Ok(value) => value,
-        Err(error) => return classify_and_error(sink, &capture, error.code()),
-    };
-    record_diagnostics(
-        last_diagnostics,
-        response_diagnostics(
-            status,
-            &body,
-            &request.model,
-            model,
-            Some(id),
-            &value,
-            label_variant,
-            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-        ),
-    );
     Ok(ProviderResult {
         provider_request_id: id.into(),
         request_digest: request.request_digest.clone(),
         reported_model: model.into(),
-        raw_body_digest: capture.raw_body_digest,
+        raw_body_digest: capture.raw_body_digest.clone(),
         raw_body_bytes: Some(body.clone()),
-        content_bytes: content.as_bytes().to_vec(),
-        finish_reason: finish.into(),
+        content_bytes: content.into_bytes(),
+        finish_reason: "stop".into(),
         usage,
-        latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        latency_ms,
         transport_status: status,
     })
 }
@@ -669,6 +854,266 @@ fn record_diagnostics(
     }
 }
 
+fn decode_chat_text(value: &Value) -> Result<String> {
+    let choices = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .filter(|choices| choices.len() == 1)
+        .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
+    let choice = &choices[0];
+    if choice["finish_reason"].as_str() != Some("stop") {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(response_content(choice)?.to_owned())
+}
+
+/// Only a completed assistant text message is a semantic output. Reasoning
+/// metadata is retained in the raw capture, never interpreted as world input.
+fn decode_responses_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if value["object"].as_str() != Some("response")
+        || value["status"].as_str() != Some("completed")
+        || !value["error"].is_null()
+        || !value["incomplete_details"].is_null()
+    {
+        return Err(invalid());
+    }
+    let output = value["output"].as_array().ok_or_else(invalid)?;
+    let mut message = None;
+    for item in output {
+        match item["type"].as_str() {
+            Some("reasoning") => {}
+            Some("message")
+                if message.is_none()
+                    && item["role"].as_str() == Some("assistant")
+                    && item["status"].as_str() == Some("completed") =>
+            {
+                message = Some(item);
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    let parts = message
+        .and_then(|item| item["content"].as_array())
+        .ok_or_else(invalid)?;
+    let mut content = String::new();
+    for part in parts {
+        if part["type"].as_str() != Some("output_text") {
+            return Err(invalid());
+        }
+        content.push_str(part["text"].as_str().ok_or_else(invalid)?);
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+fn parse_responses_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    if !value.is_object() {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    let count = |value: &Value| -> Result<Option<u64>> {
+        if value.is_null() {
+            Ok(None)
+        } else {
+            value
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
+        }
+    };
+    let input_total = count(&value["input_tokens"])?;
+    let completion_total = count(&value["output_tokens"])?;
+    let cached_input = count(&value["input_tokens_details"]["cached_tokens"])?;
+    let reasoning_subset = count(&value["output_tokens_details"]["reasoning_tokens"])?;
+    if input_total
+        .zip(cached_input)
+        .is_some_and(|(total, part)| part > total)
+        || completion_total
+            .zip(reasoning_subset)
+            .is_some_and(|(total, part)| part > total)
+    {
+        return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+    }
+    Ok(ProviderUsage {
+        input_total,
+        completion_total,
+        cached_input,
+        reasoning_subset,
+        ..Default::default()
+    })
+}
+
+fn decode_anthropic_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if value["type"].as_str() != Some("message")
+        || value["role"].as_str() != Some("assistant")
+        || value["stop_reason"].as_str() != Some("end_turn")
+        || !value["stop_sequence"].is_null()
+    {
+        return Err(invalid());
+    }
+    let mut content = String::new();
+    for block in value["content"].as_array().ok_or_else(invalid)? {
+        if block["type"].as_str() != Some("text") {
+            return Err(invalid());
+        }
+        content.push_str(block["text"].as_str().ok_or_else(invalid)?);
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+/// Anthropic input_tokens excludes cache reads and cache creation. Do not
+/// report a total unless all three component counts are available.
+fn parse_anthropic_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    let count = |key: &str| -> Result<Option<u64>> {
+        if value[key].is_null() {
+            Ok(None)
+        } else {
+            value[key].as_u64().map(Some).ok_or_else(invalid)
+        }
+    };
+    let cache_miss_input = count("input_tokens")?;
+    let cached_input = count("cache_read_input_tokens")?;
+    let cache_write_input = count("cache_creation_input_tokens")?;
+    let input_total = match (cache_miss_input, cached_input, cache_write_input) {
+        (Some(input), Some(read), Some(write)) => Some(
+            input
+                .checked_add(read)
+                .and_then(|total| total.checked_add(write))
+                .ok_or_else(invalid)?,
+        ),
+        _ => None,
+    };
+    Ok(ProviderUsage {
+        input_total,
+        completion_total: count("output_tokens")?,
+        cache_miss_input,
+        cached_input,
+        cache_write_input,
+        ..Default::default()
+    })
+}
+
+fn decode_gemini_text(value: &Value) -> Result<String> {
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value["promptFeedback"]["blockReason"].is_null() {
+        return Err(invalid());
+    }
+    let candidates = value["candidates"].as_array().ok_or_else(invalid)?;
+    if candidates.len() != 1 {
+        return Err(invalid());
+    }
+    let candidate = &candidates[0];
+    if candidate["finishReason"].as_str() != Some("STOP")
+        || candidate["content"]["role"].as_str() != Some("model")
+        || candidate
+            .get("index")
+            .is_some_and(|index| index.as_u64() != Some(0))
+    {
+        return Err(invalid());
+    }
+    let mut content = String::new();
+    for part in candidate["content"]["parts"]
+        .as_array()
+        .ok_or_else(invalid)?
+    {
+        let object = part.as_object().ok_or_else(invalid)?;
+        if object
+            .keys()
+            .any(|key| !matches!(key.as_str(), "text" | "thought" | "thoughtSignature"))
+            || part
+                .get("thought")
+                .is_some_and(|thought| !thought.is_boolean())
+            || part
+                .get("thoughtSignature")
+                .is_some_and(|signature| !signature.is_string())
+        {
+            return Err(invalid());
+        }
+        let text = part["text"].as_str().ok_or_else(invalid)?;
+        if part["thought"].as_bool() != Some(true) {
+            content.push_str(text);
+        }
+    }
+    if content.trim().is_empty() {
+        return Err(invalid());
+    }
+    Ok(content)
+}
+
+/// Use reported counts only; a tool-use charge is outside this text contract.
+fn parse_gemini_usage(value: Option<&Value>) -> Result<ProviderUsage> {
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(ProviderUsage::default());
+    };
+    let invalid = || Error::new("INVALID_PROVIDER_RESPONSE");
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    let count = |key: &str| -> Result<Option<u64>> {
+        if value[key].is_null() {
+            Ok(None)
+        } else {
+            value[key].as_u64().map(Some).ok_or_else(invalid)
+        }
+    };
+    let input_total = count("promptTokenCount")?;
+    let cached_input = count("cachedContentTokenCount")?;
+    let candidates = count("candidatesTokenCount")?;
+    let reasoning_subset = count("thoughtsTokenCount")?;
+    let total = count("totalTokenCount")?;
+    if count("toolUsePromptTokenCount")?.is_some_and(|count| count > 0)
+        || input_total
+            .zip(cached_input)
+            .is_some_and(|(input, cached)| cached > input)
+        || input_total
+            .zip(total)
+            .is_some_and(|(input, total)| input > total)
+    {
+        return Err(invalid());
+    }
+    let completion_total = match (candidates, reasoning_subset) {
+        (Some(visible), Some(reasoning)) => {
+            Some(visible.checked_add(reasoning).ok_or_else(invalid)?)
+        }
+        (Some(visible), None)
+            if total
+                .zip(input_total)
+                .is_some_and(|(total, input)| total - input == visible) =>
+        {
+            Some(visible)
+        }
+        _ => None,
+    };
+    if let (Some(input), Some(completion), Some(total)) = (input_total, completion_total, total)
+        && input.checked_add(completion) != Some(total)
+    {
+        return Err(invalid());
+    }
+    Ok(ProviderUsage {
+        input_total,
+        completion_total,
+        reasoning_subset,
+        cached_input,
+        ..Default::default()
+    })
+}
+
 fn response_diagnostics(
     http_status: u16,
     body: &[u8],
@@ -678,6 +1123,7 @@ fn response_diagnostics(
     value: &Value,
     label_variant: bool,
     latency_ms: u64,
+    protocol: ProviderProtocol,
 ) -> ProviderResponseDiagnostics {
     let model_identity_status = if label_variant {
         "LABEL_VARIANT_UNVERIFIED"
@@ -686,14 +1132,28 @@ fn response_diagnostics(
     } else {
         "DIFFERENT_MODEL"
     };
-    let finish_reason = value
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|choices| choices.first())
-        .and_then(|choice| choice.get("finish_reason"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let usage = parse_usage(value.get("usage")).ok();
+    let finish_reason = match protocol {
+        ProviderProtocol::ChatCompletions => value
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("finish_reason"))
+            .and_then(Value::as_str),
+        ProviderProtocol::OpenAiResponses => value["status"].as_str(),
+        ProviderProtocol::AnthropicMessages => value["stop_reason"].as_str(),
+        ProviderProtocol::GeminiGenerateContent => value["candidates"]
+            .as_array()
+            .and_then(|candidates| candidates.first())
+            .and_then(|candidate| candidate["finishReason"].as_str()),
+    }
+    .map(str::to_owned);
+    let usage = match protocol {
+        ProviderProtocol::ChatCompletions => parse_usage(value.get("usage")),
+        ProviderProtocol::OpenAiResponses => parse_responses_usage(value.get("usage")),
+        ProviderProtocol::AnthropicMessages => parse_anthropic_usage(value.get("usage")),
+        ProviderProtocol::GeminiGenerateContent => parse_gemini_usage(value.get("usageMetadata")),
+    }
+    .ok();
     ProviderResponseDiagnostics {
         http_status,
         response_body_sha256: format!("sha256:{:x}", Sha256::digest(body)),
@@ -765,9 +1225,13 @@ fn response_content(choice: &Value) -> Result<&str> {
         .get("message")
         .and_then(Value::as_object)
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
-    if message.get("refusal").is_some_and(|value| !value.is_null())
+    if message.get("role").and_then(Value::as_str) != Some("assistant")
+        || message.get("refusal").is_some_and(|value| !value.is_null())
         || message
             .get("tool_calls")
+            .is_some_and(|value| !value.is_null())
+        || message
+            .get("function_call")
             .is_some_and(|value| !value.is_null())
     {
         return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
@@ -775,7 +1239,7 @@ fn response_content(choice: &Value) -> Result<&str> {
     message
         .get("content")
         .and_then(Value::as_str)
-        .filter(|content| !content.is_empty())
+        .filter(|content| !content.trim().is_empty())
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))
 }
 
@@ -1439,14 +1903,21 @@ fn parse_usage(value: Option<&Value>) -> Result<ProviderUsage> {
     })
 }
 
+fn is_json_content_type(value: &str) -> bool {
+    value
+        .split(';')
+        .next()
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+}
+
 fn has_duplicate_object_key(bytes: &[u8]) -> bool {
     let text = String::from_utf8_lossy(bytes);
-    let mut stack: Vec<Vec<String>> = Vec::new();
+    let mut stack: Vec<std::collections::HashSet<String>> = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
-            '{' => stack.push(Vec::new()),
+            '{' => stack.push(std::collections::HashSet::new()),
             '}' => {
                 stack.pop();
             }
@@ -1459,20 +1930,22 @@ fn has_duplicate_object_key(bytes: &[u8]) -> bool {
                     }
                     i += 1;
                 }
-                let key: String = chars[start..i].iter().collect();
+                if i >= chars.len() {
+                    return true;
+                }
                 let mut j = i + 1;
                 while j < chars.len() && chars[j].is_whitespace() {
                     j += 1;
                 }
                 if j < chars.len() && chars[j] == ':' {
-                    if stack
-                        .last()
-                        .is_some_and(|keys| keys.iter().any(|old| old == &key))
+                    let quoted: String = chars[start - 1..=i].iter().collect();
+                    let Ok(key) = serde_json::from_str::<String>(&quoted) else {
+                        return true;
+                    };
+                    if let Some(keys) = stack.last_mut()
+                        && !keys.insert(key)
                     {
                         return true;
-                    }
-                    if let Some(keys) = stack.last_mut() {
-                        keys.push(key);
                     }
                 }
             }
@@ -1486,6 +1959,222 @@ fn has_duplicate_object_key(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod cache_usage_tests {
     use super::*;
+
+    #[test]
+    fn rejects_escaped_duplicate_keys_and_invalid_completion_content() {
+        assert!(has_duplicate_object_key(br#"{"model":1,"\u006dodel":2}"#));
+        assert!(has_duplicate_object_key(br#"{"outer":{"id":1,"id":2}}"#));
+        assert!(!has_duplicate_object_key(br#"{"a":{"id":1},"b":{"id":2}}"#));
+        assert!(is_json_content_type("Application/JSON; charset=utf-8"));
+        assert!(!is_json_content_type("application/json-seq"));
+
+        for message in [
+            serde_json::json!({"role":"user","content":"{}"}),
+            serde_json::json!({"role":"assistant","content":"  "}),
+            serde_json::json!({"role":"assistant","content":"{}","function_call":{}}),
+        ] {
+            let choice = serde_json::json!({"message": message});
+            assert!(response_content(&choice).is_err());
+        }
+        let choice = serde_json::json!({"message":{"role":"assistant","content":"{}"}});
+        assert_eq!(response_content(&choice).unwrap(), "{}");
+    }
+
+    #[test]
+    fn responses_rejects_incomplete_refusal_and_tool_output() {
+        let body = serde_json::json!({
+            "object": "response",
+            "status": "completed",
+            "output": [{"type": "message", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "text": "{}"}]}]
+        });
+        assert_eq!(decode_responses_text(&body).unwrap(), "{}");
+        let mut incomplete = body.clone();
+        incomplete["status"] = serde_json::json!("incomplete");
+        assert!(decode_responses_text(&incomplete).is_err());
+        let mut refusal = body.clone();
+        refusal["output"][0]["content"][0]["type"] = serde_json::json!("refusal");
+        assert!(decode_responses_text(&refusal).is_err());
+        let mut tool = body.clone();
+        tool["output"][0]["type"] = serde_json::json!("function_call");
+        assert!(decode_responses_text(&tool).is_err());
+        let mut ambiguous = body.clone();
+        ambiguous["output"]
+            .as_array_mut()
+            .unwrap()
+            .push(body["output"][0].clone());
+        assert!(decode_responses_text(&ambiguous).is_err());
+
+        let usage = serde_json::json!({
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "input_tokens_details": {"cached_tokens": 10},
+            "output_tokens_details": {"reasoning_tokens": 5}
+        });
+        let parsed = parse_responses_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(100));
+        assert_eq!(parsed.cached_input, Some(10));
+        assert_eq!(parsed.completion_total, Some(20));
+        assert_eq!(parsed.reasoning_subset, Some(5));
+        assert_eq!(parsed.visible_output(), Some(15));
+        assert_eq!(
+            parse_responses_usage(None).unwrap(),
+            ProviderUsage::default()
+        );
+        let mut impossible = usage;
+        impossible["output_tokens_details"]["reasoning_tokens"] = serde_json::json!(21);
+        assert!(parse_responses_usage(Some(&impossible)).is_err());
+    }
+
+    #[test]
+    fn anthropic_rejects_non_text_and_non_stop_responses() {
+        let body = serde_json::json!({
+            "type":"message",
+            "role":"assistant",
+            "stop_reason":"end_turn",
+            "content":[{"type":"text","text":"{}"}]
+        });
+        assert_eq!(decode_anthropic_text(&body).unwrap(), "{}");
+        let mut truncated = body.clone();
+        truncated["stop_reason"] = serde_json::json!("max_tokens");
+        assert!(decode_anthropic_text(&truncated).is_err());
+        let mut tool = body.clone();
+        tool["content"][0]["type"] = serde_json::json!("tool_use");
+        assert!(decode_anthropic_text(&tool).is_err());
+        let mut empty = body;
+        empty["content"][0]["text"] = serde_json::json!(" ");
+        assert!(decode_anthropic_text(&empty).is_err());
+    }
+
+    #[test]
+    fn anthropic_usage_keeps_missing_counts_unknown() {
+        let mut usage = serde_json::json!({
+            "input_tokens": 10,
+            "output_tokens": 20,
+            "cache_read_input_tokens": 30,
+            "cache_creation_input_tokens": 40
+        });
+        let parsed = parse_anthropic_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(80));
+        assert_eq!(parsed.completion_total, Some(20));
+        assert_eq!(parsed.cache_miss_input, Some(10));
+        assert_eq!(parsed.cached_input, Some(30));
+        assert_eq!(parsed.cache_write_input, Some(40));
+        usage
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_creation_input_tokens");
+        let parsed = parse_anthropic_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, None);
+        assert_eq!(parsed.cache_write_input, None);
+        usage["input_tokens"] = serde_json::json!(u64::MAX);
+        usage["cache_creation_input_tokens"] = serde_json::json!(1);
+        assert!(parse_anthropic_usage(Some(&usage)).is_err());
+    }
+
+    #[test]
+    fn gemini_rejects_ambiguous_candidates_and_excludes_thoughts() {
+        let body = serde_json::json!({
+            "candidates": [{
+                "finishReason":"STOP",
+                "content":{"role":"model","parts":[
+                    {"text":"private reasoning","thought":true},
+                    {"text":"{}","thoughtSignature":"opaque"}
+                ]}
+            }]
+        });
+        assert_eq!(decode_gemini_text(&body).unwrap(), "{}");
+        let mut invalid = body.clone();
+        invalid["candidates"][0]["finishReason"] = serde_json::json!("MAX_TOKENS");
+        assert!(decode_gemini_text(&invalid).is_err());
+        let mut invalid = body.clone();
+        invalid["candidates"][0]["content"]["parts"][1]["functionCall"] = serde_json::json!({});
+        assert!(decode_gemini_text(&invalid).is_err());
+        let mut invalid = body.clone();
+        invalid["candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(body["candidates"][0].clone());
+        assert!(decode_gemini_text(&invalid).is_err());
+    }
+
+    #[test]
+    fn gemini_usage_separates_prompt_and_reasoning() {
+        let mut usage = serde_json::json!({
+            "promptTokenCount":100,
+            "cachedContentTokenCount":10,
+            "candidatesTokenCount":20,
+            "thoughtsTokenCount":5,
+            "totalTokenCount":125
+        });
+        let parsed = parse_gemini_usage(Some(&usage)).unwrap();
+        assert_eq!(parsed.input_total, Some(100));
+        assert_eq!(parsed.cached_input, Some(10));
+        assert_eq!(parsed.completion_total, Some(25));
+        assert_eq!(parsed.reasoning_subset, Some(5));
+        assert_eq!(parsed.visible_output(), Some(20));
+        usage["totalTokenCount"] = serde_json::json!(124);
+        assert!(parse_gemini_usage(Some(&usage)).is_err());
+    }
+
+    #[cfg(feature = "live-model")]
+    #[test]
+    fn configured_authentication_emits_only_selected_header() {
+        use crate::provider::ProviderAuthentication;
+        let client = Client::new();
+        for (auth, expected, value) in [
+            (
+                ProviderAuthentication::Bearer,
+                "authorization",
+                "Bearer test-key",
+            ),
+            (ProviderAuthentication::XApiKey, "x-api-key", "test-key"),
+            (
+                ProviderAuthentication::GoogleApiKey,
+                "x-goog-api-key",
+                "test-key",
+            ),
+        ] {
+            let request = apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
+                .unwrap()
+                .build()
+                .unwrap();
+            for name in ["authorization", "x-api-key", "x-goog-api-key"] {
+                if name == expected {
+                    assert_eq!(request.headers()[name], value);
+                    assert!(request.headers()[name].is_sensitive());
+                } else {
+                    assert!(!request.headers().contains_key(name));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn catalogs_preserve_model_ids_and_report_pagination() {
+        let chat = serde_json::json!({"data":[{"id":"a"},{"id":"b"}]});
+        let page = parse_model_catalog(ProviderProtocol::ChatCompletions, &chat).unwrap();
+        assert_eq!(page["models"][1]["id"], "b");
+        assert_eq!(page["complete"], true);
+        let anthropic = serde_json::json!({
+            "data":[{"id":"claude","display_name":"Claude"}],
+            "has_more":true,
+            "last_id":"claude"
+        });
+        let page = parse_model_catalog(ProviderProtocol::AnthropicMessages, &anthropic).unwrap();
+        assert_eq!(page["next_cursor"], "claude");
+        assert_eq!(page["complete"], false);
+        let gemini = serde_json::json!({
+            "models":[{"name":"models/gemini","supportedGenerationMethods":["generateContent"]}],
+            "nextPageToken":"page-2"
+        });
+        let page = parse_model_catalog(ProviderProtocol::GeminiGenerateContent, &gemini).unwrap();
+        assert_eq!(page["models"][0]["id"], "gemini");
+        assert_eq!(page["models"][0]["supports_generate_content"], true);
+        assert_eq!(page["next_cursor"], "page-2");
+        let duplicate = serde_json::json!({"data":[{"id":"a"},{"id":"a"}]});
+        assert!(parse_model_catalog(ProviderProtocol::ChatCompletions, &duplicate).is_err());
+    }
 
     #[test]
     fn preserves_workbuddy_cache_read_miss_and_write_counters() {

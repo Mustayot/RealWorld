@@ -50,7 +50,86 @@ pub struct ProviderProfile {
     pub test_permit_nonce: Option<String>,
 }
 
+/// Wire protocol selected explicitly by the approved profile, never by a model label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderProtocol {
+    ChatCompletions,
+    OpenAiResponses,
+    AnthropicMessages,
+    GeminiGenerateContent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderAuthentication {
+    Bearer,
+    XApiKey,
+    GoogleApiKey,
+    NoneLoopback,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ChatParameterPolicy {
+    pub max_completion_tokens: bool,
+    pub omit_temperature: bool,
+}
+
 impl ProviderProfile {
+    pub(crate) fn authentication(&self) -> ProviderAuthentication {
+        for capability in &self.capabilities {
+            match capability.as_str() {
+                "auth_bearer" => return ProviderAuthentication::Bearer,
+                "auth_x_api_key" => return ProviderAuthentication::XApiKey,
+                "auth_x_goog_api_key" => return ProviderAuthentication::GoogleApiKey,
+                "auth_none_loopback" => return ProviderAuthentication::NoneLoopback,
+                _ => {}
+            }
+        }
+        match self.protocol() {
+            ProviderProtocol::ChatCompletions | ProviderProtocol::OpenAiResponses => {
+                ProviderAuthentication::Bearer
+            }
+            ProviderProtocol::AnthropicMessages => ProviderAuthentication::XApiKey,
+            ProviderProtocol::GeminiGenerateContent => ProviderAuthentication::GoogleApiKey,
+        }
+    }
+
+    pub(crate) fn chat_parameters(&self) -> ChatParameterPolicy {
+        ChatParameterPolicy {
+            max_completion_tokens: self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "chat_max_completion_tokens"),
+            omit_temperature: self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "chat_omit_temperature"),
+        }
+    }
+
+    pub(crate) fn protocol(&self) -> ProviderProtocol {
+        if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_openai_responses")
+        {
+            ProviderProtocol::OpenAiResponses
+        } else if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_anthropic_messages")
+        {
+            ProviderProtocol::AnthropicMessages
+        } else if self
+            .capabilities
+            .iter()
+            .any(|c| c == "protocol_gemini_generate_content")
+        {
+            ProviderProtocol::GeminiGenerateContent
+        } else {
+            ProviderProtocol::ChatCompletions
+        }
+    }
+
     pub fn digest(&self) -> Result<String> {
         let bytes = canonical_json(
             &serde_json::to_value(self).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
@@ -59,6 +138,55 @@ impl ProviderProfile {
     }
 
     pub fn validate(&self) -> Result<()> {
+        let mut protocols = self
+            .capabilities
+            .iter()
+            .filter(|capability| capability.starts_with("protocol_"));
+        if let Some(protocol) = protocols.next()
+            && (!matches!(
+                protocol.as_str(),
+                "protocol_openai_chat_completions"
+                    | "protocol_openai_responses"
+                    | "protocol_anthropic_messages"
+                    | "protocol_gemini_generate_content"
+            ) || protocols.next().is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let mut auth = self
+            .capabilities
+            .iter()
+            .filter(|capability| capability.starts_with("auth_"));
+        if let Some(method) = auth.next()
+            && (!matches!(
+                method.as_str(),
+                "auth_bearer" | "auth_x_api_key" | "auth_x_goog_api_key" | "auth_none_loopback"
+            ) || auth.next().is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.capabilities.iter().any(|capability| {
+            capability.starts_with("chat_")
+                && capability != "chat_completions"
+                && (!matches!(
+                    capability.as_str(),
+                    "chat_max_completion_tokens" | "chat_omit_temperature"
+                ) || self.protocol() != ProviderProtocol::ChatCompletions)
+        }) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.authentication() == ProviderAuthentication::NoneLoopback {
+            if !self.credential_env_name.is_empty() || !explicit_loopback_url(&self.endpoint_url) {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+        } else if self.credential_env_name.trim().is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.protocol() == ProviderProtocol::GeminiGenerateContent
+            && !gemini_endpoint_matches_model(&self.endpoint_url, &self.requested_model)
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
         if self.version != PROVIDER_PROTOCOL_VERSION
             || self.provider_alias.is_empty()
             || self.endpoint_url.is_empty()
@@ -67,7 +195,6 @@ impl ProviderProfile {
                 .allowed_model_ids
                 .iter()
                 .any(|id| id == &self.requested_model)
-            || self.credential_env_name.is_empty()
             || self.limits.max_request_bytes == 0
             || self.limits.max_response_bytes == 0
             || self.test_permit_nonce.as_deref().is_some_and(str::is_empty)
@@ -76,6 +203,38 @@ impl ProviderProfile {
         }
         Ok(())
     }
+}
+
+/// No-auth profiles are restricted to explicitly named loopback hosts.
+fn explicit_loopback_url(endpoint: &str) -> bool {
+    let Some(rest) = endpoint
+        .strip_prefix("http://")
+        .or_else(|| endpoint.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = if let Some((host, port)) = authority.rsplit_once(':') {
+        if port.parse::<u16>().is_ok_and(|port| port > 0) {
+            host
+        } else {
+            authority
+        }
+    } else {
+        authority
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+/// The Gemini wire has no model field: bind the model in the approved URL.
+fn gemini_endpoint_matches_model(endpoint: &str, model: &str) -> bool {
+    !model.is_empty()
+        && model
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && !endpoint.contains('?')
+        && !endpoint.contains('#')
+        && endpoint.ends_with(&format!("/models/{model}:generateContent"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,7 +434,44 @@ impl ProviderPermit {
         if request.model != context.profile.requested_model {
             return Err(Error::new("PROVIDER_PERMIT_REQUEST_MODEL_MISMATCH"));
         }
-        validate_chat_completions_body(&request.body, &request.model)?;
+        match context.profile.protocol() {
+            ProviderProtocol::ChatCompletions => {
+                validate_profile_chat_body(
+                    &request.body,
+                    &request.model,
+                    context.profile.chat_parameters(),
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
+            ProviderProtocol::OpenAiResponses => {
+                validate_responses_body(
+                    &request.body,
+                    &request.model,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
+            ProviderProtocol::AnthropicMessages => {
+                validate_anthropic_body(
+                    &request.body,
+                    &request.model,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
+            ProviderProtocol::GeminiGenerateContent => {
+                validate_gemini_body(
+                    &request.body,
+                    self.limits
+                        .max_completion_tokens
+                        .min(context.profile.limits.max_completion_tokens),
+                )?;
+            }
+        }
         self.validate_for_call(
             context.profile(),
             request.role,
@@ -443,6 +639,175 @@ impl ModelRequest {
         validate_chat_completions_body(&request.body, model)?;
         Ok(request)
     }
+}
+
+/// Validate the native request without changing the bytes bound to the permit.
+/// Tools, server-side state and streaming are not part of this contract.
+fn validate_responses_body(bytes: &[u8], expected_model: &str, max_tokens: u64) -> Result<()> {
+    let value = crate::wire::parse_json_persisted(bytes)
+        .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    if object.len() != 5
+        || value["store"] != Value::Bool(false)
+        || value["stream"] != Value::Bool(false)
+        || value["max_output_tokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
+        || !object.contains_key("input")
+        || !object.contains_key("model")
+    {
+        return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+    }
+    // The existing strict text-message contract also applies to Responses.
+    let chat = serde_json::json!({
+        "model": value["model"],
+        "messages": value["input"],
+        "max_tokens": value["max_output_tokens"],
+        "stream": false,
+    });
+    validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
+}
+
+/// Validate only the stateless, text-only product subset of Messages.
+fn validate_anthropic_body(bytes: &[u8], expected_model: &str, max_tokens: u64) -> Result<()> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "model" | "messages" | "system" | "stream" | "max_tokens"
+        )
+    }) || value["stream"] != Value::Bool(false)
+        || value["max_tokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
+    {
+        return Err(invalid());
+    }
+    let messages = value["messages"].as_array().ok_or_else(invalid)?;
+    if messages
+        .iter()
+        .any(|message| message["role"].as_str() != Some("user"))
+    {
+        return Err(invalid());
+    }
+    let mut ordered = Vec::new();
+    if let Some(system) = object.get("system") {
+        let blocks = system.as_array().ok_or_else(invalid)?;
+        if blocks.is_empty() || blocks.len() > 128 {
+            return Err(invalid());
+        }
+        for block in blocks {
+            if block.as_object().is_none_or(|block| block.len() != 2)
+                || block["type"].as_str() != Some("text")
+            {
+                return Err(invalid());
+            }
+            ordered.push(serde_json::json!({"role":"system","content":block["text"]}));
+        }
+    }
+    if messages.is_empty() || messages.len() > 128 - ordered.len() {
+        return Err(invalid());
+    }
+    ordered.extend(messages.iter().cloned());
+    let chat = serde_json::json!({
+        "model": value["model"],
+        "messages": ordered,
+        "max_tokens": value["max_tokens"],
+        "stream": false,
+    });
+    validate_chat_completions_body(&canonical_json(&chat)?, expected_model)
+}
+
+fn validate_gemini_body(bytes: &[u8], max_tokens: u64) -> Result<()> {
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "contents" | "systemInstruction" | "generationConfig"
+        )
+    }) {
+        return Err(invalid());
+    }
+    let config = value["generationConfig"].as_object().ok_or_else(invalid)?;
+    if config.len() != 2
+        || value["generationConfig"]["candidateCount"].as_u64() != Some(1)
+        || value["generationConfig"]["maxOutputTokens"]
+            .as_u64()
+            .is_none_or(|n| !(1..=32768.min(max_tokens)).contains(&n))
+    {
+        return Err(invalid());
+    }
+    let contents = value["contents"].as_array().ok_or_else(invalid)?;
+    if contents.len() != 1
+        || contents[0]
+            .as_object()
+            .is_none_or(|content| content.len() != 2)
+        || contents[0]["role"].as_str() != Some("user")
+    {
+        return Err(invalid());
+    }
+    let validate_parts = |parts: &Value| -> Result<usize> {
+        let parts = parts.as_array().ok_or_else(invalid)?;
+        if parts.is_empty()
+            || parts.len() > 128
+            || parts.iter().any(|part| {
+                part.as_object().is_none_or(|part| part.len() != 1)
+                    || part["text"].as_str().is_none_or(str::is_empty)
+            })
+        {
+            return Err(invalid());
+        }
+        Ok(parts.len())
+    };
+    let mut count = validate_parts(&contents[0]["parts"])?;
+    if let Some(system) = object.get("systemInstruction") {
+        if system.as_object().is_none_or(|system| system.len() != 1) {
+            return Err(invalid());
+        }
+        count += validate_parts(&system["parts"])?;
+    }
+    if count > 128 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn validate_profile_chat_body(
+    bytes: &[u8],
+    expected_model: &str,
+    policy: ChatParameterPolicy,
+    max_tokens: u64,
+) -> Result<()> {
+    if policy == ChatParameterPolicy::default() {
+        return validate_chat_completions_body(bytes, expected_model);
+    }
+    let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
+    let mut value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    let object = value.as_object_mut().ok_or_else(invalid)?;
+    if policy.omit_temperature && object.contains_key("temperature") {
+        return Err(invalid());
+    }
+    if policy.max_completion_tokens {
+        if object.contains_key("max_tokens") {
+            return Err(invalid());
+        }
+        let limit = object.remove("max_completion_tokens").ok_or_else(invalid)?;
+        object.insert("max_tokens".to_owned(), limit);
+    }
+    if object
+        .get("max_tokens")
+        .and_then(Value::as_u64)
+        .is_none_or(|limit| !(1..=32768.min(max_tokens)).contains(&limit))
+    {
+        return Err(invalid());
+    }
+    validate_chat_completions_body(&canonical_json(&value)?, expected_model)
 }
 
 fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {
@@ -815,6 +1180,152 @@ mod cut5_followup_tests {
 #[cfg(test)]
 mod cache_request_tests {
     use super::*;
+
+    #[test]
+    fn legacy_chat_completions_capability_preserves_profile_validation() {
+        let mut profile = ProviderProfile {
+            version: PROVIDER_PROTOCOL_VERSION.into(),
+            provider_alias: "loopback-legacy".into(),
+            endpoint_url: "http://127.0.0.1:1/v1/chat/completions".into(),
+            allowed_model_ids: vec!["fake-model".into()],
+            requested_model: "fake-model".into(),
+            credential_env_name: "UNUSED_LOOPBACK_CREDENTIAL".into(),
+            capabilities: vec!["json".into(), "chat_completions".into()],
+            sampling: serde_json::json!({"temperature": 0}),
+            limits: Default::default(),
+            pricing_snapshot_ref: None,
+            test_permit_nonce: None,
+        };
+        assert!(profile.validate().is_ok());
+        assert_eq!(profile.protocol(), ProviderProtocol::ChatCompletions);
+        assert_eq!(profile.chat_parameters(), ChatParameterPolicy::default());
+        profile.capabilities.push("chat_unknown".into());
+        assert_eq!(profile.validate().unwrap_err().code(), "INVALID_SCHEMA");
+    }
+
+    #[test]
+    fn responses_request_rejects_unapproved_model_state_and_budget() {
+        let body = serde_json::json!({
+            "model": "model",
+            "input": [{"role": "user", "content": "test"}],
+            "stream": false,
+            "store": false,
+            "max_output_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_responses_body(&encode(&body), "model", 16).is_ok());
+        assert!(validate_responses_body(&encode(&body), "other", 16).is_err());
+        assert!(validate_responses_body(&encode(&body), "model", 15).is_err());
+        for (key, value) in [
+            ("store", Value::Bool(true)),
+            ("stream", Value::Bool(true)),
+            ("previous_response_id", serde_json::json!("previous")),
+            ("tools", serde_json::json!([])),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = value;
+            assert!(validate_responses_body(&encode(&invalid), "model", 16).is_err());
+        }
+    }
+
+    #[test]
+    fn anthropic_request_rejects_tools_roles_and_excess_budget() {
+        let body = serde_json::json!({
+            "model": "model",
+            "system": [{"type":"text","text":"contract"}],
+            "messages": [{"role":"user","content":"task"}],
+            "stream": false,
+            "max_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_anthropic_body(&encode(&body), "model", 16).is_ok());
+        assert!(validate_anthropic_body(&encode(&body), "other", 16).is_err());
+        assert!(validate_anthropic_body(&encode(&body), "model", 15).is_err());
+        for (key, value) in [
+            ("tools", serde_json::json!([])),
+            ("stream", Value::Bool(true)),
+            ("system", serde_json::json!([{"type":"image","text":"bad"}])),
+            (
+                "messages",
+                serde_json::json!([{"role":"assistant","content":"bad"}]),
+            ),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = value;
+            assert!(validate_anthropic_body(&encode(&invalid), "model", 16).is_err());
+        }
+    }
+
+    #[test]
+    fn gemini_request_binds_model_url_and_rejects_unapproved_fields() {
+        assert!(gemini_endpoint_matches_model(
+            "https://example.com/v1beta/models/model:generateContent",
+            "model"
+        ));
+        assert!(!gemini_endpoint_matches_model(
+            "https://example.com/v1beta/models/other:generateContent",
+            "model"
+        ));
+        assert!(!gemini_endpoint_matches_model(
+            "https://example.com/?path=/models/model:generateContent",
+            "model"
+        ));
+        let body = serde_json::json!({
+            "systemInstruction": {"parts":[{"text":"contract"}]},
+            "contents": [{"role":"user","parts":[{"text":"task"}]}],
+            "generationConfig": {"candidateCount":1,"maxOutputTokens":16}
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_gemini_body(&encode(&body), 16).is_ok());
+        assert!(validate_gemini_body(&encode(&body), 15).is_err());
+        let mut invalid = body.clone();
+        invalid["tools"] = serde_json::json!([]);
+        assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
+        let mut invalid = body;
+        invalid["contents"][0]["parts"][0]["functionCall"] = serde_json::json!({});
+        assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
+    }
+
+    #[test]
+    fn configured_chat_parameters_require_exact_bounded_request() {
+        let policy = ChatParameterPolicy {
+            max_completion_tokens: true,
+            omit_temperature: true,
+        };
+        let body = serde_json::json!({
+            "model": "model",
+            "messages": [{"role":"user","content":"task"}],
+            "stream": false,
+            "max_completion_tokens": 16
+        });
+        let encode = |value: &Value| crate::canonical_json(value).unwrap();
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 16).is_ok());
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 15).is_err());
+        assert!(validate_chat_completions_body(&encode(&body), "model").is_err());
+        for key in ["max_tokens", "temperature"] {
+            let mut invalid = body.clone();
+            invalid[key] = serde_json::json!(16);
+            assert!(validate_profile_chat_body(&encode(&invalid), "model", policy, 16).is_err());
+        }
+    }
+
+    #[test]
+    fn no_auth_loopback_does_not_match_remote_or_userinfo() {
+        for endpoint in [
+            "http://127.0.0.1:11434/v1/chat/completions",
+            "http://localhost:8080/v1/chat/completions",
+            "http://[::1]:8080/v1/chat/completions",
+        ] {
+            assert!(explicit_loopback_url(endpoint));
+        }
+        for endpoint in [
+            "https://localhost.example.com/v1/chat/completions",
+            "https://localhost@remote.example/v1/chat/completions",
+            "https://remote.example/localhost",
+        ] {
+            assert!(!explicit_loopback_url(endpoint));
+        }
+    }
 
     #[test]
     fn prompt_cache_key_is_a_bounded_provider_request_field() {

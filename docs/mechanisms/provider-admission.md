@@ -162,3 +162,197 @@ earlier with `LIVE_MODEL_UNAVAILABLE`.
 
 Prohibited changes: a second transport entry point, CLI send bypass,
 caller-supplied expiry clock, or treating an `unknown` slot as reusable.
+
+## 9. Configured compatibility contract
+
+The existing product configuration accepts a complete Chat Completions
+endpoint, provider alias, explicit model ID, credential environment variable
+and limits. An approval is bound to the exact profile digest. For gateways
+that cannot preserve system messages, a new profile may explicitly declare
+`product_user_messages` in its `capabilities` and select
+`"prompt_layout": "user_messages"` in the product configuration. Both must
+agree; a changed profile requires a new approval. This layout rewrites system
+roles to user roles without changing message order or content. It does not
+enable legacy gateway-specific request extensions. Ordered roles remain the
+default; the historical WorkBuddy option remains unchanged.
+
+The loopback and live transports share one response interpretation boundary.
+For Chat Completions, the following envelope rules apply.
+A complete response is captured before interpretation. A successful envelope
+requires a nonempty request ID and reported model, an allowed label, exactly
+one assistant message with nonblank string content, and a stop disposition.
+Tool calls, function calls, refusals and duplicate JSON object keys (including
+escaped aliases of the same key) are rejected. HTTP media type must be JSON.
+Cancellation after capture is a rejection, not permission to resend.
+The semantic validator remains separate from the provider envelope.
+
+Usage remains provider-reported, with absent counters represented by
+`None`, not a measured zero. A matching response label is not independent
+proof of the upstream model. The historical label exceptions do not qualify
+other aliases. A present but blank or mismatched model label retains
+identity diagnostics and is rejected as `MODEL_ID_MISMATCH`; a missing
+or non-string model field is `INVALID_PROVIDER_RESPONSE`.
+
+### Remaining qualification
+
+This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
+not full multi-protocol support. Broader parameter capabilities, transport
+cancellation guarantees and the L-12 two-ledger discrepancy remain open.
+The historical G3 captures and L-11 readers are unchanged. The public evidence
+index does not supply the original slot-level captures needed to establish a
+root cause for L-12.
+
+The existing G2 capture-aware path records `record_real_http_post` after
+reserving the slot but before entering the transport, so that counter alone
+does not prove a request reached a server. The product's durable HTTP response
+count is also not a count of all sends, since ambiguous delivery may leave no
+response. Do not equate either with valid semantic results or committed world
+effects. Reconciliation must join the frozen slot identity, provider request
+digest, transport-start witness, raw response capture and authority readback.
+The historical counter and ledger schema are intentionally unchanged pending
+review of the original L-12 evidence.
+
+A future A3 qualification requires a separately approved endpoint, exact
+model and profile digest, role-scoped material digests, request-byte
+fingerprints, explicit call and token budgets, expiry, review attestations
+and a frozen G2 ledger for research calls. Start with one bounded call per
+approved role only if separately authorized. Stop on ambiguous delivery,
+non-stop disposition, invalid schema, identity mismatch, budget exhaustion or
+stale authority; preserve request, raw response, classification and ledger
+readback, with no retry or fallback. Offline conformance cannot prove upstream
+identity or real-model reliability.
+
+### Design references
+
+- [SillyTavern Chat Completions backend](https://github.com/SillyTavern/SillyTavern/blob/release/src/endpoints/backends/chat-completions.js):
+  custom URLs, separate provider-specific request paths and model discovery.
+- [LiteLLM OpenAI transformation](https://github.com/BerriAI/litellm/blob/main/litellm/llms/openai/chat/gpt_transformation.py):
+  supported parameter declarations, request/response transformations and model discovery.
+- [Vercel OpenAI-compatible package](https://github.com/vercel/ai/tree/main/packages/openai-compatible)
+  and [Rig](https://github.com/0xPlaygrounds/rig): additional architectural
+  references, not dependencies.
+
+No upstream source code was copied and no dependencies were added. RealWorld
+must retain its own single-send authorization and evidence semantics.
+
+### Native OpenAI Responses (product path)
+
+A new profile may select the non-streaming OpenAI Responses wire by declaring
+`protocol_openai_responses` in its capabilities and supplying the complete
+Responses endpoint URL. The product finalizer serializes the selected wire
+before the request is hashed and reserved; the permit validates that same
+wire, and the existing transport sends it without transformation. The request
+contains only the model, text input, output limit, `stream: false` and
+`store: false`. No tool, continuation identifier, or remote conversation
+state is admitted. Temperature is deliberately omitted for this protocol.
+The response must be completed and contain exactly one completed assistant
+message, with text content only. Reasoning items remain in the raw capture;
+refusals, tool items, incomplete status, and ambiguous messages fail closed.
+Native token fields are mapped separately without estimating missing counters.
+
+This adapter is opt-in, and does not migrate historical G2 request contracts.
+The existing Chat Completions default and its profile digests are unchanged.
+Local fixture tests cover the native adapter; successful CI and separate
+live qualification remain required. No upstream identity claim is made.
+
+### Native Anthropic Messages (product path)
+
+Select `protocol_anthropic_messages` in the approved profile and configure
+its complete Messages endpoint, requested model and credential environment
+variable. This selects `x-api-key` and the explicit `anthropic-version:
+2023-06-01` header rather than Bearer authentication. Protocol declarations
+are mutually exclusive; unknown `protocol_*` declarations fail validation.
+The unmarked profile continues to use Chat Completions.
+
+The ordered system prefix becomes the native system text-block array; user
+messages retain their order and content. Interleaved or unsupported roles
+are rejected instead of reordered. The approved user-message layout remains
+an explicit alternative. Native requests are finalized before digest and
+reservation, and the permit checks their text-only shape and output budget.
+Only non-streaming, stateless calls are supported. Tool calls, remote state,
+unsupported roles and unsolicited reasoning blocks are not admitted.
+
+Only an assistant message with nonblank text and an `end_turn` disposition
+is accepted. The shared capture, exact model-label checks and semantic
+boundary remain unchanged. Input totals are computed from the three
+provider-reported input, cache-read and cache-creation counts only when all
+are available; missing counters remain unknown. See the
+[Messages API](https://platform.claude.com/docs/en/api/messages/create),
+[LiteLLM transformation](https://github.com/BerriAI/litellm/blob/main/litellm/llms/anthropic/chat/transformation.py)
+and [Rig adapter](https://github.com/0xPlaygrounds/rig/blob/main/crates/rig-core/src/providers/anthropic/completion.rs).
+No upstream code or dependency was imported. The native path is not a
+migration of historical research requests or evidence; real-model behavior
+and identity require separate authorization and qualification.
+
+### Native Gemini GenerateContent (product path)
+
+Select `protocol_gemini_generate_content` in an approved profile. The full
+non-streaming endpoint must end in `/models/<requested_model>:generateContent`
+without a query or fragment; the model is bound by the approved URL rather
+than a body field. Credentials use `x-goog-api-key`. The system prefix is
+converted to `systemInstruction.parts` and ordered user text to a single
+user content's parts; the approved user-message layout is also supported.
+The request admits only text, one candidate and an explicit output budget.
+
+The response must contain one model candidate with a `STOP` disposition,
+nonblank visible text, a response ID and an exact reported model version.
+Thought text is never forwarded to the semantic validator; opaque thought
+signatures remain in the raw capture only. Tool parts and blocked or
+ambiguous replies are rejected. The provider-reported prompt, cache,
+candidate, thought and total token counts are checked for consistency;
+unknown counters are not fabricated. See the
+[GenerateContent API](https://ai.google.dev/api/generate-content).
+This is an offline-testable product adapter, not a research-wire migration
+or a qualification of a real Gemini endpoint.
+
+### Authentication and Chat Completions compatibility
+
+An approved profile may select one authentication capability:
+`auth_bearer`, `auth_x_api_key`, `auth_x_goog_api_key` or
+`auth_none_loopback`. The last requires an empty credential environment
+name and an explicit loopback endpoint, allowing local servers without an
+API key. Other profiles still require a credential reference. Protocol
+specific defaults remain unchanged; incompatible or unknown authentication
+capabilities are rejected. Credential-free loopback does not waive the
+permit, profile digest, session binding or send reservation.
+
+For modern Chat Completions-compatible models, the opt-in capabilities
+`chat_max_completion_tokens` and `chat_omit_temperature` select the newer
+output-limit field and omit the legacy temperature setting respectively.
+The final request bytes are validated against the exact selected fields and
+the approved output budget. These tags are valid only for Chat Completions;
+legacy WorkBuddy requests keep their historical layout and parameters.
+Arbitrary parameter injection and silent fallback are not supported.
+
+Cancellation is checked again in the live worker before entering HTTP send;
+the test-only loopback reader also has an absolute transport deadline.
+Cancellation of an already-started blocking call is still an ambiguous
+outcome, not evidence that the upstream operation was stopped.
+
+### Explicit model catalog discovery and selection
+
+Build with `live-model`, then run the following operator-initiated metadata
+query using a candidate provider profile (no world session is opened):
+
+```text
+realworld_demo models --profile profile.json
+realworld_demo models --profile profile.json --models-url https://gateway.example/v1/models
+realworld_demo models --profile profile.json --cursor <returned-next-cursor>
+```
+
+The default catalog URL is derived only from a recognized inference path.
+An explicit override must use the same origin and a path ending in
+`/models`, with no supplied query or fragment. The operation performs a
+bounded GET using the selected authentication method, with redirects,
+proxies and implicit retries disabled. It accepts no world material, sends
+no inference POST, creates no permit, and changes no approval or ledger.
+It never runs automatically when opening a world or selecting a model.
+
+The response lists reported model IDs, optional display names and Gemini
+reported generation support. A non-null next cursor means another explicit
+page request is required. A catalog entry is not identity proof, permission
+to run inference, or proof of semantic capability. To choose a model, edit
+the candidate profile's requested and allowed model IDs (and the model-bound
+Gemini endpoint where applicable), compute its new digest using
+`profile-digest`, and obtain fresh applicable authorization before inference.
+Manual model selection remains available when a gateway has no catalog.

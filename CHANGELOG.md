@@ -8,6 +8,12 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Added an explicit read-only model catalog command with bounded same-origin metadata queries and pagination across supported protocols.
+- Added profile-bound authentication choices, credential-free loopback configuration, and explicit modern Chat Completions parameter selection.
+- Added an opt-in native Gemini GenerateContent product wire with model-bound URLs, native authentication, strict candidate validation and separate reasoning-token accounting.
+- Added an opt-in native Anthropic Messages product wire with profile-bound protocol selection, native authentication, strict text responses and conservative cache accounting.
+- Added an opt-in native OpenAI Responses wire for the product provider path.
+- Added a profile-bound user-message layout for configured compatible gateways and shared Chat Completions response interpretation across transports.
 - Name active Rust source and regression files by responsibility while retaining
   existing executable and test selectors, public API and research provenance.
   Source-path changes produce new implementation and source-lineage fingerprints;
