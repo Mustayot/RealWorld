@@ -86,6 +86,9 @@ and narrow.
 - Do not publish credentials, original restricted evidence, internal hostnames
   or user directories. Use placeholders in examples.
 
+Project skill Markdown follows the same style, language and link rules
+as other first-party documents. YAML skill front matter is permitted.
+
 ## Technical writing and maintenance
 
 Mechanism descriptions prioritize the problem, implementation entry points,

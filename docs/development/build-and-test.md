@@ -174,6 +174,36 @@ cargo build --release --features r1-research-pilot,g2-admission-offline
 
 ## 6. Run one test group
 
+Start with the smallest test target that exercises the actual behavior.
+Rust filenames and Cargo selectors may differ after the naming refactor:
+[Cargo.toml](../../Cargo.toml) is authoritative for explicit targets.
+`cargo metadata --locked --no-deps --format-version 1` lists target names
+and source paths without compiling the crate.
+
+Native [Cargo aliases](../../.cargo/config.toml) reuse the locked commands
+in CI. Install the nextest version pinned in the
+[quality workflow](../../.github/workflows/quality.yml) if needed.
+Run from the repository root (PowerShell or POSIX shell):
+
+```text
+cargo rw-check
+cargo rw-check-research
+cargo rw-test --lib -E 'test(product_demo::)'
+cargo rw-test-research --test g2_b03i_entry
+cargo rw-test --test wp5b4a_writer_ingress
+```
+
+Add `--offline` when locked dependencies are already cached.
+The test aliases use the existing CI profile with timeouts, no retries and
+an error for an empty selection. Do not use `--run-ignored` or run live
+experiments. Nextest does not run doctests; use the final validation matrix
+and CI. Without a filter the alias runs ordinary tests for the selected
+configuration; do not run it unfiltered for every edit. Local runs can
+overwrite the profile's JUnit report under the effective Cargo target
+directory; retain needed results outside the repository and label the scope.
+
+The commands below retain the Cargo test alternatives.
+
 ```powershell
 # Library tests only
 cargo test --features r1-research-pilot,g2-admission-offline --lib

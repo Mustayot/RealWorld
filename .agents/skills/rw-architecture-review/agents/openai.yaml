@@ -1,0 +1,5 @@
+interface:
+  display_name: "RealWorld Architecture Review"
+  short_description: "Find evidence-backed structural improvements"
+policy:
+  allow_implicit_invocation: true

@@ -1,12 +1,13 @@
 """Positive and negative regression cases for the repository checker."""
 
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_repository import check_docs, check_engineering_paths, valid_subject
+from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -32,6 +33,83 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue(any("skipped heading" in error for error in errors))
             self.assertTrue(any("requires a language" in error for error in errors))
             self.assertTrue(any("unclosed code fence" in error for error in errors))
+
+    def assert_project_skills(self, root):
+        skills = root / ".agents" / "skills"
+        directories = {path.name: path for path in skills.iterdir() if path.is_dir()}
+        self.assertTrue(directories, "no project skills found")
+        index = (root / "docs" / "agents" / "skills.md").read_text(encoding="utf-8")
+        routes = re.findall(r"\.\./\.\./\.agents/skills/([^/]+)/SKILL\.md", index)
+        self.assertCountEqual(routes, directories.keys(), "skill routing index mismatch")
+        for name, path in sorted(directories.items()):
+            with self.subTest(skill=name):
+                self.assertRegex(name, r"^rw-[a-z0-9]+(?:-[a-z0-9]+)*$")
+                entry = path / "SKILL.md"
+                self.assertTrue(entry.is_file(), f"missing skill entry: {name}")
+                errors, _, _ = parse_document(entry.relative_to(root).as_posix(), entry.read_bytes())
+                self.assertEqual(errors, [])
+                metadata = (path / "agents" / "openai.yaml").read_text(encoding="utf-8")
+                # The project uses a simple block-style policy mapping. Do
+                # not accept an invocation setting under an unrelated key.
+                policy = re.findall(r"(?m)^policy:[ \t]*\n((?: +[^\n]*\n)*)", metadata)
+                self.assertEqual(len(policy), 1, f"missing or duplicate policy: {name}")
+                fields = [line.strip() for line in policy[0].splitlines()
+                          if line.strip().startswith("allow_implicit_invocation:")]
+                self.assertEqual(fields, ["allow_implicit_invocation: true"])
+
+    def test_project_skill_invocation_policy(self):
+        self.assert_project_skills(Path(__file__).resolve().parents[1])
+
+    def test_project_skill_inventory_can_grow(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            index = root / "docs" / "agents" / "skills.md"
+            index.parent.mkdir(parents=True)
+            for name in ("rw-example", "rw-another"):
+                skill = root / ".agents" / "skills" / name
+                (skill / "agents").mkdir(parents=True)
+                (skill / "SKILL.md").write_text(
+                    f"---\nname: {name}\ndescription: Example task\n---\n\n# Example\n",
+                    encoding="utf-8", newline="\n")
+                (skill / "agents" / "openai.yaml").write_text(
+                    "policy:\n  allow_implicit_invocation: true\n",
+                    encoding="utf-8", newline="\n")
+            example = root / ".agents" / "skills" / "rw-example"
+            (example / "references").mkdir()
+            (example / "references" / "guide.md").write_text(
+                "# Guide\n", encoding="utf-8", newline="\n")
+            routes = ("[Example](../../.agents/skills/rw-example/SKILL.md)\n"
+                      "[Another](../../.agents/skills/rw-another/SKILL.md)\n")
+            index.write_text(routes, encoding="utf-8", newline="\n")
+            self.assert_project_skills(root)
+            index.write_text(routes.splitlines()[0] + "\n", encoding="utf-8", newline="\n")
+            with self.assertRaises(AssertionError):
+                self.assert_project_skills(root)
+            index.write_text(routes, encoding="utf-8", newline="\n")
+
+    def test_project_skill_standard_style(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = ".agents/skills/rw-example/SKILL.md"
+            target = root / path
+            target.parent.mkdir(parents=True)
+            raw = "---\nname: rw-example\ndescription: Example\n---\n\n# Example\n"
+            target.write_text(raw, encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertEqual(errors, [])
+            target.write_text(raw + "\n### Jump\n\n```\nexample\n```\n",
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("skipped heading" in error for error in errors))
+            self.assertTrue(any("requires a language" in error for error in errors))
+            target.write_text(raw.replace("name: rw-example", "name: wrong"),
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("invalid project skill front matter" in error for error in errors))
+            target.write_text(raw.replace("description: Example", "description: \u4e2d\u6587"),
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("Han characters" in error for error in errors))
 
     def test_document_language(self):
         with tempfile.TemporaryDirectory() as temporary:
