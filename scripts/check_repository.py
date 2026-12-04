@@ -182,21 +182,7 @@ def check_docs(root, tracked):
     return errors, len(documents), external
 
 
-# Registered research protocols, not work-package implementation names.
-# Keep this exception list exact; new exceptions require a documented rationale.
-RESEARCH_PATH_NAMES = {
-    "src/g2_admission.rs",
-    "src/g2_live_admission.rs",
-    "src/g3_c0_offline.rs",
-    "src/g3_c1_offline.rs",
-    "src/bin/g3_c0_offline.rs",
-    "tests/g2_admission_runner.rs",
-    "tests/g2_canary_admission.rs",
-    "tests/g2_offline_semantic_bridge.rs",
-    "tests/g2_rebase_wire_compat.rs",
-    "tests/g3_c0_offline.rs",
-    "tests/g3_c1_offline.rs",
-}
+# Frozen fixture paths are excluded below; active Rust paths have no exceptions.
 DELIVERY_PATH_PREFIX = re.compile(r"^(?:wp|g|r|exp)[0-9]+[a-z0-9]*(?:[_-]|$)", re.I)
 
 
@@ -206,7 +192,7 @@ def check_engineering_paths(tracked):
     for path in sorted(tracked):
         if not path.startswith(("src/", "tests/")) or not path.endswith(".rs"):
             continue
-        if path.startswith("tests/fixtures/") or path in RESEARCH_PATH_NAMES:
+        if path.startswith("tests/fixtures/"):
             continue
         parts = path[:-3].split("/")[1:]
         if any(DELIVERY_PATH_PREFIX.match(part) for part in parts):

@@ -94,7 +94,7 @@ Mind request (role + job + material digest)
    ▼
 ProviderPermit and admission ledger (record before send)
    │  src/provider.rs  ProviderPermit::authorize_for_call
-   │  src/g2_admission.rs  G2AdmissionLedger (research path)
+   │  src/provider_admission_ledger.rs  G2AdmissionLedger (research path)
    ▼
 Model transport (sole exit; fail closed, no retry)
    │  src/provider_http.rs  HttpModelTransport::invoke_with_response_capture
@@ -228,7 +228,7 @@ projection from events and report `mode: REPLAY`, `live_posts: 0`.
 | `OpenChange` / `OpenProposal` / `OpenDisposition` | `src/open_wire.rs` | Draft semantic changes and disposition (`propose` / `clarify` / `reject`); schema defined by `OPEN_SCHEMA_VERSION` |
 | `AdmissionDecision` / `ValidatedOpenChanges` | `src/open_semantics.rs` | Admission decision (ready / clarification / rejudge / rejection / pause) and validated change set; stable rejection codes |
 | `ResearchRecord` / `ResearchHead` / `ProviderCommitTicket` | `src/research_domain.rs` | Append-only host records, head digest and ticket binding provider output to one world commit |
-| `G2AdmissionIdentity` / `G2AuthorityCommitWitness` | `src/g2_admission.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
+| `G2AdmissionIdentity` / `G2AuthorityCommitWitness` | `src/provider_admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
 | `ProviderPermit` / `LiveApproval` | `src/provider.rs` | Single-call authorization bound to role, material digest, job, request digest and expiry |
 | `TransferGrant` / `WriterControl` / `DestinationOffer` / `TransferPhase` | `src/authority_registry.rs` | Managed-transfer authorization, writer control, destination offer and phase state machine |
 | `TrustedDispatchSetSeal` / `DependencyCertificate` | `src/open_trusted.rs` | Trusted dispatch-set seal and dependency certificate establishing ordered processing of the same candidates |
@@ -277,7 +277,7 @@ Created by `src/research_store.rs`: `meta`, `records`, `jobs`, `calls`
 - Coexisting migration-period schemas: legacy `meta` / `events` /
   `projection` / `control` in `src/storage.rs`, and `g2_admission_*`
   (`meta` / `approvals` / `slots` / `fences`) in
-  `src/g2_admission.rs`.
+  `src/provider_admission_ledger.rs`.
 
 ## 7. Safety and causal invariants
 
@@ -333,7 +333,7 @@ list, statuses and resolution conditions:
 | Pause / resume / reopen | `pause` / `resume` / `quit` in `src/product_demo.rs`; world `pause` / `reopen` in `src/open_runtime.rs`; research `pause` / `resume` / `close` in `src/research_host.rs` |
 | Derive a child world | `ProductSession::fork` (`src/product_demo.rs`) → `ResearchHost::fork_at` + `OpenRuntime::create_fork_from_projection` |
 | Configure and authorize models | `src/provider.rs` (`ProviderProfile`, `LiveApproval`, `ProviderPermit`); `ProductRunMode::from_config` (`src/product_demo.rs`) |
-| Send admission ledger | `src/g2_admission.rs`, `src/g2_live_admission.rs`; `g2_admission_slots` |
+| Send admission ledger | `src/provider_admission_ledger.rs`, `src/provider_live_admission.rs`; `g2_admission_slots` |
 | Semantic validation criteria | `src/open_semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
 | Reduce events to projection | `src/open_reducer.rs` (`DeterministicOpenReplay`) |
 | Atomic world commit | `src/open_storage.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |

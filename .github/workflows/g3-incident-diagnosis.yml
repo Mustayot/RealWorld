@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The historical overlay must remain compatible with both pinned candidates.
+          ref: 7913c507f644b4ae7d0b25429ebcf9c0dffe4e7c
           path: fixture
           persist-credentials: false
       - uses: actions/checkout@v4

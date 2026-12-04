@@ -73,14 +73,17 @@ class RepositoryChecks(unittest.TestCase):
             "tests/fixtures/wp5b0/oracle.rs",
             "fixtures/G123/scenario.rs",
             "research/WP4/experiment.rs",
-            "src/g2_admission.rs",
-            "src/g3_c1_offline.rs",
-            "tests/g2_canary_admission.rs",
+            "src/provider_admission_ledger.rs",
+            "src/three_branch_study.rs",
+            "tests/admission_canary_preparation.rs",
             "docs/wp5b0.md",
         }
         self.assertEqual(check_engineering_paths(accepted), [])
         rejected = {
             "src/wp9.rs",
+            "src/g2_admission.rs",
+            "src/g3_c1_offline.rs",
+            "tests/g2_canary_admission.rs",
             "src/bin/WP5b2a_export.rs",
             "tests/g2_b99_regression.rs",
             "tests/r1_new.rs",

@@ -17,8 +17,8 @@ fn identity(
     batch_id: &str,
     slot: &str,
     nonce: &str,
-) -> realworld::g2_admission::G2AdmissionIdentity {
-    realworld::g2_admission::G2AdmissionIdentity {
+) -> realworld::provider_admission_ledger::G2AdmissionIdentity {
+    realworld::provider_admission_ledger::G2AdmissionIdentity {
         approval_id: format!("offline-approval-{slot}"),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -52,7 +52,7 @@ fn identity(
 
 #[cfg(feature = "g2-admission-offline")]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use realworld::g2_admission::G2AdmissionLedger;
+    use realworld::provider_admission_ledger::G2AdmissionLedger;
     use serde_json::json;
     use std::env;
     use std::fs;

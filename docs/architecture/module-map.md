@@ -78,9 +78,9 @@ legacy `Runtime` path, which must not be removed.
 | `src/provider.rs` | `ProviderProfile`, `LiveApproval`, `ProviderPermit`, `ModelRequest`, `ProviderSendReservation` |
 | `src/provider_http.rs` | Sole HTTP transport implementation (`live-model`); controlled constructors and diagnostics |
 | `src/provider_fake.rs` | Fake transport for tests |
-| `src/g2_admission.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
-| `src/g2_live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
-| `src/g3_c0_offline.rs` / `g3_c1_offline.rs` | G3 offline gate and live batch ledger |
+| `src/provider_admission_ledger.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
+| `src/provider_live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
+| `src/controlled_intervention_fixture.rs` / `src/three_branch_study.rs` | G3 controlled-intervention fixture and three-branch study (offline gate and live batch ledger) |
 | `src/trusted_single_send.rs` | Owner authorization and capability payload for single send |
 
 ## 6. Migration layer
@@ -121,7 +121,7 @@ main binary and `src/bin/` contains 14 others.
 | `wp4ab_mock.exe` | `src/bin/mock_experiment_cli.rs` | Mock completion experiments and trajectory packs | None |
 | `wp4ab_research.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
 | `wp4ab_g2_admission.exe` | `src/bin/offline_admission_runner.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
-| `g3_c0_offline.exe` | `src/bin/g3_c0_offline.rs` | G3-C0 offline gate evidence generation | None |
+| `g3_c0_offline.exe` | `src/bin/controlled_intervention_cli.rs` | G3-C0 offline gate evidence generation | None |
 | `r1_managed_transfer.exe` | `src/bin/managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
 | `wp5b0_bundle_guard.exe` | `src/bin/bundle_format_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
 | `wp5b1a_source_inventory.exe` | `src/bin/source_inventory.rs` | Source/database inventory and digest | None |
@@ -142,12 +142,15 @@ main binary and `src/bin/` contains 14 others.
 
 The explicit target tables in `Cargo.toml` map historical executable and test
 selectors to their semantic source files. There is one source per target; no
-compatibility harness runs a second copy. G2 admission and G3 C0/C1 paths that
-describe registered research protocols retain their protocol names, including
-public module paths and experiment entry points. The repository checker permits
-only those specific Rust paths and excludes frozen fixtures. The private
-autonomy and administration modules have semantic names; their existing public
-root re-exports are unchanged.
+compatibility harness runs a second copy. G2/G3 source paths are semantic too.
+Use `provider_admission_ledger`, `provider_live_admission`,
+`controlled_intervention_fixture` and `three_branch_study` for active module
+imports. Historical public paths remain aliases; the three library modules
+with registered unit-test identities retain their original declaration names
+and explicit source paths so exact test filters still work. The repository
+checker excludes frozen fixtures, not active research source paths. The
+private autonomy and administration modules have semantic names; their
+existing public root re-exports are unchanged.
 
 ## 10. Self-verification and documentation artifacts
 

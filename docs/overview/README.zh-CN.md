@@ -49,7 +49,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | 观察屏障与读取视图（CAP-005） | `src/observation.rs`、`src/view.rs`、`src/product_view.rs` |
 | 开放世界语义层，语义由 LLM 判断（CAP-007） | `src/open_*.rs` |
 | 唯一授权路径的模型传输（CAP-010） | `src/provider.rs`、`src/provider_http.rs` |
-| G2 冻结传输准入账本（CAP-011） | `src/g2_admission.rs`、`src/g2_live_admission.rs` |
+| G2 冻结传输准入账本（CAP-011） | `src/provider_admission_ledger.rs`、`src/provider_live_admission.rs` |
 | 受管迁移：权威栅栏/注册表、bundle 导出导入（CAP-014…CAP-018） | `src/authority_fence.rs`、`src/authority_registry.rs`、`src/bundle.rs`、`src/bundle_import.rs`、`src/bin/r1_managed_transfer.rs` |
 | 研究宿主与多 NPC 实验（CAP-006） | `src/research_*.rs` |
 | 产品层与玩家 CLI（CAP-022） | `src/product_*.rs`、`src/bin/realworld_demo.rs` |

@@ -12,6 +12,9 @@ a semantic package version plus a separate research snapshot name.
   existing executable and test selectors, public API and research provenance.
   Source-path changes produce new implementation and source-lineage fingerprints;
   historical approvals remain bound to their original implementations.
+  G2/G3 source paths also use responsibility names; historical selectors and
+  registered library case identities remain usable. Internal scheduler,
+  admission, administration and schema helpers use domain names.
 - Run Windows offline regressions with per-test timeouts and JUnit reports.
   The required release build and offline Demo smoke run in parallel.
 - Schedule the 39 registry stage-binding mutation cases independently.

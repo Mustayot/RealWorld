@@ -63,7 +63,7 @@ Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
 | Observation barriers and read views (CAP-005) | `src/observation.rs`, `src/view.rs`, `src/product_view.rs` |
 | Open-world semantic layer, LLM judges semantics (CAP-007) | `src/open_*.rs` |
 | Provider transport behind a single authorization path (CAP-010) | `src/provider.rs`, `src/provider_http.rs` |
-| G2 admission ledger for frozen transport (CAP-011) | `src/g2_admission.rs`, `src/g2_live_admission.rs` |
+| G2 admission ledger for frozen transport (CAP-011) | `src/provider_admission_ledger.rs`, `src/provider_live_admission.rs` |
 | Managed transfer: authority fence/registry, bundle export/import (CAP-014…CAP-018) | `src/authority_fence.rs`, `src/authority_registry.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs` |
 | Research host and multi-NPC experiments (CAP-006) | `src/research_*.rs` |
 | Product layer and player CLI (CAP-022) | `src/product_*.rs`, `src/bin/realworld_demo.rs` |

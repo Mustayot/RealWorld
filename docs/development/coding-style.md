@@ -19,7 +19,7 @@ and the [build matrix](build-and-test.md) for validation.
   integration-test files; do not encode transient delivery milestones in new
   implementation names. Established terms such as NPC, API and CLI are valid.
   The repository checker guards active Rust paths against new delivery labels;
-  its exact research-protocol exceptions do not apply to code or evidence IDs.
+  frozen fixtures are excluded; the check does not scan code or evidence IDs.
 - Keep existing public Rust paths and Cargo executable/test selectors when
   changing them would break consumers or operator scripts. Use one explicit
   target path or a narrow re-export, not duplicate implementations or test

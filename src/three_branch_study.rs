@@ -2181,9 +2181,9 @@ fn release_source_digest() -> Result<Value> {
     let names = [
         "Cargo.toml",
         "Cargo.lock",
-        "src/g3_c1_offline.rs",
+        "src/three_branch_study.rs",
         "src/bin/research_experiment_cli.rs",
-        "tests/g3_c1_offline.rs",
+        "tests/three_branch_offline_study.rs",
     ];
     let mut cargo_files = Vec::new();
     for name in names {
@@ -4990,7 +4990,7 @@ mod tests {
     #[test]
     fn loopback_fixture_socket_failures_stay_in_the_worker_result() {
         let source = fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/g3_c1_offline.rs"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/three_branch_study.rs"),
         )
         .expect("fixture source");
         for forbidden in [

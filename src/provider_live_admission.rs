@@ -4,7 +4,7 @@
 //! HTTP adapter can call the same function. No caller-supplied expected object
 //! is accepted as authorization and no automatic retry exists.
 
-use crate::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
+use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
 use crate::open_runtime::OpenRuntime;
 #[cfg(feature = "r1-research-pilot")]
 use crate::provider::ResponseCaptureSink;

@@ -32,9 +32,13 @@ mod authority_registry;
 pub mod bundle;
 pub mod bundle_import;
 pub mod evidence_verifier;
+// Retain the original module identities for registered library test cases.
+// Active callers use the responsibility-based re-exports below.
+#[path = "provider_admission_ledger.rs"]
 pub mod g2_admission;
-pub mod g2_live_admission;
+#[path = "controlled_intervention_fixture.rs"]
 pub mod g3_c0_offline;
+#[path = "three_branch_study.rs"]
 pub mod g3_c1_offline;
 mod open_context;
 mod open_context_envelope;
@@ -65,6 +69,7 @@ pub mod product_world;
 pub mod provider;
 pub mod provider_fake;
 pub mod provider_http;
+pub mod provider_live_admission;
 pub mod research_context;
 pub mod research_domain;
 pub mod research_host;
@@ -94,6 +99,9 @@ pub use authority_registry::{
 };
 pub use autonomy_requests::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
 pub use domain::SummaryRecord;
+pub use g2_admission as provider_admission_ledger;
+pub use g3_c0_offline as controlled_intervention_fixture;
+pub use g3_c1_offline as three_branch_study;
 pub use mind::{MindInput, MindReceiptInput};
 pub use mock::{MockEffect, MockScenario, MockTaskSpec, TickOutcome};
 pub use observation::{
@@ -154,6 +162,7 @@ pub use provider::{
     ProviderInvocationContext, ProviderLimits, ProviderPermit, ProviderProfile, ProviderResult,
     ProviderSendReservation, ProviderUsage,
 };
+pub use provider_live_admission as g2_live_admission;
 pub use research_domain::{
     BranchRef, CheckpointRef, PendingCall, ProviderCommitTicket, ResearchHead, ResearchPauseAck,
     ResearchRecord, ResearchRole, ResearchRunOutcome, ResearchWorldPack, RoleOutcome, RoleOutput,

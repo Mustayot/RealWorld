@@ -1,4 +1,4 @@
-use realworld::g3_c1_offline::run_g3_c1_offline;
+use realworld::three_branch_study::run_g3_c1_offline;
 
 #[test]
 fn g3_c1_offline_gate_emits_matched_three_branch_evidence() {

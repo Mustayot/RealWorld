@@ -72,6 +72,10 @@ path = "src/bin/bundle_stage_import.rs"
 name = "r1_managed_transfer"
 path = "src/bin/managed_transfer.rs"
 
+[[bin]]
+name = "g3_c0_offline"
+path = "src/bin/controlled_intervention_cli.rs"
+
 [[test]]
 name = "g1_cross_store_crash_recovery"
 path = "tests/cross_store_crash_recovery.rs"
@@ -211,3 +215,27 @@ path = "tests/managed_verified_activation_admission.rs"
 [[test]]
 name = "wp5c_full_state_continuation"
 path = "tests/managed_full_state_continuation.rs"
+
+[[test]]
+name = "g2_admission_runner"
+path = "tests/admission_identity_and_reuse.rs"
+
+[[test]]
+name = "g2_canary_admission"
+path = "tests/admission_canary_preparation.rs"
+
+[[test]]
+name = "g2_offline_semantic_bridge"
+path = "tests/authorized_context_semantic_bridge.rs"
+
+[[test]]
+name = "g2_rebase_wire_compat"
+path = "tests/provider_action_wire_compat.rs"
+
+[[test]]
+name = "g3_c0_offline"
+path = "tests/controlled_intervention_fixture.rs"
+
+[[test]]
+name = "g3_c1_offline"
+path = "tests/three_branch_offline_study.rs"

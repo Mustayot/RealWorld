@@ -1,4 +1,4 @@
-use realworld::g3_c0_offline::run_g3_c0_offline;
+use realworld::controlled_intervention_fixture::run_g3_c0_offline;
 
 fn main() {
     let output = std::env::args()

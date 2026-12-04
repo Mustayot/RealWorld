@@ -1,6 +1,6 @@
 //! Small host facade for the single-batch open flow.
 
-use crate::g2_admission::{G2AdmissionIdentity, G2AuthorityCommitWitness};
+use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AuthorityCommitWitness};
 use crate::open_context::{OpenRole, TrustedJobBinding};
 use crate::open_context_envelope::{HostContextBuilder, HostContextEnvelopeV1, HostContextPlan};
 use crate::open_domain::{AcceptedOpenEventRef, OpenProjection};

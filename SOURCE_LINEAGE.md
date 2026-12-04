@@ -31,30 +31,27 @@ Files covered: 88
       1833  src/bin/bundle_export.rs
      25360  src/bin/bundle_format_guard.rs
       1701  src/bin/bundle_stage_import.rs
+       554  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
-       536  src/bin/g3_c0_offline.rs
      24962  src/bin/managed_transfer.rs
      28996  src/bin/mock_experiment_cli.rs
-      7107  src/bin/offline_admission_runner.rs
+      7146  src/bin/offline_admission_runner.rs
      11847  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    300491  src/bin/research_experiment_cli.rs
+    300539  src/bin/research_experiment_cli.rs
      28321  src/bin/source_inventory.rs
     140267  src/bundle.rs
     298311  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
+     39502  src/controlled_intervention_fixture.rs
      26289  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs
-     41974  src/g2_admission.rs
-     13514  src/g2_live_admission.rs
-     39502  src/g3_c0_offline.rs
-    217553  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6078  src/implementation_manifest.rs
-     11989  src/lib.rs
+     12466  src/lib.rs
      10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
@@ -77,7 +74,7 @@ Files covered: 88
      26301  src/open_reducer.rs
      19970  src/open_registry.rs
       1788  src/open_research.rs
-    142199  src/open_runtime.rs
+    142212  src/open_runtime.rs
      11706  src/open_semantics.rs
     262263  src/open_storage.rs
      34321  src/open_study.rs
@@ -89,13 +86,15 @@ Files covered: 88
      64921  src/product_wire.rs
      53823  src/product_world.rs
      28106  src/provider.rs
+     41974  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
-     57062  src/provider_http.rs
+     57093  src/provider_http.rs
+     13527  src/provider_live_admission.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    952637  src/research_multinpc.rs
+    952662  src/research_multinpc.rs
      45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
@@ -108,6 +107,7 @@ Files covered: 88
      19907  src/study_materials.rs
     457334  src/study_runner.rs
      10866  src/summary.rs
+    217576  src/three_branch_study.rs
      16069  src/trusted_single_send.rs
      18253  src/view.rs
      13744  src/wire.rs

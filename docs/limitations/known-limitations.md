@@ -205,7 +205,7 @@ Four integration cases:
 | `causal_planned_kind` in `src/research_multinpc.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
 | `visible_source_report_from_provider` in `src/research_multinpc.rs` | Same | FIXED (reconstructs wire source surface) |
 | `provider_contract_report` in `src/research_multinpc.rs` | Scans first user message only | FIXED (scans all message sections) |
-| Audit in two evidence cases in `tests/g2_offline_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
+| Audit in two evidence cases in `tests/authorized_context_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
 

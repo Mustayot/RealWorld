@@ -5,12 +5,12 @@
 #![recursion_limit = "256"]
 
 #[cfg(feature = "g2-admission-offline")]
-use realworld::g2_admission::G2AdmissionLedger;
+use realworld::provider_admission_ledger::G2AdmissionLedger;
 #[cfg(feature = "g2-admission-offline")]
-use realworld::g2_live_admission::{G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted};
-use realworld::g3_c1_offline::{G3_C1R2_APPROVED_MODEL, run_g3_c1_offline};
+use realworld::provider_live_admission::{G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted};
+use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_g3_c1_offline};
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use realworld::g3_c1_offline::{
+use realworld::three_branch_study::{
     run_g3_c1_real, write_g3_c1r4_release_envelope, write_g3_c1r4_release_pin,
 };
 use realworld::provider::{
@@ -736,8 +736,8 @@ fn b03h_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
         "src/lib.rs",
         "src/research_multinpc.rs",
         "src/bin/research_experiment_cli.rs",
-        "src/g2_admission.rs",
-        "src/g2_live_admission.rs",
+        "src/provider_admission_ledger.rs",
+        "src/provider_live_admission.rs",
     ];
     let mut files = Vec::with_capacity(relative_paths.len());
     for relative_path in relative_paths {

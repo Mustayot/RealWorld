@@ -236,6 +236,10 @@ content-difference rejection and digest consistency.
 The explicit Cargo target paths preserve existing executable and integration
 test selectors despite semantic source filenames. Continue using the documented
 `--bin` and `--test` names; see [the module map](../architecture/module-map.md).
+The original G2/G3 library module declarations and case names are retained
+where exact historical `--lib` filters depend on them. The G3 incident
+workflow overlays its pinned pre-refactor fixture on historical candidates;
+its historical source path and test filter deliberately remain unchanged.
 A filename change is an implementation identity change even if its bytes are
 identical. The compile-time source-lineage digest, candidate implementation
 manifest, mock experiment source manifest, B03H source-version manifest and G3

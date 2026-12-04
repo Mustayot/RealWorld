@@ -9,11 +9,11 @@
 #[cfg(feature = "g2-admission-offline")]
 use crate::evidence_verifier::verify_pinned_external_signature;
 #[cfg(feature = "g2-admission-offline")]
-use crate::g2_admission::{G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger};
+use crate::provider_admission_ledger::{G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger};
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use crate::g2_live_admission::invoke_g2_admitted_with_response_capture;
+use crate::provider_live_admission::invoke_g2_admitted_with_response_capture;
 #[cfg(feature = "g2-admission-offline")]
-use crate::g2_live_admission::{
+use crate::provider_live_admission::{
     G2AdmissionAttempt, G2AdmissionTransportFaultPoint, bind_actual_identity, bind_runtime_attempt,
     invoke_g2_admitted, invoke_g2_admitted_with_fault,
 };
