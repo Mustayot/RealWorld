@@ -4,25 +4,22 @@
 
 #![recursion_limit = "256"]
 
-#[cfg(feature = "g2-admission-offline")]
-use realworld::provider_admission_ledger::G2AdmissionLedger;
-#[cfg(feature = "g2-admission-offline")]
-use realworld::provider_live_admission::{G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted};
-use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_g3_c1_offline};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use realworld::three_branch_study::{
-    run_g3_c1_real, write_g3_c1r4_release_envelope, write_g3_c1r4_release_pin,
-};
 use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ProviderInvocationContext, ProviderPermit,
     ProviderProfile, ProviderResult, ProviderUsage,
 };
+#[cfg(feature = "g2-admission-offline")]
+use realworld::provider_admission_ledger::G2AdmissionLedger;
 #[cfg(feature = "g2-admission-offline")]
 use realworld::provider_fake::ScriptedProviderTransport;
 use realworld::provider_fake::{FakeHttpResponse, FakeHttpServer};
 use realworld::provider_http::HttpModelTransport;
 #[cfg(feature = "r1-research-pilot")]
 use realworld::provider_http::ProviderResponseDiagnostics;
+#[cfg(feature = "g2-admission-offline")]
+use realworld::provider_live_admission::{
+    G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted,
+};
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
@@ -61,6 +58,11 @@ use realworld::study_gate::{ReviewCatalog, verify_live_gate};
 use realworld::study_materials::{export_blind_packets, import_ratings};
 use realworld::study_runner::{
     StudyManifestV2, StudyPlanV2, StudyRunner, mock_study_world_pack, seed_mock_authority_baseline,
+};
+use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_g3_c1_offline};
+#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+use realworld::three_branch_study::{
+    run_g3_c1_real, write_g3_c1r4_release_envelope, write_g3_c1r4_release_pin,
 };
 #[cfg(feature = "test-authority")]
 use realworld::trusted_single_send::{

@@ -382,7 +382,10 @@ fn task_record(spec: &MockTaskSpec, versions: &Versions) -> TaskRecord {
     }
 }
 
-fn mock_admission_candidate(state: &WorldState, task: &TaskRecord) -> Result<FrontierAdmissionRecord> {
+fn mock_admission_candidate(
+    state: &WorldState,
+    task: &TaskRecord,
+) -> Result<FrontierAdmissionRecord> {
     let mut read_keys = task.read_set.clone();
     read_keys.push(format!("actor:{}.location_id", task.owner_id));
     for entity_id in &task.impact_envelope.entity_ids {
@@ -921,7 +924,11 @@ fn candidate_ready(
     }
 }
 
-fn group_ready(state: &WorldState, control: &ControlState, group: &ClosedFrontierGroup) -> Result<bool> {
+fn group_ready(
+    state: &WorldState,
+    control: &ControlState,
+    group: &ClosedFrontierGroup,
+) -> Result<bool> {
     for candidate_id in &group.member_candidate_ids {
         let candidate = state
             .frontier_admissions
@@ -1009,7 +1016,9 @@ fn freeze_group_order(
         };
         let selected_id = remaining
             .iter()
-            .filter(|candidate_id| state.frontier_admissions[*candidate_id].owner_id == selected_actor)
+            .filter(|candidate_id| {
+                state.frontier_admissions[*candidate_id].owner_id == selected_actor
+            })
             .min_by(|left, right| {
                 let left_candidate = &state.frontier_admissions[*left];
                 let right_candidate = &state.frontier_admissions[*right];
@@ -1153,7 +1162,8 @@ fn settle_mock_candidate(
     effect_within_task(&task, &effect)?;
     let mut accepted = true;
     let mut reason = None;
-    if let Some((config_revision, config_digest)) = crate::runtime::read_config_binding(conn, state)?
+    if let Some((config_revision, config_digest)) =
+        crate::runtime::read_config_binding(conn, state)?
     {
         let attempt = control
             .attempts
@@ -1348,8 +1358,7 @@ fn tick_frontier(
                 AdmissionOrigin::ActionStep | AdmissionOrigin::DeferredCompletion => {
                     let mut accepted = true;
                     let mut reason = None;
-                    if let Err(error) = crate::runtime::read_snapshot_matches(state, &candidate)
-                    {
+                    if let Err(error) = crate::runtime::read_snapshot_matches(state, &candidate) {
                         accepted = false;
                         reason = Some(error.code());
                     }
@@ -2034,7 +2043,10 @@ impl Runtime {
         if actor != spec.owner_id {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
-        if state.decision_opportunities.contains_key(&spec.opportunity_id) {
+        if state
+            .decision_opportunities
+            .contains_key(&spec.opportunity_id)
+        {
             return Err(Error::new("IDEMPOTENCY_MISMATCH"));
         }
         let goal = state
@@ -3249,7 +3261,11 @@ mod a3_fairness_tests {
         freeze_group_order(&mut state, "group-a", &control).expect("freeze A");
         freeze_group_order(&mut state, "group-b", &control).expect("freeze B");
         let group_a = state.frontier_groups["group-a"].clone();
-        state.frontier_admissions.get_mut("candidate-a").unwrap().status = "settled".into();
+        state
+            .frontier_admissions
+            .get_mut("candidate-a")
+            .unwrap()
+            .status = "settled".into();
         update_actor_fairness(&mut state, &control, &group_a, "npc-a", 1, true)
             .expect("record A service");
         assert_eq!(state.actor_fairness["npc-b"].service_debt, 1);

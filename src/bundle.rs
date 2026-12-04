@@ -3790,11 +3790,11 @@ fn validate_mirror_bytes(
         ),
         ("outbox", serialized_map(&state.outbox_obligations)?),
         ("action_workflows", serialized_map(&state.action_workflows)?),
+        ("frontier_groups", serialized_map(&state.frontier_groups)?),
         (
-            "frontier_groups",
-            serialized_map(&state.frontier_groups)?,
+            "action_candidates",
+            serialized_map(&state.frontier_admissions)?,
         ),
-        ("action_candidates", serialized_map(&state.frontier_admissions)?),
         ("actor_fairness", serialized_map(&state.actor_fairness)?),
     ]);
     for (table, expected_rows) in expected {

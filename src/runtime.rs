@@ -344,7 +344,10 @@ pub(crate) fn snapshot_value(state: &WorldState, key: &str) -> Result<String> {
     Err(Error::new("INCOMPLETE_READ_SET"))
 }
 
-pub(crate) fn capture_snapshot(state: &WorldState, keys: &[String]) -> Result<AdmissionReadSnapshot> {
+pub(crate) fn capture_snapshot(
+    state: &WorldState,
+    keys: &[String],
+) -> Result<AdmissionReadSnapshot> {
     let mut values = BTreeMap::new();
     for key in keys {
         values.insert(key.clone(), snapshot_value(state, key)?);
@@ -373,7 +376,10 @@ pub(crate) fn read_snapshot_matches(
     Ok(())
 }
 
-pub(crate) fn candidates_conflict(left: &FrontierAdmissionRecord, right: &FrontierAdmissionRecord) -> bool {
+pub(crate) fn candidates_conflict(
+    left: &FrontierAdmissionRecord,
+    right: &FrontierAdmissionRecord,
+) -> bool {
     envelopes_conflict(&left.impact_envelope, &right.impact_envelope)
         || ids_overlap(&left.read_keys, &right.write_keys)
         || ids_overlap(&right.read_keys, &left.write_keys)
@@ -1715,10 +1721,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                 return Err(Error::new("CORRUPT_STATE"));
             }
         }
-        if s.actor_fairness
-            .values()
-            .any(|fair| fair.service_debt > 5)
-        {
+        if s.actor_fairness.values().any(|fair| fair.service_debt > 5) {
             return Err(Error::new("CORRUPT_STATE"));
         }
     } else if !s.frontier_admissions.is_empty()
@@ -4725,9 +4728,11 @@ impl Runtime {
                 let closure = cancellation_closure(&state, &root, &cancellation_event_ref)?;
                 for cancellation in closure {
                     if crate::supports_frontier(&state.versions.schema_version) {
-                        for candidate in state.frontier_admissions.values_mut().filter(|candidate| {
-                            candidate.task_id.as_deref() == Some(cancellation.task_id.as_str())
-                        }) {
+                        for candidate in
+                            state.frontier_admissions.values_mut().filter(|candidate| {
+                                candidate.task_id.as_deref() == Some(cancellation.task_id.as_str())
+                            })
+                        {
                             if !matches!(candidate.status.as_str(), "settled" | "invalidated") {
                                 candidate.status = "cancelled".into();
                                 candidate.result_reason = Some("CANCELLED".into());

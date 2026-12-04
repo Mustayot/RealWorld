@@ -3,7 +3,7 @@
 use crate::{
     AuthContext, Binding, Error, Result, Runtime,
     domain::{
-        AdmissionOrigin, FrontierAdmissionRecord, AdmissionReadSnapshot, ActorRecord, FactRecord,
+        ActorRecord, AdmissionOrigin, AdmissionReadSnapshot, FactRecord, FrontierAdmissionRecord,
         ImpactEnvelope, InflightActionRecord, TaskRecord, WorldState,
     },
     runtime::{

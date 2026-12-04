@@ -1,6 +1,5 @@
 //! Small host facade for the single-batch open flow.
 
-use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AuthorityCommitWitness};
 use crate::open_context::{OpenRole, TrustedJobBinding};
 use crate::open_context_envelope::{HostContextBuilder, HostContextEnvelopeV1, HostContextPlan};
 use crate::open_domain::{AcceptedOpenEventRef, OpenProjection};
@@ -18,6 +17,7 @@ use crate::open_trusted::{
     TrustedDispatchSetSeal, TrustedReadOnlyResult,
 };
 use crate::open_wire::{OpenCandidateKind, OpenProposal, OpenProposalDraft};
+use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AuthorityCommitWitness};
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::{PendingCall, ProviderCommitTicket, ResearchRole};
 use crate::research_host::ResearchHost;

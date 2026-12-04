@@ -8,15 +8,6 @@
 
 #[cfg(feature = "g2-admission-offline")]
 use crate::evidence_verifier::verify_pinned_external_signature;
-#[cfg(feature = "g2-admission-offline")]
-use crate::provider_admission_ledger::{G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use crate::provider_live_admission::invoke_g2_admitted_with_response_capture;
-#[cfg(feature = "g2-admission-offline")]
-use crate::provider_live_admission::{
-    G2AdmissionAttempt, G2AdmissionTransportFaultPoint, bind_actual_identity, bind_runtime_attempt,
-    invoke_g2_admitted, invoke_g2_admitted_with_fault,
-};
 use crate::open_wire::OpenProposalDraft;
 use crate::product_wire::{
     ProductPromptLayout, ProductProviderWire, build_ordered_product_messages,
@@ -27,8 +18,19 @@ use crate::provider::{
     LiveApproval, ProviderInvocationContext, ProviderPermit, ProviderProfile, ResponseCaptureSink,
     TransportResponseCapture,
 };
+#[cfg(feature = "g2-admission-offline")]
+use crate::provider_admission_ledger::{
+    G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger,
+};
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 use crate::provider_http::HttpModelTransport;
+#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+use crate::provider_live_admission::invoke_g2_admitted_with_response_capture;
+#[cfg(feature = "g2-admission-offline")]
+use crate::provider_live_admission::{
+    G2AdmissionAttempt, G2AdmissionTransportFaultPoint, bind_actual_identity, bind_runtime_attempt,
+    invoke_g2_admitted, invoke_g2_admitted_with_fault,
+};
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::RESEARCH_PROTOCOL_VERSION;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]

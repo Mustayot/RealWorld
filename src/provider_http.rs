@@ -1,13 +1,13 @@
 //! Small non-streaming Chat Completions adapter used by the local conformance
 //! suite.  It has no redirect, proxy, cookie, tool, or implicit retry path.
 
-use crate::provider_admission_ledger::G2AdmissionLedger;
-use crate::provider_live_admission::G2AdmissionAttempt;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
     ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage, ResponseCaptureSink,
     TransportResponseCapture,
 };
+use crate::provider_admission_ledger::G2AdmissionLedger;
+use crate::provider_live_admission::G2AdmissionAttempt;
 use crate::{Error, Result};
 #[cfg(feature = "live-model")]
 use reqwest::blocking::Client;
