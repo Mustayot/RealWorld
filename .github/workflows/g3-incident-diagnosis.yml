@@ -24,13 +24,13 @@ jobs:
             label: corrected-provider
     name: Bounded G3 (${{ matrix.label }})
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # The historical overlay must remain compatible with both pinned candidates.
           ref: 7913c507f644b4ae7d0b25429ebcf9c0dffe4e7c
           path: fixture
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ matrix.revision }}
           path: candidate
@@ -78,7 +78,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Preserve compilation timings
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: g3-diagnosis-${{ matrix.label }}
           path: candidate/target/cargo-timings/cargo-timing-*.html

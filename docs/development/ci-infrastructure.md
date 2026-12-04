@@ -17,7 +17,8 @@ for historical cache, fixture liveness and runner measurements.
 ## Decisions
 
 - Pin third-party Actions to full commit IDs resolved from their upstream
-  version references. Pin the project compiler to the successful baseline
+  version references and select Node.js 24-compatible first-party Actions
+  after the initial run identified Node.js 20 deprecation. Pin the project compiler to the successful baseline
   and keep explicit historical diagnostic checkout revisions intact.
   The runner images and advisory database remain intentionally dynamic.
 - Run actionlint on every quality run. The pinned Go module version uses
@@ -36,12 +37,21 @@ for historical cache, fixture liveness and runner measurements.
   the existing research dependency-cache policy. No new cache optimization
   or speedup is claimed. Historical experiments remain explicitly
   dispatchable without a hard-coded obsolete PR branch condition.
-- Add a separate RustSec advisory workflow on dependency changes,
-  main pushes, weekly schedule and manual dispatch. It reports failures
-  independently and is not yet a required check. No advisories are
-  suppressed. Advisory scanning is online; ordinary regression tests
-  remain offline. Dependabot proposes monthly Cargo and Actions updates
-  for review; it does not authorize automatic merging.
+- Extend the Rust matrix to Ubuntu default and research lanes, preserving
+  all Windows lanes. Both Linux feature sets passed Cargo/nextest parity at
+  the earlier proposed merge [6664e12](https://github.com/Mustayot/RealWorld/actions/runs/47187815892).
+  The Linux default comparison reported 655 cases including four ignored;
+  research reported 792 cases including 17 ignored. These earlier results
+  justify continuous platform coverage but do not validate the new revision.
+  All-target checks, tests, doctests, legal fault and authority configurations
+  and Clippy remain enabled. Linux jobs run in parallel; measure additional
+  runner minutes before claiming feedback or cost improvements.
+- Use one reusable RustSec advisory workflow in every full quality gate,
+  with separate weekly and manual entry points. Require locked resolution
+  and reject yanked packages. No advisories are suppressed. Advisory scanning
+  is online; ordinary regression tests remain offline. Dependabot proposes
+  monthly Cargo and Actions updates for review; it does not authorize
+  automatic merging.
 
 ## Local checks
 
@@ -89,6 +99,8 @@ GitHub Actions to this ruleset, retain strict up-to-date checks and the
 other existing protections, and verify both a documentation-only and
 a full-validation PR. The repository connector cannot change rulesets.
 Do not remove required contexts until the new aggregate gate is verified.
+Without that required context the added Linux and audit checks are not
+fully enforced by the current ruleset.
 
 ## References
 
@@ -102,13 +114,13 @@ Do not remove required contexts until the new aggregate gate is verified.
 
 ## Remaining validation
 
-The new workflow and audit must execute on the proposed merge before
-acceptance. Verify the current advisory disposition, workflow lint,
-all five existing quality jobs, cache write restrictions, and a real
+The final workflow and committed lockfile must execute on the proposed
+merge before acceptance. The initial implementation's policy tests and
+workflow lint passed on the first draft revision, not the final revision. Verify the current advisory disposition, workflow lint,
+all Windows and Ubuntu quality jobs, cache write restrictions, and a real
 documentation-only PR. Compare successful run wall time, individual job
 and test times, cache outcomes and inventories against the baseline;
-separate cold runs, cache hits, failures and cancellations. A full Linux
-quality lane, coverage instrumentation, sharding, stronger static lint
-and release provenance remain unverified opportunities. Do not replace
+separate cold runs, cache hits, failures and cancellations. Coverage instrumentation, sharding, stronger static lint and release
+provenance remain unverified opportunities. Do not replace
 the established Windows gate or claim performance gains without data.
 Coordinate any source architecture changes with Issue #15.

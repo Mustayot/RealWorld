@@ -278,14 +278,14 @@ determine prose meaning or English quality.
 documentation and source lineage checks on all main PRs. PR jobs check out
 the event's test merge commit. The diff from its base determines the matrix,
 including both paths of a rename. Commit-subject checks cover the authored
-commits in the PR. Markdown-only changes outside fixture trees skip Rust.
-Other changes run the
-Windows default and research matrices, specified fault-injection regressions,
-legal test-authority compilation, Clippy and research release build. Fetch
+commits in the PR. Only known documentation-only changes in normal file modes skip Rust.
+Other changes run the Windows and Ubuntu default and research matrices,
+specified fault-injection regressions, legal test-authority compilation,
+Clippy, dependency auditing and the Windows research release build. Fetch
 locked dependencies first, then run Cargo with `--offline`. No operator
-configuration, real-model credentials or `--ignored`. The final Quality gate
-requires every applicable job. The separate Linux comparisons assess
-portability without replacing the Windows gate.
+configuration, real-model credentials or `--ignored`. The final Quality gate requires every applicable job; the existing Windows
+checks remain in place. See the CI infrastructure policy for branch
+protection and rollout status.
 
 After building, run
 `python scripts/smoke_offline_demo.py target/release/realworld_demo.exe`
@@ -307,8 +307,8 @@ cargo test --locked --offline --features r1-research-pilot,g2-admission-offline 
 cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
 ```
 
-The Windows quality gate runs the default and research feature sets in
-separate jobs. Both compile all targets, build test binaries with Cargo
+The original Windows quality gate established default and research feature
+sets in separate jobs. The current matrix additionally includes Ubuntu. Both compile all targets, build test binaries with Cargo
 timings, run the pinned nextest 0.9.152 profile, and execute doctests with
 Cargo. The default job also compiles the legal fault-injection and
 test-authority configurations and runs both designated fault test targets.

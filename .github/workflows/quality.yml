@@ -21,11 +21,11 @@ jobs:
     outputs:
       rust-required: ${{ steps.scope.outputs.rust_required }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
@@ -94,7 +94,7 @@ jobs:
       CARGO_TERM_COLOR: always
       FEATURES: ${{ matrix.features }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -118,7 +118,7 @@ jobs:
           }
           Write-Host "Features: $env:FEATURES"
       - id: registry-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: matrix.configuration == 'default'
         with:
           path: |
@@ -201,7 +201,7 @@ jobs:
         run: git diff --exit-code
       - name: Save default registry cache from trusted main
         if: matrix.configuration == 'default' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.registry-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -209,7 +209,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
       - name: Preserve JUnit and Cargo build timings
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: test-evidence-${{ matrix.name }}
           path: |
@@ -228,7 +228,7 @@ jobs:
     env:
       FEATURES: r1-research-pilot,g2-admission-offline
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - name: Install pinned Rust
@@ -255,7 +255,7 @@ jobs:
       - name: Build release artifacts
         timeout-minutes: 30
         run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Smoke test offline Demo from clean checkout
@@ -265,7 +265,7 @@ jobs:
         run: git diff --exit-code
       - name: Preserve release build timings
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cargo-timings-release
           path: target/cargo-timings/cargo-timing-*.html
@@ -290,7 +290,7 @@ jobs:
       AUDIT_RESULT: ${{ needs.dependency-audit.result }}
       RUST_REQUIRED: ${{ needs.documentation.outputs.rust-required }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - name: Require applicable jobs to succeed
