@@ -263,6 +263,8 @@ jobs:
     timeout-minutes: 50
     env:
       FEATURES: r1-research-pilot,g2-admission-offline
+      # Use deterministic PE timestamps and debug identifiers in the smoke build.
+      RUSTFLAGS: '-C link-arg=/Brepro'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -310,6 +312,7 @@ jobs:
             revision = $revision
             rustc = $compiler
             features = $env:FEATURES
+            rustflags = $env:RUSTFLAGS
             profile = 'release'
             target = 'x86_64-pc-windows-msvc'
             file = (Split-Path -Leaf $artifact)

@@ -42,9 +42,21 @@ experiments, test profiles and mutation coverage.
   fetched fresh and yanked packages fail the audit.
 - The Windows release job builds the legal research release and verifies
   the offline Demo from a clean checkout. It records the exact tested Demo
-  SHA-256, size, proposed-merge revision, compiler, target and profile with
-  the build timings. This identifies the smoke-tested build. Independent
-  bit-for-bit reproduction and signed release provenance remain unmeasured.
+  SHA-256, size, proposed-merge revision, compiler, target, profile and
+  linker flags with the build timings.
+
+## Windows release reproducibility
+
+Two clean local target directories built the same revision and lockfile
+offline with Rust 1.99.1 and MSVC 17.14. The default linker differed in
+24 bytes of the Demo executable, including its PE timestamp and debug
+identifier. With `RUSTFLAGS='-C link-arg=/Brepro'`, the full release build
+produced 15 matching executable SHA-256 pairs across the two target
+directories. The Demo passed offline smoke using the same flag.
+CI applies the flag only to the Windows release job and includes it in
+the release cache key and smoke manifest. Reproduction across compiler
+or Windows runner image revisions, or after signing, requires separate
+measurements. See [PE deterministic debug entries](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format).
 
 ## Dependency audit findings
 
@@ -108,7 +120,10 @@ The baseline had zero hits in the Mock execution ledger storage module.
 The ordinary suite now runs the existing bounded offline crash probe at
 call issuance, response persistence, admission commit and manual stop.
 Each case asserts recovered ledger and event outcomes, a clean stop
-journal and stable repeated reopening. Coverage measures instrumented
+journal and stable repeated reopening. The [follow-up coverage run](https://github.com/Mustayot/RealWorld/actions/runs/47280000837)
+recorded 803 passes and 17 ignored cases. It covered 65,656 of 109,645
+instrumented lines (59.88%) and 947 of 1,656 lines in the Mock storage
+module. Coverage measures instrumented
 Linux source and includes inline unit-test code. It excludes stand-alone
 integration test source, generated outputs and build scripts. Windows,
 fault-only paths, doctests, externally authorized cases and branch
