@@ -9,6 +9,9 @@ commands, measured results and ways to run individual test groups.
 
 ## 1. Toolchain and environment
 
+Current CI and local rustup use the pin in `rust-toolchain.toml`.
+The following local measurements used the earlier toolchain.
+
 | Item | Measured value |
 | --- | --- |
 | rustc / cargo | 1.99.1 |
@@ -255,7 +258,7 @@ a real send as part of a rename.
 Run in a normal Git checkout (Python 3.12):
 
 ```powershell
-python -m pip install -r scripts/requirements-docs.txt
+python -m pip install --only-binary=:all: --require-hashes -r scripts/requirements-docs.txt
 python -m unittest discover -s scripts -p 'test_*.py' -v
 python scripts/check_repository.py
 python scripts/check_repository.py --base <base-commit>
@@ -308,9 +311,10 @@ cargo test --locked --offline --features r1-research-pilot,g2-admission-offline 
 ```
 
 The original Windows quality gate established default and research feature
-sets in separate jobs. The current matrix additionally includes Ubuntu. Both compile all targets, build test binaries with Cargo
-timings, run the pinned nextest 0.9.152 profile, and execute doctests with
-Cargo. The default job also compiles the legal fault-injection and
+sets in separate jobs. The current matrix additionally includes Ubuntu. Each configuration
+compiles all targets, builds test binaries with Cargo timings, runs the
+pinned nextest 0.9.152 profile and executes Cargo doctests. Windows ordinary
+tests run in two complementary partitions per configuration. The default job also compiles the legal fault-injection and
 test-authority configurations and runs both designated fault test targets.
 The research job runs Clippy with its established warning policy. A parallel
 Windows job builds the research release and runs the separate offline Demo
@@ -556,5 +560,6 @@ source-lineage validation.
 ## CI infrastructure policy
 
 See [CI infrastructure](ci-infrastructure.md) for the current compiler pin,
-workflow lint, scope policy, dependency audit and quality gate protection.
+workflow lint, scope policy, dependency audit, coverage, Windows partitioning
+and required checks.
 The historical measurements above remain unchanged.

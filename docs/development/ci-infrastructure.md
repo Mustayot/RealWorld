@@ -1,126 +1,162 @@
 # CI infrastructure
 
-## Baseline
+## Integrated baseline
 
-Issue #16 starts from integrated main commit
-`8a8bb81a45be8185b297f242234033daf10f6189`, after PR #9, #11 and #14.
-The [latest successful provider PR gate](https://github.com/Mustayot/RealWorld/actions/runs/47265448627)
-ran on Rust 1.100.1. The default nextest lane recorded 666 passes, four
-skipped and 876.283 seconds. Research recorded 798 passes, 17 skipped and
-1218.971 seconds. The additional fault lane recorded 39 passes in
-19.755 seconds. Both doctest invocations reported zero tests. These are
-observations from one successful run, not controlled before/after measurements.
-The run elapsed time was approximately 24 minutes 24 seconds.
-The separate [Issue #10 evaluation](build-and-test.md) remains the source
-for historical cache, fixture liveness and runner measurements.
+Issue #16 starts from `8a8bb81a45be8185b297f242234033daf10f6189` after
+PR #9, #11 and #14. The [provider PR gate](https://github.com/Mustayot/RealWorld/actions/runs/47265448627)
+used Rust 1.100.1 and recorded 666 Windows default and 798 Windows research
+passes, 4 and 17 ignored cases, 39 designated fault tests and no doctests.
+The [Issue #10 evaluation](build-and-test.md#issue-10-bounded-g3-fixtures-and-runner-evaluation)
+retains the historical fixture diagnosis, Cargo/nextest comparisons, cache
+experiments, test profiles and mutation coverage.
 
-## Decisions
+## Validation and security policy
 
-- Pin third-party Actions to full commit IDs resolved from their upstream
-  version references and select Node.js 24-compatible first-party Actions
-  after the initial run identified Node.js 20 deprecation. Pin the project compiler to the successful baseline
-  and keep explicit historical diagnostic checkout revisions intact.
-  The runner images and advisory database remain intentionally dynamic.
-- Run actionlint on every quality run. The pinned Go module version uses
-  Go module checksum verification. External shellcheck and pyflakes are
-  disabled for this initial workflow syntax and expression gate; their
-  baseline has not yet been established.
-- Restrict the Markdown-only exemption to known documentation paths and
-  normal file modes. Research, evidence, fixtures, source lineage and
-  unknown paths require full validation. Renames are classified as
-  deletion plus addition. Manual runs, empty diffs and missing base
-  identifiers require full validation; invalid diffs fail the job.
-- Test the final gate truth table and scope policy including actual Git
-  renames. Preserve the existing job names and matrix, offline locked
-  commands, ignored-case behavior, source-lineage and smoke checks.
-- Only successful main pushes save the default registry cache, matching
-  the existing research dependency-cache policy. No new cache optimization
-  or speedup is claimed. Historical experiments remain explicitly
-  dispatchable without a hard-coded obsolete PR branch condition.
-- Extend the Rust matrix to Ubuntu default and research lanes, preserving
-  all Windows lanes. Both Linux feature sets passed Cargo/nextest parity at
-  the earlier proposed merge [6664e12](https://github.com/Mustayot/RealWorld/actions/runs/47187815892).
-  The Linux default comparison reported 655 cases including four ignored;
-  research reported 792 cases including 17 ignored. These earlier results
-  justify continuous platform coverage but do not validate the new revision.
-  All-target checks, tests, doctests, legal fault and authority configurations
-  and Clippy remain enabled. Linux jobs run in parallel; measure additional
-  runner minutes before claiming feedback or cost improvements.
-- Use one reusable RustSec advisory workflow in every full quality gate,
-  with separate weekly and manual entry points. Require locked resolution
-  and reject yanked packages. No advisories are suppressed. Advisory scanning
-  is online; ordinary regression tests remain offline. Dependabot proposes
-  monthly Cargo and Actions updates for review; it does not authorize
-  automatic merging.
-
-## Local checks
-
-```bash
-python -m unittest discover -s scripts -p 'test_*.py' -v
-go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-"$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
-cargo audit --file Cargo.lock --deny yanked
-```
-
-Install cargo-audit 0.23.0 before the last command. See
-[build and test](build-and-test.md) for the complete offline matrix.
+- Run the quality workflow on the proposed merge for pull requests to
+  `main`, on pushes to `main` and on manual dispatch. Separate concurrency
+  groups by event so a manual run cannot cancel a push run. Cancel stale runs
+  within each event and ref.
+- Classify scope from a NUL-delimited Git diff with rename detection disabled.
+  A Markdown change qualifies for the short path only in allowlisted project
+  declarations or ordinary `docs/` files. Research and evidence files,
+  fixtures, source lineage, mode changes and unknown paths trigger the full
+  matrix. An absent or empty diff base triggers the full matrix. An invalid
+  base or failed diff fails the documentation job.
+- All runs check Markdown, commits, source lineage and workflow policy.
+  Run pinned actionlint for YAML and Actions semantics, and pinned zizmor
+  offline for workflow security. zizmor rejects medium and higher findings
+  without repository-defined suppressions. The low-severity recommendation
+  to change same-repository reusable workflow syntax is outside this threshold.
+  Python wheels are version- and hash-pinned. Dependabot checks action and
+  Cargo pins monthly with a seven-day version-update cooldown.
+- Full runs require Windows and Ubuntu default and research regression suites
+  and independently execute Cargo doctests, all-target checks, the designated
+  fault and legal authority configurations, Clippy and Windows release smoke.
+  Clippy retains its existing warning policy. Runners use Rust 1.100.1,
+  pinned nextest and commit-pinned Actions. Runner images remain dynamic.
+  Cargo fetches locked dependencies before offline builds and tests. Network
+  regressions use local fixtures. Operator-only cases retain their ignore
+  dispositions.
+- Audit the full lockfile with cargo-audit 0.23.0 for full gates and on
+  weekly or manual runs of the reusable RustSec workflow. Advisory data is
+  fetched fresh and yanked packages fail the audit.
+- The Windows release job builds the legal research release and verifies
+  the offline Demo from a clean checkout. It records the exact tested Demo
+  SHA-256, size, proposed-merge revision, compiler, target and profile with
+  the build timings. This identifies the smoke-tested build. Independent
+  bit-for-bit reproduction and signed release provenance remain unmeasured.
 
 ## Dependency audit findings
 
 The [initial audit](https://github.com/Mustayot/RealWorld/actions/runs/47270635958)
-found two vulnerabilities and one yanked dependency in the 177-package lock:
+exposed [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html),
+[RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
+and a yanked release. The [locked resolution](https://github.com/Mustayot/RealWorld/actions/runs/47270920449)
+updated rusqlite, libsqlite3-sys, url, form_urlencoded and pin-project-lite.
+The resolved lock has 177 packages including RealWorld and passed RustSec
+without ignored advisories. See the [current license check](dependencies-and-licenses.md#current-security-update).
 
-| Finding | Baseline | Resolved candidate |
-| --- | --- | --- |
-| [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html) | libsqlite3-sys 0.38.2 | 0.39.1 via rusqlite 0.41.1 |
-| [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) | url 2.5.8 | 2.5.9 |
-| Yanked release | pin-project-lite 0.2.17 | 0.2.19 |
+## Windows feedback and test inventory
 
-The [Cargo resolution run](https://github.com/Mustayot/RealWorld/actions/runs/47270920449)
-also moved form_urlencoded from 1.2.2 to 1.2.3, as required by url.
-The emitted lockfile diff changed exactly five package versions and checksums.
-Cargo audit 0.23.0 scanned 177 packages against 1597 advisories and exited
-successfully. The final lockfile matches the Git blob emitted by that run.
-The candidate bundled SQLite upgrade requires the full persistence,
-authorization, crash, replay, and offline regression gate. Do not infer
-runtime compatibility solely from a clean dependency audit. The historical
-license inventory is preserved as a historical record.
+Windows ordinary tests use two nextest hash partitions for each feature set.
+Both compile the same targets. The existing default and research jobs run
+the first partitions plus all other per-feature Windows checks. The second
+partitions run ordinary tests. Both Ubuntu jobs run their suites unpartitioned.
+For each Windows feature configuration the aggregate gate checks the union
+of both JUnit reports against an unsplit nextest inventory from the same
+run. Missing reports, missing tests, duplicate execution and changed ignore
+dispositions fail the gate. The primary jobs alone can save the existing
+caches on successful pushes to `main`. Pull requests restore caches and
+perform locked fetches and offline validation. The release cache stays
+separate from test dependency caches.
+
+| Successful Actions run | Windows default ordinary step | Windows research ordinary step | Gate elapsed | Sum of job durations |
+| --- | ---: | ---: | ---: | ---: |
+| [Integrated baseline](https://github.com/Mustayot/RealWorld/actions/runs/47265448627) | 14m38s | 20m20s | 24m20s | 48m29s |
+| [Unpartitioned PR #17](https://github.com/Mustayot/RealWorld/actions/runs/47271607208) | 17m18s | 22m19s | 28m18s | 70m17s |
+| [Partition pilot](https://github.com/Mustayot/RealWorld/actions/runs/47276957708) | 9m37s / 7m04s | 12m18s / 9m41s | 17m54s | 84m46s |
+
+Gate elapsed spans the first job start to the final gate completion. Job
+duration sums include setup, builds, checks and upload time. The sums
+approximate runner occupancy without billing multipliers. The two PR #17
+samples used the same lockfile and compiler and each ran once on separate
+hosted runners. Their cache states and host speeds varied. Compared with
+the unpartitioned candidate, the pilot reduced observed feedback by
+10m24s and added 14m29s of summed job duration, including a 5m55s coverage
+job and repeated Windows compilation. Retain both costs when evaluating
+future changes. The measured bottleneck was ordinary execution, so the
+profile remains unoptimized per the Issue #10 screen.
+
+The pilot's default partitions passed 331 and 335 cases. Research passed
+400 and 398. Independent JUnit reconciliation matched all 670 default
+and 815 research binary-qualified identities and outcomes against the
+unpartitioned run, including ignored cases. The designated Windows and
+Ubuntu fault cases each matched the 39 baseline identities. This comparison
+preceded the addition of the four Mock recovery cases.
+
+## Coverage and targeted regression
+
+The independent instrumented Ubuntu research job uses cargo-llvm-cov 0.9.3
+with the pinned compiler's LLVM tools and the ordinary nextest profile.
+The [first coverage run](https://github.com/Mustayot/RealWorld/actions/runs/47276957708)
+recorded 799 passed and 17 ignored cases, with 62,329 of 109,645 instrumented
+lines covered (56.85%) and 63,254 of 123,898 regions (51.05%). The 55% line
+floor leaves margin to establish repeatability. CI preserves per-file
+JSON, including on threshold failure when the report exists.
+
+The baseline had zero hits in the Mock execution ledger storage module.
+The ordinary suite now runs the existing bounded offline crash probe at
+call issuance, response persistence, admission commit and manual stop.
+Each case asserts recovered ledger and event outcomes, a clean stop
+journal and stable repeated reopening. Coverage measures instrumented
+Linux source and includes inline unit-test code. It excludes stand-alone
+integration test source, generated outputs and build scripts. Windows,
+fault-only paths, doctests, externally authorized cases and branch
+coverage are outside the measured report. Platform parity, exact test
+inventories and fault tests remain separate required evidence.
+
+```bash
+cargo fetch --locked
+cargo install cargo-llvm-cov --version 0.9.3 --locked
+rustup component add llvm-tools-preview
+cargo llvm-cov nextest --locked --offline --lib --bins --tests \
+  --features r1-research-pilot,g2-admission-offline \
+  --profile ci --test-threads 4 --no-tests fail --no-report
+cargo llvm-cov report --ignore-filename-regex '(^|/)(tests|target)/|(^|/)build\.rs$' --fail-under-lines 55
+cargo test --locked --offline --test mock_execution_recovery
+```
+
+See [build and test](build-and-test.md) for local CI prerequisites,
+nextest installation and the complete feature matrix. Raising the floor,
+adding per-module targets, and tracking condition or branch coverage need
+repeat measurements and a review of high-risk blind spots. A percentage
+does not establish persistence or authorization correctness. Fixing the
+existing broad Clippy warning backlog belongs with Issue #15.
 
 ## Repository protection
 
-At the baseline, active ruleset
-[Main Branch Protection](https://github.com/Mustayot/RealWorld/rules/28715646)
-requires documentation, Rust (default), Rust (research), and Release and
-offline smoke, with strict up-to-date checks. It does not require the
-aggregate Quality gate. GitHub treats conditionally skipped jobs as
-successful for required-check purposes. After the changed workflow has
-passed, the maintainer must add the existing Quality gate context from
-GitHub Actions to this ruleset, retain strict up-to-date checks and the
-other existing protections, and verify both a documentation-only and
-a full-validation PR. The repository connector cannot change rulesets.
-Do not remove required contexts until the new aggregate gate is verified.
-Without that required context the added Linux and audit checks are not
-fully enforced by the current ruleset.
+The active [Main Branch Protection](https://github.com/Mustayot/RealWorld/rules/28715646)
+ruleset requires `Quality gate` from GitHub Actions in addition to
+`documentation`, `Rust (default)`, `Rust (research)` and
+`Release and offline smoke`. The effective rules for `main` retain
+strict up-to-date checks, PR and review-thread requirements, deletion and
+non-fast-forward protection, and no bypass actors. The existing names
+keep dependent checks stable. GitHub accepts a skipped conditional job
+as a successful required check. The aggregate gate therefore requires
+explicit success for the full matrix, audit, release and coverage jobs,
+and an exact skipped disposition for those jobs on a documentation-only
+change. It rejects cancelled, failed and missing results.
 
 ## References
 
-- [GitHub secure use](https://docs.github.com/en/actions/reference/security/secure-use)
-  and [required status troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
 - [Tokio CI](https://github.com/tokio-rs/tokio/blob/master/.github/workflows/ci.yml)
-  and [Codex Rust CI](https://github.com/openai/codex/blob/main/.github/workflows/rust-ci-full.yml).
-- [actionlint](https://github.com/rhysd/actionlint),
-  [Rustup overrides](https://rust-lang.github.io/rustup/overrides.html)
-  and [RustSec cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit).
-
-## Remaining validation
-
-The final workflow and committed lockfile must execute on the proposed
-merge before acceptance. The initial implementation's policy tests and
-workflow lint passed on the first draft revision, not the final revision. Verify the current advisory disposition, workflow lint,
-all Windows and Ubuntu quality jobs, cache write restrictions, and a real
-documentation-only PR. Compare successful run wall time, individual job
-and test times, cache outcomes and inventories against the baseline;
-separate cold runs, cache hits, failures and cancellations. Coverage instrumentation, sharding, stronger static lint and release
-provenance remain unverified opportunities. Do not replace
-the established Windows gate or claim performance gains without data.
-Coordinate any source architecture changes with Issue #15.
+  runs nextest and Cargo doctests separately and checks several OS targets.
+  RealWorld keeps that split and retains its explicit legal feature combinations.
+- [Codex Rust CI](https://github.com/openai/codex/blob/main/.github/workflows/rust-ci-full.yml)
+  separates inexpensive checks and uses pinned checkout and tooling.
+  RealWorld keeps its early scope and workflow validation and scoped tool pins.
+- [Nextest partitioning](https://nexte.st/docs/ci-features/partitioning/),
+  [nextest coverage](https://nexte.st/docs/integrations/test-coverage/),
+  [zizmor auditing](https://docs.zizmor.sh/usage/),
+  [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use)
+  and [required check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).

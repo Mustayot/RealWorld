@@ -74,12 +74,17 @@ class QualityPolicy(unittest.TestCase):
             git("add", ".")
             git("commit", "-qm", "initial")
             base = git("rev-parse", "HEAD")
+            (root / "docs" / "guide.md").write_text("# Test guide\n", encoding="utf-8")
+            git("add", "docs/guide.md")
+            git("commit", "-qm", "documentation only")
+            docs_head = git("rev-parse", "HEAD")
             git("mv", "source.rs", "docs/source.md")
             git("commit", "-qm", "rename")
             head = git("rev-parse", "HEAD")
             original = os.getcwd()
             try:
                 os.chdir(tmp)
+                self.assertFalse(determine_scope(base, docs_head))
                 self.assertTrue(determine_scope(base, head))
                 with self.assertRaises(subprocess.CalledProcessError):
                     determine_scope("invalid-base", head)

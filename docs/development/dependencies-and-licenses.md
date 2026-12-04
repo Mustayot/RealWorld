@@ -71,13 +71,27 @@ manifest retains exact direct version pins.
 
 ## Current security update
 
-Issue #16 updates rusqlite to 0.41.1, libsqlite3-sys to 0.39.1, url to
-2.5.9, form_urlencoded to 1.2.3 and pin-project-lite to 0.2.19. The
-historical inventory and counts above are not current-license verification
-for those versions. The bundled SQLite licensing model is unchanged.
-Regenerate a separately identified inventory from the final locked
-dependencies before redistribution. See
-[CI infrastructure](ci-infrastructure.md#dependency-audit-findings).
+Issue #16 matched `cargo metadata --locked --format-version 1 --features
+r1-research-pilot,g2-admission-offline` against every one of the 176 registry
+dependencies in the current lockfile. All 176 published package manifests
+declare a license expression. The five update checksums also matched the
+crate registry records.
+
+| Updated crate | Version | License expression |
+| --- | --- | --- |
+| `rusqlite` | 0.41.1 | MIT |
+| `libsqlite3-sys` | 0.39.1 | MIT |
+| `url` | 2.5.9 | MIT OR Apache-2.0 |
+| `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 |
+| `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT |
+
+The full inventory includes `r-efi` 6.0.0, which declares LGPL-2.1-or-later
+as one of three alternative licenses with MIT and Apache-2.0, and
+`webpki-root-certs` 1.0.11, which declares CDLA-Permissive-2.0. The
+historical inventory above records its original observation. For
+redistribution, check the selected target's dependency graph and the
+bundled license files and notices in addition to the manifest fields.
+See [CI infrastructure](ci-infrastructure.md#validation-and-security-policy).
 
 ## Recalculation
 
