@@ -49,14 +49,14 @@ pub(crate) fn goal_allows_recipient(goal_id: &str, recipient_id: &str) -> bool {
     )
 }
 
-fn b_goal_has_predicate(goal_id: &str) -> bool {
+fn goal_has_predicate(goal_id: &str) -> bool {
     matches!(
         goal_id,
         "goal-npc-a" | "goal-npc-b" | "goal-npc-c" | "goal-npc-d" | "goal-npc-e"
     )
 }
 
-fn b_goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
+fn goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
     match (goal_id, effect) {
         ("goal-npc-a", MockEffect::Communicate { recipient_id, .. }) => recipient_id == "npc-d",
         ("goal-npc-b", MockEffect::Communicate { recipient_id, .. }) => recipient_id == "npc-e",
@@ -67,7 +67,7 @@ fn b_goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
     }
 }
 
-fn b_policy_effect(
+fn policy_effect(
     owner_id: &str,
     goal_id: &str,
     step: u8,
@@ -106,7 +106,7 @@ fn b_policy_effect(
     Ok((effect, entities, vec![location.into()]))
 }
 
-fn b_record_settlement(
+fn record_goal_settlement(
     state: &mut WorldState,
     task: &TaskRecord,
     effect: &MockEffect,
@@ -128,7 +128,7 @@ fn b_record_settlement(
         .values()
         .any(|plan| plan.goal_id == goal_id && plan.steps.last() == Some(&task.task_id));
     let succeeded =
-        is_final_plan_step && reason.is_none() && b_goal_predicate_satisfied(goal_id, effect);
+        is_final_plan_step && reason.is_none() && goal_predicate_satisfied(goal_id, effect);
     if let Some(progress) = state.b_goal_progress.get_mut(goal_id) {
         progress.last_checked_seq = seq;
         if succeeded {
@@ -382,7 +382,7 @@ fn task_record(spec: &MockTaskSpec, versions: &Versions) -> TaskRecord {
     }
 }
 
-fn a3_mock_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3AdmissionRecord> {
+fn mock_admission_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3AdmissionRecord> {
     let mut read_keys = task.read_set.clone();
     read_keys.push(format!("actor:{}.location_id", task.owner_id));
     for entity_id in &task.impact_envelope.entity_ids {
@@ -444,7 +444,7 @@ fn register_a3_mock_admissions(state: &mut WorldState) -> Result<()> {
         .cloned()
         .collect();
     for task in tasks {
-        let candidate = a3_mock_candidate(state, &task)?;
+        let candidate = mock_admission_candidate(state, &task)?;
         crate::runtime::a3_admit_candidate(state, candidate)?;
     }
     Ok(())
@@ -895,7 +895,7 @@ fn accepted_outcome(status: &str, reason: Option<&str>, ack: Ack, task_id: &str)
     )
 }
 
-fn a3_candidate_ready(
+fn candidate_ready(
     _state: &WorldState,
     control: &ControlState,
     candidate: &A3AdmissionRecord,
@@ -921,7 +921,7 @@ fn a3_candidate_ready(
     }
 }
 
-fn a3_group_ready(
+fn group_ready(
     state: &WorldState,
     control: &ControlState,
     group: &A3ClosedGroup,
@@ -931,14 +931,14 @@ fn a3_group_ready(
             .a3_admissions
             .get(candidate_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        if !a3_candidate_ready(state, control, candidate)? {
+        if !candidate_ready(state, control, candidate)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn a3_freeze_order(
+fn freeze_group_order(
     state: &mut WorldState,
     group_id: &str,
     control: &ControlState,
@@ -1070,7 +1070,7 @@ fn a3_freeze_order(
     Ok(draws)
 }
 
-fn a3_update_fairness(
+fn update_actor_fairness(
     state: &mut WorldState,
     control: &ControlState,
     group: &A3ClosedGroup,
@@ -1094,7 +1094,7 @@ fn a3_update_fairness(
                 .get(candidate_id)
                 .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
             if !matches!(candidate.status.as_str(), "cancelled" | "settled")
-                && a3_candidate_ready(state, control, candidate)?
+                && candidate_ready(state, control, candidate)?
             {
                 remaining_actors.insert(candidate.owner_id.clone());
             }
@@ -1118,7 +1118,7 @@ fn a3_update_fairness(
     Ok(())
 }
 
-fn a3_group_debt(state: &WorldState, group: &A3ClosedGroup) -> u64 {
+fn group_debt(state: &WorldState, group: &A3ClosedGroup) -> u64 {
     group
         .member_candidate_ids
         .iter()
@@ -1130,7 +1130,7 @@ fn a3_group_debt(state: &WorldState, group: &A3ClosedGroup) -> u64 {
         .unwrap_or(0)
 }
 
-fn a3_settle_mock(
+fn settle_mock_candidate(
     conn: &rusqlite::Connection,
     state: &mut WorldState,
     control: &mut ControlState,
@@ -1225,7 +1225,7 @@ fn a3_settle_mock(
     Ok((event_kind, reason, task.owner_id))
 }
 
-fn a3_group_can_run(state: &WorldState, group: &A3ClosedGroup) -> bool {
+fn group_can_run(state: &WorldState, group: &A3ClosedGroup) -> bool {
     let member_tasks: BTreeSet<String> = group
         .member_candidate_ids
         .iter()
@@ -1254,14 +1254,14 @@ fn a3_group_can_run(state: &WorldState, group: &A3ClosedGroup) -> bool {
     })
 }
 
-fn a3_parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<String>> {
+fn frontier_parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<String>> {
     Ok(storage::read_events(conn)?
         .last()
         .map(|event| vec![event.event_id.clone()])
         .unwrap_or_else(|| vec![state.world_identity.genesis_event_id.clone()]))
 }
 
-fn a3_tick_loaded(
+fn tick_frontier(
     conn: &rusqlite::Connection,
     state: &mut WorldState,
     control: &mut ControlState,
@@ -1286,12 +1286,12 @@ fn a3_tick_loaded(
         .filter(|group| {
             matches!(group.phase.as_str(), "ordered" | "settling")
                 && (group.settled_index as usize) < group.ordered_candidate_ids.len()
-                && a3_group_can_run(state, group)
+                && group_can_run(state, group)
         })
         .min_by(|left, right| {
             left.sim_time_ms
                 .cmp(&right.sim_time_ms)
-                .then_with(|| a3_group_debt(state, right).cmp(&a3_group_debt(state, left)))
+                .then_with(|| group_debt(state, right).cmp(&group_debt(state, left)))
                 .then_with(|| left.group_id.cmp(&right.group_id))
         })
         .cloned();
@@ -1436,11 +1436,11 @@ fn a3_tick_loaded(
                             .and_then(|attempt| attempt.result.clone())
                     });
                     let (event_kind, reason, owner_id) =
-                        a3_settle_mock(conn, state, control, &candidate, seq, &event_id)?;
+                        settle_mock_candidate(conn, state, control, &candidate, seq, &event_id)?;
                     if let (Some(task), Some(effect)) =
                         (task_for_goal.as_ref(), effect_for_goal.as_ref())
                     {
-                        b_record_settlement(state, task, effect, reason, &event_id, seq)?;
+                        record_goal_settlement(state, task, effect, reason, &event_id, seq)?;
                     }
                     (event_kind, reason, owner_id)
                 }
@@ -1459,7 +1459,7 @@ fn a3_tick_loaded(
             admission.result_reason = reason.map(str::to_string);
             admission.settled_event_id = Some(event_id.clone());
         }
-        a3_update_fairness(
+        update_actor_fairness(
             state,
             control,
             &group_before,
@@ -1494,7 +1494,7 @@ fn a3_tick_loaded(
                 | Some("INVALID_REFERENCE")
         );
         crate::runtime::record_a3_progress(state, previous_time, true, invalid_replan)?;
-        let parents = a3_parent_ids(conn, state)?;
+        let parents = frontier_parent_ids(conn, state)?;
         let digest = crate::runtime::hash_value(&json!({
             "frontier_id": group.group_id,
             "candidate_id": candidate_id,
@@ -1536,18 +1536,18 @@ fn a3_tick_loaded(
     let mut collecting = state
         .a3_frontier_groups
         .values()
-        .filter(|group| group.phase == "collecting" && a3_group_can_run(state, group))
+        .filter(|group| group.phase == "collecting" && group_can_run(state, group))
         .min_by(|left, right| {
             left.sim_time_ms
                 .cmp(&right.sim_time_ms)
-                .then_with(|| a3_group_debt(state, right).cmp(&a3_group_debt(state, left)))
+                .then_with(|| group_debt(state, right).cmp(&group_debt(state, left)))
                 .then_with(|| left.group_id.cmp(&right.group_id))
         })
         .cloned();
     if let Some(group) = collecting.take()
-        && a3_group_ready(state, control, &group)?
+        && group_ready(state, control, &group)?
     {
-        let draws = a3_freeze_order(state, &group.group_id, control)?;
+        let draws = freeze_group_order(state, &group.group_id, control)?;
         let previous_time = state.sim_time_ms;
         crate::runtime::record_a3_progress(state, previous_time, true, false)?;
         let seq = control
@@ -1576,7 +1576,7 @@ fn a3_tick_loaded(
             state.clone(),
             "scheduler",
             "FrontierOrderFrozen",
-            a3_parent_ids(conn, state)?,
+            frontier_parent_ids(conn, state)?,
             fault,
             draws,
         )?;
@@ -2046,7 +2046,7 @@ impl Runtime {
             .find(|goal| goal.goal_id == spec.goal_id && goal.owner_id == spec.owner_id)
             .cloned()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        if !b_goal_has_predicate(&goal.goal_id) {
+        if !goal_has_predicate(&goal.goal_id) {
             return Err(Error::new("UNSUPPORTED_GOAL_PREDICATE"));
         }
         if spec.due_sim_time_ms < state.sim_time_ms
@@ -2238,7 +2238,7 @@ impl Runtime {
         allocate_planned_mind_jobs(&state, &mut tasks)?;
         let task_ids: Vec<String> = tasks.iter().map(|task| task.task_id.clone()).collect();
         for task in tasks {
-            let candidate = a3_mock_candidate(&state, &task)?;
+            let candidate = mock_admission_candidate(&state, &task)?;
             state.scheduled_tasks.insert(task.task_id.clone(), task);
             crate::runtime::a3_admit_candidate(&mut state, candidate)?;
         }
@@ -2329,7 +2329,7 @@ impl Runtime {
                 let head = self.status()?.head_seq;
                 let opportunity_id = format!("auto-op-{owner_id}-{head}");
                 let due = self.status()?.sim_time_ms;
-                let (effect, entity_ids, location_ids) = b_policy_effect(owner_id, &goal_id, 1)?;
+                let (effect, entity_ids, location_ids) = policy_effect(owner_id, &goal_id, 1)?;
                 self.create_b_opportunity(
                     &crate::AuthContext::Npc(owner_id.into()),
                     binding,
@@ -2395,9 +2395,9 @@ impl Runtime {
                 .checked_add(1)
                 .ok_or_else(|| Error::new("OVERFLOW"))?;
             let (first_effect, first_entities, first_locations) =
-                b_policy_effect(owner_id, &goal_id, 1)?;
+                policy_effect(owner_id, &goal_id, 1)?;
             let (second_effect, second_entities, second_locations) =
-                b_policy_effect(owner_id, &goal_id, 2)?;
+                policy_effect(owner_id, &goal_id, 2)?;
             let plan_id = format!("auto-plan-{owner_id}-{}", self.status()?.head_seq);
             let first_task_id = format!("{plan_id}-step-1");
             let second_task_id = format!("{plan_id}-step-2");
@@ -2807,10 +2807,10 @@ impl Runtime {
         }
 
         if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && let Some(a3_outcome) = a3_tick_loaded(&tx, &mut state, &mut control, fault)?
+            && let Some(frontier_tick) = tick_frontier(&tx, &mut state, &mut control, fault)?
         {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-            return Ok(a3_outcome);
+            return Ok(frontier_tick);
         }
 
         let plan = scheduler::plan(&state, &control);
@@ -3249,11 +3249,11 @@ mod a3_fairness_tests {
             next_mind_attempt_seq: 0,
             last_pause_reason: None,
         };
-        a3_freeze_order(&mut state, "group-a", &control).expect("freeze A");
-        a3_freeze_order(&mut state, "group-b", &control).expect("freeze B");
+        freeze_group_order(&mut state, "group-a", &control).expect("freeze A");
+        freeze_group_order(&mut state, "group-b", &control).expect("freeze B");
         let group_a = state.a3_frontier_groups["group-a"].clone();
         state.a3_admissions.get_mut("candidate-a").unwrap().status = "settled".into();
-        a3_update_fairness(&mut state, &control, &group_a, "npc-a", 1, true)
+        update_actor_fairness(&mut state, &control, &group_a, "npc-a", 1, true)
             .expect("record A service");
         assert_eq!(state.a3_actor_fairness["npc-b"].service_debt, 1);
     }

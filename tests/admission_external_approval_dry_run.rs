@@ -46,7 +46,7 @@ fn write_json(path: &Path, value: &Value) {
     fs::write(path, serde_json::to_vec_pretty(value).expect("JSON encode")).expect("write JSON")
 }
 
-fn prepare_b03g_base(root: &Path) -> PathBuf {
+fn prepare_canary_base(root: &Path) -> PathBuf {
     let base = root.join("b03g-base");
     fs::create_dir_all(&base).expect("base");
     prepare_g2_b03g_canary_preflight(
@@ -165,7 +165,7 @@ fn g2_b03h_requires_external_effective_approval() {
     );
     assert!(!root.join("missing/shadow_ledger.sqlite").exists());
 
-    let base = prepare_b03g_base(&root);
+    let base = prepare_canary_base(&root);
     let pending = root.join("pending-approval.json");
     let mut approval = external_approval(&base);
     approval["approval_state"] = json!("PENDING");
@@ -189,7 +189,7 @@ fn g2_b03h_requires_external_effective_approval() {
 fn g2_b03h_matching_approval_stops_before_transport() {
     let root = test_root("g2-b03h-matching-approval");
     fs::create_dir_all(&root).expect("root");
-    let base = prepare_b03g_base(&root);
+    let base = prepare_canary_base(&root);
     let approval_path = root.join("external-effective-approval.json");
     write_json(&approval_path, &external_approval(&base));
 
@@ -225,7 +225,7 @@ fn g2_b03h_matching_approval_stops_before_transport() {
 fn g2_b03h_negative_bindings_stop_without_ledger_mutation() {
     let root = test_root("g2-b03h-negative-bindings");
     fs::create_dir_all(&root).expect("root");
-    let base = prepare_b03g_base(&root);
+    let base = prepare_canary_base(&root);
     let approval = external_approval(&base);
     for (label, field, replacement) in [
         (

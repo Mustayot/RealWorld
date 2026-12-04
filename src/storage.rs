@@ -164,21 +164,21 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 ";
 
-const WP3_CANCELLED_SCHEMA_SQL: &str = "
+const CANCELLED_TASK_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS cancelled_tasks (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
 );
 ";
 
-const WP3A2_ACTION_SCHEMA_SQL: &str = "
+const ACTION_WORKFLOW_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS action_workflows (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
 );
 ";
 
-const WP3A3_SCHEMA_SQL: &str = "
+const FRONTIER_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS frontier_groups (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS actor_fairness (
 );
 ";
 
-const WP3C_SCHEMA_SQL: &str = "
+const WORLD_ADMIN_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS config_revisions (
     id INTEGER PRIMARY KEY CHECK (id = 0),
     json TEXT NOT NULL
@@ -258,19 +258,19 @@ pub(crate) fn create_schema(conn: &Connection, schema_version: &str) -> Result<(
     conn.execute_batch(SCHEMA_SQL)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     if crate::is_wp3_protocol(schema_version) {
-        conn.execute_batch(WP3_CANCELLED_SCHEMA_SQL)
+        conn.execute_batch(CANCELLED_TASK_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     if crate::supports_wp3_a2(schema_version) {
-        conn.execute_batch(WP3A2_ACTION_SCHEMA_SQL)
+        conn.execute_batch(ACTION_WORKFLOW_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     if crate::is_wp3_a3_protocol(schema_version) {
-        conn.execute_batch(WP3A3_SCHEMA_SQL)
+        conn.execute_batch(FRONTIER_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     if schema_version == crate::WP3C_PROTOCOL_VERSION {
-        conn.execute_batch(WP3C_SCHEMA_SQL)
+        conn.execute_batch(WORLD_ADMIN_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     Ok(())

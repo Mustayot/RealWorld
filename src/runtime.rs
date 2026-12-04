@@ -531,14 +531,14 @@ const C_CONFIG_KEYS: [&str; 4] = [
     "mock_policy_profile_ref",
 ];
 
-fn c_wall_clock_stamp() -> String {
+fn wall_clock_stamp() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis().to_string())
         .unwrap_or_else(|_| "0".into())
 }
 
-fn c_config_default(state: &WorldState) -> crate::ConfigRevision {
+fn default_config(state: &WorldState) -> crate::ConfigRevision {
     crate::ConfigRevision {
         config_scope: format!(
             "world:{}:branch:{}",
@@ -555,7 +555,7 @@ fn c_config_default(state: &WorldState) -> crate::ConfigRevision {
     }
 }
 
-fn c_read_config(conn: &Connection, state: &WorldState) -> Result<crate::ConfigRevision> {
+fn read_config(conn: &Connection, state: &WorldState) -> Result<crate::ConfigRevision> {
     let json = conn
         .query_row(
             "SELECT json FROM config_revisions WHERE id = 0",
@@ -566,7 +566,7 @@ fn c_read_config(conn: &Connection, state: &WorldState) -> Result<crate::ConfigR
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     match json {
         Some(json) => serde_json::from_str(&json).map_err(|_| Error::new("CORRUPT_STATE")),
-        None => Ok(c_config_default(state)),
+        None => Ok(default_config(state)),
     }
 }
 
@@ -577,11 +577,11 @@ pub(crate) fn c_config_binding(
     if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
         return Ok(None);
     }
-    let config = c_read_config(conn, state)?;
+    let config = read_config(conn, state)?;
     Ok(Some((config.revision, config.canonical_digest)))
 }
 
-fn c_write_config(conn: &Connection, revision: &crate::ConfigRevision) -> Result<()> {
+fn write_config(conn: &Connection, revision: &crate::ConfigRevision) -> Result<()> {
     let json = serde_json::to_string(revision).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     conn.execute(
         "INSERT INTO config_revisions (id, json) VALUES (0, ?1) \
@@ -592,7 +592,7 @@ fn c_write_config(conn: &Connection, revision: &crate::ConfigRevision) -> Result
     Ok(())
 }
 
-fn c_read_draft(conn: &Connection, draft_id: &str) -> Result<Option<crate::AdminDraft>> {
+fn read_admin_draft(conn: &Connection, draft_id: &str) -> Result<Option<crate::AdminDraft>> {
     let json = conn
         .query_row(
             "SELECT json FROM admin_drafts WHERE id = ?1",
@@ -605,7 +605,7 @@ fn c_read_draft(conn: &Connection, draft_id: &str) -> Result<Option<crate::Admin
         .transpose()
 }
 
-fn c_write_draft(conn: &Connection, draft: &crate::AdminDraft) -> Result<()> {
+fn write_admin_draft(conn: &Connection, draft: &crate::AdminDraft) -> Result<()> {
     let json = serde_json::to_string(draft).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     conn.execute(
         "INSERT INTO admin_drafts (id, json) VALUES (?1, ?2) \
@@ -616,7 +616,7 @@ fn c_write_draft(conn: &Connection, draft: &crate::AdminDraft) -> Result<()> {
     Ok(())
 }
 
-fn c_check_pause_fence(control: &ControlState, fence: &PauseAck) -> Result<()> {
+fn check_pause_fence(control: &ControlState, fence: &PauseAck) -> Result<()> {
     if control.run_state != "PAUSED" {
         return Err(Error::new("PRECONDITION_FAILED"));
     }
@@ -629,7 +629,7 @@ fn c_check_pause_fence(control: &ControlState, fence: &PauseAck) -> Result<()> {
     Ok(())
 }
 
-fn c_validate_effect(state: &WorldState, effect: &crate::InterventionEffect) -> Result<()> {
+fn validate_intervention(state: &WorldState, effect: &crate::InterventionEffect) -> Result<()> {
     match effect {
         crate::InterventionEffect::TransferOwnedItem {
             item_id,
@@ -665,7 +665,7 @@ fn c_validate_effect(state: &WorldState, effect: &crate::InterventionEffect) -> 
     Ok(())
 }
 
-fn c_effect_digest(
+fn intervention_digest(
     draft_id: &str,
     effect: &crate::InterventionEffect,
     reason: &str,
@@ -673,7 +673,7 @@ fn c_effect_digest(
     hash_value(&json!({"draft_id": draft_id, "effect": effect, "reason": reason}))
 }
 
-fn c_read_checkpoint(conn: &Connection, checkpoint_id: &str) -> Result<crate::CheckpointRecord> {
+fn read_checkpoint(conn: &Connection, checkpoint_id: &str) -> Result<crate::CheckpointRecord> {
     let json = conn
         .query_row(
             "SELECT json FROM checkpoints WHERE id = ?1",
@@ -686,7 +686,7 @@ fn c_read_checkpoint(conn: &Connection, checkpoint_id: &str) -> Result<crate::Ch
     serde_json::from_str(&json).map_err(|_| Error::new("CORRUPT_STATE"))
 }
 
-fn c_write_checkpoint(conn: &Connection, checkpoint: &crate::CheckpointRecord) -> Result<()> {
+fn write_checkpoint(conn: &Connection, checkpoint: &crate::CheckpointRecord) -> Result<()> {
     let json = serde_json::to_string(checkpoint).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     conn.execute(
         "INSERT INTO checkpoints (id, json) VALUES (?1, ?2)",
@@ -696,7 +696,7 @@ fn c_write_checkpoint(conn: &Connection, checkpoint: &crate::CheckpointRecord) -
     Ok(())
 }
 
-fn c_validate_checkpoint_prefix(
+fn validate_checkpoint_prefix(
     conn: &Connection,
     checkpoint: &crate::CheckpointRecord,
     source_state: &WorldState,
@@ -800,7 +800,7 @@ fn c_validate_checkpoint_prefix(
     Ok(())
 }
 
-fn c_rebind_branch(mut state: WorldState, branch_id: &str) -> Result<WorldState> {
+fn rebind_branch(mut state: WorldState, branch_id: &str) -> Result<WorldState> {
     if !valid_branch_id(branch_id) || branch_id == "branch-baseline" {
         return Err(Error::new("INVALID_SCHEMA"));
     }
@@ -860,8 +860,8 @@ fn c_rebind_branch(mut state: WorldState, branch_id: &str) -> Result<WorldState>
     Ok(state)
 }
 
-fn c_apply_replacement(state: &mut WorldState, effect: &crate::InterventionEffect) -> Result<()> {
-    c_validate_effect(state, effect)?;
+fn apply_replacement(state: &mut WorldState, effect: &crate::InterventionEffect) -> Result<()> {
+    validate_intervention(state, effect)?;
     match effect {
         crate::InterventionEffect::TransferOwnedItem {
             item_id,
@@ -1582,7 +1582,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
             || s.accepted_command_results.values().any(|result| {
                 result.task_id.as_deref() == Some(cancellation.task_id.as_str())
                     && result.command_kind != "PlayerResponse"
-                    && !a3_has_settled_cancelled_rejection(s, &cancellation.task_id)
+                    && !has_settled_cancelled_rejection(s, &cancellation.task_id)
             })
         {
             return Err(Error::new("CORRUPT_STATE"));
@@ -1821,7 +1821,7 @@ pub(crate) fn replay_store(conn: &Connection) -> Result<(WorldState, String, u64
                 }
             }
         }
-        wp3_validate_cancellation_transition(
+        validate_cancellation_transition(
             &state,
             &event.applied_effects,
             event.event_type.as_str(),
@@ -2053,7 +2053,7 @@ pub(crate) fn persist_event_with_rng(
     } else {
         parents
     };
-    wp3_validate_cancellation_transition(&previous_state, &state, kind, &event_id)?;
+    validate_cancellation_transition(&previous_state, &state, kind, &event_id)?;
     let previous = storage::read_events(conn)?
         .last()
         .map(|e| e.post_hash.clone())
@@ -2385,7 +2385,7 @@ pub(crate) fn lookup(s: &WorldState, scope: &str, key: &str, digest: &str) -> Re
     Ok(None)
 }
 
-fn wp3_dependency_refers_to(state: &WorldState, dependency_id: &str, cause_task_id: &str) -> bool {
+fn dependency_refers_to(state: &WorldState, dependency_id: &str, cause_task_id: &str) -> bool {
     if dependency_id == cause_task_id {
         return true;
     }
@@ -2398,7 +2398,7 @@ fn wp3_dependency_refers_to(state: &WorldState, dependency_id: &str, cause_task_
         })
 }
 
-fn wp3_task_has_accepted_effect(state: &WorldState, task_id: &str) -> bool {
+fn task_has_accepted_effect(state: &WorldState, task_id: &str) -> bool {
     state
         .mind_obligations
         .get(task_id)
@@ -2408,7 +2408,7 @@ fn wp3_task_has_accepted_effect(state: &WorldState, task_id: &str) -> bool {
         })
 }
 
-fn wp3_validate_cancellation_transition(
+fn validate_cancellation_transition(
     previous: &WorldState,
     current: &WorldState,
     event_type: &str,
@@ -2441,14 +2441,14 @@ fn wp3_validate_cancellation_transition(
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         if task.status != "pending"
             || (task.task_kind != "mock_completion"
-                && !a3_has_pending_mock_admission(previous, task))
+                && !has_pending_mock_admission(previous, task))
             || previous.inflight_actions.contains_key(task_id)
             || task.impact_envelope.global_unknown
             || task
                 .planned_mind_job_id
                 .as_ref()
                 .is_some_and(|job_id| previous.mind_obligations.contains_key(job_id))
-            || wp3_task_has_accepted_effect(previous, task_id)
+            || task_has_accepted_effect(previous, task_id)
         {
             return Err(Error::new("CORRUPT_STATE"));
         }
@@ -2483,7 +2483,7 @@ fn wp3_validate_cancellation_transition(
                     return Err(Error::new("CORRUPT_STATE"));
                 }
                 if !task.dependency_ids.iter().any(|dependency_id| {
-                    wp3_dependency_refers_to(previous, dependency_id, &cancellation.cause_task_id)
+                    dependency_refers_to(previous, dependency_id, &cancellation.cause_task_id)
                 }) {
                     return Err(Error::new("CORRUPT_STATE"));
                 }
@@ -2535,7 +2535,7 @@ fn wp3_validate_cancellation_transition(
     Ok(())
 }
 
-fn a3_has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
+fn has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
     crate::is_wp3_a3_protocol(&state.versions.schema_version)
         && task.task_kind == "mock_decision"
         && state.a3_admissions.values().any(|candidate| {
@@ -2544,7 +2544,7 @@ fn a3_has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool 
         })
 }
 
-fn a3_has_settled_cancelled_rejection(state: &WorldState, task_id: &str) -> bool {
+fn has_settled_cancelled_rejection(state: &WorldState, task_id: &str) -> bool {
     crate::is_wp3_a3_protocol(&state.versions.schema_version)
         && state.a3_admissions.values().any(|candidate| {
             candidate.task_id.as_deref() == Some(task_id)
@@ -2553,13 +2553,13 @@ fn a3_has_settled_cancelled_rejection(state: &WorldState, task_id: &str) -> bool
         })
 }
 
-fn wp3_cancellation_closure(
+fn cancellation_closure(
     state: &WorldState,
     root: &TaskRecord,
     cancellation_event_ref: &str,
 ) -> Result<Vec<CancelledTaskRecord>> {
     if root.status != "pending"
-        || (root.task_kind != "mock_completion" && !a3_has_pending_mock_admission(state, root))
+        || (root.task_kind != "mock_completion" && !has_pending_mock_admission(state, root))
         || state.inflight_actions.contains_key(&root.task_id)
         || root.impact_envelope.global_unknown
         || root
@@ -2582,7 +2582,7 @@ fn wp3_cancellation_closure(
                 .filter_map(|dependency_id| {
                     causes
                         .keys()
-                        .filter(|cause_id| wp3_dependency_refers_to(state, dependency_id, cause_id))
+                        .filter(|cause_id| dependency_refers_to(state, dependency_id, cause_id))
                         .min()
                         .cloned()
                 })
@@ -2592,7 +2592,7 @@ fn wp3_cancellation_closure(
             };
             if task.status != "pending"
                 || (task.task_kind != "mock_completion"
-                    && !a3_has_pending_mock_admission(state, task))
+                    && !has_pending_mock_admission(state, task))
                 || state.inflight_actions.contains_key(&task.task_id)
                 || task.impact_envelope.global_unknown
                 || state.response_barriers.values().any(|barrier| {
@@ -3564,7 +3564,7 @@ impl Runtime {
         if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        let revision = c_read_config(&tx, &state)?;
+        let revision = read_config(&tx, &state)?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(revision)
     }
@@ -3587,7 +3587,7 @@ impl Runtime {
         if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        c_check_pause_fence(&control, fence)?;
+        check_pause_fence(&control, fence)?;
         if state
             .response_barriers
             .values()
@@ -3623,7 +3623,7 @@ impl Runtime {
         if hash_value(&replayed)? != hash_value(&state)? || head_seq != control.head_seq {
             return Err(Error::new("CORRUPT_STATE"));
         }
-        let config = c_read_config(&tx, &state)?;
+        let config = read_config(&tx, &state)?;
         let state_snapshot =
             serde_json::to_value(&state).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let pending_digest = hash_value(&json!({
@@ -3648,7 +3648,7 @@ impl Runtime {
             state_snapshot,
             config_snapshot: Some(config),
         };
-        c_write_checkpoint(&tx, &checkpoint)?;
+        write_checkpoint(&tx, &checkpoint)?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(checkpoint)
     }
@@ -3713,8 +3713,8 @@ impl Runtime {
             if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
                 return Err(Error::new("UNSUPPORTED_VERSION"));
             }
-            c_check_pause_fence(&control, fence)?;
-            let cp = c_read_checkpoint(&tx, &spec.checkpoint_id)?;
+            check_pause_fence(&control, fence)?;
+            let cp = read_checkpoint(&tx, &spec.checkpoint_id)?;
             if cp.status != "SEALED"
                 || cp.protocol_version != crate::WP3C_PROTOCOL_VERSION
                 || cp.world_id != state.world_identity.world_id
@@ -3723,7 +3723,7 @@ impl Runtime {
             {
                 return Err(Error::new("CHECKPOINT_NOT_FORKABLE"));
             }
-            c_validate_checkpoint_prefix(&tx, &cp, &state)?;
+            validate_checkpoint_prefix(&tx, &cp, &state)?;
             let events = storage::read_events(&tx)?;
             let suffix_event_ids: Vec<String> = events
                 .iter()
@@ -3856,9 +3856,9 @@ impl Runtime {
         let mut branch_state: WorldState =
             serde_json::from_value(checkpoint.state_snapshot.clone())
                 .map_err(|_| Error::new("CORRUPT_STATE"))?;
-        branch_state = c_rebind_branch(branch_state, &spec.new_branch_id)?;
+        branch_state = rebind_branch(branch_state, &spec.new_branch_id)?;
         if let Some(effect) = &spec.replacement_effect {
-            c_apply_replacement(&mut branch_state, effect)?;
+            apply_replacement(&mut branch_state, effect)?;
             validate_state(&branch_state)?;
         }
         let branch_config =
@@ -3935,7 +3935,7 @@ impl Runtime {
             storage::write_control(&tx, &stage_control)?;
             storage::write_branch_registry(&tx, &expected_stage_record("STAGED", &stage_path))?;
             if let Some(config) = &branch_config {
-                c_write_config(&tx, config)?;
+                write_config(&tx, config)?;
             }
             let provenance_json = serde_json::to_string(&json!({
                 "operation_id": spec.operation_id.clone(),
@@ -4074,7 +4074,7 @@ impl Runtime {
                 .unchecked_transaction()
                 .map_err(|_| Error::new("STORAGE_ERROR"))?;
             let (state, control) = load_checked(&tx)?;
-            c_check_pause_fence(&control, fence)?;
+            check_pause_fence(&control, fence)?;
             if state.world_identity.branch_id != source_state.world_identity.branch_id {
                 return Err(Error::new("STALE_EPOCH"));
             }
@@ -4195,7 +4195,7 @@ impl Runtime {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             return Ok(revision);
         }
-        let current = c_read_config(&tx, &state)?;
+        let current = read_config(&tx, &state)?;
         if current.revision != expected_revision {
             return Err(Error::new("STALE_CONFIG_REVISION"));
         }
@@ -4242,11 +4242,11 @@ impl Runtime {
             canonical_digest: hash_value(&values)?,
             allowed_keys: C_CONFIG_KEYS.iter().map(|key| (*key).into()).collect(),
             changed_by: "administrator".into(),
-            recorded_wall_time: c_wall_clock_stamp(),
+            recorded_wall_time: wall_clock_stamp(),
             credential_ref_only: true,
             values,
         };
-        c_write_config(&tx, &revision)?;
+        write_config(&tx, &revision)?;
         let command_json = serde_json::to_string(&json!({
             "digest": digest,
             "revision": revision,
@@ -4281,10 +4281,10 @@ impl Runtime {
         if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        c_check_pause_fence(&control, fence)?;
-        c_validate_effect(&state, &effect)?;
-        let digest = c_effect_digest(draft_id, &effect, reason)?;
-        if let Some(existing) = c_read_draft(&tx, draft_id)? {
+        check_pause_fence(&control, fence)?;
+        validate_intervention(&state, &effect)?;
+        let digest = intervention_digest(draft_id, &effect, reason)?;
+        if let Some(existing) = read_admin_draft(&tx, draft_id)? {
             if existing.canonical_digest != digest {
                 return Err(Error::new("IDEMPOTENCY_MISMATCH"));
             }
@@ -4304,7 +4304,7 @@ impl Runtime {
             status: "validated".into(),
             canonical_digest: digest,
         };
-        c_write_draft(&tx, &draft)?;
+        write_admin_draft(&tx, &draft)?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(draft)
     }
@@ -4323,12 +4323,12 @@ impl Runtime {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
         let mut draft =
-            c_read_draft(&tx, draft_id)?.ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+            read_admin_draft(&tx, draft_id)?.ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
         if draft.status == "applied" {
             return Err(Error::new("PRECONDITION_FAILED"));
         }
         draft.status = "cancelled".into();
-        c_write_draft(&tx, &draft)?;
+        write_admin_draft(&tx, &draft)?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(draft)
     }
@@ -4353,18 +4353,19 @@ impl Runtime {
         if state.versions.schema_version != crate::WP3C_PROTOCOL_VERSION {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        let draft = c_read_draft(&tx, draft_id)?.ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+        let draft =
+            read_admin_draft(&tx, draft_id)?.ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
         let scope = "administrator:wp3c:ApplyCurrentIntervention";
         let digest = draft.canonical_digest.clone();
         if let Some(ack) = lookup(&state, scope, idempotency_key, &digest)? {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             return Ok(ack);
         }
-        c_check_pause_fence(&control, fence)?;
+        check_pause_fence(&control, fence)?;
         if draft.status != "validated" || draft.base_seq != fence.head_seq {
             return Err(Error::new("STALE_EPOCH"));
         }
-        c_validate_effect(&state, &draft.effect)?;
+        validate_intervention(&state, &draft.effect)?;
         let (before, after, target_ids) = match &draft.effect {
             crate::InterventionEffect::TransferOwnedItem {
                 item_id,
@@ -4438,7 +4439,7 @@ impl Runtime {
             actual_seq: ack.event_seq,
             event_id: ack.event_id.clone(),
             sim_time_ms: control.sim_time_ms,
-            recorded_wall_time: c_wall_clock_stamp(),
+            recorded_wall_time: wall_clock_stamp(),
             world_id: state.world_identity.world_id.clone(),
             branch_id: state.world_identity.branch_id.clone(),
             provenance: "administrative".into(),
@@ -4453,7 +4454,7 @@ impl Runtime {
         fault_check(fault, FaultPoint::AfterAdminAudit)?;
         let mut applied = draft;
         applied.status = "applied".into();
-        c_write_draft(&tx, &applied)?;
+        write_admin_draft(&tx, &applied)?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(ack)
     }
@@ -4723,7 +4724,7 @@ impl Runtime {
                     .get(&barrier.blocked_task_id)
                     .cloned()
                     .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-                let closure = wp3_cancellation_closure(&state, &root, &cancellation_event_ref)?;
+                let closure = cancellation_closure(&state, &root, &cancellation_event_ref)?;
                 for cancellation in closure {
                     if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
                         for candidate in state.a3_admissions.values_mut().filter(|candidate| {

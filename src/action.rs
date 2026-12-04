@@ -630,11 +630,11 @@ fn action_envelope(
     ))
 }
 
-fn a3_action_requires_admission(action: &Action) -> bool {
+fn action_requires_admission(action: &Action) -> bool {
     matches!(action, Action::Transfer { .. } | Action::Interact { .. })
 }
 
-fn a3_action_snapshot(
+fn action_read_snapshot(
     state: &WorldState,
     actor_id: &str,
     action: &Action,
@@ -733,7 +733,7 @@ fn register_a3_action_candidate(
     event_id: &str,
 ) -> Result<StepOutcome> {
     let (mut read_set, impact) = action_envelope(state, actor_id, &step.action)?;
-    let read_snapshot = a3_action_snapshot(state, actor_id, &step.action, &mut read_set)?;
+    let read_snapshot = action_read_snapshot(state, actor_id, &step.action, &mut read_set)?;
     let candidate_id = format!(
         "a3-action-{}",
         &hash_value(&json!({
@@ -1282,7 +1282,7 @@ fn execute_next_step(
             .remove(workflow_id)
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
         let result = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && a3_action_requires_admission(&step.action)
+            && action_requires_admission(&step.action)
         {
             let run_epoch = workflow.run_epoch;
             let writer_generation = workflow.writer_generation;
@@ -1313,7 +1313,7 @@ fn parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<Str
         .unwrap_or_else(|| vec![state.world_identity.genesis_event_id.clone()]))
 }
 
-fn a2_only(state: &WorldState) -> Result<()> {
+fn require_action_workflows(state: &WorldState) -> Result<()> {
     if crate::supports_wp3_a2(&state.versions.schema_version)
         || crate::is_wp3_a3_protocol(&state.versions.schema_version)
     {
@@ -1558,7 +1558,7 @@ impl Runtime {
         let actor_id = actor_of(auth)?;
         let tx = self.begin_write()?;
         let (state, control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         if statement.text.is_empty() || statement.text.len() > MAX_TEXT_LEN {
             return Err(Error::new("INVALID_SCHEMA"));
@@ -1585,7 +1585,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let scope = action_scope(&state, &actor_id, "ActionIntent");
         let legacy_scope = "world-r1-baseline:branch-baseline:ActionIntent";
@@ -1651,7 +1651,7 @@ impl Runtime {
             .cloned()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         let outcome = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && a3_action_requires_admission(&first_step.action)
+            && action_requires_admission(&first_step.action)
         {
             let mut workflow = state
                 .action_workflows
@@ -1706,7 +1706,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let workflow_id = find_workflow_key(&state, &actor_id, intent_id).or_else(|| {
             any_workflow_key(&state, intent_id).and_then(|key| {
@@ -1863,7 +1863,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let workflow_id = find_workflow_key(&state, &actor_id, intent_id).or_else(|| {
             any_workflow_key(&state, intent_id).and_then(|key| {
