@@ -1,12 +1,6 @@
 name: Regression runner evaluation
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/regression-evaluation.yml'
-      - 'scripts/compare_regression_runners.py'
-      - '.config/nextest.toml'
   workflow_dispatch:
     inputs:
       reproduce-incident:
@@ -43,15 +37,15 @@ concurrency:
 
 jobs:
   compare:
-    if: (github.event_name == 'workflow_dispatch' && !inputs.reproduce-incident) || (github.head_ref == 'test/bounded-regression-feedback' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && !inputs.reproduce-incident
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest"]' || format('["{0}"]', inputs.os)) }}
+        os: ${{ fromJSON(format('["{0}"]', inputs.os)) }}
         feature: [default, research]
-        opt-level: ${{ fromJSON(github.event_name == 'pull_request' && '["0"]' || inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
+        opt-level: ${{ fromJSON(inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
         threads: ["${{ inputs.threads || '4' }}"]
     env:
       FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
@@ -59,25 +53,25 @@ jobs:
       THREADS: ${{ matrix.threads }}
       REPEATS: ${{ inputs.repeats || '1' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install stable Rust
+      - name: Install pinned Rust
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default stable
+          rustup default 1.100.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc -Vv
           cargo -V
       - name: Check formatting before expensive experiments
         run: cargo fmt --all --check
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-nextest@0.9.152
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - name: Fetch locked dependencies
@@ -94,7 +88,7 @@ jobs:
           python scripts/compare_regression_runners.py --opt-level $env:OPT_LEVEL --threads $env:THREADS --repeats $env:REPEATS --output regression-evaluation @flags
       - name: Preserve evidence without runtime databases or compiled artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: regression-${{ matrix.os }}-${{ matrix.feature }}-opt${{ matrix.opt-level }}-threads${{ matrix.threads }}
           path: |
@@ -116,17 +110,17 @@ jobs:
         revision: ['f71711e1cf1ec7a7038cb5de43c4b7c132e45a9a', '4a81056e687cbe38e3fa69a7e8c3f15233e330c7']
         scope: [isolated, concurrent]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ matrix.revision }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Install stable Rust
+      - name: Install pinned Rust
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install 1.100.1 --profile minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default stable
+          rustup default 1.100.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc -Vv
           cargo -V
@@ -147,7 +141,7 @@ jobs:
         run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline
       - name: Preserve build timings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: incident-${{ matrix.revision }}-${{ matrix.scope }}
           path: target/cargo-timings/cargo-timing-*.html

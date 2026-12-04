@@ -4,7 +4,7 @@ The project's own code uses MIT (see root `LICENSE`). **MIT covers only the
 parts we are entitled to license**; third-party dependencies retain their own
 licenses.
 
-## Findings
+## Historical closeout findings
 
 - `Cargo.lock` contains **177** package records, one of which is the repository
   itself (`realworld`).
@@ -55,7 +55,7 @@ licenses.
 `Unicode-3.0` is concentrated in the `icu_*` / `unicode-*` families;
 `ring` and `aws-lc-*` are cryptographic backends for `rustls`.
 
-## Direct dependencies
+## Historical direct dependencies
 
 | Crate | Version | Purpose | License (local cache) |
 |---|---|---|---|
@@ -66,7 +66,32 @@ licenses.
 | `ring` | `=0.17.14` | ED25519 and HMAC | `Apache-2.0 AND ISC` |
 | `reqwest` | `=0.13.5` (optional, `blocking`+`rustls`) | Live-model HTTP transport | `MIT OR Apache-2.0` |
 
-All direct versions are pinned exactly with `=`; `Cargo.lock` is committed.
+At closeout all direct versions were pinned exactly with `=`; the current
+manifest retains exact direct version pins.
+
+## Current security update
+
+Issue #16 matched `cargo metadata --locked --format-version 1 --features
+r1-research-pilot,g2-admission-offline` against every one of the 176 registry
+dependencies in the current lockfile. All 176 published package manifests
+declare a license expression. The five update checksums also matched the
+crate registry records.
+
+| Updated crate | Version | License expression |
+| --- | --- | --- |
+| `rusqlite` | 0.41.1 | MIT |
+| `libsqlite3-sys` | 0.39.1 | MIT |
+| `url` | 2.5.9 | MIT OR Apache-2.0 |
+| `form_urlencoded` | 1.2.3 | MIT OR Apache-2.0 |
+| `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT |
+
+The full inventory includes `r-efi` 6.0.0, which declares LGPL-2.1-or-later
+as one of three alternative licenses with MIT and Apache-2.0, and
+`webpki-root-certs` 1.0.11, which declares CDLA-Permissive-2.0. The
+historical inventory above records its original observation. For
+redistribution, check the selected target's dependency graph and the
+bundled license files and notices in addition to the manifest fields.
+See [CI infrastructure](ci-infrastructure.md#validation-and-security-policy).
 
 ## Recalculation
 

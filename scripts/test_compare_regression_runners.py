@@ -1,9 +1,11 @@
 """Regression tests for the runner parity checker; no Rust toolchain needed."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from check_nextest_shards import verify_shards
 from compare_regression_runners import (
     cargo_outcomes,
     expected_outcomes,
@@ -15,7 +17,6 @@ from compare_regression_runners import (
 
 class RunnerParityTests(unittest.TestCase):
     def test_binary_qualified_identities_and_ignored_cases(self):
-        import json
         inventory, identifiers = nextest_inventory(json.dumps({
             "rust-suites": {
                 "realworld": {
@@ -65,6 +66,47 @@ class RunnerParityTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "duplicate Cargo outcome"):
             cargo_outcomes(log, paths)
+
+
+    def test_shard_union_rejects_duplicate_or_missing_execution(self):
+        with tempfile.TemporaryDirectory() as root:
+            inventory = Path(root) / "inventory.json"
+            inventory.write_text(json.dumps({
+                "rust-suites": {
+                    "realworld": {
+                        "kind": "lib", "binary-name": "realworld", "status": "listed",
+                        "testcases": {
+                            "a": {"ignored": False},
+                            "b": {"ignored": False},
+                            "c": {"ignored": False},
+                            "live": {"ignored": True},
+                        },
+                    },
+                },
+            }), encoding="utf-8")
+            first = Path(root) / "first.xml"
+            second = Path(root) / "second.xml"
+
+            def report(path, *cases):
+                passed = "".join(f'<testcase name="{case}"/>' for case in cases)
+                path.write_text(
+                    '<testsuites><testsuite name="realworld">' + passed
+                    + '<testcase name="live"><skipped/></testcase></testsuite></testsuites>',
+                    encoding="utf-8",
+                )
+
+            report(first, "a")
+            report(second, "b", "c")
+            verify_shards(inventory, [first, second])
+
+            report(second, "a", "b", "c")
+            with self.assertRaisesRegex(RuntimeError, "duplicate shard execution"):
+                verify_shards(inventory, [first, second])
+            report(second, "b")
+            with self.assertRaisesRegex(RuntimeError, "missing="):
+                verify_shards(inventory, [first, second])
+            with self.assertRaises(FileNotFoundError):
+                verify_shards(inventory, [first, Path(root) / "absent.xml"])
 
 
 if __name__ == "__main__":

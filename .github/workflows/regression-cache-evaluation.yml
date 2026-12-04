@@ -24,15 +24,15 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Install stable Rust
+      - name: Install pinned Rust
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default stable
+          rustup default 1.100.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc -Vv
           cargo -V
@@ -86,7 +86,7 @@ jobs:
         run: git diff --exit-code
       - name: Preserve compilation measurements
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cache-cold-${{ matrix.feature }}
           path: target/cargo-timings/cargo-timing-*.html
@@ -107,15 +107,15 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Install stable Rust
+      - name: Install pinned Rust
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup default stable
+          rustup default 1.100.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc -Vv
           cargo -V
@@ -169,7 +169,7 @@ jobs:
         run: git diff --exit-code
       - name: Preserve compilation measurements
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cache-warm-${{ matrix.feature }}
           path: target/cargo-timings/cargo-timing-*.html
