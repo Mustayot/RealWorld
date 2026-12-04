@@ -150,7 +150,7 @@ fn compact_id(prefix: &str, input: &str, suffix: &str) -> String {
     hasher.update(input.as_bytes());
     hasher.update(b"\0");
     hasher.update(suffix.as_bytes());
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = format!("{:x}", base16ct::HexDisplay(&hasher.finalize()));
     format!("{prefix}{}", &digest[..32])
 }
 
@@ -161,7 +161,7 @@ pub(crate) fn job_id_stem(world_id: &str, branch_id: &str, source_task_id: &str)
     hasher.update(branch_id.as_bytes());
     hasher.update(b"\0");
     hasher.update(source_task_id.as_bytes());
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = format!("{:x}", base16ct::HexDisplay(&hasher.finalize()));
     format!("mind-job-{}", &digest[..32])
 }
 

@@ -800,6 +800,6 @@ fn verify_projection_source_payload(
 fn digest_for(value: &serde_json::Value) -> Result<String> {
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(canonical_json(value)?)
+        base16ct::HexDisplay(&Sha256::digest(canonical_json(value)?))
     ))
 }

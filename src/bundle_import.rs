@@ -2326,7 +2326,7 @@ fn activation_published_dir(
     target_dir: &Path,
     activation_operation_id: &str,
 ) -> Result<PathBuf, BundleImportError> {
-    let digest = format!("{:x}", Sha256::digest(activation_operation_id.as_bytes()));
+    let digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes())));
     Ok(target_dir
         .parent()
         .ok_or_else(|| BundleImportError::new("ACTIVATION_PUBLISH_CONFLICT"))?
@@ -2338,7 +2338,7 @@ fn create_activation_attempt_dir(
     activation_operation_id: &str,
 ) -> Result<PathBuf, BundleImportError> {
     require_real_directory(parent)?;
-    let operation_digest = format!("{:x}", Sha256::digest(activation_operation_id.as_bytes()));
+    let operation_digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(activation_operation_id.as_bytes())));
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| BundleImportError::new("ACTIVATION_PUBLISH_CONFLICT"))?
@@ -3276,7 +3276,7 @@ fn stage_tree_sha256(
         serde_json::to_value(rows).map_err(|_| BundleImportError::new("STAGED_PROOF_INVALID"))?;
     let bytes = crate::canonical_json(&value)
         .map_err(|_| BundleImportError::new("STAGED_PROOF_INVALID"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn build_stage_binding_scan(
@@ -4527,7 +4527,7 @@ fn canonical_path_digest(path: &Path) -> Result<String, BundleImportError> {
     } else {
         text
     };
-    Ok(format!("sha256:{:x}", Sha256::digest(text.as_bytes())))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(text.as_bytes()))))
 }
 
 fn canonical_authority_root(
@@ -4547,7 +4547,7 @@ fn grant_digest(grant: &crate::TransferGrant) -> Result<String, BundleImportErro
         .map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))?;
     let bytes = crate::canonical_json(&value)
         .map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn registry_file_family_sha256(path: &Path) -> Result<String, BundleImportError> {
@@ -4597,7 +4597,7 @@ fn registry_file_family_sha256_with(
         bytes.extend_from_slice(&member_bytes);
         bytes.push(0);
     }
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 /// Exact byte-family reader for a reserved activation admission or publication.
@@ -5190,7 +5190,7 @@ fn validate_bundle(bundle_dir: &Path) -> Result<VerifiedBundle, BundleImportErro
         let bytes = files
             .get(&path)
             .ok_or_else(|| BundleImportError::new("REFERENCE_CLOSURE_FAILED"))?;
-        let actual = format!("{:x}", Sha256::digest(bytes));
+        let actual = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)));
         if actual != hex {
             return Err(BundleImportError::new("DIGEST_MISMATCH"));
         }
@@ -6156,7 +6156,7 @@ fn ensure_sidecars_absent(path: &Path) -> Result<(), BundleImportError> {
 
 fn file_sha256(path: &Path) -> Result<String, BundleImportError> {
     let bytes = fs::read(path).map_err(|_| BundleImportError::new("OUTPUT_WRITE_FAILED"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn ensure_bundle_unchanged(
@@ -6922,7 +6922,7 @@ fn is_safe_relative_path(value: &str) -> bool {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn digest_ref(value: &str) -> String {

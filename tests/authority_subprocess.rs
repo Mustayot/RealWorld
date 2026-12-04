@@ -166,7 +166,7 @@ fn assert_success(output: &Output) {
 
 fn file_digest(path: &Path) -> String {
     let bytes = fs::read(path).expect("digest file");
-    format!("{:x}", Sha256::digest(bytes))
+    format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn finish(child: Child) -> Output {

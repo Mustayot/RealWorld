@@ -89,7 +89,7 @@ impl WorldPackSnapshot {
             .remove("digest");
         Ok(format!(
             "sha256:{:x}",
-            Sha256::digest(crate::canonical_json(&value)?)
+            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&value)?))
         ))
     }
 

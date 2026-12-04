@@ -151,7 +151,7 @@ impl DependencyCertificate {
         });
         let certificate_digest = format!(
             "sha256:{:x}",
-            Sha256::digest(canonical_json(&digest_input)?)
+            base16ct::HexDisplay(&Sha256::digest(canonical_json(&digest_input)?))
         );
         Ok(Self {
             protocol_version: OPEN_TRUSTED_BATCH_VERSION.into(),
@@ -215,7 +215,7 @@ impl DependencyCertificate {
         });
         let certificate_digest = format!(
             "sha256:{:x}",
-            Sha256::digest(canonical_json(&digest_input)?)
+            base16ct::HexDisplay(&Sha256::digest(canonical_json(&digest_input)?))
         );
         Ok(Self {
             protocol_version: OPEN_TRUSTED_BATCH_VERSION.into(),
@@ -262,7 +262,7 @@ impl DependencyCertificate {
         });
         let certificate_digest = format!(
             "sha256:{:x}",
-            Sha256::digest(canonical_json(&digest_input)?)
+            base16ct::HexDisplay(&Sha256::digest(canonical_json(&digest_input)?))
         );
         let certificate = Self {
             protocol_version: OPEN_TRUSTED_BATCH_VERSION.into(),
@@ -469,6 +469,6 @@ fn dependency_snapshot_digest(projection: &OpenProjection, read_keys: &[String])
     }
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(canonical_json(&serde_json::Value::Array(snapshot))?)
+        base16ct::HexDisplay(&Sha256::digest(canonical_json(&serde_json::Value::Array(snapshot))?))
     ))
 }

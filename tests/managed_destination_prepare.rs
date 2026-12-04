@@ -330,7 +330,7 @@ fn rewrite_section_and_manifest(
         .find(|descriptor| descriptor["path"] == section_path)
         .expect("section descriptor");
     descriptor["byte_length"] = json!(bytes.len().to_string());
-    descriptor["digest"] = json!(format!("sha256:{:x}", Sha256::digest(&bytes)));
+    descriptor["digest"] = json!(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))));
     envelope["root_digest"] = json!(
         realworld::bundle::canonical_digest(&envelope["manifest_core"])
             .expect("rewritten root digest")
@@ -417,7 +417,7 @@ fn snapshot_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn snapshot_summary(snapshot: &BTreeMap<String, Vec<u8>>) -> Value {

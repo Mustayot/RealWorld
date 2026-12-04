@@ -36,12 +36,12 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 
 fn value_digest(value: &Value) -> Result<String> {
     let bytes = canonical_json(value)?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn file_digest(path: &Path) -> Result<String> {
     let bytes = fs::read(path).map_err(storage_error)?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn path_name(path: &Path) -> Result<String> {

@@ -134,7 +134,7 @@ impl ProviderProfile {
         let bytes = canonical_json(
             &serde_json::to_value(self).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
         )?;
-        Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+        Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -427,7 +427,7 @@ impl ProviderPermit {
         if request.body.is_empty() {
             return Err(Error::new("PROVIDER_PERMIT_REQUEST_BODY_INVALID"));
         }
-        let recomputed_digest = format!("sha256:{:x}", Sha256::digest(&request.body));
+        let recomputed_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&request.body)));
         if recomputed_digest != request.request_digest {
             return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
         }
@@ -592,7 +592,7 @@ impl ModelRequest {
         if request_id.is_empty() || job_id.is_empty() || model.is_empty() || body.is_empty() {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        let request_digest = format!("sha256:{:x}", Sha256::digest(&body));
+        let request_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&body)));
         Ok(Self {
             request_id: request_id.into(),
             job_id: job_id.into(),
@@ -966,7 +966,7 @@ impl ProviderResult {
             provider_request_id: call_id.into(),
             request_digest: request_digest.into(),
             reported_model: model.into(),
-            raw_body_digest: format!("sha256:{:x}", Sha256::digest(&raw_body_bytes)),
+            raw_body_digest: format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw_body_bytes))),
             raw_body_bytes: Some(raw_body_bytes),
             content_bytes,
             finish_reason: "stop".into(),
@@ -1003,7 +1003,7 @@ impl TransportResponseCapture {
             provider_request_digest: provider_request_digest.into(),
             http_status,
             content_type: content_type.into(),
-            raw_body_digest: format!("sha256:{:x}", Sha256::digest(&raw_body)),
+            raw_body_digest: format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw_body))),
             raw_body,
         }
     }
@@ -1093,7 +1093,7 @@ pub trait ModelTransport: Send + Sync {
 fn digest_approval(value: &LiveApproval) -> Result<String> {
     let bytes =
         canonical_json(&serde_json::to_value(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?)?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 #[cfg(test)]

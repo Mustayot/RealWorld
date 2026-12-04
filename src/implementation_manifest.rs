@@ -105,7 +105,7 @@ pub fn digest() -> String {
         hasher.update((bytes.len() as u64).to_le_bytes());
         hasher.update(bytes);
     }
-    format!("sha256:{:x}", hasher.finalize())
+    format!("sha256:{:x}", base16ct::HexDisplay(&hasher.finalize()))
 }
 
 include!(concat!(env!("OUT_DIR"), "/source_lineage.rs"));
@@ -155,7 +155,7 @@ mod tests {
             hasher.update((bytes.len() as u64).to_le_bytes());
             hasher.update(&bytes);
         }
-        let expected = format!("sha256:{:x}", hasher.finalize());
+        let expected = format!("sha256:{:x}", base16ct::HexDisplay(&hasher.finalize()));
         assert_eq!(source_lineage_digest(), expected);
         assert_eq!(source_lineage_file_count(), files.len());
     }

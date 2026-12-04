@@ -256,7 +256,7 @@ impl ResearchValidationCapability {
                 })
                 .collect::<Vec<_>>(),
         });
-        let digest = format!("sha256:{:x}", Sha256::digest(canonical_json(&binding)?));
+        let digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(canonical_json(&binding)?)));
         Ok(Self {
             role: context.role,
             principal: context.principal.clone(),
@@ -400,7 +400,7 @@ impl ResearchContextBuilder {
         }
         let context_value = serde_json::json!({"version": CONTEXT_PROTOCOL_VERSION, "request_id": self.request_id, "role": self.role, "principal": self.principal, "head": self.head, "visible_sources": visible});
         let context_bytes = canonical_json(&context_value)?;
-        let context_digest = format!("sha256:{:x}", Sha256::digest(&context_bytes));
+        let context_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&context_bytes)));
         Ok(ResearchContextEnvelope {
             version: CONTEXT_PROTOCOL_VERSION.into(),
             request_id: context_value["request_id"]
@@ -455,7 +455,7 @@ impl ResearchContextEnvelope {
         });
         let bytes = canonical_json(&context_value)?;
         if bytes != self.final_input
-            || format!("sha256:{:x}", Sha256::digest(&bytes)) != self.context_digest
+            || format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))) != self.context_digest
         {
             return Err(Error::new("CORRUPT_STATE"));
         }
@@ -466,7 +466,7 @@ impl ResearchContextEnvelope {
 fn digest_value(value: &Value) -> Result<String> {
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(canonical_json(value)?)
+        base16ct::HexDisplay(&Sha256::digest(canonical_json(value)?))
     ))
 }
 

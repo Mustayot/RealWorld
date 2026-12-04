@@ -583,7 +583,7 @@ struct IndependentAdmissionSnapshot {
 }
 
 fn sha256_text(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn file_witness_value(files: &BTreeMap<String, FileWitness>) -> Value {
@@ -1053,7 +1053,7 @@ fn assert_pending_payload_witness(
     );
     assert_eq!(pending["receipt_json"], Value::Null);
     let canonical_request = canonical_json(&request).expect("canonical persisted request");
-    let recomputed_digest = format!("{:x}", Sha256::digest(&canonical_request));
+    let recomputed_digest = format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&canonical_request)));
     assert_eq!(pending["request_digest"], recomputed_digest);
     assert_eq!(pending["request_digest"], report.request_digest);
     assert_eq!(

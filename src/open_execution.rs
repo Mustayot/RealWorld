@@ -422,7 +422,7 @@ pub struct RunSnapshot {
 }
 
 pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 pub(crate) fn digest_value(value: &Value) -> Result<String> {

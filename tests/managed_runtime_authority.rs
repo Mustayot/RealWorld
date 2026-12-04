@@ -270,7 +270,7 @@ fn copy_fixture_evidence(label: &str, files: &[(&str, &Path)]) {
         report.push_str(&format!(
             "file={name} bytes={} sha256={:x} header100={}\n",
             bytes.len(),
-            Sha256::digest(&bytes),
+            base16ct::HexDisplay(&Sha256::digest(&bytes)),
             bytes
                 .iter()
                 .take(100)
@@ -1422,13 +1422,13 @@ fn managed_crash_before_commit_recovers_managed_world_after_sqlite_rollback() {
         "D04-A-pre status=PASS child_exit={:?} journal_bytes={} journal_sha256={:x} header28={} main_sha256={:x} wal_exists={} shm_exists={}",
         output.status.code(),
         journal_bytes.len(),
-        Sha256::digest(&journal_bytes),
+        base16ct::HexDisplay(&Sha256::digest(&journal_bytes)),
         journal_bytes
             .iter()
             .take(28)
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>(),
-        Sha256::digest(&main_bytes),
+        base16ct::HexDisplay(&Sha256::digest(&main_bytes)),
         wal.exists(),
         shm.exists(),
     );
@@ -1590,7 +1590,7 @@ fn authority_registry_sqlite_hot_journal_recovers() {
         "P13-A-pre status=PASS child_exit={:?} journal_bytes={} journal_sha256={:x} header28={}",
         output.status.code(),
         journal_bytes.len(),
-        Sha256::digest(&journal_bytes),
+        base16ct::HexDisplay(&Sha256::digest(&journal_bytes)),
         journal_bytes
             .iter()
             .take(28)

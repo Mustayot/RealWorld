@@ -82,14 +82,14 @@ pub fn probe_material_digest(material: &ProbeMaterialV1) -> Result<String> {
     object.insert("sealed_label_digest".into(), Value::String(String::new()));
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(&canonical_json(&value)?)
+        base16ct::HexDisplay(&Sha256::digest(&canonical_json(&value)?))
     ))
 }
 
 fn sealed_label_digest(scoring_key: &Value) -> Result<String> {
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(&canonical_json(scoring_key)?)
+        base16ct::HexDisplay(&Sha256::digest(&canonical_json(scoring_key)?))
     ))
 }
 
@@ -101,7 +101,7 @@ fn acceptance_rule_digest(family: &str, action: &str, paths: &[String]) -> Resul
     });
     Ok(format!(
         "sha256:{:x}",
-        Sha256::digest(&canonical_json(&value)?)
+        base16ct::HexDisplay(&Sha256::digest(&canonical_json(&value)?))
     ))
 }
 
@@ -417,9 +417,9 @@ pub fn export_blind_packets(materials: &[Value], seed: &str) -> Result<Vec<Blind
         .enumerate()
         .map(|(index, content)| {
             let raw = canonical_json(content)?;
-            let material_digest = format!("sha256:{:x}", Sha256::digest(&raw));
+            let material_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&raw)));
             let packet_id = format!("packet-{seed}-{index}");
-            let packet_digest = format!("sha256:{:x}", Sha256::digest(packet_id.as_bytes()));
+            let packet_digest = format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(packet_id.as_bytes())));
             Ok(BlindPacket {
                 packet_id,
                 probe_id: format!("probe-{index}"),
@@ -440,7 +440,7 @@ pub fn import_ratings(rows: Vec<BlindRatingRow>, imported_by: &str) -> Result<Ra
     let bytes = serde_json::to_vec(&rows).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     Ok(RatingImport {
         ratings: rows,
-        source_file_digest: format!("sha256:{:x}", Sha256::digest(bytes)),
+        source_file_digest: format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))),
         imported_by: imported_by.into(),
     })
 }

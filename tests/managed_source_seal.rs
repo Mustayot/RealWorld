@@ -578,7 +578,7 @@ fn write_seal_evidence_snapshot(
             "candidate_bytes_unchanged": candidate_before == &candidate_after,
             "source_world_bytes_unchanged": world_before == world_after.as_slice(),
             "source_external_registry_bytes_unchanged": external_before == external_after.as_slice(),
-            "source_authority_bytes_after_commit": format!("sha256:{:x}", Sha256::digest(&authority_after)),
+            "source_authority_bytes_after_commit": format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&authority_after))),
             "receipt_bundle_digest": persisted.bundle_digest.clone(),
         }))
         .expect("validator JSON"),
@@ -694,7 +694,7 @@ fn mutate_integrity_digest(candidate: &Path, field: &str) {
         .find(|descriptor| descriptor["path"] == "sections/10_integrity.json")
         .expect("integrity descriptor");
     descriptor["byte_length"] = Value::String(integrity_bytes.len().to_string());
-    descriptor["digest"] = Value::String(format!("sha256:{:x}", Sha256::digest(&integrity_bytes)));
+    descriptor["digest"] = Value::String(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&integrity_bytes))));
     let root_digest = realworld::bundle::canonical_digest(&envelope["manifest_core"])
         .expect("mutated root digest");
     envelope["root_digest"] = Value::String(root_digest);

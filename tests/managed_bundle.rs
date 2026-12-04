@@ -55,7 +55,7 @@ fn export_options(source_db: &PathBuf, output_dir: &PathBuf) -> ExportOptions {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn evidence_file_state(path: &Path) -> Value {
@@ -335,7 +335,7 @@ fn strict_bundle_readback(output: &Path, report: &realworld::bundle::ExportRepor
         assert_eq!(descriptor["byte_length"], bytes.len().to_string());
         assert_eq!(
             descriptor["digest"],
-            format!("sha256:{:x}", Sha256::digest(&bytes))
+            format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes)))
         );
         let _: Value = serde_json::from_slice(&bytes).expect("section JSON");
     }
@@ -354,7 +354,7 @@ fn strict_bundle_readback(output: &Path, report: &realworld::bundle::ExportRepor
         assert_eq!(name.len(), 64);
         assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let bytes = fs::read(&path).expect("object bytes");
-        assert_eq!(format!("{:x}", Sha256::digest(&bytes)), name);
+        assert_eq!(format!("{:x}", base16ct::HexDisplay(&Sha256::digest(&bytes))), name);
         let _: Value = serde_json::from_slice(&bytes).expect("object JSON");
     }
 

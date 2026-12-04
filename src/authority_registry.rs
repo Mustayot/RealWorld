@@ -2796,7 +2796,7 @@ fn merge_control_binding(control: &mut WriterControl, binding: &TransferBinding)
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    format!("{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
 fn configure_new(connection: &Connection) -> Result<()> {

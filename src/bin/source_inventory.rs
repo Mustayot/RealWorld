@@ -448,7 +448,7 @@ fn hash_file(path: &Path) -> io::Result<String> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("sha256:{:x}", digest.finalize()))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&digest.finalize())))
 }
 
 fn inspect_database(prepared: &PreparedDatabase) -> Result<DatabaseInventory, Failure> {

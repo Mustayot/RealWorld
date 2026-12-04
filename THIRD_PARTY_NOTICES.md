@@ -1,8 +1,7 @@
 # THIRD_PARTY_NOTICES
 
-RealWorld's own code is released under MIT (see `LICENSE`). This repository
-does not contain or vendor third-party source code; third-party code is obtained
-as crate dependencies at build time.
+RealWorld's own code is released under MIT (see `LICENSE`). Runtime
+third-party code is obtained as crate dependencies at build time.
 
 The historical closeout license inventory is in
 [`docs/evidence/dependency-licenses.jsonl`](docs/evidence/dependency-licenses.jsonl)

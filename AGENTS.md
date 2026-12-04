@@ -19,6 +19,21 @@ Use the references relevant to your change:
 3. [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md) — what is not proven and what is broken.
 4. [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) — the architectural decision everything else follows from.
 
+## Agent skills
+
+- Start from the issue, existing PR and actual checkout. See
+  [agent workflow](docs/development/agent-workflow.md) for readiness,
+  bounded delegation, targeted checks and blocked-work recovery.
+- **Issue tracker:** [GitHub Issues](docs/agents/issue-tracker.md).
+- **Domain docs:** [canonical vocabulary and ADRs](docs/agents/domain.md).
+- **Skills:** use the [automatic selection guide](docs/agents/skills.md)
+  to load only the matching project skill without a user command.
+  Skip skills for routine bounded work. Repository invariants and authorized
+  scope take precedence.
+- Model, provider, reasoning effort and budget are maintainer choices.
+  Do not select or change them on the maintainer's behalf.
+- Unanswered human decisions or missing authorization block dependent work.
+
 ## Invariants
 
 Record the architectural decision when changing any of the following contracts.

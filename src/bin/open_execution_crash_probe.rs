@@ -294,7 +294,7 @@ fn flags() -> Result<std::collections::BTreeMap<String, String>, &'static str> {
 
 fn file_digest(path: &Path) -> Result<String, &'static str> {
     let bytes = fs::read(path).map_err(|_| "NOT_FOUND")?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn run_state(state: realworld::RunState) -> &'static str {

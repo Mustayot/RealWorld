@@ -203,7 +203,7 @@ impl ActionIntent {
     pub fn new(steps: Vec<ActionStep>) -> Result<Self> {
         let body = serde_json::to_vec(&steps).map_err(|_| Error::new("INVALID_SCHEMA"))?;
         let digest = Sha256::digest(&body);
-        let intent_id = format!("intent-{:x}", digest)[..23].to_string();
+        let intent_id = format!("intent-{:x}", base16ct::HexDisplay(&digest))[..23].to_string();
         Self::with_id(intent_id, steps)
     }
 
@@ -386,7 +386,7 @@ fn scoped_key(kind: &str, state: &WorldState, actor_id: &str, request_id: &str) 
         digest.update(value.as_bytes());
         digest.update([0]);
     }
-    format!("{kind}-{:x}", digest.finalize())
+    format!("{kind}-{:x}", base16ct::HexDisplay(&digest.finalize()))
 }
 
 fn action_scope(state: &WorldState, actor_id: &str, operation: &str) -> String {

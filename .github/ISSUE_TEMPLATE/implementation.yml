@@ -1,0 +1,29 @@
+name: Bounded implementation
+description: A change with sufficient evidence and a verifiable outcome
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What observable behavior or engineering property should change?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and decisions
+      description: Link relevant code, issue, evidence or ADR; state constraints rather than repeating repository history.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: Describe a reproducible acceptance check, including negative cases where applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and exclusions
+      description: Link actual blockers; identify open human decisions or authorization needs. If these prevent implementation, use an investigation instead.

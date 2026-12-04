@@ -118,7 +118,7 @@ fn print_directory_snapshot(label: &str, snapshot: &BTreeMap<String, Vec<u8>>) {
         println!(
             "WAL_EVIDENCE label={label} file={name} bytes={} sha256={:x}",
             bytes.len(),
-            Sha256::digest(bytes)
+            base16ct::HexDisplay(&Sha256::digest(bytes))
         );
     }
 }
@@ -140,7 +140,7 @@ fn persist_fixture_evidence(
         file_set.push_str(&format!(
             "{name}\tbytes={}\tsha256={:x}\n",
             bytes.len(),
-            Sha256::digest(bytes)
+            base16ct::HexDisplay(&Sha256::digest(bytes))
         ));
     }
     std::fs::write(directory.join("file-set-sha256.txt"), file_set).expect("WAL evidence file set");
@@ -154,7 +154,7 @@ fn persist_fixture_evidence(
             "signature_hex={signature}\nheader_offset_18={}\nheader_offset_19={}\nsha256={:x}\n",
             header[18],
             header[19],
-            Sha256::digest(&header)
+            base16ct::HexDisplay(&Sha256::digest(&header))
         );
         std::fs::write(directory.join("sqlite-header.txt"), header_report)
             .expect("WAL evidence header report");
@@ -390,7 +390,7 @@ fn directory_identity_snapshot(root: &Path) -> BTreeMap<String, String> {
                 )
             } else if file_type.is_file() {
                 let bytes = std::fs::read(entry.path()).expect("identity bytes");
-                format!("file:{}:{:x}", bytes.len(), Sha256::digest(bytes))
+                format!("file:{}:{:x}", bytes.len(), base16ct::HexDisplay(&Sha256::digest(bytes)))
             } else {
                 format!("other:{}", metadata.len())
             };
@@ -471,7 +471,7 @@ fn wal_marked_open_rejects_before_sqlite_sidecar_creation() {
         "WAL_EVIDENCE header18={} header19={} sha256={:x}",
         header[18],
         header[19],
-        Sha256::digest(&header)
+        base16ct::HexDisplay(&Sha256::digest(&header))
     );
     assert_code(Runtime::open(&path), "SOURCE_FILE_FAMILY_UNCERTAIN");
     let after = directory_snapshot(&root.path);

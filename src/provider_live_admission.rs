@@ -65,7 +65,7 @@ pub fn digest_public_sources(source_ids: &[String]) -> Result<String> {
     }
     let bytes = canonical_json(&serde_json::json!(sorted))
         .map_err(|_| Error::new("G2_ADMISSION_SOURCE_DIGEST_FAILED"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 pub fn bind_actual_identity(

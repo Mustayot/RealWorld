@@ -167,7 +167,7 @@ impl G2AuthorityCommitWitness {
             "event_seq": self.event_seq.to_string(),
             "post_state_digest": self.post_state_digest,
         }))?;
-        Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+        Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
     }
 
     fn validate_for_identity(
@@ -968,7 +968,7 @@ fn validate_digest(value: &str) -> Result<()> {
 fn identity_digest(identity: &G2AdmissionIdentity) -> Result<String> {
     let bytes = serde_json::to_vec(identity)
         .map_err(|_| Error::new("G2_ADMISSION_IDENTITY_SERIALIZE_FAILED"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 #[cfg(all(test, feature = "g2-admission-offline"))]

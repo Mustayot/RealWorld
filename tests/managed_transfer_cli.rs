@@ -342,7 +342,7 @@ fn business_snapshot(snapshot: &Value) -> Value {
 fn sha256_json(value: &Value) -> String {
     format!(
         "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(value).expect("snapshot JSON"))
+        base16ct::HexDisplay(&Sha256::digest(serde_json::to_vec(value).expect("snapshot JSON")))
     )
 }
 

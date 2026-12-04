@@ -1156,7 +1156,7 @@ fn response_diagnostics(
     .ok();
     ProviderResponseDiagnostics {
         http_status,
-        response_body_sha256: format!("sha256:{:x}", Sha256::digest(body)),
+        response_body_sha256: format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(body))),
         response_body_bytes: body.len(),
         requested_model: requested_model.to_owned(),
         reported_response_model: Some(reported_model.to_owned()),

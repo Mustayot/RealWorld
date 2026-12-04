@@ -504,7 +504,7 @@ fn normalized_path(path: &Path) -> Result<String> {
 
 fn file_digest(path: &Path) -> Result<String> {
     let bytes = fs::read(path).map_err(|_| Error::new("NOT_FOUND"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes))))
 }
 
 fn sync_file(path: &Path) -> Result<()> {

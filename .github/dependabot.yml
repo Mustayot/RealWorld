@@ -7,6 +7,10 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 3
+    groups:
+      ci-actions:
+        patterns:
+          - "*"
   - package-ecosystem: cargo
     directory: "/"
     schedule:
@@ -14,3 +18,17 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 3
+    groups:
+      routine-rust-patches:
+        patterns:
+          - "*"
+        # Keep persistence, hashing, authentication and transport updates
+        # independently reviewable, even for patch releases.
+        exclude-patterns:
+          - rusqlite
+          - sha2
+          - ring
+          - reqwest
+        # Minor releases of pre-1.0 crates may be breaking.
+        update-types:
+          - patch
