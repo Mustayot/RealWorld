@@ -77,6 +77,8 @@ class RepositoryChecks(unittest.TestCase):
             "src/three_branch_study.rs",
             "tests/admission_canary_preparation.rs",
             "docs/wp5b0.md",
+            "src/cancellation.rs",
+            "src/s3_storage.rs",
         }
         self.assertEqual(check_engineering_paths(accepted), [])
         rejected = {
@@ -88,6 +90,10 @@ class RepositoryChecks(unittest.TestCase):
             "tests/g2_b99_regression.rs",
             "tests/r1_new.rs",
             "src/exp02/worker.rs",
+            "src/a3_frontier.rs",
+            "src/c5s_mind_study.rs",
+            "tests/b03j_ledger.rs",
+            "tests/v9_b04_analysis.rs",
         }
         errors = check_engineering_paths(accepted | rejected)
         self.assertEqual(len(errors), len(rejected))

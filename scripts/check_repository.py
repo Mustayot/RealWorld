@@ -182,8 +182,11 @@ def check_docs(root, tracked):
     return errors, len(documents), external
 
 
-# Frozen fixture paths are excluded below; active Rust paths have no exceptions.
-DELIVERY_PATH_PREFIX = re.compile(r"^(?:wp|g|r|exp)[0-9]+[a-z0-9]*(?:[_-]|$)", re.I)
+# Recognize delivery prefixes used in this tree. Check only whole path components.
+DELIVERY_PATH_PREFIX = re.compile(
+    r"^(?:(?:wp|g|r|exp)[0-9]+[a-z0-9]*|a[1-3]|b0[0-9][a-z]?|c[0-5][abcdkrs]?|v[0-9]+_b[0-9]+)(?:[_-]|$)",
+    re.I,
+)
 
 
 def check_engineering_paths(tracked):

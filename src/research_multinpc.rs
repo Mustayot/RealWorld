@@ -8479,6 +8479,7 @@ pub fn prepare_g2_b03f_canary_preflight(
                 "stop_before_invoke_g2_admitted"
             ],
             "same_code_path_for_first_c0": {
+                // Registered B03E provenance label for the frozen call builder.
                 "candidate_builder": "build_b03e_candidate",
                 "identity_binding": "bind_actual_identity",
                 "next_transport_gate": "invoke_g2_admitted",

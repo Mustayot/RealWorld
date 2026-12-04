@@ -161,6 +161,7 @@ existing public root re-exports are unchanged.
 | `WP*_*_VERSION`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
 | G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
 | Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
+| Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
 | Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
 
 ## 10. Self-verification and documentation artifacts

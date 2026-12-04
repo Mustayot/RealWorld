@@ -1467,6 +1467,7 @@ fn run_live_s1(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, 
             "status": "BLOCKED_BEFORE_PRODUCTION_AUTHORITY",
             "error_code": error_code,
             "route": "run-live-s1",
+            // Stable implementation labels in the registered S1 evidence schema.
             "route_shell": "S1ProductionRouteShell",
             "shared_core_path": "run_s1_core_case",
             "shared_core_path_available": true,
@@ -3797,6 +3798,7 @@ fn run_lock_study_pilot_preflight(
             "affordance_id": materials.affordance_id,
             "legacy_location_target_excluded": true,
             "s1_pipeline": "typed_lock_authoritative_source",
+            // Keep the registered evidence label across source renames.
             "shared_core_path": "run_s1_core_case",
             "shared_core_path_used": true,
             "shared_core_contract": "prepare_permit_reserve_send_accept_parse_validate_commit_reopen_oracle",
