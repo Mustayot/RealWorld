@@ -38,5 +38,14 @@ jobs:
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-audit@0.23.0
+      # Temporary resolution evidence for this draft PR; remove before acceptance.
+      - name: Resolve only advisory-related dependency updates
+        shell: bash
+        run: |
+          cargo update -p rusqlite --precise 0.41.1
+          cargo update -p libsqlite3-sys --precise 0.39.1
+          cargo update -p url --precise 2.5.9
+          cargo update -p pin-project-lite --precise 0.2.19
+          git diff -- Cargo.lock
       - name: Audit locked Rust dependencies against current advisories
         run: cargo audit --file Cargo.lock
