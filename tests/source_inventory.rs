@@ -42,7 +42,7 @@ const R1_TABLES: &[&str] = &[
 
 const R1_REGISTRY_TABLES: &[&str] = &["registry_meta", "registry_branches", "registry_operations"];
 
-const WP4A_TABLES: &[&str] = &[
+const OPEN_WORLD_TABLES: &[&str] = &[
     "open_v1_meta",
     "open_v1_jobs",
     "open_v1_pending_jobs",
@@ -65,7 +65,7 @@ const WP4A_TABLES: &[&str] = &[
     "open_v2_actor_fairness",
 ];
 
-const WP4A_REGISTRY_TABLES: &[&str] = &[
+const OPEN_WORLD_REGISTRY_TABLES: &[&str] = &[
     "open_registry_meta",
     "open_registry_operations",
     "open_registry_writer_leases",
@@ -406,13 +406,13 @@ fn r1_database(path: &Path, version: &str) {
     create_database(path, R1_TABLES, Some(version), None, None, None);
 }
 
-fn wp4a_database(path: &Path) {
-    create_database(path, WP4A_TABLES, None, Some("r1.open/1.0"), None, None);
+fn open_world_database(path: &Path) {
+    create_database(path, OPEN_WORLD_TABLES, None, Some("r1.open/1.0"), None, None);
 }
 
 fn mixed_database(path: &Path) {
     let mut tables = R1_TABLES.to_vec();
-    tables.extend_from_slice(WP4A_TABLES);
+    tables.extend_from_slice(OPEN_WORLD_TABLES);
     create_database(
         path,
         &tables,
@@ -443,7 +443,7 @@ fn registry_database_version(path: &Path, wp4a: bool, version: &str) {
     create_database(
         path,
         if wp4a {
-            WP4A_REGISTRY_TABLES
+            OPEN_WORLD_REGISTRY_TABLES
         } else {
             R1_REGISTRY_TABLES
         },
@@ -635,7 +635,7 @@ fn s02_r1_legacy_schema_is_classified() {
 fn s03_wp4a_primary_is_classified() {
     let temp = TempDir::new("s03");
     let database_path = temp.join("open.sqlite");
-    wp4a_database(&database_path);
+    open_world_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
     let payload = assert_success(&run_inventory(&["--r1-db", &path]));
     assert_present_database(
@@ -643,7 +643,7 @@ fn s03_wp4a_primary_is_classified() {
         "WP4A_OPEN",
         Some("r1.open/1.0"),
     );
-    assert_table_name_set(database(&payload, "r1_primary"), WP4A_TABLES);
+    assert_table_name_set(database(&payload, "r1_primary"), OPEN_WORLD_TABLES);
 }
 
 #[test]
@@ -707,7 +707,7 @@ fn s08_wp4a_open_registry_is_classified() {
     let database_path = temp.join("open.sqlite");
     let registry_path = temp.join("open-registry.sqlite");
     r1_database(&r1_path, "wp3c.protocol/0.1");
-    wp4a_database(&database_path);
+    open_world_database(&database_path);
     registry_database(&registry_path, true);
     let r1_path_text = r1_path.to_string_lossy().into_owned();
     let database_path_text = database_path.to_string_lossy().into_owned();
@@ -725,7 +725,7 @@ fn s08_wp4a_open_registry_is_classified() {
         "WP4A_OPEN_REGISTRY",
         Some("r1.open-registry/1.0"),
     );
-    assert_table_name_set(database(&payload, "wp4a_registry"), WP4A_REGISTRY_TABLES);
+    assert_table_name_set(database(&payload, "wp4a_registry"), OPEN_WORLD_REGISTRY_TABLES);
 }
 
 #[test]
@@ -1149,7 +1149,7 @@ fn dyn12_all_present_database_families_remain_unchanged() {
     let wp4a_registry_path = temp.join("open-registry.sqlite");
     r1_database(&r1_path, "wp3c.protocol/0.1");
     registry_database(&r1_registry_path, false);
-    wp4a_database(&wp4a_path);
+    open_world_database(&wp4a_path);
     registry_database(&wp4a_registry_path, true);
     let paths = [
         r1_path.clone(),
@@ -1196,7 +1196,7 @@ fn dyn01_r1_three_runs_are_identical() {
 fn dyn02_wp4a_three_runs_are_identical() {
     let temp = TempDir::new("dyn02");
     let database_path = temp.join("open.sqlite");
-    wp4a_database(&database_path);
+    open_world_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
     let outputs = (0..3)
         .map(|_| {

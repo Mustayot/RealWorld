@@ -172,7 +172,7 @@ fn build_fault_frozen(root: &Path) -> (PathBuf, G2AdmissionIdentity) {
     (frozen, c1)
 }
 
-fn g2_attempt_from_identity(
+fn admission_attempt_from_identity(
     identity: &G2AdmissionIdentity,
     _request: &ModelRequest,
     public_source_ids: Vec<String>,
@@ -295,7 +295,7 @@ fn retry_same_c0(probe: &Path, frozen: &Path, c1: &G2AdmissionIdentity) -> Value
     // envelope.  The provider wire is the ordered `model-context/2` layout and
     // never carries the envelope, so read the envelope, not the wire.
     let public_source_ids = envelope_public_source_ids(&pending_bytes);
-    let attempt = g2_attempt_from_identity(&identity, &request, public_source_ids);
+    let attempt = admission_attempt_from_identity(&identity, &request, public_source_ids);
     let ledger = G2AdmissionLedger::open(&probe.join("ledger.sqlite")).expect("reopened ledger");
     let spy = CountingSpy::new();
     let same_c0_error = invoke_g2_admitted(
