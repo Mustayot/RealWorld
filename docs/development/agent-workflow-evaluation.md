@@ -78,7 +78,7 @@ observations, not measured agent behavior.
   of truth. [Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988)
   reports that extra generated context can increase cost without reliable
   accuracy gains; this is not a RealWorld benchmark. Keep mandatory
-  instructions small and skills opt-in.
+  instructions small and skill activation conditional on the task.
 
 ## Cross-model efficiency and evidence
 
@@ -97,6 +97,26 @@ accepted diff and verification outcomes. Compare like scope and evidence
 standards; do not treat interrupted or unobserved phases as free.
 Do not add a telemetry service, publish private logs or require paid-model
 A/B experiments.
+
+## Skill invocation verification
+
+The three entry points have task-specific descriptions and enabled
+implicit invocation; the four companions are explicit-only. The root
+agent guide requires task-based routing with a direct-file fallback for
+clients that cannot invoke a discovered skill. The existing repository
+regression suite checks the selected entry points and companion policies.
+This protects configuration, not probabilistic model compliance.
+
+Use ordinary work or a local smoke session to check positive and negative
+activation without a paid-model comparison: a multi-session uncertain
+research issue should select Wayfinder; a broad architectural health
+review should select Improve Codebase Architecture; a concrete module
+interface redesign should select Codebase Design; a routine typo fix
+should select none. Inspect the actual skill invocation or file-read
+trace, not just the agent's assertion. If a matching task fails to
+activate, inspect skill discovery, duplicate host definitions and the
+trigger description before adding more instructions. The current
+repository session cannot execute local Codex to verify these traces.
 
 ## Verification and limitations
 

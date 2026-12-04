@@ -20,6 +20,10 @@ For remote-only work, pin the remote revision and inspect the PR/branch.
 | Human decision, authority, material or prerequisite is missing | Stop the dependent action; record the exact question, options, evidence, owner/prerequisite and next safe action. Continue only independent authorized work. |
 | Multi-session investigation | Use an existing parent issue as the map; create only sharp decision tickets and native dependencies where useful. Do not pre-plan the unknown. |
 
+Apply the [automatic skill selection](../agents/skills.md#automatic-selection)
+at the start, resume, or material change of scope. Do not wait for a
+manual skill command or load irrelevant skills.
+
 Read the [domain docs](../agents/domain.md) and relevant rows of the
 [module map](../architecture/module-map.md), not all historical research.
 Use `git grep -n` over `src/` and `tests/` for symbols and
@@ -117,7 +121,8 @@ unchanged failure, checkpoint and stop or escalate rather than looping.
 
 The [project skills](../agents/skills.md) retain only Wayfinder, Improve
 Codebase Architecture, Codebase Design and their required companions,
-with pinned provenance and opt-in Codex metadata. Other skills may be
+with pinned provenance and automatic entry-point selection.
+Companions are loaded only when the selected skill needs them. Other skills may be
 used from the separately installed host suite when relevant, not copied
 into this repository. Architecture work remains coordinated with Issue #15.
 Use the manual decision route until native Wayfinder labels are provisioned.

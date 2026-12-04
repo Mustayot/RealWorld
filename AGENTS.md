@@ -26,8 +26,14 @@ Use the references relevant to your change:
   bounded delegation, targeted checks and blocked-work recovery.
 - **Issue tracker:** [GitHub Issues](docs/agents/issue-tracker.md).
 - **Domain docs:** [canonical vocabulary and ADRs](docs/agents/domain.md).
-- **Skills:** [project-installed upstream skills](docs/agents/skills.md).
-  Load only the applicable skill; repository invariants take precedence.
+- **Skills:** proactively load the relevant [project skill](docs/agents/skills.md)
+  when its trigger matches; no explicit user invocation is needed.
+  - Unknown multi-session research or decision path: `wayfinder`.
+  - Systemic architectural review or deepening opportunities: `improve-codebase-architecture`.
+  - Material module/interface/seam design: `codebase-design`.
+  Read its repository `SKILL.md` directly if the host cannot invoke it.
+  Load companion skills only as required; skip all three for routine
+  bounded fixes. Repository invariants and authorized scope take precedence.
 - Unanswered human decisions or missing authorization block dependent work.
 
 ## Invariants

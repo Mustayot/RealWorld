@@ -20,6 +20,41 @@ workflow; until then use the manual decision route. Additional skills
 named by a particular Wayfinder map are task-specific, not fixed
 dependencies of this repository.
 
+## Automatic selection
+
+Every agent evaluates these triggers when starting or resuming an issue,
+and again when the task changes materially. Select the matching entry
+point without waiting for the maintainer to name it.
+
+| Task condition | Required route |
+| --- | --- |
+| A genuinely uncertain decision path spanning multiple sessions, with unresolved decision dependencies | `wayfinder` |
+| An explicit architecture review or evidence of systemic shallow modules, coupling, or navigation friction | `improve-codebase-architecture` |
+| Designing or materially changing an interface, module seam, ownership boundary, or testability | `codebase-design` |
+| Routine bug fix, documentation edit, dependency bump, or well-specified implementation without architectural decisions | No entry-point skill required |
+
+Use the most specific applicable skill, not all three. Wayfinder may
+identify an architectural decision that warrants one of the design
+skills; Improve Codebase Architecture already calls Codebase Design.
+Load the companion skills only when requested by the selected workflow.
+If the host does not discover the project skill or only exposes a
+manual-only global copy, read the canonical repository
+`.agents/skills/<name>/SKILL.md` and its relevant references directly
+and apply the same workflow. Do not ask the user to activate it.
+A delegated agent receives the relevant skill path and reads it once
+when it owns that stage of the task.
+
+Automatic selection is not authorization to create issues, publish
+branches, perform live research, launch unnecessary agents, or halt
+unrelated authorized implementation. For a human decision, stop only
+dependent work and record a compact checkpoint. Architecture
+analysis does not require a human choice before every scoped edit:
+apply delegated engineering decisions within the issue's constraints;
+seek input only for genuinely reserved decisions. Use the existing
+issue/PR rather than opening a new map or ticket for a known solution.
+A missing Wayfinder label or tracker capability triggers the manual
+decision route, not repeated setup or a demand for manual invocation.
+
 All other general-purpose skills, including `code-review`, `tdd`,
 `implement`, `handoff`, `grill-with-docs` and `retro`, remain
 available from the maintainer's separately installed upstream suite;
@@ -30,9 +65,12 @@ not modify the host's installed suite.
 
 ## Local adaptation and conflicts
 
-Skill Markdown and bundled references remain unchanged upstream content.
-The project copies' Codex metadata opts out of implicit invocation;
-existing global skill invocation policies are not changed. Repository
+The three entry-point descriptions and invocation flags are adapted
+locally to support automatic selection. Their remaining upstream
+instructions and all bundled references are unchanged. Codex metadata
+enables implicit invocation for these three entry points only; the four
+companions are loaded on demand by their parent workflow. Existing
+global skill invocation policies are not changed. Repository
 [invariants](../../AGENTS.md), permissions, [domain docs](domain.md),
 review authority and [validation matrix](../development/build-and-test.md)
 override conflicting generic skill instructions.
@@ -54,8 +92,10 @@ override conflicting generic skill instructions.
 Use the existing [skills CLI](https://github.com/vercel-labs/skills)
 or a pinned Git checkout to inspect the full source and compare changes.
 Retain only the three entry points and their required dependencies,
-preserve license and references, reapply the explicit opt-in metadata
-and inspect the diff before committing. Update the exact imported
+preserve license and references, reapply the three automatic entry-point
+descriptions and policies (including removal of manual-only front matter),
+keep the four companion policies explicit-only, and inspect the diff
+before committing. Update the exact imported
 Markdown list in [the repository checker](../../scripts/check_repository.py)
 if file paths change. Do not auto-follow upstream main or auto-install
 in CI. Use `git diff -- .agents/skills` and ordinary repository checks.

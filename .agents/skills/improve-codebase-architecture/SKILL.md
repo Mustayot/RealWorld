@@ -1,7 +1,6 @@
 ---
 name: improve-codebase-architecture
-description: Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
-disable-model-invocation: true
+description: Use for architectural health reviews, systemic coupling, shallow modules or difficult-to-navigate code; find evidence-backed deepening candidates. Not for routine localized fixes.
 ---
 
 # Improve Codebase Architecture

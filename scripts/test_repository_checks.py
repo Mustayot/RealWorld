@@ -33,6 +33,31 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue(any("requires a language" in error for error in errors))
             self.assertTrue(any("unclosed code fence" in error for error in errors))
 
+    def test_project_skill_invocation_policy(self):
+        root = Path(__file__).resolve().parents[1] / ".agents" / "skills"
+        entry_points = {
+            "wayfinder", "improve-codebase-architecture", "codebase-design"
+        }
+        companions = {"grilling", "domain-modeling", "research", "prototype"}
+        installed = {p.parent.name for p in root.glob("*/SKILL.md")}
+        self.assertEqual(installed, entry_points | companions)
+        for name in sorted(installed):
+            with self.subTest(skill=name):
+                skill = (root / name / "SKILL.md").read_text(encoding="utf-8")
+                metadata = (root / name / "agents" / "openai.yaml").read_text(
+                    encoding="utf-8"
+                )
+                expected = "true" if name in entry_points else "false"
+                self.assertEqual(
+                    [line.strip() for line in metadata.splitlines()
+                     if line.strip().startswith("allow_implicit_invocation:")],
+                    [f"allow_implicit_invocation: {expected}"],
+                )
+                if name in entry_points:
+                    frontmatter = skill.split("---", 2)[1]
+                    self.assertIn(f"\nname: {name}\n", frontmatter)
+                    self.assertNotIn("disable-model-invocation: true", frontmatter)
+
     def test_imported_skill_style_only(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
