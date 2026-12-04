@@ -3851,7 +3851,7 @@ mod tests {
         let _ = std::fs::remove_file(&source);
         let _ = std::fs::remove_file(&registry);
         let runtime =
-            crate::Runtime::create_wp3_c_scenario(&source, 0, crate::MockScenario::default())
+            crate::Runtime::create_administration_scenario(&source, 0, crate::MockScenario::default())
                 .expect("create root");
         drop(runtime);
         let before = hash_file(&source).expect("source digest");

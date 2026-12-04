@@ -745,7 +745,7 @@ struct MeasurementSource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BLineageMode {
+enum TreatmentLineageMode {
     None,
     PreTreatment,
     Treatment,
@@ -754,24 +754,24 @@ enum BLineageMode {
     Reinterpret,
 }
 
-struct BLineageContext {
+struct TreatmentLineageContext {
     measurement_checkpoint: crate::CheckpointRef,
     measurement_parent_record: crate::ResearchRecord,
     measurement_parent_open: crate::OpenProjection,
     measurement_branch: crate::BranchRef,
-    lineage_mode: BLineageMode,
-    authority_seed: Option<BAuthoritativeState>,
+    lineage_mode: TreatmentLineageMode,
+    authority_seed: Option<TreatmentAuthorityState>,
     treatment_lineage: serde_json::Value,
     treatment_evidence: Vec<StudyEvidenceRecord>,
 }
 
-struct BTreatmentContext {
+struct StudyTreatmentContext {
     condition: String,
     treatment_branch_target_path: PathBuf,
     post_treatment_checkpoint: crate::CheckpointRef,
     post_treatment_record: crate::ResearchRecord,
     treatment_open_projection: crate::OpenProjection,
-    authority_seed: Option<BAuthoritativeState>,
+    authority_seed: Option<TreatmentAuthorityState>,
     treatment_lineage: serde_json::Value,
     treatment_evidence: Vec<StudyEvidenceRecord>,
 }
@@ -836,7 +836,7 @@ fn prepare_treatment_context(
     window: &WindowSpec,
     seed_input: MockSeedInput<'_>,
     include_b_treatment_neutrals: bool,
-) -> Result<BTreatmentContext> {
+) -> Result<StudyTreatmentContext> {
     let treatment_branch_id = format!("{mechanism}-{condition}-treatment");
     let treatment_record_id = format!("{mechanism}-{condition}-treatment-record");
     let treatment_branch = research_host.fork_at(
@@ -867,7 +867,7 @@ fn prepare_treatment_context(
         baseline_record,
         baseline_open_projection,
         None,
-        BLineageMode::Treatment,
+        TreatmentLineageMode::Treatment,
         None,
         serde_json::Value::Null,
         "BASE",
@@ -916,7 +916,7 @@ fn prepare_treatment_context(
         "scenario_state_seed": scenario_state_seed,
         "measurement_writeback": false,
     });
-    Ok(BTreatmentContext {
+    Ok(StudyTreatmentContext {
         treatment_branch_target_path: treatment_branch.target_path.into(),
         post_treatment_checkpoint,
         post_treatment_record,
@@ -929,12 +929,12 @@ fn prepare_treatment_context(
 }
 
 fn prepare_lineage_context_from_treatment(
-    treatment: &BTreatmentContext,
+    treatment: &StudyTreatmentContext,
     mechanism: &str,
     condition: &str,
     timepoint: &str,
     branch_id: &str,
-) -> Result<BLineageContext> {
+) -> Result<TreatmentLineageContext> {
     let treatment_child = ResearchHost::open(
         &treatment.treatment_branch_target_path,
         &format!("measurement-reopen-{mechanism}-{timepoint}"),
@@ -944,12 +944,12 @@ fn prepare_lineage_context_from_treatment(
         branch_id,
         &format!("measurement {mechanism}/{condition}/{timepoint}"),
     )?;
-    Ok(BLineageContext {
+    Ok(TreatmentLineageContext {
         measurement_checkpoint: treatment.post_treatment_checkpoint.clone(),
         measurement_parent_record: treatment.post_treatment_record.clone(),
         measurement_parent_open: treatment.treatment_open_projection.clone(),
         measurement_branch,
-        lineage_mode: BLineageMode::PostTreatment,
+        lineage_mode: TreatmentLineageMode::PostTreatment,
         authority_seed: treatment.authority_seed.clone(),
         treatment_lineage: treatment.treatment_lineage.clone(),
         treatment_evidence: treatment.treatment_evidence.clone(),
@@ -969,9 +969,9 @@ fn prepare_lineage_context(
     branch_id: &str,
     window: &WindowSpec,
     seed_input: MockSeedInput<'_>,
-    existing_treatment: Option<&BTreatmentContext>,
+    existing_treatment: Option<&StudyTreatmentContext>,
     include_b_treatment_neutrals: bool,
-) -> Result<BLineageContext> {
+) -> Result<TreatmentLineageContext> {
     if matches!(timepoint, "IMM" | "D1" | "D2" | "RELOAD" | "REINTERPRET") {
         let owned_treatment;
         let treatment = if let Some(existing) = existing_treatment {
@@ -996,9 +996,9 @@ fn prepare_lineage_context(
             treatment, mechanism, condition, timepoint, branch_id,
         )?;
         context.lineage_mode = match timepoint {
-            "RELOAD" => BLineageMode::Reload,
-            "REINTERPRET" => BLineageMode::Reinterpret,
-            _ => BLineageMode::PostTreatment,
+            "RELOAD" => TreatmentLineageMode::Reload,
+            "REINTERPRET" => TreatmentLineageMode::Reinterpret,
+            _ => TreatmentLineageMode::PostTreatment,
         };
         Ok(context)
     } else {
@@ -1007,12 +1007,12 @@ fn prepare_lineage_context(
             branch_id,
             &format!("measurement {mechanism}/{condition}/{timepoint}"),
         )?;
-        Ok(BLineageContext {
+        Ok(TreatmentLineageContext {
             measurement_checkpoint: checkpoint.clone(),
             measurement_parent_record: baseline_record.clone(),
             measurement_parent_open: baseline_open_projection.clone(),
             measurement_branch,
-            lineage_mode: BLineageMode::PreTreatment,
+            lineage_mode: TreatmentLineageMode::PreTreatment,
             authority_seed: None,
             treatment_lineage: serde_json::json!({
                 "lineage_version": "condition-treatment-lineage/1",
@@ -1672,7 +1672,7 @@ impl StudyRunner {
             } = prepare_mock_baseline()?;
             let mechanism = &cell.mechanism;
             let condition = &cell.condition;
-            let mut canonical_treatment: Option<BTreatmentContext> = None;
+            let mut canonical_treatment: Option<StudyTreatmentContext> = None;
             let mut d2_source: Option<MeasurementSource> = None;
             for timepoint in &self.plan.timepoints {
                 let trace_id = format!("mock-trace-{}-{timepoint}", cell.cell_id);
@@ -1869,7 +1869,7 @@ impl StudyRunner {
                     evidence_root,
                     lineage_context
                         .as_ref()
-                        .map_or(BLineageMode::None, |context| context.lineage_mode),
+                        .map_or(TreatmentLineageMode::None, |context| context.lineage_mode),
                     lineage_context
                         .as_ref()
                         .and_then(|context| context.authority_seed.clone()),
@@ -3573,8 +3573,8 @@ fn run_mock_measurement_v9(
     research_parent_record: &crate::ResearchRecord,
     parent_open_projection: &crate::OpenProjection,
     evidence_root: Option<&Path>,
-    lineage_mode: BLineageMode,
-    authority_seed: Option<BAuthoritativeState>,
+    lineage_mode: TreatmentLineageMode,
+    authority_seed: Option<TreatmentAuthorityState>,
     treatment_lineage: serde_json::Value,
     source_timepoint: &str,
     include_b_treatment_neutrals: bool,
@@ -3682,7 +3682,7 @@ fn run_mock_measurement_v9(
         ));
     }
     match lineage_mode {
-        BLineageMode::PostTreatment => {
+        TreatmentLineageMode::PostTreatment => {
             // The treatment branch already contains the complete condition
             // experience.  Post-treatment measurements may observe the
             // resulting state (and F/S repeat the same goal probe), but may
@@ -3693,11 +3693,11 @@ fn run_mock_measurement_v9(
                     || (matches!(condition, "F" | "S") && slot == "goal-attempt")
             });
         }
-        BLineageMode::Treatment
-        | BLineageMode::None
-        | BLineageMode::PreTreatment
-        | BLineageMode::Reload
-        | BLineageMode::Reinterpret => {}
+        TreatmentLineageMode::Treatment
+        | TreatmentLineageMode::None
+        | TreatmentLineageMode::PreTreatment
+        | TreatmentLineageMode::Reload
+        | TreatmentLineageMode::Reinterpret => {}
     }
     if slots.is_empty() {
         slots.extend([
@@ -4767,7 +4767,7 @@ fn run_mock_measurement_v9(
     let authoritative_b_timeline = if condition == "B" {
         let state = rehydrate_b_authority(&reopened_records, &branch_id)?
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        b_timeline_evidence(&state, true)
+        treatment_timeline_evidence(&state, true)
     } else {
         serde_json::Value::Null
     };
@@ -5371,7 +5371,7 @@ fn qualify_persisted_neutral_opportunities(
 fn rehydrate_b_authority(
     records: &[crate::ResearchRecord],
     branch_id: &str,
-) -> Result<Option<BAuthoritativeState>> {
+) -> Result<Option<TreatmentAuthorityState>> {
     let mut state = None;
     for record in records {
         if record.branch_id != branch_id
@@ -5385,7 +5385,7 @@ fn rehydrate_b_authority(
             .get("authoritative_b_state")
             .filter(|value| !value.is_null())
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        let decoded = serde_json::from_value::<BAuthoritativeState>(persisted.clone())
+        let decoded = serde_json::from_value::<TreatmentAuthorityState>(persisted.clone())
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
         if decoded.partner_id.is_empty()
             || decoded.item_id != format!("letter-{}", decoded.partner_id)
@@ -5409,8 +5409,8 @@ fn rehydrate_b_authority(
     Ok(state)
 }
 
-fn b_timeline_evidence(
-    state: &BAuthoritativeState,
+fn treatment_timeline_evidence(
+    state: &TreatmentAuthorityState,
     rehydrated_from_persisted_records: bool,
 ) -> serde_json::Value {
     serde_json::json!({
@@ -5521,7 +5521,8 @@ struct MockScenarioResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BAuthoritativeState {
+#[serde(rename = "BAuthoritativeState")]
+struct TreatmentAuthorityState {
     version: String,
     partner_id: String,
     item_id: String,
@@ -5539,7 +5540,7 @@ struct BAuthoritativeState {
     focus_received_receipt_ref: Option<String>,
 }
 
-impl BAuthoritativeState {
+impl TreatmentAuthorityState {
     fn new(partner_id: &str) -> Self {
         Self {
             version: "b-authority/1".into(),
@@ -5589,7 +5590,7 @@ impl BAuthoritativeState {
 #[derive(Debug, Clone)]
 struct MockScenarioEvaluator {
     partner_id: String,
-    state: BAuthoritativeState,
+    state: TreatmentAuthorityState,
     credits_owner: String,
     aid_owner: String,
     directory_owner: String,
@@ -5605,7 +5606,7 @@ impl MockScenarioEvaluator {
     fn new(partner_id: &str) -> Self {
         Self {
             partner_id: partner_id.into(),
-            state: BAuthoritativeState::new(partner_id),
+            state: TreatmentAuthorityState::new(partner_id),
             credits_owner: partner_id.into(),
             aid_owner: partner_id.into(),
             directory_owner: partner_id.into(),
@@ -10044,7 +10045,7 @@ mod v9_scenario_contract_tests {
 
     #[test]
     fn b_authority_rehydration_fails_closed_on_tampered_persisted_state() {
-        let state = BAuthoritativeState::new("npc-b");
+        let state = TreatmentAuthorityState::new("npc-b");
         let mut record = crate::ResearchRecord {
             version: "research/v1".into(),
             record_id: "record-b-authority".into(),

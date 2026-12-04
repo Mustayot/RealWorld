@@ -1796,7 +1796,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         }),
     )?;
 
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
     let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
@@ -1825,7 +1825,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         C4_BRANCH_ID,
         "G2_C3_SEQ7_PROJECTION_ONLY_RECONCILIATION",
     )?;
-    let (research_pack, _) = build_b03g_world_pack(true)?;
+    let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
@@ -2013,7 +2013,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         C4_APPROVAL_ID,
         C4_NONCE,
     )?;
-    let profile = b03j_provider_profile(
+    let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
         B03K_NEXT_REQUEST_MODEL_ALIAS,
     )?;
@@ -2489,7 +2489,7 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
         }),
     )?;
 
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let mut runtime =
         OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), C4_BRANCH_ID)?;
     let mut host = ResearchHost::open_for_response_recovery(
@@ -2764,7 +2764,7 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
         }),
     )?;
 
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
     let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
@@ -2993,7 +2993,7 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
         }),
     )?;
 
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
     let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
@@ -3170,7 +3170,7 @@ fn c4b_run_proposal_condition(
         condition.branch_id,
         "G2_C3_SEQ7_PROJECTION_ONLY_RECONCILIATION",
     )?;
-    let (research_pack, _) = build_b03g_world_pack(true)?;
+    let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
@@ -3348,7 +3348,7 @@ fn c4b_run_proposal_condition(
         condition.approval_id,
         condition.nonce,
     )?;
-    let profile = b03j_provider_profile(
+    let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
         B03K_NEXT_REQUEST_MODEL_ALIAS,
     )?;
@@ -3701,7 +3701,7 @@ fn c4d_prepare_request(
         "G2_C4D_SCORED_ISOMORPHIC_FORK",
         Some(historical.proof.clone()),
     )?;
-    let (research_pack, _) = build_b03g_world_pack(true)?;
+    let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
@@ -4015,7 +4015,7 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         }),
     )?;
 
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
     let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
@@ -4221,7 +4221,7 @@ fn c4c_run_proposal_condition(
         "G2_C4C_TYPED_PROVENANCE_MATCHED_FORK",
         Some(historical.proof.clone()),
     )?;
-    let (research_pack, _) = build_b03g_world_pack(true)?;
+    let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
@@ -4464,7 +4464,7 @@ fn c4c_run_proposal_condition(
         condition.approval_id,
         condition.nonce,
     )?;
-    let profile = b03j_provider_profile(
+    let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
         B03K_NEXT_REQUEST_MODEL_ALIAS,
     )?;
@@ -4995,7 +4995,7 @@ fn c4b_run_behavior_probe(
         Some(condition.slot.into()),
         Some(prior_commit_digest.into()),
     )?;
-    let profile = b03j_provider_profile(
+    let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
         B03K_NEXT_REQUEST_MODEL_ALIAS,
     )?;
@@ -5559,7 +5559,7 @@ fn c4_run_followup_decision(
         Some(C4_BELIEF_SLOT.into()),
         Some(prior_commit_digest.into()),
     )?;
-    let profile = b03j_provider_profile(
+    let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
         B03K_NEXT_REQUEST_MODEL_ALIAS,
     )?;
@@ -7360,13 +7360,13 @@ struct G2B03dApprovalInput {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct G2B03dSpyTransport {
+struct AdmissionBoundarySpyTransport {
     calls: AtomicUsize,
     bodies: Mutex<Vec<Vec<u8>>>,
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl G2B03dSpyTransport {
+impl AdmissionBoundarySpyTransport {
     fn new() -> Self {
         Self {
             calls: AtomicUsize::new(0),
@@ -7376,7 +7376,7 @@ impl G2B03dSpyTransport {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl ModelTransport for G2B03dSpyTransport {
+impl ModelTransport for AdmissionBoundarySpyTransport {
     fn invoke(
         &self,
         permit: &ProviderPermit,
@@ -7430,7 +7430,7 @@ pub fn run_g2_b03d_offline(
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let approval: G2B03dApprovalInput =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    validate_g2_b03d_approval(&approval)?;
+    validate_boundary_approval(&approval)?;
     fs::write(output.join("approval_input.json"), &approval_bytes)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
 
@@ -7570,7 +7570,7 @@ pub fn run_g2_b03d_offline(
         }),
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
-    let transport = G2B03dSpyTransport::new();
+    let transport = AdmissionBoundarySpyTransport::new();
     let result = invoke_g2_admitted(
         &ledger,
         &attempt,
@@ -7643,7 +7643,7 @@ pub fn run_g2_b03d_offline(
         &serde_json::to_value(&after_research_head).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
     let negative_matrix = vec![
-        g2_b03d_negative_row(
+        boundary_negative_case(
             "digest_only_commit",
             ledger.commit_success(
                 &identity,
@@ -7651,7 +7651,7 @@ pub fn run_g2_b03d_offline(
                 "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
             ),
         ),
-        g2_b03d_negative_row(
+        boundary_negative_case(
             "forged_response_witness",
             ledger
                 .commit_success_with_witness(
@@ -7661,7 +7661,7 @@ pub fn run_g2_b03d_offline(
                 )
                 .map(|_| ()),
         ),
-        g2_b03d_negative_row(
+        boundary_negative_case(
             "missing_persisted_event",
             runtime
                 .g2_authority_commit_witness(
@@ -7676,7 +7676,7 @@ pub fn run_g2_b03d_offline(
                 )
                 .map(|_| ()),
         ),
-        g2_b03d_negative_row(
+        boundary_negative_case(
             "head_drift",
             runtime
                 .g2_authority_commit_witness(
@@ -7765,7 +7765,7 @@ pub fn run_g2_b03d_offline(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_g2_b03d_approval(approval: &G2B03dApprovalInput) -> Result<()> {
+fn validate_boundary_approval(approval: &G2B03dApprovalInput) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
@@ -7780,7 +7780,7 @@ fn validate_g2_b03d_approval(approval: &G2B03dApprovalInput) -> Result<()> {
         || approval.branch_id != BRANCH_ID
         || approval.actor != "npc-a"
         || approval.role != "ActorIntent"
-        || !g2_b03d_valid_digest(&approval.material_digest)
+        || !valid_boundary_digest(&approval.material_digest)
         || approval.provider_alias.is_empty()
         || approval.endpoint_url != "offline://g2-b03d-spy"
         || approval.model_alias.is_empty()
@@ -7798,7 +7798,7 @@ fn validate_g2_b03d_approval(approval: &G2B03dApprovalInput) -> Result<()> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn g2_b03d_valid_digest(value: &str) -> bool {
+fn valid_boundary_digest(value: &str) -> bool {
     let Some(hex) = value.strip_prefix("sha256:") else {
         return false;
     };
@@ -7806,7 +7806,7 @@ fn g2_b03d_valid_digest(value: &str) -> bool {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn g2_b03d_negative_row(label: &str, result: Result<()>) -> Value {
+fn boundary_negative_case(label: &str, result: Result<()>) -> Value {
     match result {
         Ok(()) => json!({"case": label, "decision": "UNEXPECTED_SUCCESS"}),
         Err(error) => json!({"case": label, "decision": "STOP", "error": error.code()}),
@@ -7844,7 +7844,7 @@ pub struct G2B03eApprovalFile {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct G2B03ePreparedCall {
+struct PreparedFrozenCall {
     pending: PendingCall,
     request: ModelRequest,
     attempt: G2AdmissionAttempt,
@@ -7921,11 +7921,11 @@ pub fn prepare_g2_b03e_offline(
     base_dir: Option<&Path>,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let approval: G2B03eApprovalFile =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    validate_g2_b03e_metadata(&approval)?;
+    validate_frozen_call_metadata(&approval)?;
     let base_dir = base_dir.map(Path::to_path_buf);
     if approval.slot == "C0" && base_dir.is_some() {
         return Err(Error::new("G2_B03E_STOP_C0_BASE_NOT_ALLOWED"));
@@ -7938,9 +7938,9 @@ pub fn prepare_g2_b03e_offline(
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
 
     let (mut runtime, mut host, pack) =
-        open_b03e_runtime(&output, &approval, base_dir.as_deref(), "prepare")?;
+        open_frozen_call_runtime(&output, &approval, base_dir.as_deref(), "prepare")?;
     write_world_graph(&output, &pack)?;
-    let candidate = build_b03e_candidate(&mut runtime, &mut host, &approval)?;
+    let candidate = build_frozen_call_candidate(&mut runtime, &mut host, &approval)?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
     fs::write(
@@ -8045,7 +8045,7 @@ pub fn prepare_g2_b03f_canary_preflight(
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
     let fixture_root = fixture_root.as_ref();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     if [batch_id, approval_id, nonce]
         .iter()
         .any(|value| value.trim().is_empty())
@@ -8212,10 +8212,10 @@ pub fn prepare_g2_b03f_canary_preflight(
         }),
     )?;
 
-    let (mut runtime, mut host, pack) = open_b03e_runtime(&output, &approval, None, "preflight")?;
+    let (mut runtime, mut host, pack) = open_frozen_call_runtime(&output, &approval, None, "preflight")?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
-    let candidate = build_b03e_candidate(&mut runtime, &mut host, &approval)?;
+    let candidate = build_frozen_call_candidate(&mut runtime, &mut host, &approval)?;
     // Read the authorized-source view from the host envelope the runtime
     // prepared; the model-context/2 wire does not repeat the envelope.
     let candidate_envelope: Value = serde_json::from_slice(&candidate.pending.request_bytes)
@@ -8441,7 +8441,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     binary_sha256: &str,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     if [batch_id, approval_id, nonce, listener_status]
         .iter()
         .any(|value| value.trim().is_empty())
@@ -8457,7 +8457,7 @@ pub fn prepare_g2_b03g_canary_preflight(
         return Err(Error::new("INVALID_SCHEMA"));
     }
 
-    let (mut runtime, mut host, pack) = open_b03g_runtime(&output, "preflight", false)?;
+    let (mut runtime, mut host, pack) = open_semantic_bridge_runtime(&output, "preflight", false)?;
     write_world_graph(&output, &pack)?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
@@ -8469,7 +8469,7 @@ pub fn prepare_g2_b03g_canary_preflight(
         &output.join("research.sqlite"),
         &output.join("research_before_candidate.sqlite"),
     )?;
-    let candidate = build_b03g_candidate(
+    let candidate = build_semantic_bridge_candidate(
         &mut runtime,
         &mut host,
         &pack,
@@ -8480,7 +8480,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     )?;
     let request_body = candidate.request.body.clone();
     let pending_bytes = candidate.pending.request_bytes.clone();
-    let source_oracle = b03g_source_oracle(&pending_bytes, &request_body)?;
+    let source_oracle = semantic_bridge_source_oracle(&pending_bytes, &request_body)?;
     if source_oracle["world_id"] != B03G_WORLD_ID
         || source_oracle["branch_id"] != B03G_BRANCH_ID
         || source_oracle["npc_count"] != 5
@@ -8817,7 +8817,7 @@ pub fn prepare_g2_b03g_canary_preflight(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03h_valid_sha256(value: &str) -> bool {
+fn valid_external_approval_sha256(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|digest| {
         digest.len() == 64
             && digest
@@ -8827,7 +8827,7 @@ fn b03h_valid_sha256(value: &str) -> bool {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_b03h_external_approval(approval: &G2B03hExternalApproval, now: u64) -> Result<()> {
+fn validate_effective_dry_run_approval(approval: &G2B03hExternalApproval, now: u64) -> Result<()> {
     if approval.schema_version != "g2.b03h.external-effective-approval/1"
         || approval.approval_state != "EFFECTIVE"
         || !approval.effective
@@ -8860,10 +8860,10 @@ fn validate_b03h_external_approval(approval: &G2B03hExternalApproval, now: u64) 
             .nonce
             .chars()
             .all(|character| character.is_ascii_hexdigit())
-        || !b03h_valid_sha256(&approval.executable_sha256)
-        || !b03h_valid_sha256(&approval.source_version_sha256)
-        || !b03h_valid_sha256(&approval.binding.pending_request_sha256)
-        || !b03h_valid_sha256(&approval.binding.provider_request_sha256)
+        || !valid_external_approval_sha256(&approval.executable_sha256)
+        || !valid_external_approval_sha256(&approval.source_version_sha256)
+        || !valid_external_approval_sha256(&approval.binding.pending_request_sha256)
+        || !valid_external_approval_sha256(&approval.binding.provider_request_sha256)
     {
         return Err(Error::new("G2_B03H_STOP_APPROVAL_NOT_EFFECTIVE"));
     }
@@ -8874,7 +8874,7 @@ fn validate_b03h_external_approval(approval: &G2B03hExternalApproval, now: u64) 
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03h_binding_matches(
+fn verify_dry_run_candidate_binding(
     approval: &G2B03hExternalApproval,
     candidate: &G2B03gPreparedCall,
 ) -> Result<()> {
@@ -8911,7 +8911,7 @@ fn b03h_binding_matches(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03h_stop(output: &Path, code: &'static str, effective: bool, reason: &str) -> Result<Value> {
+fn write_dry_run_stop(output: &Path, code: &'static str, effective: bool, reason: &str) -> Result<Value> {
     write_json(
         &output.join("b03h_gate_decision.json"),
         &json!({
@@ -8940,7 +8940,7 @@ pub fn run_g2_b03h_c0_dry_run(
     catalog_observation: Value,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
     write_json(
         &output.join("b03h_local_preflight.json"),
@@ -8956,7 +8956,7 @@ pub fn run_g2_b03h_c0_dry_run(
     )?;
     let approval_path = approval_file.as_ref();
     if !approval_path.is_file() {
-        return b03h_stop(
+        return write_dry_run_stop(
             &output,
             "G2_B03H_STOP_EXTERNAL_APPROVAL_REQUIRED",
             false,
@@ -8970,7 +8970,7 @@ pub fn run_g2_b03h_c0_dry_run(
         .canonicalize()
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     if approval_path.starts_with(&output_path) {
-        return b03h_stop(
+        return write_dry_run_stop(
             &output,
             "G2_B03H_STOP_EXTERNAL_APPROVAL_REQUIRED",
             false,
@@ -8982,7 +8982,7 @@ pub fn run_g2_b03h_c0_dry_run(
     let approval: G2B03hExternalApproval = match serde_json::from_slice(&approval_bytes) {
         Ok(value) => value,
         Err(_) => {
-            return b03h_stop(
+            return write_dry_run_stop(
                 &output,
                 "G2_B03H_STOP_APPROVAL_NOT_EFFECTIVE",
                 false,
@@ -8994,19 +8994,19 @@ pub fn run_g2_b03h_c0_dry_run(
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
         .as_secs();
-    if let Err(error) = validate_b03h_external_approval(&approval, now) {
-        return b03h_stop(
+    if let Err(error) = validate_effective_dry_run_approval(&approval, now) {
+        return write_dry_run_stop(
             &output,
             error.code(),
             false,
             "external approval failed validation",
         );
     }
-    let (mut runtime, mut host, pack) = match open_b03g_runtime(&output, "b03h-dry-run", false) {
+    let (mut runtime, mut host, pack) = match open_semantic_bridge_runtime(&output, "b03h-dry-run", false) {
         Ok(value) => value,
-        Err(error) => return b03h_stop(&output, error.code(), true, "runtime open failed"),
+        Err(error) => return write_dry_run_stop(&output, error.code(), true, "runtime open failed"),
     };
-    let candidate = match build_b03g_candidate(
+    let candidate = match build_semantic_bridge_candidate(
         &mut runtime,
         &mut host,
         &pack,
@@ -9016,15 +9016,15 @@ pub fn run_g2_b03h_c0_dry_run(
         Some(&approval.approval),
     ) {
         Ok(value) => value,
-        Err(error) => return b03h_stop(&output, error.code(), true, "candidate binding failed"),
+        Err(error) => return write_dry_run_stop(&output, error.code(), true, "candidate binding failed"),
     };
-    if let Err(error) = b03h_binding_matches(&approval, &candidate) {
-        return b03h_stop(&output, error.code(), true, "candidate binding mismatch");
+    if let Err(error) = verify_dry_run_candidate_binding(&approval, &candidate) {
+        return write_dry_run_stop(&output, error.code(), true, "candidate binding mismatch");
     }
     if executable_sha256 != approval.executable_sha256
         || source_version_sha256 != approval.source_version_sha256
     {
-        return b03h_stop(
+        return write_dry_run_stop(
             &output,
             "G2_B03H_STOP_BINDING_MISMATCH",
             true,
@@ -9047,7 +9047,7 @@ pub fn run_g2_b03h_c0_dry_run(
                 })
             })
     {
-        return b03h_stop(
+        return write_dry_run_stop(
             &output,
             "G2_B03H_STOP_BINDING_MISMATCH",
             true,
@@ -9062,7 +9062,7 @@ pub fn run_g2_b03h_c0_dry_run(
             .and_then(Value::as_str)
             != Some(approval.catalog_model_id.as_str())
     {
-        return b03h_stop(
+        return write_dry_run_stop(
             &output,
             "G2_B03H_STOP_BINDING_MISMATCH",
             true,
@@ -9194,14 +9194,14 @@ struct G2B03iTrustedRegistration {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct G2B03iPreparedEntry {
+struct PreparedRouteEntry {
     runtime: OpenRuntime,
     host: ResearchHost,
     candidate: G2B03gPreparedCall,
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_route_mode(value: &str) -> Option<&'static str> {
+fn parse_route_entry_mode(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "live" => Some("LIVE"),
         "spy" => Some("SPY"),
@@ -9211,7 +9211,7 @@ fn b03i_route_mode(value: &str) -> Option<&'static str> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_stop(
+fn write_route_entry_stop(
     output: &Path,
     route_mode: &str,
     code: &'static str,
@@ -9244,7 +9244,7 @@ fn b03i_stop(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_external_path(
+fn require_external_route_path(
     output: &Path,
     path: &Path,
     required_code: &'static str,
@@ -9264,7 +9264,7 @@ fn b03i_external_path(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_b03i_route_approval(
+fn validate_route_entry_approval(
     approval: &G2B03iRouteApproval,
     route_mode: &str,
     now: u64,
@@ -9312,10 +9312,10 @@ fn validate_b03i_route_approval(
             .nonce
             .chars()
             .all(|character| character.is_ascii_hexdigit())
-        || !b03h_valid_sha256(&approval.executable_sha256)
-        || !b03h_valid_sha256(&approval.source_manifest_sha256)
-        || !b03h_valid_sha256(&approval.binding.pending_request_sha256)
-        || !b03h_valid_sha256(&approval.binding.provider_request_sha256)
+        || !valid_external_approval_sha256(&approval.executable_sha256)
+        || !valid_external_approval_sha256(&approval.source_manifest_sha256)
+        || !valid_external_approval_sha256(&approval.binding.pending_request_sha256)
+        || !valid_external_approval_sha256(&approval.binding.provider_request_sha256)
         || approval.approval.limits.max_calls == 0
         || approval.approval.limits.max_completion_tokens == 0
     {
@@ -9364,7 +9364,7 @@ fn validate_b03i_route_approval(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_binding_matches(
+fn verify_route_entry_binding(
     approval: &G2B03iRouteApproval,
     candidate: &G2B03gPreparedCall,
 ) -> Result<()> {
@@ -9401,7 +9401,7 @@ fn b03i_binding_matches(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_preflight_verified(
+fn verify_route_entry_preflight(
     listener_observation: &Value,
     catalog_observation: &Value,
     approval: &G2B03iRouteApproval,
@@ -9458,7 +9458,7 @@ fn b03i_preflight_verified(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_registration_matches(
+fn verify_route_entry_registration(
     output: &Path,
     registration_path: &Path,
     approval_bytes: &[u8],
@@ -9466,7 +9466,7 @@ fn b03i_registration_matches(
     executable_sha256: &str,
     source_manifest_sha256: &str,
 ) -> Result<()> {
-    let (registration_bytes, _) = b03i_external_path(
+    let (registration_bytes, _) = require_external_route_path(
         output,
         registration_path,
         "G2_B03I_STOP_TRUSTED_REGISTRATION_REQUIRED",
@@ -9487,15 +9487,15 @@ fn b03i_registration_matches(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn prepare_b03i_candidate(
+fn prepare_route_entry_candidate(
     output: &Path,
     batch_id: &str,
     approval_id: &str,
     nonce: &str,
     external_approval: Option<&LiveApproval>,
     source_manifest_sha256: &str,
-) -> Result<G2B03iPreparedEntry> {
-    let (mut runtime, mut host, pack) = open_b03g_runtime(output, "preflight", false)?;
+) -> Result<PreparedRouteEntry> {
+    let (mut runtime, mut host, pack) = open_semantic_bridge_runtime(output, "preflight", false)?;
     write_world_graph(output, &pack)?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
@@ -9507,7 +9507,7 @@ fn prepare_b03i_candidate(
         &output.join("research.sqlite"),
         &output.join("research_before_candidate.sqlite"),
     )?;
-    let candidate = build_b03g_candidate(
+    let candidate = build_semantic_bridge_candidate(
         &mut runtime,
         &mut host,
         &pack,
@@ -9517,7 +9517,7 @@ fn prepare_b03i_candidate(
         external_approval,
     )?;
     let source_oracle =
-        b03g_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
+        semantic_bridge_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
     if source_oracle["world_id"] != B03G_WORLD_ID
         || source_oracle["branch_id"] != B03G_BRANCH_ID
         || source_oracle["npc_count"] != 5
@@ -9610,7 +9610,7 @@ fn prepare_b03i_candidate(
         &output.join("research.sqlite"),
         &output.join("research_after_candidate.sqlite"),
     )?;
-    Ok(G2B03iPreparedEntry {
+    Ok(PreparedRouteEntry {
         runtime,
         host,
         candidate,
@@ -9618,7 +9618,7 @@ fn prepare_b03i_candidate(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn ensure_b03i_output(path: &Path) -> Result<()> {
+fn ensure_route_entry_output(path: &Path) -> Result<()> {
     if path.exists() {
         let has_unexpected_entry = fs::read_dir(path)
             .map_err(|_| Error::new("STORAGE_ERROR"))?
@@ -9632,7 +9632,7 @@ fn ensure_b03i_output(path: &Path) -> Result<()> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_write_local_preflight(
+fn write_route_entry_preflight(
     output: &Path,
     executable_sha256: &str,
     source_manifest_sha256: &str,
@@ -9702,12 +9702,12 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     candidate_nonce: &str,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03i_output(&output)?;
+    ensure_route_entry_output(&output)?;
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let normalized_route = match b03i_route_mode(route_mode) {
+    let normalized_route = match parse_route_entry_mode(route_mode) {
         Some(value) => value,
         None => {
-            return b03i_stop(
+            return write_route_entry_stop(
                 &output,
                 "INVALID",
                 "G2_B03I_STOP_ROUTE_INVALID",
@@ -9717,7 +9717,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
             );
         }
     };
-    b03i_write_local_preflight(
+    write_route_entry_preflight(
         &output,
         executable_sha256,
         source_manifest_sha256,
@@ -9729,7 +9729,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     let mut approval_bytes = None;
     let mut approval = None;
     if let Some(path) = approval_path.as_deref() {
-        match b03i_external_path(
+        match require_external_route_path(
             &output,
             path,
             if normalized_route == "LIVE" {
@@ -9744,7 +9744,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
             }
             Err(error) => {
                 let code = error.code();
-                let _ = b03i_stop(
+                let _ = write_route_entry_stop(
                     &output,
                     normalized_route,
                     code,
@@ -9763,7 +9763,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         .as_secs();
     let approval_validation = approval
         .as_ref()
-        .and_then(|value| validate_b03i_route_approval(value, normalized_route, now).err());
+        .and_then(|value| validate_route_entry_approval(value, normalized_route, now).err());
     // Candidate metadata is frozen by the caller before an approval is
     // accepted. An approval file may bind to this id, but it cannot choose a
     // different id and thereby manufacture a new candidate.
@@ -9773,7 +9773,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     } else {
         None
     };
-    let mut prepared = prepare_b03i_candidate(
+    let mut prepared = prepare_route_entry_candidate(
         &output,
         candidate_batch_id,
         candidate_id,
@@ -9782,7 +9782,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         source_manifest_sha256,
     )?;
     if normalized_route == "LIVE" && approval_file.is_none() {
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             "G2_B03I_STOP_LIVE_APPROVAL_REQUIRED",
@@ -9792,7 +9792,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         );
     }
     if approval.is_none() {
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             if normalized_route == "LIVE" {
@@ -9806,7 +9806,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         );
     }
     if let Some(error) = approval_validation {
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             error.code(),
@@ -9821,7 +9821,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         let registration = trusted_registration_file
             .ok_or_else(|| Error::new("G2_B03I_STOP_TRUSTED_REGISTRATION_REQUIRED"));
         if let Err(error) = registration.and_then(|path| {
-            b03i_registration_matches(
+            verify_route_entry_registration(
                 &output,
                 path,
                 &approval_bytes,
@@ -9830,7 +9830,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
                 source_manifest_sha256,
             )
         }) {
-            return b03i_stop(
+            return write_route_entry_stop(
                 &output,
                 normalized_route,
                 error.code(),
@@ -9843,7 +9843,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     if executable_sha256 != approval.executable_sha256
         || source_manifest_sha256 != approval.source_manifest_sha256
     {
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             "G2_B03I_STOP_BINDING_MISMATCH",
@@ -9852,8 +9852,8 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
             true,
         );
     }
-    let profile = b03g_provider_profile()?;
-    if !b03i_preflight_verified(
+    let profile = semantic_bridge_provider_profile()?;
+    if !verify_route_entry_preflight(
         &listener_observation,
         &catalog_observation,
         &approval,
@@ -9868,7 +9868,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         } else {
             "G2_B03I_STOP_PREFLIGHT_UNVERIFIED"
         };
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             preflight_code,
@@ -9877,8 +9877,8 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
             true,
         );
     }
-    if let Err(error) = b03i_binding_matches(&approval, &prepared.candidate) {
-        return b03i_stop(
+    if let Err(error) = verify_route_entry_binding(&approval, &prepared.candidate) {
+        return write_route_entry_stop(
             &output,
             normalized_route,
             error.code(),
@@ -9944,7 +9944,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     }
 
     if !live_post_requested {
-        return b03i_stop(
+        return write_route_entry_stop(
             &output,
             normalized_route,
             "G2_B03I_STOP_LIVE_POST_NOT_REQUESTED",
@@ -10034,23 +10034,23 @@ pub fn execute_g2_b03g_http_entry(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn open_b03g_runtime(
+fn open_semantic_bridge_runtime(
     output: &Path,
     phase: &str,
     include_decision_task: bool,
 ) -> Result<(OpenRuntime, ResearchHost, WorldPackSnapshot)> {
-    let (research_pack, pack) = build_b03g_world_pack(include_decision_task)?;
+    let (research_pack, pack) = build_semantic_bridge_world_pack(include_decision_task)?;
     let open_path = output.join("open.sqlite");
     let research_path = output.join("research.sqlite");
     let mut runtime = OpenRuntime::create_with_branch(&open_path, pack.clone(), B03G_BRANCH_ID)?;
-    seed_b03g_open_runtime(&mut runtime, &pack)?;
+    seed_semantic_bridge_runtime(&mut runtime, &pack)?;
     let mut host = ResearchHost::create(
         &research_path,
         research_pack,
         B03G_BRANCH_ID,
         &format!("g2-b03g-{phase}"),
     )?;
-    b03g_commit_offline_action(
+    commit_semantic_bridge_action(
         &mut runtime,
         &mut host,
         "npc-c",
@@ -10065,7 +10065,7 @@ fn open_b03g_runtime(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn build_b03g_world_pack(
+fn build_semantic_bridge_world_pack(
     include_decision_task: bool,
 ) -> Result<(ResearchWorldPack, WorldPackSnapshot)> {
     let mut rules = vec![
@@ -10122,7 +10122,7 @@ fn build_b03g_world_pack(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn seed_b03g_open_runtime(
+fn seed_semantic_bridge_runtime(
     runtime: &mut OpenRuntime,
     pack: &WorldPackSnapshot,
 ) -> Result<OpenSubmission> {
@@ -10196,7 +10196,7 @@ fn seed_b03g_open_runtime(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03g_commit_offline_action(
+fn commit_semantic_bridge_action(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     actor: &str,
@@ -10265,7 +10265,7 @@ fn b03g_commit_offline_action(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn build_b03g_candidate(
+fn build_semantic_bridge_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     pack: &WorldPackSnapshot,
@@ -10277,7 +10277,7 @@ fn build_b03g_candidate(
     let projection = runtime.projection()?;
     let view = build_view(host, &projection, "b03g-c0", "npc-b")?;
     let authoritative_source = actor_view_source(&projection, &view, "npc-b", "b03g-c0")?;
-    let rumor_source = b03g_receipt_source(runtime, "npc-b", "RUMOR_B")?;
+    let rumor_source = semantic_bridge_receipt_source(runtime, "npc-b", "RUMOR_B")?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             host,
@@ -10308,7 +10308,7 @@ fn build_b03g_candidate(
         None,
         None,
     )?;
-    let profile = b03g_provider_profile()?;
+    let profile = semantic_bridge_provider_profile()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
@@ -10382,7 +10382,7 @@ fn build_b03g_candidate(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03g_provider_profile() -> Result<ProviderProfile> {
+fn semantic_bridge_provider_profile() -> Result<ProviderProfile> {
     Ok(ProviderProfile {
         version: crate::research_domain::PROVIDER_PROTOCOL_VERSION.into(),
         provider_alias: "workbuddy2api-local-research".into(),
@@ -10399,7 +10399,7 @@ fn b03g_provider_profile() -> Result<ProviderProfile> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03g_receipt_source(runtime: &OpenRuntime, owner: &str, marker: &str) -> Result<ResearchSource> {
+fn semantic_bridge_receipt_source(runtime: &OpenRuntime, owner: &str, marker: &str) -> Result<ResearchSource> {
     let projection = runtime.projection()?;
     let projection_digest = projection.semantic_digest()?;
     let receipt = projection
@@ -10487,7 +10487,7 @@ fn c3_receipt_source(runtime: &OpenRuntime, owner: &str, marker: &str) -> Result
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03g_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
+fn semantic_bridge_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
     // Two independent inputs on purpose:
     //   * `envelope_bytes` is the host-side research envelope the runtime prepared
     //     for this call. World/branch/principal/source scopes are read from it, so
@@ -10603,7 +10603,7 @@ pub fn freeze_g2_b03e_offline(
     base_dir: Option<&Path>,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     let prepare_dir = prepare_dir.as_ref();
     let prepare_manifest: Value = read_json(&prepare_dir.join("prepare_manifest.json"))?;
     if prepare_manifest["status"] != "CANDIDATE_PREPARED" {
@@ -10612,7 +10612,7 @@ pub fn freeze_g2_b03e_offline(
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let approval: G2B03eApprovalFile =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    validate_g2_b03e_metadata(&approval)?;
+    validate_frozen_call_metadata(&approval)?;
     let candidate: G2AdmissionIdentity = serde_json::from_slice(
         &fs::read(prepare_dir.join("candidate_identity.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
@@ -10644,7 +10644,7 @@ pub fn freeze_g2_b03e_offline(
         let base_dir = base_dir
             .as_deref()
             .ok_or_else(|| Error::new("G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED"))?;
-        verify_b03e_prior_execution(base_dir, &approval)?;
+        verify_frozen_call_prior_execution(base_dir, &approval)?;
     }
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
     fs::write(output.join("approval_input.json"), &approval_bytes)
@@ -10745,7 +10745,7 @@ pub fn execute_g2_b03e_offline_with_fault(
     fault: Option<G2AdmissionTransportFaultPoint>,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     let frozen_dir = frozen_dir.as_ref();
     let freeze_manifest: Value = read_json(&frozen_dir.join("freeze_manifest.json"))?;
     if freeze_manifest["status"] != "FROZEN_IMPORTED" {
@@ -10756,7 +10756,7 @@ pub fn execute_g2_b03e_offline_with_fault(
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
     )
     .map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    validate_g2_b03e_metadata(&approval)?;
+    validate_frozen_call_metadata(&approval)?;
     let frozen_identity: G2AdmissionIdentity = serde_json::from_slice(
         &fs::read(frozen_dir.join("frozen_identity.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
@@ -10796,14 +10796,14 @@ pub fn execute_g2_b03e_offline_with_fault(
     } else {
         None
     };
-    let (mut runtime, mut host, pack) = open_b03e_execution_runtime(
+    let (mut runtime, mut host, pack) = open_frozen_call_execution_runtime(
         &output,
         &approval,
         base_dir
             .as_ref()
             .map(|(open, research)| (open.as_path(), research.as_path())),
     )?;
-    let candidate = build_b03e_candidate(&mut runtime, &mut host, &approval)?;
+    let candidate = build_frozen_call_candidate(&mut runtime, &mut host, &approval)?;
     if candidate.identity != frozen_identity
         || fs::read(frozen_dir.join("pending_request.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?
@@ -10849,7 +10849,7 @@ pub fn execute_g2_b03e_offline_with_fault(
     });
     write_json(&output.join("ledger_before.json"), &ledger_before)?;
     copy_sqlite(&ledger_path, &output.join("ledger_before.sqlite"))?;
-    let transport = G2B03eSpyTransport::new();
+    let transport = FrozenCallSpyTransport::new();
     host.reserve_provider_send_with_body(
         &candidate.pending.call_id,
         &candidate.request.request_digest,
@@ -10894,7 +10894,7 @@ pub fn execute_g2_b03e_offline_with_fault(
                 drop(ledger);
                 drop(host);
                 drop(runtime);
-                record_b03f_fault_evidence(
+                record_transport_fault_evidence(
                     &output,
                     &approval,
                     &transport,
@@ -10949,7 +10949,7 @@ pub fn execute_g2_b03e_offline_with_fault(
         drop(ledger);
         drop(host);
         drop(runtime);
-        record_b03f_fault_evidence(
+        record_transport_fault_evidence(
             &output,
             &approval,
             &transport,
@@ -11072,7 +11072,7 @@ pub fn execute_g2_b03e_offline_with_fault(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03f_fault_name(fault: G2AdmissionTransportFaultPoint) -> &'static str {
+fn transport_fault_name(fault: G2AdmissionTransportFaultPoint) -> &'static str {
     match fault {
         G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy => {
             "after_send_attempted_before_spy"
@@ -11087,7 +11087,7 @@ fn b03f_fault_name(fault: G2AdmissionTransportFaultPoint) -> &'static str {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03f_open_event_count(path: &Path) -> Result<u64> {
+fn transport_fault_open_event_count(path: &Path) -> Result<u64> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     let count: i64 = connection
@@ -11097,7 +11097,7 @@ fn b03f_open_event_count(path: &Path) -> Result<u64> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03f_ledger_snapshot(path: &Path, batch_id: &str, slot: &str) -> Result<Value> {
+fn transport_fault_ledger_snapshot(path: &Path, batch_id: &str, slot: &str) -> Result<Value> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     let batch_state: Option<String> = connection
@@ -11129,7 +11129,7 @@ fn b03f_ledger_snapshot(path: &Path, batch_id: &str, slot: &str) -> Result<Value
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03f_research_snapshot(path: &Path, call_id: &str) -> Result<Value> {
+fn transport_fault_research_snapshot(path: &Path, call_id: &str) -> Result<Value> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     let row = connection
@@ -11173,10 +11173,10 @@ fn b03f_research_snapshot(path: &Path, call_id: &str) -> Result<Value> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn record_b03f_fault_evidence(
+fn record_transport_fault_evidence(
     output: &Path,
     approval: &G2B03eApprovalFile,
-    transport: &G2B03eSpyTransport,
+    transport: &FrozenCallSpyTransport,
     fault: G2AdmissionTransportFaultPoint,
     error_code: &str,
     pack: &WorldPackSnapshot,
@@ -11188,13 +11188,13 @@ fn record_b03f_fault_evidence(
     copy_sqlite(&research_path, &output.join("research_fault.sqlite"))?;
     copy_sqlite(&ledger_path, &output.join("ledger_fault.sqlite"))?;
 
-    let raw_ledger = b03f_ledger_snapshot(
+    let raw_ledger = transport_fault_ledger_snapshot(
         &output.join("ledger_fault.sqlite"),
         &approval.batch_id,
         &approval.slot,
     )?;
-    let raw_open_events = b03f_open_event_count(&output.join("open_fault.sqlite"))?;
-    let raw_research = b03f_research_snapshot(
+    let raw_open_events = transport_fault_open_event_count(&output.join("open_fault.sqlite"))?;
+    let raw_research = transport_fault_research_snapshot(
         &output.join("research_fault.sqlite"),
         &approval.identity.call_id,
     )?;
@@ -11224,12 +11224,12 @@ fn record_b03f_fault_evidence(
     copy_sqlite(&open_path, &output.join("open_reopened.sqlite"))?;
     copy_sqlite(&research_path, &output.join("research_reopened.sqlite"))?;
     copy_sqlite(&ledger_path, &output.join("ledger_reopened.sqlite"))?;
-    let reopened_research = b03f_research_snapshot(
+    let reopened_research = transport_fault_research_snapshot(
         &output.join("research_reopened.sqlite"),
         &approval.identity.call_id,
     )?;
-    let before_open_events = b03f_open_event_count(&output.join("open_before.sqlite"))?;
-    let before_research = b03f_research_snapshot(
+    let before_open_events = transport_fault_open_event_count(&output.join("open_before.sqlite"))?;
+    let before_research = transport_fault_research_snapshot(
         &output.join("research_before.sqlite"),
         &approval.identity.call_id,
     )?;
@@ -11239,7 +11239,7 @@ fn record_b03f_fault_evidence(
         &json!({
             "schema_version": "g2.b03f.integration-fault-stop/1",
             "status": "STOP_NO_RETRY_AFTER_REOPEN",
-            "fault_point": b03f_fault_name(fault),
+            "fault_point": transport_fault_name(fault),
             "error_code": error_code,
             "batch_id": approval.batch_id,
             "slot": approval.slot,
@@ -11292,7 +11292,7 @@ pub fn run_g2_b03e_offline(
     let output = output.as_ref().to_path_buf();
     let c0_approval_file = c0_approval_file.as_ref().to_path_buf();
     let c1_approval_file = c1_approval_file.as_ref().to_path_buf();
-    ensure_b03e_output(&output)?;
+    ensure_frozen_call_output(&output)?;
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let c0_prepare = output.join("c0_prepare");
     let c0_frozen = output.join("c0_frozen");
@@ -11315,7 +11315,7 @@ pub fn run_g2_b03e_offline(
     )?;
     let c1_execution = execute_g2_b03e_offline(&c1_execute, &c1_frozen)?;
     let c1_approval_bytes = fs::read(&c1_approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let fault_matrix = run_b03e_fault_matrix(
+    let fault_matrix = run_frozen_call_fault_matrix(
         &output,
         &c0_prepare,
         &c0_execute,
@@ -11374,7 +11374,7 @@ pub fn run_g2_b03e_offline(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_b03e_fault_matrix(
+fn run_frozen_call_fault_matrix(
     output: &Path,
     c0_prepare: &Path,
     c0_execute: &Path,
@@ -11393,11 +11393,11 @@ fn run_b03e_fault_matrix(
     {
         let case_dir = faults.join("approval_identity_tamper_before_freeze");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut approval = read_b03e_approval(c0_approval_file)?;
+        let mut approval = read_frozen_call_approval(c0_approval_file)?;
         approval.identity.request_digest =
             "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into();
         let approval_file = case_dir.join("mutated_approval.json");
-        write_b03e_approval(&approval_file, &approval)?;
+        write_frozen_call_approval(&approval_file, &approval)?;
         let result = freeze_g2_b03e_offline(
             case_dir.join("frozen"),
             c0_prepare,
@@ -11405,13 +11405,13 @@ fn run_b03e_fault_matrix(
             None::<&Path>,
         )
         .map(|_| ());
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "approval_identity_tamper_before_freeze",
             "G2_ADMISSION_STOP_FROZEN_IDENTITY_MISMATCH",
             result,
             json!({"present": false, "phase": "before-freeze"}),
-            b03e_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
+            frozen_call_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
             true,
             json!({
                 "mutated_field": "identity.request_digest",
@@ -11427,7 +11427,7 @@ fn run_b03e_fault_matrix(
         let case_dir = faults.join("provider_request_tamper_before_freeze");
         let prepared = case_dir.join("prepared");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        copy_b03e_phase_files(c0_prepare, &prepared)?;
+        copy_frozen_call_phase_files(c0_prepare, &prepared)?;
         let mut provider_request = fs::read(prepared.join("provider_request.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
         provider_request.extend_from_slice(b"\n");
@@ -11440,13 +11440,13 @@ fn run_b03e_fault_matrix(
             None::<&Path>,
         )
         .map(|_| ());
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "provider_request_tamper_before_freeze",
             "G2_ADMISSION_STOP_FROZEN_IDENTITY_MISMATCH",
             result,
             json!({"present": false, "phase": "before-freeze"}),
-            b03e_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
+            frozen_call_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
             true,
             json!({
                 "mutated_file": "prepared/provider_request.json",
@@ -11464,13 +11464,13 @@ fn run_b03e_fault_matrix(
         let case_dir = faults.join("c1_prior_witness_tamper");
         let prepared = case_dir.join("prepared");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut approval = read_b03e_approval(c1_approval_file)?;
+        let mut approval = read_frozen_call_approval(c1_approval_file)?;
         let forged_prior =
             "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".to_string();
         approval.prior_commit_digest = Some(forged_prior.clone());
         approval.identity.prior_commit_digest = Some(forged_prior);
         let approval_file = case_dir.join("mutated_approval.json");
-        write_b03e_approval(&approval_file, &approval)?;
+        write_frozen_call_approval(&approval_file, &approval)?;
         let result =
             prepare_g2_b03e_offline(&prepared, &approval_file, Some(c0_execute)).and_then(|_| {
                 freeze_g2_b03e_offline(
@@ -11481,13 +11481,13 @@ fn run_b03e_fault_matrix(
                 )
                 .map(|_| ())
             });
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "c1_prior_witness_tamper",
             "G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED",
             result,
             json!({"present": false, "phase": "before-freeze"}),
-            b03e_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
+            frozen_call_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
             true,
             json!({
                 "mutated_field": "prior_commit_digest",
@@ -11509,13 +11509,13 @@ fn run_b03e_fault_matrix(
             None::<&Path>,
         )
         .map(|_| ());
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "c1_bypass_without_c0",
             "G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED",
             result,
             json!({"present": false, "phase": "before-freeze"}),
-            b03e_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
+            frozen_call_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
             true,
             json!({
                 "required_prior_slot": "C0",
@@ -11531,7 +11531,7 @@ fn run_b03e_fault_matrix(
         let case_dir = faults.join("source_receipt_tamper_before_freeze");
         let prepared = case_dir.join("prepared");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        copy_b03e_phase_files(c1_prepare, &prepared)?;
+        copy_frozen_call_phase_files(c1_prepare, &prepared)?;
         let mut identity = read_g2_identity(&prepared.join("candidate_identity.json"))?;
         identity.source_digest =
             "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into();
@@ -11547,13 +11547,13 @@ fn run_b03e_fault_matrix(
             Some(c0_execute),
         )
         .map(|_| ());
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "source_receipt_tamper_before_freeze",
             "G2_ADMISSION_STOP_FROZEN_IDENTITY_MISMATCH",
             result,
             json!({"present": false, "phase": "before-freeze"}),
-            b03e_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
+            frozen_call_file_snapshot(&case_dir.join("frozen/ledger.sqlite"))?,
             true,
             json!({
                 "mutated_field": "candidate_identity.source_digest",
@@ -11573,17 +11573,17 @@ fn run_b03e_fault_matrix(
         let mut identity = read_g2_identity(&c0_execute.join("frozen_identity.json"))?;
         identity.nonce = "g2-b03e-old-nonce-reuse".into();
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
-        let before = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         let result = ledger.reserve_once(&identity, 1).map(|_| ());
-        let after = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
         let reopened = G2AdmissionLedger::open(&ledger_path)?;
-        let reopen = b03e_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
+        let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let reopen_verified = reopen["slot_state"] == "COMMITTED";
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "old_nonce_reuse",
             "G2_ADMISSION_STOP_STALE_NONCE",
@@ -11606,17 +11606,17 @@ fn run_b03e_fault_matrix(
         copy_sqlite(&c1_execute.join("ledger.sqlite"), &ledger_path)?;
         let identity = read_g2_identity(&c1_execute.join("frozen_identity.json"))?;
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
-        let before = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         let result = ledger.reserve_once(&identity, 1).map(|_| ());
-        let after = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
         let reopened = G2AdmissionLedger::open(&ledger_path)?;
-        let reopen = b03e_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
+        let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let reopen_verified = reopen["slot_state"] == "COMMITTED";
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "duplicate_slot_after_commit",
             "G2_ADMISSION_STOP_DUPLICATE_SLOT",
@@ -11639,21 +11639,21 @@ fn run_b03e_fault_matrix(
         let identity = read_g2_identity(&c0_execute.join("frozen_identity.json"))?;
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&identity)?;
-        let before = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         ledger.reserve_once(&identity, 1)?;
         ledger.mark_send_attempted(&identity)?;
         ledger.mark_outcome_unknown(&identity, None)?;
-        let after = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
         let reopened = G2AdmissionLedger::open(&ledger_path)?;
-        let reopen = b03e_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
+        let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let result = reopened.reserve_once(&identity, 2).map(|_| ());
         let reopen_verified =
             reopen["state"] == "OUTCOME_UNKNOWN" && reopen["slot_state"] == "OUTCOME_UNKNOWN";
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "unknown_send_never_retries",
             "G2_ADMISSION_STOP_BATCH_FROZEN",
@@ -11678,7 +11678,7 @@ fn run_b03e_fault_matrix(
         ledger.freeze_approval(&identity)?;
         ledger.reserve_once(&identity, 1)?;
         ledger.mark_send_attempted(&identity)?;
-        let before = b03e_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
+        let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         let crash_result = ledger
             .mark_outcome_unknown(
@@ -11689,7 +11689,7 @@ fn run_b03e_fault_matrix(
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after_crash.sqlite"))?;
         drop(ledger);
         let reopened = G2AdmissionLedger::open(&ledger_path)?;
-        let reopen = b03e_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
+        let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let retry_result = reopened.reserve_once(&identity, 2).map(|_| ());
         let retry_stopped = matches!(
@@ -11699,7 +11699,7 @@ fn run_b03e_fault_matrix(
         let reopen_verified = retry_stopped
             && reopen["state"] == "OUTCOME_UNKNOWN"
             && reopen["slot_state"] == "OUTCOME_UNKNOWN";
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "crash_fence_reopen",
             "G2_ADMISSION_SIMULATED_CRASH",
@@ -11732,7 +11732,7 @@ fn run_b03e_fault_matrix(
         frozen_ledger.freeze_approval(&identity)?;
         frozen_ledger.reserve_once(&identity, 1)?;
         frozen_ledger.mark_send_attempted(&identity)?;
-        let before = b03e_ledger_snapshot(&frozen_ledger, &identity.batch_id, &identity.slot)?;
+        let before = frozen_call_ledger_snapshot(&frozen_ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         drop(frozen_ledger);
         copy_sqlite(
@@ -11744,14 +11744,14 @@ fn run_b03e_fault_matrix(
             &case_dir.join("world_research_after.sqlite"),
         )?;
         let reopened = G2AdmissionLedger::open(&ledger_path)?;
-        let reopen = b03e_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
+        let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let result = reopened.reserve_once(&identity, 2).map(|_| ());
         let reopen_verified = reopen["state"] == "OUTCOME_UNKNOWN"
             && reopen["slot_state"] == "OUTCOME_UNKNOWN"
             && case_dir.join("world_open_after.sqlite").exists()
             && case_dir.join("world_research_after.sqlite").exists();
-        cases.push(record_b03e_fault_case(
+        cases.push(record_frozen_call_fault_case(
             &case_dir,
             "world_committed_ledger_not_committed",
             "G2_ADMISSION_STOP_BATCH_FROZEN",
@@ -11787,7 +11787,7 @@ fn run_b03e_fault_matrix(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn record_b03e_fault_case(
+fn record_frozen_call_fault_case(
     case_dir: &Path,
     case: &str,
     expected_error: &str,
@@ -11824,7 +11824,7 @@ fn record_b03e_fault_case(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn copy_b03e_phase_files(source: &Path, destination: &Path) -> Result<()> {
+fn copy_frozen_call_phase_files(source: &Path, destination: &Path) -> Result<()> {
     fs::create_dir_all(destination).map_err(|_| Error::new("STORAGE_ERROR"))?;
     for entry in fs::read_dir(source).map_err(|_| Error::new("STORAGE_ERROR"))? {
         let entry = entry.map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -11845,13 +11845,13 @@ fn read_g2_identity(path: &Path) -> Result<G2AdmissionIdentity> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn read_b03e_approval(path: &Path) -> Result<G2B03eApprovalFile> {
+fn read_frozen_call_approval(path: &Path) -> Result<G2B03eApprovalFile> {
     serde_json::from_slice(&fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?)
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn write_b03e_approval(path: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
+fn write_frozen_call_approval(path: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
     fs::write(
         path,
         serde_json::to_vec_pretty(approval).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
@@ -11860,7 +11860,7 @@ fn write_b03e_approval(path: &Path, approval: &G2B03eApprovalFile) -> Result<()>
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03e_file_snapshot(path: &Path) -> Result<Value> {
+fn frozen_call_file_snapshot(path: &Path) -> Result<Value> {
     if !path.exists() {
         return Ok(json!({"present": false}));
     }
@@ -11873,7 +11873,7 @@ fn b03e_file_snapshot(path: &Path) -> Result<Value> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03e_ledger_snapshot(ledger: &G2AdmissionLedger, batch_id: &str, slot: &str) -> Result<Value> {
+fn frozen_call_ledger_snapshot(ledger: &G2AdmissionLedger, batch_id: &str, slot: &str) -> Result<Value> {
     Ok(json!({
         "present": true,
         "state": ledger.state(batch_id)?,
@@ -11884,13 +11884,13 @@ fn b03e_ledger_snapshot(ledger: &G2AdmissionLedger, batch_id: &str, slot: &str) 
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct G2B03eSpyTransport {
+struct FrozenCallSpyTransport {
     calls: AtomicUsize,
     bodies: Mutex<Vec<Vec<u8>>>,
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl G2B03eSpyTransport {
+impl FrozenCallSpyTransport {
     fn new() -> Self {
         Self {
             calls: AtomicUsize::new(0),
@@ -11900,7 +11900,7 @@ impl G2B03eSpyTransport {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl ModelTransport for G2B03eSpyTransport {
+impl ModelTransport for FrozenCallSpyTransport {
     fn invoke(
         &self,
         permit: &ProviderPermit,
@@ -11946,7 +11946,7 @@ impl ModelTransport for G2B03eSpyTransport {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn ensure_b03e_output(path: &Path) -> Result<()> {
+fn ensure_frozen_call_output(path: &Path) -> Result<()> {
     if path.exists()
         && fs::read_dir(path)
             .map_err(|_| Error::new("STORAGE_ERROR"))?
@@ -11972,7 +11972,7 @@ fn digest_file(path: &Path) -> Result<String> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn open_b03e_runtime(
+fn open_frozen_call_runtime(
     output: &Path,
     approval: &G2B03eApprovalFile,
     base_dir: Option<&Path>,
@@ -11991,7 +11991,7 @@ fn open_b03e_runtime(
         let session_id = format!("g2-b03e-{phase}-{}", approval.slot);
         let mut host = ResearchHost::open(&research_path, &session_id)?;
         host.resume(&session_id)?;
-        synchronize_b03e_runtime_epoch(&mut runtime, &host)?;
+        synchronize_frozen_call_runtime_epoch(&mut runtime, &host)?;
         (runtime, host)
     } else {
         let mut runtime =
@@ -12009,7 +12009,7 @@ fn open_b03e_runtime(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn open_b03e_execution_runtime(
+fn open_frozen_call_execution_runtime(
     output: &Path,
     approval: &G2B03eApprovalFile,
     base_paths: Option<(&Path, &Path)>,
@@ -12025,7 +12025,7 @@ fn open_b03e_execution_runtime(
         let session_id = format!("g2-b03e-execute-{}", approval.slot);
         let mut host = ResearchHost::open(&research_path, &session_id)?;
         host.resume(&session_id)?;
-        synchronize_b03e_runtime_epoch(&mut runtime, &host)?;
+        synchronize_frozen_call_runtime_epoch(&mut runtime, &host)?;
         (runtime, host)
     } else {
         let mut runtime =
@@ -12043,7 +12043,7 @@ fn open_b03e_execution_runtime(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn synchronize_b03e_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
+fn synchronize_frozen_call_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
     let research_epoch = host
         .head()
         .run_epoch
@@ -12059,11 +12059,11 @@ fn synchronize_b03e_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn build_b03e_candidate(
+fn build_frozen_call_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     approval: &G2B03eApprovalFile,
-) -> Result<G2B03ePreparedCall> {
+) -> Result<PreparedFrozenCall> {
     let before_projection = runtime.projection()?;
     let tick = format!("b03e-{}", approval.slot.to_ascii_lowercase());
     let view = build_view(host, &before_projection, &tick, &approval.actor)?;
@@ -12097,7 +12097,7 @@ fn build_b03e_candidate(
         approval.prior_slot.clone(),
         approval.prior_commit_digest.clone(),
     )?;
-    let profile = b03e_provider_profile(approval)?;
+    let profile = frozen_call_provider_profile(approval)?;
     let live_approval = LiveApproval {
         version: "g2.b03e.synthetic.approval/1".into(),
         approval_id: approval.approval_id.clone(),
@@ -12134,7 +12134,7 @@ fn build_b03e_candidate(
     let context =
         ProviderInvocationContext::from_trusted_clock(profile, &approval.material_digest)?;
     let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-    Ok(G2B03ePreparedCall {
+    Ok(PreparedFrozenCall {
         pending,
         request,
         attempt,
@@ -12145,7 +12145,7 @@ fn build_b03e_candidate(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03e_provider_profile(approval: &G2B03eApprovalFile) -> Result<ProviderProfile> {
+fn frozen_call_provider_profile(approval: &G2B03eApprovalFile) -> Result<ProviderProfile> {
     Ok(ProviderProfile {
         version: crate::research_domain::PROVIDER_PROTOCOL_VERSION.into(),
         provider_alias: approval.provider_alias.clone(),
@@ -12162,7 +12162,7 @@ fn b03e_provider_profile(approval: &G2B03eApprovalFile) -> Result<ProviderProfil
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_g2_b03e_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
+fn validate_frozen_call_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
@@ -12177,7 +12177,7 @@ fn validate_g2_b03e_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
         || approval.branch_id != BRANCH_ID
         || approval.actor != "npc-a"
         || approval.role != "ActorIntent"
-        || !g2_b03d_valid_digest(&approval.material_digest)
+        || !valid_boundary_digest(&approval.material_digest)
         || approval.provider_alias.is_empty()
         || approval.endpoint_url != "offline://g2-b03e-spy"
         || approval.model_alias.is_empty()
@@ -12193,7 +12193,7 @@ fn validate_g2_b03e_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
                 || approval
                     .prior_commit_digest
                     .as_deref()
-                    .is_none_or(|digest| !g2_b03d_valid_digest(digest))))
+                    .is_none_or(|digest| !valid_boundary_digest(digest))))
     {
         return Err(Error::new("G2_ADMISSION_STOP_SYNTHETIC_APPROVAL_INVALID"));
     }
@@ -12201,12 +12201,12 @@ fn validate_g2_b03e_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn verify_b03e_prior_execution(base_dir: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
+fn verify_frozen_call_prior_execution(base_dir: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
     let stop = || Error::new("G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED");
     let prior_commit_digest = approval
         .prior_commit_digest
         .as_deref()
-        .filter(|digest| g2_b03d_valid_digest(digest))
+        .filter(|digest| valid_boundary_digest(digest))
         .ok_or_else(stop)?;
     if approval.prior_slot.as_deref() != Some("C0") {
         return Err(stop());
@@ -12238,7 +12238,7 @@ fn verify_b03e_prior_execution(base_dir: &Path, approval: &G2B03eApprovalFile) -
             witness_post_state,
         ]
         .iter()
-        .all(|digest| g2_b03d_valid_digest(digest))
+        .all(|digest| valid_boundary_digest(digest))
     {
         return Err(stop());
     }
@@ -15629,7 +15629,7 @@ pub struct G2B03jTrustedRegistration {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct G2B03jPreparedEntry {
+struct PreparedStableLedgerEntry {
     runtime: OpenRuntime,
     host: ResearchHost,
     candidate: G2B03gPreparedCall,
@@ -15649,7 +15649,7 @@ pub fn g2_b03j_stable_ledger_path() -> Result<PathBuf> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn g2_b03j_ledger_path_digest(path: &Path) -> Result<String> {
+fn stable_ledger_path_digest(path: &Path) -> Result<String> {
     let canonical = if path.exists() {
         path.canonicalize()
             .map_err(|_| Error::new("G2_B03J_STOP_STABLE_LEDGER_PATH_UNAVAILABLE"))?
@@ -15668,7 +15668,7 @@ fn g2_b03j_ledger_path_digest(path: &Path) -> Result<String> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_route_mode(value: &str) -> Option<&'static str> {
+fn parse_stable_ledger_route_mode(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "live" => Some("LIVE"),
         "spy" => Some("SPY"),
@@ -15678,7 +15678,7 @@ fn b03j_route_mode(value: &str) -> Option<&'static str> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_measurement_source(value: &Value) -> bool {
+fn is_stable_ledger_measurement_source(value: &Value) -> bool {
     matches!(
         value.get("measurement_source").and_then(Value::as_str),
         Some("same_program_netstat_tasklist")
@@ -15716,7 +15716,7 @@ pub fn validate_g2_b03j_readonly_preflight(
             .get("network_contacted")
             .and_then(Value::as_bool)
             != Some(true)
-        && b03j_measurement_source(listener_observation)
+        && is_stable_ledger_measurement_source(listener_observation)
         && listener_observation
             .get("listeners")
             .and_then(Value::as_array)
@@ -15776,7 +15776,7 @@ pub fn validate_g2_b03j_readonly_preflight(
             .get("private_context_pollution")
             .and_then(Value::as_bool)
             != Some(true)
-        && b03j_measurement_source(catalog_observation);
+        && is_stable_ledger_measurement_source(catalog_observation);
     if listener_ok && catalog_ok && endpoint_safe {
         Ok(())
     } else {
@@ -15785,7 +15785,7 @@ pub fn validate_g2_b03j_readonly_preflight(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_registration_payload(registration: &G2B03jTrustedRegistration) -> Result<Vec<u8>> {
+fn stable_ledger_registration_payload(registration: &G2B03jTrustedRegistration) -> Result<Vec<u8>> {
     let mut value =
         serde_json::to_value(registration).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let object = value
@@ -15818,13 +15818,13 @@ pub fn verify_g2_b03j_external_registration(
         || registration.source_manifest_sha256 != source_manifest_sha256
         || registration.ledger_id != ledger_id
         || registration.ledger_path_sha256 != ledger_path_sha256
-        || !b03h_valid_sha256(&registration.approval_sha256)
-        || !b03h_valid_sha256(&registration.provider_profile_digest)
+        || !valid_external_approval_sha256(&registration.approval_sha256)
+        || !valid_external_approval_sha256(&registration.provider_profile_digest)
         || registration.signature_hex.trim().is_empty()
     {
         return Err(Error::new("G2_B03J_STOP_EXTERNAL_REGISTRATION_REJECTED"));
     }
-    let payload = b03j_registration_payload(&registration)?;
+    let payload = stable_ledger_registration_payload(&registration)?;
     verify_pinned_external_signature(
         &payload,
         &registration.attestor_key_id,
@@ -15834,7 +15834,7 @@ pub fn verify_g2_b03j_external_registration(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_provider_profile(endpoint_url: &str, model_id: &str) -> Result<ProviderProfile> {
+fn stable_ledger_provider_profile(endpoint_url: &str, model_id: &str) -> Result<ProviderProfile> {
     if endpoint_url.trim().is_empty() || model_id.trim().is_empty() {
         return Err(Error::new("G2_B03J_STOP_PROVIDER_PROFILE_UNVERIFIED"));
     }
@@ -15860,7 +15860,7 @@ fn b03j_provider_profile(endpoint_url: &str, model_id: &str) -> Result<ProviderP
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_profile_from_catalog(catalog_observation: &Value) -> Result<ProviderProfile> {
+fn stable_ledger_profile_from_catalog(catalog_observation: &Value) -> Result<ProviderProfile> {
     let endpoint = catalog_observation
         .get("endpoint_url")
         .and_then(Value::as_str)
@@ -15869,11 +15869,11 @@ fn b03j_profile_from_catalog(catalog_observation: &Value) -> Result<ProviderProf
         .get("model_identity")
         .and_then(Value::as_str)
         .unwrap_or(B03G_MODEL_ID);
-    b03j_provider_profile(endpoint, model)
+    stable_ledger_provider_profile(endpoint, model)
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_pending_approval(
+fn stable_ledger_pending_approval(
     profile: &ProviderProfile,
     pack_digest: &str,
     approval_id: &str,
@@ -15912,7 +15912,7 @@ fn build_b03j_candidate(
     let projection = runtime.projection()?;
     let view = build_view(host, &projection, "b03j-c0", "npc-b")?;
     let authoritative_source = actor_view_source(&projection, &view, "npc-b", "b03j-c0")?;
-    let rumor_source = b03g_receipt_source(runtime, "npc-b", "RUMOR_B")?;
+    let rumor_source = semantic_bridge_receipt_source(runtime, "npc-b", "RUMOR_B")?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             host,
@@ -15949,7 +15949,7 @@ fn build_b03j_candidate(
         .as_secs();
     let approval = external_approval
         .cloned()
-        .unwrap_or_else(|| b03j_pending_approval(&profile, &pack.digest, approval_id, now));
+        .unwrap_or_else(|| stable_ledger_pending_approval(&profile, &pack.digest, approval_id, now));
     let review_catalog = approval
         .review_attestation_refs
         .iter()
@@ -15998,8 +15998,8 @@ fn prepare_b03j_candidate(
     external_approval: Option<&LiveApproval>,
     source_manifest_sha256: &str,
     profile: ProviderProfile,
-) -> Result<G2B03jPreparedEntry> {
-    let (mut runtime, mut host, pack) = open_b03g_runtime(output, "preflight", true)?;
+) -> Result<PreparedStableLedgerEntry> {
+    let (mut runtime, mut host, pack) = open_semantic_bridge_runtime(output, "preflight", true)?;
     write_world_graph(output, &pack)?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
@@ -16022,7 +16022,7 @@ fn prepare_b03j_candidate(
         profile,
     )?;
     let source_oracle =
-        b03g_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
+        semantic_bridge_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
     if source_oracle["world_id"] != B03G_WORLD_ID
         || source_oracle["branch_id"] != B03G_BRANCH_ID
         || source_oracle["npc_count"] != 5
@@ -16132,7 +16132,7 @@ fn prepare_b03j_candidate(
         &output.join("research.sqlite"),
         &output.join("research_after_candidate.sqlite"),
     )?;
-    Ok(G2B03jPreparedEntry {
+    Ok(PreparedStableLedgerEntry {
         runtime,
         host,
         candidate,
@@ -16201,7 +16201,7 @@ fn validate_b03j_route_approval(
             .as_deref()
             .is_some_and(|alias| alias != B03K_KNOWN_RESPONSE_MODEL_ALIAS)
         || approval.ledger_id != G2_B03J_LEDGER_ID
-        || !b03h_valid_sha256(&approval.ledger_path_sha256)
+        || !valid_external_approval_sha256(&approval.ledger_path_sha256)
         || approval.binding.slot != "C0"
         || approval.binding.serial != 1
         || approval.binding.retries != 0
@@ -16213,11 +16213,11 @@ fn validate_b03j_route_approval(
             .nonce
             .chars()
             .all(|character| character.is_ascii_hexdigit())
-        || !b03h_valid_sha256(&approval.executable_sha256)
-        || !b03h_valid_sha256(&approval.source_manifest_sha256)
-        || !b03h_valid_sha256(&approval.binding.pending_request_sha256)
-        || !b03h_valid_sha256(&approval.binding.provider_request_sha256)
-        || !b03h_valid_sha256(&approval.approval.provider_profile_digest)
+        || !valid_external_approval_sha256(&approval.executable_sha256)
+        || !valid_external_approval_sha256(&approval.source_manifest_sha256)
+        || !valid_external_approval_sha256(&approval.binding.pending_request_sha256)
+        || !valid_external_approval_sha256(&approval.binding.provider_request_sha256)
+        || !valid_external_approval_sha256(&approval.approval.provider_profile_digest)
         || approval.approval.limits.max_calls != 1
         || approval.approval.limits.max_completion_tokens == 0
     {
@@ -16313,7 +16313,7 @@ fn b03j_registration_matches(
         registration_path,
         "G2_B03J_STOP_EXTERNAL_REGISTRATION_REQUIRED",
     )?;
-    let ledger_path_sha256 = g2_b03j_ledger_path_digest(ledger_path)?;
+    let ledger_path_sha256 = stable_ledger_path_digest(ledger_path)?;
     verify_g2_b03j_external_registration(
         &registration_bytes,
         approval_bytes,
@@ -16589,7 +16589,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     let output = output.as_ref().to_path_buf();
     ensure_b03j_output(&output)?;
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let normalized_route = match b03j_route_mode(route_mode) {
+    let normalized_route = match parse_stable_ledger_route_mode(route_mode) {
         Some(value) => value,
         None => {
             return b03j_stop(
@@ -16613,7 +16613,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         fs::create_dir_all(parent)
             .map_err(|_| Error::new("G2_B03J_STOP_STABLE_LEDGER_PATH_UNAVAILABLE"))?;
     }
-    let ledger_path_sha256 = g2_b03j_ledger_path_digest(ledger_path)?;
+    let ledger_path_sha256 = stable_ledger_path_digest(ledger_path)?;
     write_json(
         &output.join("b03j_ledger_binding.json"),
         &json!({
@@ -16626,7 +16626,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             "credential_value_included": false
         }),
     )?;
-    let profile = b03j_profile_from_catalog(&catalog_observation)?;
+    let profile = stable_ledger_profile_from_catalog(&catalog_observation)?;
     let mut approval_bytes = None;
     let mut approval = None;
     if let Some(path) = approval_file {
@@ -18007,7 +18007,7 @@ fn c5_prepare_cell(
         condition.branch_id,
         C5_CHECKPOINT_ID,
     )?;
-    let (research_pack, _) = build_b03g_world_pack(true)?;
+    let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
@@ -18113,7 +18113,7 @@ fn c5_prepare_cell(
         None,
         None,
     )?;
-    let profile = b03j_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
+    let profile = stable_ledger_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_C5_CLOCK_UNAVAILABLE"))?
@@ -18354,7 +18354,7 @@ fn c5_execute_cell(
         c5_write_cell_result(&root, &result)?;
         return Ok(result);
     }
-    let profile = b03j_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
+    let profile = stable_ledger_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile,
         credential.to_owned(),
@@ -18736,7 +18736,7 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
         fs::read(&catalog_path).map_err(|_| Error::new("G2_C5_PREFLIGHT_REQUIRED"))?;
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C5_PREFLIGHT_REQUIRED"))?;
-    let (_, pack) = build_b03g_world_pack(true)?;
+    let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let conditions = c5_conditions();
     let mut parent_states = BTreeMap::new();
     for condition in conditions {
@@ -19174,7 +19174,7 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
             .expect("recovery JSON")
     };
     let input_manifest = read_json(&root.join("c5_input_manifest.json"));
-    let (_, pack) = build_b03g_world_pack(true).expect("world pack");
+    let (_, pack) = build_semantic_bridge_world_pack(true).expect("world pack");
     for condition in c5_conditions().iter().skip(1).copied() {
         let cell_root = root.join("cells").join(condition.label);
         let manifest_cell = input_manifest["cells"]
@@ -19682,8 +19682,8 @@ mod b03k_tests {
     fn c2_same_position_move_is_rejected_or_records_no_effect() {
         let root = test_root("c2-same-position-move");
         let (mut runtime, mut host, _pack) =
-            open_b03g_runtime(&root, "c2-same-position-move", true).expect("offline runtime");
-        b03g_commit_offline_action(
+            open_semantic_bridge_runtime(&root, "c2-same-position-move", true).expect("offline runtime");
+        commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
             "npc-b",
@@ -19704,7 +19704,7 @@ mod b03k_tests {
             Some("loc-mirror")
         );
 
-        let result = b03g_commit_offline_action(
+        let result = commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
             "npc-b",
@@ -19737,12 +19737,12 @@ mod b03k_tests {
     fn c2_move_retires_previous_position_fact_for_next_projection_binding() {
         let root = test_root("c2-position-retirement");
         let (mut runtime, mut host, _pack) =
-            open_b03g_runtime(&root, "c2-position-retirement", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c2-position-retirement", true).expect("offline runtime");
         for (label, destination) in [
             ("c2-retire-first", "loc-mirror"),
             ("c2-retire-second", "loc-archive"),
         ] {
-            b03g_commit_offline_action(
+            commit_semantic_bridge_action(
                 &mut runtime,
                 &mut host,
                 "npc-b",
@@ -19821,7 +19821,7 @@ mod b03k_tests {
 
     #[test]
     fn b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b() {
-        let (_, pack) = build_b03g_world_pack(true).expect("decision-task pack");
+        let (_, pack) = build_semantic_bridge_world_pack(true).expect("decision-task pack");
         let goal = pack
             .rules
             .iter()
@@ -20589,7 +20589,7 @@ mod b03k_tests {
     fn c1_placeholder_destination_is_rejected_by_authority() {
         let root = test_root("c1-placeholder-authority");
         let (mut runtime, _host, _pack) =
-            open_b03g_runtime(&root, "c1-placeholder", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c1-placeholder", true).expect("offline runtime");
         let events_before = runtime.events().expect("events before").len();
         let queued = runtime
             .submit_text(
@@ -20788,14 +20788,14 @@ mod b03k_tests {
         // a trusted visibility receipt.  The correction boundary must keep that
         // receipt exact and record "testimony only / unverified" as experiment
         // metadata, rather than forging a new credibility payload.
-        b03g_receipt_source(runtime, owner, marker)
+        semantic_bridge_receipt_source(runtime, owner, marker)
     }
 
     #[test]
     fn c2_offline_correction_spy_preserves_testimony_and_two_legal_choices() {
         let root = test_root("c2-offline-correction-spy");
         let (mut runtime, mut host, pack) =
-            open_b03g_runtime(&root, "c2-offline-correction-spy", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c2-offline-correction-spy", true).expect("offline runtime");
         c2_commit_offline_utterance(
             &mut runtime,
             "npc-a",
@@ -20805,7 +20805,7 @@ mod b03k_tests {
             "SECRET_A: the seal is blue",
         )
         .expect("secret testimony fixture");
-        b03g_commit_offline_action(
+        commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
             "npc-b",
@@ -20815,7 +20815,7 @@ mod b03k_tests {
             },
         )
         .expect("npc-b moves to mirror");
-        b03g_commit_offline_action(
+        commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
             "npc-d",
@@ -20855,7 +20855,7 @@ mod b03k_tests {
             actor_view_source(&projection, &view, "npc-b", "g2-c2-offline-spy")
                 .expect("authoritative source");
         let rumor_source =
-            b03g_receipt_source(&runtime, "npc-b", "RUMOR_B").expect("rumor receipt");
+            semantic_bridge_receipt_source(&runtime, "npc-b", "RUMOR_B").expect("rumor receipt");
         let secret_source = c2_testimony_source(
             &runtime,
             "npc-b",
@@ -20886,7 +20886,7 @@ mod b03k_tests {
         )
         .expect("C2 decision request");
         let oracle =
-            b03g_source_oracle(&pending.request_bytes, &request.body).expect("source oracle");
+            semantic_bridge_source_oracle(&pending.request_bytes, &request.body).expect("source oracle");
         assert_eq!(oracle["principal"], "npc-b");
         assert_eq!(oracle["contains_rumor_b"], true);
         assert_eq!(oracle["contains_secret_a"], true);
@@ -21074,7 +21074,7 @@ mod b03k_tests {
             }),
         )?;
 
-        let (_, pack) = build_b03g_world_pack(true)?;
+        let (_, pack) = build_semantic_bridge_world_pack(true)?;
         fs::copy(&c1_open, root.join("c1_authoritative_open.sqlite"))
             .map_err(|_| Error::new("G2_C2_STOP_C1_OPEN_REQUIRED"))?;
         fs::copy(&c1_research, root.join("c1_authoritative_research.sqlite"))
@@ -21146,7 +21146,7 @@ mod b03k_tests {
             &root.join("research_before_c2_correction.sqlite"),
         )?;
 
-        b03g_commit_offline_action(
+        commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
             "npc-d",
@@ -21232,9 +21232,9 @@ mod b03k_tests {
         let view = build_view(&host, &projection, "g2-c2-correction", "npc-b")?;
         let authoritative_source =
             actor_view_source(&projection, &view, "npc-b", "g2-c2-correction")?;
-        let rumor_source = b03g_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
-        let secret_source = b03g_receipt_source(&runtime, "npc-b", "SECRET_A")?;
-        let witness_source = b03g_receipt_source(&runtime, "npc-b", "WITNESS_D")?;
+        let rumor_source = semantic_bridge_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
+        let secret_source = semantic_bridge_receipt_source(&runtime, "npc-b", "SECRET_A")?;
+        let witness_source = semantic_bridge_receipt_source(&runtime, "npc-b", "WITNESS_D")?;
         let pending = runtime
             .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
                 &mut host,
@@ -21251,7 +21251,7 @@ mod b03k_tests {
         )
         .map_err(|_| Error::new("G2_C2_STOP_PROVIDER_REQUEST_BUILD"))?;
         let profile =
-            b03j_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
         let request = actor_decision_request_with_contract(
             &pending.call_id,
             &pending.job_id,
@@ -21260,7 +21260,7 @@ mod b03k_tests {
             &pending.request_bytes,
         )
         .map_err(|_| Error::new("G2_C2_STOP_PROVIDER_REQUEST_BUILD"))?;
-        let source_oracle = b03g_source_oracle(&pending.request_bytes, &request.body)?;
+        let source_oracle = semantic_bridge_source_oracle(&pending.request_bytes, &request.body)?;
         if source_oracle["contains_secret_a"] != true
             || source_oracle["contains_rumor_b"] != true
             || source_oracle["contains_unreachable_secret"] != false
@@ -21810,7 +21810,7 @@ mod b03k_tests {
     }
 
     fn c3_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
-        let mut oracle = b03g_source_oracle(envelope_bytes, wire_body)?;
+        let mut oracle = semantic_bridge_source_oracle(envelope_bytes, wire_body)?;
         oracle["contains_rumor_c3"] = json!(
             wire_body
                 .windows(b"RUMOR_C3".len())
@@ -22081,7 +22081,7 @@ mod b03k_tests {
             }),
         )?;
 
-        let (_, pack) = build_b03g_world_pack(true)?;
+        let (_, pack) = build_semantic_bridge_world_pack(true)?;
         let c2_sha_before = digest_file(&c2_open)?;
         let reconciliation = c3_read_c2_reconciliation(&c2_open, &root)?;
         if reconciliation.projection.pack_digest != pack.digest {
@@ -22094,7 +22094,7 @@ mod b03k_tests {
             branch_id,
             "G2_C2_SEQ7_PROJECTION_ONLY_RECONCILIATION",
         )?;
-        let (research_pack, _) = build_b03g_world_pack(true)?;
+        let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
         let mut host = ResearchHost::create(
             root.join("research.sqlite"),
             research_pack,
@@ -22374,7 +22374,7 @@ mod b03k_tests {
             None,
         )?;
         let profile =
-            b03j_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::new("G2_C3_STOP_CLOCK"))?
@@ -22849,7 +22849,7 @@ mod b03k_tests {
             }),
         )?;
 
-        let (_, pack) = build_b03g_world_pack(true)?;
+        let (_, pack) = build_semantic_bridge_world_pack(true)?;
         fs::copy(&c0_open, root.join("c0_open_baseline.sqlite"))
             .map_err(|_| Error::new("G2_C1_STOP_C0_OPEN_REQUIRED"))?;
         fs::copy(&c0_research, root.join("c0_research_baseline.sqlite"))
@@ -23019,8 +23019,8 @@ mod b03k_tests {
         let projection = runtime.projection()?;
         let view = build_view(&host, &projection, "g2-c1-secret", "npc-b")?;
         let authoritative_source = actor_view_source(&projection, &view, "npc-b", "g2-c1-secret")?;
-        let rumor_source = b03g_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
-        let secret_source = b03g_receipt_source(&runtime, "npc-b", "SECRET_A")?;
+        let rumor_source = semantic_bridge_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
+        let secret_source = semantic_bridge_receipt_source(&runtime, "npc-b", "SECRET_A")?;
         let pending = runtime
             .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
                 &mut host,
@@ -23037,7 +23037,7 @@ mod b03k_tests {
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
         let profile =
-            b03j_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
         let request = actor_decision_request_with_contract(
             &pending.call_id,
             &pending.job_id,
@@ -23046,7 +23046,7 @@ mod b03k_tests {
             &pending.request_bytes,
         )
         .map_err(|_| Error::new("G2_C1_STOP_PROVIDER_REQUEST_BUILD"))?;
-        let source_oracle = b03g_source_oracle(&pending.request_bytes, &request.body)?;
+        let source_oracle = semantic_bridge_source_oracle(&pending.request_bytes, &request.body)?;
         if source_oracle["contains_secret_a"] != true
             || source_oracle["contains_rumor_b"] != true
             || source_oracle["contains_unreachable_secret"] != false
@@ -23445,7 +23445,7 @@ mod b03k_tests {
             &recovery.join("ledger.sqlite"),
         )?;
 
-        let (_, pack) = build_b03g_world_pack(true)?;
+        let (_, pack) = build_semantic_bridge_world_pack(true)?;
         let mut runtime = OpenRuntime::open_with_branch(
             recovery.join("open.sqlite"),
             pack.clone(),
@@ -23456,8 +23456,8 @@ mod b03k_tests {
         let projection = runtime.projection()?;
         let view = build_view(&host, &projection, "g2-c1-secret", "npc-b")?;
         let authoritative_source = actor_view_source(&projection, &view, "npc-b", "g2-c1-secret")?;
-        let rumor_source = b03g_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
-        let secret_source = b03g_receipt_source(&runtime, "npc-b", "SECRET_A")?;
+        let rumor_source = semantic_bridge_receipt_source(&runtime, "npc-b", "RUMOR_B")?;
+        let secret_source = semantic_bridge_receipt_source(&runtime, "npc-b", "SECRET_A")?;
         let pending = runtime
             .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
                 &mut host,

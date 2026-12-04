@@ -418,8 +418,8 @@ fn run_g2_b03h_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
     let executable_sha256 = pilot_digest_bytes(
         &fs::read(&executable_path).map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?,
     );
-    let source_version_sha256 = b03h_source_version_digest(Path::new(env!("CARGO_MANIFEST_DIR")))?;
-    let listener_observation = b03h_listener_observation();
+    let source_version_sha256 = dry_run_source_version_digest(Path::new(env!("CARGO_MANIFEST_DIR")))?;
+    let listener_observation = dry_run_listener_observation();
     let catalog_observation = json!({
         "schema_version": "g2.b03h.local-catalog-preflight/1",
         "status": "NOT_VERIFIED",
@@ -490,8 +490,8 @@ fn run_g2_b03i_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
         &fs::read(&executable_path).map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?,
     );
     let source_manifest_sha256 =
-        b03i_full_source_manifest(Path::new(env!("CARGO_MANIFEST_DIR")), &output)?;
-    let mut listener_observation = b03h_listener_observation();
+        write_route_entry_source_manifest(Path::new(env!("CARGO_MANIFEST_DIR")), &output)?;
+    let mut listener_observation = dry_run_listener_observation();
     if let Value::Object(map) = &mut listener_observation {
         map.insert(
             "schema_version".into(),
@@ -555,7 +555,7 @@ fn run_g2_b03j_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
         &fs::read(&executable_path).map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?,
     );
     let source_manifest_sha256 =
-        b03j_full_source_manifest(Path::new(env!("CARGO_MANIFEST_DIR")), &output)?;
+        write_stable_ledger_source_manifest(Path::new(env!("CARGO_MANIFEST_DIR")), &output)?;
     let provider_config = flags.get("--provider-config").map(PathBuf::from);
     let (listener_observation, catalog_observation) = match provider_config.as_deref() {
         Some(path) => g2_b03j_measure_local_preflight(path).unwrap_or_else(|error| {
@@ -635,10 +635,10 @@ fn run_g2_b03j_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_full_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
+fn write_stable_ledger_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
     let mut paths = vec![root.join("Cargo.toml"), root.join("Cargo.lock")];
     for directory in [root.join("src"), root.join("tests")] {
-        b03i_collect_source_files(&directory, &mut paths)?;
+        collect_route_source_files(&directory, &mut paths)?;
     }
     paths.sort();
     paths.dedup();
@@ -670,7 +670,7 @@ fn b03j_full_source_manifest(root: &Path, output: &Path) -> Result<String, (i32,
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_full_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
+fn write_route_entry_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
     let mut relative_paths = Vec::new();
     for path in [root.join("Cargo.toml"), root.join("Cargo.lock")] {
         if !path.is_file() {
@@ -679,7 +679,7 @@ fn b03i_full_source_manifest(root: &Path, output: &Path) -> Result<String, (i32,
         relative_paths.push(path);
     }
     for directory in [root.join("src"), root.join("tests")] {
-        b03i_collect_source_files(&directory, &mut relative_paths)?;
+        collect_route_source_files(&directory, &mut relative_paths)?;
     }
     relative_paths.sort();
     relative_paths.dedup();
@@ -711,7 +711,7 @@ fn b03i_full_source_manifest(root: &Path, output: &Path) -> Result<String, (i32,
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03i_collect_source_files(
+fn collect_route_source_files(
     directory: &Path,
     paths: &mut Vec<PathBuf>,
 ) -> Result<(), (i32, String)> {
@@ -723,7 +723,7 @@ fn b03i_collect_source_files(
             .file_type()
             .map_err(|_| (3, "SOURCE_HASH_UNAVAILABLE".into()))?;
         if file_type.is_dir() {
-            b03i_collect_source_files(&path, paths)?;
+            collect_route_source_files(&path, paths)?;
         } else if file_type.is_file() {
             paths.push(path);
         }
@@ -732,7 +732,7 @@ fn b03i_collect_source_files(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03h_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
+fn dry_run_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
     let relative_paths = [
         "Cargo.lock",
         "src/lib.rs",
@@ -759,7 +759,7 @@ fn b03h_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03h_listener_observation() -> Value {
+fn dry_run_listener_observation() -> Value {
     match inspect_tcp_listener(7863) {
         Ok(audit) => json!({
             "schema_version": "g2.b03h.local-listener-preflight/1",
@@ -786,7 +786,7 @@ fn b03h_listener_observation() -> Value {
 }
 
 #[cfg(all(feature = "g2-admission-offline", not(feature = "r1-research-pilot")))]
-fn b03h_listener_observation() -> Value {
+fn dry_run_listener_observation() -> Value {
     json!({
         "schema_version": "g2.b03h.local-listener-preflight/1",
         "status": "NO_LISTENER_CHECK_AVAILABLE",

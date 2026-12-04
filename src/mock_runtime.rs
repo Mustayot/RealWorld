@@ -439,7 +439,7 @@ fn mock_admission_candidate(
     })
 }
 
-fn register_a3_mock_admissions(state: &mut WorldState) -> Result<()> {
+fn register_mock_admissions(state: &mut WorldState) -> Result<()> {
     let tasks: Vec<TaskRecord> = state
         .scheduled_tasks
         .values()
@@ -1419,7 +1419,7 @@ fn tick_frontier(
                             reason = Some(error.code());
                         }
                     }
-                    let event_kind = crate::action::settle_a3_action_candidate(
+                    let event_kind = crate::action::settle_action_candidate(
                         state,
                         &candidate_id,
                         accepted,
@@ -1499,7 +1499,7 @@ fn tick_frontier(
                 | Some("PRECONDITION_FAILED")
                 | Some("INVALID_REFERENCE")
         );
-        crate::runtime::record_a3_progress(state, previous_time, true, invalid_replan)?;
+        crate::runtime::record_frontier_progress(state, previous_time, true, invalid_replan)?;
         let parents = frontier_parent_ids(conn, state)?;
         let digest = crate::runtime::hash_value(&json!({
             "frontier_id": group.group_id,
@@ -1555,7 +1555,7 @@ fn tick_frontier(
     {
         let draws = freeze_group_order(state, &group.group_id, control)?;
         let previous_time = state.sim_time_ms;
-        crate::runtime::record_a3_progress(state, previous_time, true, false)?;
+        crate::runtime::record_frontier_progress(state, previous_time, true, false)?;
         let seq = control
             .head_seq
             .checked_add(1)
@@ -1751,7 +1751,16 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a1_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
+        Self::create_cancellation_scenario(path, seed, scenario)
+    }
+
+    pub fn create_cancellation_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1797,7 +1806,16 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a2_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
+        Self::create_action_workflow_scenario(path, seed, scenario)
+    }
+
+    pub fn create_action_workflow_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1843,7 +1861,16 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a3_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
+        Self::create_frontier_scenario(path, seed, scenario)
+    }
+
+    pub fn create_frontier_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1898,12 +1925,21 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
+        register_mock_admissions(&mut state)?;
         state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_b_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
+        Self::create_autonomy_scenario(path, seed, scenario)
+    }
+
+    pub fn create_autonomy_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1958,12 +1994,21 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
+        register_mock_admissions(&mut state)?;
         state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_c_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
+        Self::create_administration_scenario(path, seed, scenario)
+    }
+
+    pub fn create_administration_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -2018,16 +2063,26 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
+        register_mock_admissions(&mut state)?;
         state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_b_opportunity(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,
-        spec: crate::BOpportunitySpec,
+        spec: crate::DecisionOpportunitySpec,
+    ) -> Result<Ack> {
+        self.create_decision_opportunity(auth, binding, spec)
+    }
+
+    pub fn create_decision_opportunity(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        spec: crate::DecisionOpportunitySpec,
     ) -> Result<Ack> {
         let fault = self.fault;
         let tx = self.begin_write()?;
@@ -2181,12 +2236,23 @@ impl Runtime {
         Ok(ack)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn propose_b_plan(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,
         opportunity_id: &str,
-        spec: crate::BPlanSpec,
+        spec: crate::GoalPlanSpec,
+    ) -> Result<Ack> {
+        self.propose_goal_plan(auth, binding, opportunity_id, spec)
+    }
+
+    pub fn propose_goal_plan(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        opportunity_id: &str,
+        spec: crate::GoalPlanSpec,
     ) -> Result<Ack> {
         let fault = self.fault;
         let tx = self.begin_write()?;
@@ -2303,7 +2369,12 @@ impl Runtime {
     /// durable goal table, records a two-step plan, submits only the declared
     /// MockEffects, and advances the A3 frontier through the normal admission
     /// and settlement path.
-    pub fn run_b_autonomy(&mut self, binding: &Binding) -> Result<crate::BAutonomyReport> {
+    /// Compatibility entry point for the original protocol API.
+    pub fn run_b_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
+        self.run_mock_autonomy(binding)
+    }
+
+    pub fn run_mock_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
         let owners = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
         let mut opportunity_ids = Vec::new();
         let mut plan_ids = Vec::new();
@@ -2339,10 +2410,10 @@ impl Runtime {
                 let opportunity_id = format!("auto-op-{owner_id}-{head}");
                 let due = self.status()?.sim_time_ms;
                 let (effect, entity_ids, location_ids) = policy_effect(owner_id, &goal_id, 1)?;
-                self.create_b_opportunity(
+                self.create_decision_opportunity(
                     &crate::AuthContext::Npc(owner_id.into()),
                     binding,
-                    crate::BOpportunitySpec {
+                    crate::DecisionOpportunitySpec {
                         opportunity_id: opportunity_id.clone(),
                         owner_id: owner_id.into(),
                         goal_id: goal_id.clone(),
@@ -2410,14 +2481,14 @@ impl Runtime {
             let plan_id = format!("auto-plan-{owner_id}-{}", self.status()?.head_seq);
             let first_task_id = format!("{plan_id}-step-1");
             let second_task_id = format!("{plan_id}-step-2");
-            self.propose_b_plan(
+            self.propose_goal_plan(
                 &crate::AuthContext::Npc(owner_id.into()),
                 binding,
                 &opportunity_id,
-                crate::BPlanSpec {
+                crate::GoalPlanSpec {
                     plan_id: plan_id.clone(),
                     steps: vec![
-                        crate::BPlanStep {
+                        crate::GoalPlanStep {
                             task_id: first_task_id.clone(),
                             due_sim_time_ms: base_time,
                             effect: first_effect.clone(),
@@ -2425,7 +2496,7 @@ impl Runtime {
                             resource_ids: Vec::new(),
                             location_ids: first_locations,
                         },
-                        crate::BPlanStep {
+                        crate::GoalPlanStep {
                             task_id: second_task_id.clone(),
                             due_sim_time_ms: next_time,
                             effect: second_effect.clone(),
@@ -2503,7 +2574,7 @@ impl Runtime {
             })
             .filter_map(|admission| admission["settled_event_id"].as_str().map(str::to_owned))
             .collect();
-        Ok(crate::BAutonomyReport {
+        Ok(crate::AutonomyReport {
             opportunity_ids,
             plan_ids,
             settled_event_ids,
@@ -2511,7 +2582,19 @@ impl Runtime {
         })
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn replan_b_plan(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        plan_id: &str,
+        failed_task_id: &str,
+        reason: &str,
+    ) -> Result<Ack> {
+        self.replan_goal_plan(auth, binding, plan_id, failed_task_id, reason)
+    }
+
+    pub fn replan_goal_plan(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,

@@ -1368,7 +1368,7 @@ pub fn run_g3_c1_offline(output: impl AsRef<Path>) -> Result<Value> {
         key_on_hall_floor: true,
         npc_b_in_hall: true,
     };
-    let mut runtime = Runtime::create_wp3_c_scenario(&common_path, SEED, scenario)?;
+    let mut runtime = Runtime::create_administration_scenario(&common_path, SEED, scenario)?;
     let binding = runtime.run()?;
     let pause = runtime.pause("user")?;
     let checkpoint =
@@ -2660,7 +2660,7 @@ fn create_real_branches(root: &Path) -> Result<Vec<G3C1RealBranch>> {
         key_on_hall_floor: true,
         npc_b_in_hall: true,
     };
-    let mut common = Runtime::create_wp3_c_scenario(&common_path, SEED, scenario)?;
+    let mut common = Runtime::create_administration_scenario(&common_path, SEED, scenario)?;
     let common_binding = common.run()?;
     let pause = common.pause("user")?;
     let checkpoint =

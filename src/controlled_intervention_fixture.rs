@@ -902,7 +902,7 @@ pub fn run_g3_c0_offline(output: impl AsRef<Path>) -> Result<Value> {
         key_on_hall_floor: true,
         npc_b_in_hall: true,
     };
-    let mut runtime = Runtime::create_wp3_c_scenario(&base_path, SEED, scenario)?;
+    let mut runtime = Runtime::create_administration_scenario(&base_path, SEED, scenario)?;
     let binding = runtime.run()?;
     let pause = runtime.pause("user")?;
     let checkpoint =

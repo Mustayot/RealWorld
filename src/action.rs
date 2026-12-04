@@ -722,7 +722,7 @@ fn action_read_snapshot(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn register_a3_action_candidate(
+fn register_action_candidate(
     state: &mut WorldState,
     workflow_id: &str,
     workflow: &mut ActionWorkflowRecord,
@@ -781,7 +781,7 @@ fn register_a3_action_candidate(
     Ok(StepOutcome::Pending)
 }
 
-fn register_a3_deferred_candidate(
+fn register_deferred_candidate(
     state: &mut WorldState,
     workflow_id: &str,
     workflow: &mut ActionWorkflowRecord,
@@ -1149,7 +1149,7 @@ fn schedule_deferred_step(
             .as_deref()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?
             .to_string();
-        register_a3_deferred_candidate(
+        register_deferred_candidate(
             state,
             &workflow_key(state, actor_id, &workflow.intent_id),
             workflow,
@@ -1286,7 +1286,7 @@ fn execute_next_step(
         {
             let run_epoch = workflow.run_epoch;
             let writer_generation = workflow.writer_generation;
-            register_a3_action_candidate(
+            register_action_candidate(
                 state,
                 workflow_id,
                 &mut workflow,
@@ -1394,7 +1394,7 @@ pub(crate) fn reject_deferred_task(
     Ok(())
 }
 
-pub(crate) fn settle_a3_action_candidate(
+pub(crate) fn settle_action_candidate(
     state: &mut WorldState,
     candidate_id: &str,
     accepted: bool,
@@ -1657,7 +1657,7 @@ impl Runtime {
                 .action_workflows
                 .remove(&workflow_id)
                 .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-            let result = register_a3_action_candidate(
+            let result = register_action_candidate(
                 &mut state,
                 &workflow_id,
                 &mut workflow,

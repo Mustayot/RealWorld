@@ -98,6 +98,10 @@ pub use authority_registry::{
     TransferOperationRecord, TransferPhase, TransitionReceipt, TransitionRequest, WriterControl,
 };
 pub use autonomy_requests::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
+pub use autonomy_requests::{
+    BAutonomyReport as AutonomyReport, BOpportunitySpec as DecisionOpportunitySpec,
+    BPlanSpec as GoalPlanSpec, BPlanStep as GoalPlanStep,
+};
 pub use domain::SummaryRecord;
 pub use g2_admission as provider_admission_ledger;
 pub use g3_c0_offline as controlled_intervention_fixture;

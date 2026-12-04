@@ -119,3 +119,13 @@ existing trust boundaries remain intact.
 Explain any compatibility or design constraint that motivates a style
 exception in the PR. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for
 parallel ownership, integration and review.
+
+### Historical compatibility names
+
+Use domain names for new internal code and public entry points. Historical
+protocol-version values, serialized keys, evidence identifiers and registered
+Cargo/test selectors are compatibility contracts, not new implementation names.
+Keep exact old public methods as forwarding wrappers when introducing semantic
+entry points; keep existing request types available through re-exports to avoid
+changing their identity. A version-specific research contract may retain its
+registered name, but ordinary implementation helpers should describe their role.

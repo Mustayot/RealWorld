@@ -983,7 +983,7 @@ pub(crate) fn write_mirrors(conn: &Connection, state: &WorldState) -> Result<()>
         write_action_workflows(conn, state)?;
     }
     if crate::supports_frontier(&state.versions.schema_version) {
-        write_a3_mirrors(conn, state)?;
+        write_frontier_mirrors(conn, state)?;
     }
     write_idempotency(conn, state)?;
     write_outbox(conn, state)?;
@@ -1037,7 +1037,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
     }
 
     if crate::supports_frontier(&state.versions.schema_version) {
-        validate_a3_mirrors(conn, state)?;
+        validate_frontier_mirrors(conn, state)?;
     }
 
     let mut idem: Vec<(String, String)> = Vec::new();
@@ -1059,7 +1059,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
     Ok(())
 }
 
-pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
+pub(crate) fn write_frontier_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
         .frontier_admissions
         .iter()
@@ -1100,7 +1100,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "actor_fairness", &fair_rows)
 }
 
-fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
+fn validate_frontier_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
         .frontier_admissions
         .iter()

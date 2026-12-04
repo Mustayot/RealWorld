@@ -24,7 +24,7 @@ SHA-256 over:
 Files covered: 88
 
 ```text
-     70260  src/action.rs
+     70242  src/action.rs
      14498  src/authority_fence.rs
     137671  src/authority_registry.rs
       1070  src/autonomy_requests.rs
@@ -40,22 +40,22 @@ Files covered: 88
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    300546  src/bin/research_experiment_cli.rs
-     28321  src/bin/source_inventory.rs
-    140285  src/bundle.rs
+    300604  src/bin/research_experiment_cli.rs
+     28555  src/bin/source_inventory.rs
+    140294  src/bundle.rs
     298311  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
-     39502  src/controlled_intervention_fixture.rs
+     39511  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs
      10866  src/genesis.rs
       6078  src/implementation_manifest.rs
-     12466  src/lib.rs
+     12640  src/lib.rs
      10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
-    125603  src/mock_runtime.rs
+    128280  src/mock_runtime.rs
      11787  src/observation.rs
       6644  src/open_context.rs
      29652  src/open_context_envelope.rs
@@ -94,20 +94,20 @@ Files covered: 88
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    952669  src/research_multinpc.rs
+    954847  src/research_multinpc.rs
      45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
      21901  src/retrieval.rs
-    214689  src/runtime.rs
+    214722  src/runtime.rs
      20072  src/scheduler.rs
-     44637  src/storage.rs
+     44661  src/storage.rs
     105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
-    457334  src/study_runner.rs
+    457627  src/study_runner.rs
      10866  src/summary.rs
-    217576  src/three_branch_study.rs
+    217594  src/three_branch_study.rs
      16069  src/trusted_single_send.rs
      18253  src/view.rs
      13744  src/wire.rs

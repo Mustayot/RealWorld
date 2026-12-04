@@ -406,7 +406,7 @@ pub(crate) fn progress_budget_reason(state: &WorldState) -> Option<&'static str>
     None
 }
 
-pub(crate) fn record_a3_progress(
+pub(crate) fn record_frontier_progress(
     state: &mut WorldState,
     previous_time: u64,
     made_progress: bool,
@@ -2106,7 +2106,7 @@ pub(crate) fn persist_event_with_rng(
         storage::write_action_workflows(conn, &state)?;
     }
     if crate::supports_frontier(&state.versions.schema_version) {
-        storage::write_a3_mirrors(conn, &state)?;
+        storage::write_frontier_mirrors(conn, &state)?;
     }
     fault_check(fault, FaultPoint::AfterTasks)?;
     storage::write_idempotency(conn, &state)?;
@@ -5111,7 +5111,7 @@ impl Runtime {
             );
         }
         let previous_time = state.sim_time_ms;
-        record_a3_progress(&mut state, previous_time, true, false)?;
+        record_frontier_progress(&mut state, previous_time, true, false)?;
         let seq = control
             .head_seq
             .checked_add(1)
@@ -5299,7 +5299,7 @@ mod wp3_a1_transition_tests {
     {
         let path = temp_db(tag);
         let mut runtime =
-            Runtime::create_wp3_a1_scenario(&path, 101, scenario()).expect("WP3 scenario");
+            Runtime::create_cancellation_scenario(&path, 101, scenario()).expect("WP3 scenario");
         let binding = runtime.run().expect("run");
         runtime.tick(&binding).expect("threat prelude");
         let barrier_id = runtime
@@ -5414,7 +5414,7 @@ mod authority_guard_tests {
         ));
         std::fs::create_dir_all(&root).expect("fixture root");
         let world = root.join("world.sqlite");
-        let runtime = Runtime::create_wp3_c_scenario(&world, 17, MockScenario::default())
+        let runtime = Runtime::create_administration_scenario(&world, 17, MockScenario::default())
             .expect("world fixture");
         let state = runtime
             .debug_state(&AuthContext::Administrator)
