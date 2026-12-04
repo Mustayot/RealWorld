@@ -3,6 +3,15 @@ name: codebase-design
 description: Use when designing or materially changing module interfaces, seams, dependency ownership or testability, including alternatives to existing architectural designs.
 ---
 
+## RealWorld execution contract
+
+Apply [project routing](../../../docs/agents/skills.md) and repository invariants first. Depth, leverage and locality are design tools, not targets to maximize. These rules also govern both bundled design references.
+
+- Compare alternatives proportional to risk; one agent may design them sequentially. Parallel design is optional for genuinely difficult choices. No fixed agent count.
+- In Rust prefer concrete types, explicit ownership, narrow visibility and typed errors. Introduce a trait/port when real variation, isolation or a required contract justifies it; adapter count is a heuristic.
+- Small interfaces must expose required authorization, lifecycle, error, ordering, durability and concurrency contracts. Do not widen exports for tests or merge separate trust boundaries for depth.
+- Prefer behavioral tests but retain distinct invariant, fault, replay, source-lineage and frozen research coverage. Replace or retire tests only with justified equivalent coverage and recorded evidence.
+
 # Codebase Design
 
 Design **deep modules**: a lot of behaviour behind a small interface, placed at a clean seam, testable through that interface. Use this language and these principles wherever code is being designed or restructured. The aim is leverage for callers, locality for maintainers, and testability for everyone.

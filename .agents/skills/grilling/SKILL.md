@@ -3,6 +3,15 @@ name: grilling
 description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
 ---
 
+## RealWorld execution contract
+
+Apply [project routing](../../../docs/agents/skills.md) first. This is a decision-resolution technique, not a mandatory interview; these rules override the generic instructions below.
+
+- Resolve facts from evidence yourself. Make reversible engineering decisions within delegated authority; record significant trade-offs. Do not manufacture questions to complete a design tree.
+- Ask only for reserved decisions (product intent, protected contracts, research adjudication or authorization). Group independent questions with recommendations, evidence and consequences. Never impersonate the user.
+- If the maintainer is unavailable, checkpoint the unresolved dependency; stop only dependent work and continue independent authorized work. Do not repeatedly ask or speculate around missing authority.
+- When no reserved decision remains, proceed without a confirmation ritual. Delegate fact-finding only when useful.
+
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.

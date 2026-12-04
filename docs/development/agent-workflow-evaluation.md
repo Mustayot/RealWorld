@@ -35,8 +35,8 @@ observations, not measured agent behavior.
   RealWorld's quality and offline Demo gates rather than adopting
   application-specific lints or browser infrastructure. No auto-merge,
   Sandcastle service, agent runner or new credentials are introduced.
-- [Matt Pocock's engineering skills](https://github.com/mattpocock/skills/tree/58af1d77d729302e277e034758973e42561a63f8/skills/engineering)
-  at `58af1d77d729302e277e034758973e42561a63f8`: Wayfinder separates
+- [Matt Pocock's engineering skills](https://github.com/mattpocock/skills/tree/1429e4df7b36da88b03123bbe70dd62bb512bc18/skills/engineering)
+  at `1429e4df7b36da88b03123bbe70dd62bb512bc18`: Wayfinder separates
   decisions from executable tickets; Grill with Docs preserves domain
   language; Codebase Design emphasizes depth and locality; Improve
   Codebase Architecture scopes exploration; To Tickets uses verifiable
@@ -144,3 +144,15 @@ this session cannot clone the repository or execute the pinned Rust
 toolchain. Alias execution, live form rendering after merge, actual
 agent-session outcomes and matched full CI require separate verification.
 No quota savings, faster wall time or research validity are claimed.
+
+## Skill suitability follow-up
+
+The upstream architecture skill now loads domain-modeling at the start of its
+grilling loop. RealWorld retains that fix and explicitly adapts all seven
+skill entry files to delegated engineering authority, bounded work, optional
+subagents, canonical evidence and existing tracker conventions. The design
+references treat adapter counts and test retirement as evidence-based choices,
+not automatic rules. Markdown reviews and offline Rust probes are preferred
+when sufficient; no mandatory HTML, new tickets, branch publication or human
+confirmation ritual. Actual local-agent activation and quota outcomes remain
+unverified.

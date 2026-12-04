@@ -3,6 +3,10 @@ name: domain-modeling
 description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.
 ---
 
+## RealWorld execution contract
+
+Use [canonical domain docs](../../../docs/agents/domain.md), terminology and ADR conventions instead of the upstream root glossary, directories or templates when they conflict. Resolve terms against implementation and evidence; preserve historical identifiers, persisted values and stable error codes. Record material durable decisions, distinguishing them from hypotheses. Editing an ADR does not authorize changing a protected contract. Update canonical docs only for genuinely resolved changes; apply the local grilling policy.
+
 # Domain Modeling
 
 Actively build and sharpen the project's domain model as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and writing the glossary and decisions down the moment they crystallise. (Merely *reading* `GLOSSARY.md` for vocabulary is not this skill: that's a one-line habit any skill can do. This skill is for when you're changing the model, not just consuming it.)

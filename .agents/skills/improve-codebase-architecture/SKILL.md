@@ -3,6 +3,16 @@ name: improve-codebase-architecture
 description: Use for architectural health reviews, systemic coupling, shallow modules or difficult-to-navigate code; find evidence-backed deepening candidates. Not for routine localized fixes.
 ---
 
+## RealWorld execution contract
+
+Apply [project routing](../../../docs/agents/skills.md), [domain docs](../../../docs/agents/domain.md) and repository invariants first. These rules override the generic steps and report template below.
+
+- Scope the review to actual callers, dependencies, tests, ADRs and invariants. No mandatory explorer agent; delegate only justified independent work.
+- Default to concise Markdown candidates in the existing issue/PR or handoff. HTML is optional when diagrams materially clarify a decision; use offline assets, no external scripts or sensitive material. Do not block on rendering or opening a report.
+- When architecture and implementation are delegated, choose the strongest justified candidate, record the trade-off, implement and verify. Ask only for a reserved decision, unresolved ADR conflict or authority change.
+- If grilling is necessary, load grilling and domain-modeling at its start. Apply the local grilling policy.
+- Evaluate depth with correctness, ownership, error contracts, observability, test cost and evidence; never collapse authorization, privacy, persistence or research boundaries just to reduce module count.
+
 # Improve Codebase Architecture
 
 Surface architectural friction and propose **deepening opportunities**: refactors that turn shallow modules into deep ones. The aim is testability and AI-navigability.
@@ -60,9 +70,9 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Grilling loop
 
-Once the user picks a candidate, call the Skill tool with "grilling" to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+Once the user picks a candidate, call the Skill tool twice, for "grilling" and "domain-modeling". Walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
-Side effects happen inline as decisions crystallize; call the Skill tool with "domain-modeling" to keep the domain model current as you go:
+Side effects happen inline as decisions crystallize:
 
 - **Naming a deepened module after a concept not in `GLOSSARY.md`?** Add the term to `GLOSSARY.md`. Create the file lazily if it doesn't exist.
 - **Sharpening a fuzzy term during the conversation?** Update `GLOSSARY.md` right there.

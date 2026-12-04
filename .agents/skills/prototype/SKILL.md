@@ -3,6 +3,14 @@ name: prototype
 description: Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.
 ---
 
+## RealWorld execution contract
+
+Apply [project routing](../../../docs/agents/skills.md) and repository invariants first. The HTML/UI recipes below are optional; choose the cheapest artifact that answers the actual question.
+
+- For Rust state, concurrency, authorization or persistence questions, use a bounded harness, fixture, trace or executable probe when needed. A visual mock does not establish correctness. Use synthetic data, scratch state and offline execution by default.
+- Define question, observable result, stopping criterion and limitations. Add assertions or reproducible checks when needed; avoid production scaffolding for throwaway work.
+- Isolate prototypes from authoritative history, source fingerprints and release targets. No permit bypass, live calls, private data, weakened tests or automatic publication/integration. Record the question, result and reproducible artifact in an authorized location. Real implementation requires applicable regression coverage and review.
+
 # Prototype
 
 A prototype is **throwaway code that answers a question**. The question decides the shape.

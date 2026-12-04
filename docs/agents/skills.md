@@ -2,8 +2,8 @@
 
 The repository retains three entry-point skills and their four required
 companion skills under [`.agents/skills/`](../../.agents/skills/), pinned to
-[Matt Pocock's skills](https://github.com/mattpocock/skills/tree/58af1d77d729302e277e034758973e42561a63f8)
-at `58af1d77d729302e277e034758973e42561a63f8`, with complete supporting files
+[Matt Pocock's skills](https://github.com/mattpocock/skills/tree/1429e4df7b36da88b03123bbe70dd62bb512bc18)
+at `1429e4df7b36da88b03123bbe70dd62bb512bc18`, with complete supporting files
 and the original [MIT license](../../.agents/skills/LICENSE-MATT-POCOCK).
 
 | Entry point | Direct skill dependencies |
@@ -66,8 +66,10 @@ not modify the host's installed suite.
 ## Local adaptation and conflicts
 
 The three entry-point descriptions and invocation flags are adapted
-locally to support automatic selection. Their remaining upstream
-instructions and all bundled references are unchanged. Codex metadata
+locally to support automatic selection. Each retained SKILL.md now has a short, authoritative RealWorld execution
+contract overriding conflicting generic instructions. The two codebase-design
+references also adapt delegation, dependency and test-retirement guidance.
+Other bundled references remain upstream examples, not required workflows. Codex metadata
 enables implicit invocation for these three entry points only; the four
 companions are loaded on demand by their parent workflow. Existing
 global skill invocation policies are not changed. Repository
@@ -75,6 +77,9 @@ global skill invocation policies are not changed. Repository
 review authority and [validation matrix](../development/build-and-test.md)
 override conflicting generic skill instructions.
 
+- Prefer autonomous delegated engineering decisions; reserve questions for
+  genuine human authority or intent. Do not impose one-ticket sessions,
+  fixed agent counts, mandatory reports or fixed prototype formats.
 - Do not create a second glossary or ADR tree.
 - Do not interview an unavailable human or decide for them.
 - Do not spawn parallel or background agents unless supported and
@@ -94,8 +99,10 @@ or a pinned Git checkout to inspect the full source and compare changes.
 Retain only the three entry points and their required dependencies,
 preserve license and references, reapply the three automatic entry-point
 descriptions and policies (including removal of manual-only front matter),
-keep the four companion policies explicit-only, and inspect the diff
-before committing. Update the exact imported
+keep the four companion policies explicit-only, preserve the execution
+contracts and local design reference changes, and inspect the diff before
+committing. Compare changed upstream paths rather than assuming every new
+commit affects the retained skills. Update the exact imported
 Markdown list in [the repository checker](../../scripts/check_repository.py)
 if file paths change. Do not auto-follow upstream main or auto-install
 in CI. Use `git diff -- .agents/skills` and ordinary repository checks.

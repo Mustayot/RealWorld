@@ -11,6 +11,9 @@ a semantic package version plus a separate research snapshot name.
 - Add native GitHub issue forms, scoped agent navigation and handoffs, and
   shared locked Cargo aliases for targeted development and existing CI.
   Research decisions and authorization remain separate from implementation.
+- Adapt the retained upstream skills for bounded autonomous engineering,
+  reserved human decisions and research-evidence preservation; synchronize
+  the architecture skill's domain-modeling load order.
 - Retain pinned research and architecture skills with automatic on-demand
   entry-point selection and explicit companion loading; define bounded
   cross-model handoffs and retry/blocker dispositions.
