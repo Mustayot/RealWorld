@@ -33,6 +33,31 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue(any("requires a language" in error for error in errors))
             self.assertTrue(any("unclosed code fence" in error for error in errors))
 
+    def test_imported_skill_style_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            imported = ".agents/skills/grilling/SKILL.md"
+            other = ".agents/skills/local/SKILL.md"
+            raw = "---\nname: grilling\n---\n\n### Example\n\n```\nexample\n```\n"
+            for path in (imported, other):
+                target = root / path
+                target.parent.mkdir(parents=True)
+                target.write_text(raw, encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {imported})
+            self.assertEqual(errors, [])
+            errors, _, _ = check_docs(root, {other})
+            self.assertTrue(any("heading" in error or "fence" in error for error in errors))
+            (root / imported).write_text(
+                raw + "\n[missing](absent.md)\n\n\u4e2d\u6587\n",
+                encoding="utf-8", newline="\n"
+            )
+            errors, _, _ = check_docs(root, {imported})
+            self.assertTrue(any("missing or case-mismatched target" in error for error in errors))
+            self.assertTrue(any("Han characters" in error for error in errors))
+            (root / imported).write_bytes(raw.replace("\n", "\r\n").encode())
+            errors, _, _ = check_docs(root, {imported})
+            self.assertTrue(any("non-LF" in error for error in errors))
+
     def test_document_language(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

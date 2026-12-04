@@ -79,15 +79,44 @@ issues. Review the issue/spec and engineering standards separately.
 Record recurring friction in the existing issue or PR and improve
 canonical tools or documentation only when the benefit is clear.
 
+## Delegate only when it saves work
+
+Use a direct executor for routine, well-specified changes. Do not put a
+frontier model in a mandatory planning or approval loop for every edit.
+Escalate only when a real decision, cross-boundary correctness risk, failed
+diagnosis or conflicting evidence requires it. Model choice and budgets
+remain host-side; the repository is provider-neutral.
+
+For a bounded delegation, send the existing issue/PR, immutable base and
+branch, owned paths, outcome, relevant invariants, permitted tools and
+acceptance checks. Give the executor authority to inspect and implement
+within that boundary. The existing PR checkpoint above is also the return
+contract: require a concrete commit/diff or an explicit blocker, actual
+test results and remaining work. Do not demand a duplicated implementation
+narrative. Use the available host delegation mechanism; do not add another
+scheduler or spawn recursive reviewers by default.
+
+| Returned state | Leader action |
+| --- | --- |
+| Completed | Verify commit identity, changed paths and evidence; review the changed behavior rather than independently rebuilding it. |
+| Partial | Resume from the recorded commit; assign only the remaining verifiable slice if another attempt is justified. |
+| Blocked | Stop dependent work; record the missing human decision, tool or prerequisite. Do not retry the same request or replace the executor automatically. |
+| Failed verification | Use the failing check and actual diff; send a targeted correction if independently resolvable, or escalate the precise risk. |
+| Missing or inconsistent report | Inspect branch/PR status and evidence before any retry. Do not assume no side effects occurred. |
+
+A reviewer starts read-only. If a correction is needed, return a specific
+finding to the writer, or explicitly transfer write ownership. A single
+review can examine spec and standards separately; use independent
+parallel reviewers only when risk justifies the extra context. Final
+verification belongs to the integrated candidate, not each agent separately.
+Limit each dispatch to a concrete deliverable. Set attempt and time/cost
+bounds in the host where supported; after the bound or a repeated
+unchanged failure, checkpoint and stop or escalate rather than looping.
+
 ## Skill selection
 
-Upstream skills are optional; installation and model effort are host-side
-choices. Use `grill-with-docs` for unresolved human decisions in one
-session, `wayfinder` for multi-session decisions, `to-tickets` for
-specified independent slices, `implement` for bounded work,
-`code-review` for independent review and `retro` for observed friction.
-Use `codebase-design` and `improve-codebase-architecture` for architecture
-work coordinated with Issue #15. The [tracker](../agents/issue-tracker.md)
-and [domain](../agents/domain.md) documents adapt upstream setup without
-duplicating repository facts. No new agent runner or paid-model benchmark
-is required.
+The [installed skills](../agents/skills.md) are upstream copies with pinned
+provenance and opt-in Codex metadata. Invoke the relevant one explicitly;
+do not run the full set for each task. Architecture work remains coordinated
+with Issue #15. Use the manual decision route until native Wayfinder labels
+are provisioned. No new agent runner or paid-model benchmark is required.

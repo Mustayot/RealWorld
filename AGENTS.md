@@ -21,18 +21,14 @@ Use the references relevant to your change:
 
 ## Agent skills
 
-- Start with the issue, its current PR (if any), and the actual checkout.
-  [Working with agents](docs/development/agent-workflow.md) routes bounded
-  changes, investigations and interrupted or blocked work.
-- **Issue tracker:** GitHub Issues. See
-  [tracker conventions](docs/agents/issue-tracker.md).
-- **Domain docs:** single context; reuse the existing terminology and ADRs.
-  See [domain docs](docs/agents/domain.md).
-- Read relevant mechanism, decision and test files during iteration.
-  Use the targeted commands in [build and test](docs/development/build-and-test.md);
-  required final validation still applies to the integrated candidate.
-- Missing maintainer decisions or authorization block the dependent action.
-  Preserve progress rather than guessing, waiting indefinitely or retrying.
+- Start from the issue, existing PR and actual checkout. See
+  [agent workflow](docs/development/agent-workflow.md) for readiness,
+  bounded delegation, targeted checks and blocked-work recovery.
+- **Issue tracker:** [GitHub Issues](docs/agents/issue-tracker.md).
+- **Domain docs:** [canonical vocabulary and ADRs](docs/agents/domain.md).
+- **Skills:** [project-installed upstream skills](docs/agents/skills.md).
+  Load only the applicable skill; repository invariants take precedence.
+- Unanswered human decisions or missing authorization block dependent work.
 
 ## Invariants
 

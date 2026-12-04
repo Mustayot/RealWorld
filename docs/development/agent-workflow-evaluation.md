@@ -42,13 +42,61 @@ observations, not measured agent behavior.
   Codebase Architecture scopes exploration; To Tickets uses verifiable
   slices and blockers; Implement uses targeted feedback; Code Review
   separates standards from spec; Retro fixes observed friction. Setup
-  supplies tracker/domain pointers. These are adapted, not vendored.
+  supplies tracker/domain pointers. Eleven selected skills are now vendored with opt-in metadata; the remainder are reference-only.
   Architecture deepening belongs to #15.
 - [Cargo aliases](https://doc.rust-lang.org/cargo/reference/config.html#alias),
   [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html),
   [nextest selection](https://nexte.st/docs/selecting/) and
   [Git worktrees](https://git-scm.com/docs/git-worktree) provide native
   tools. GitHub issue forms and issue dependencies reuse the existing tracker.
+
+## Additional independent implementations
+
+- [Symphony specification](https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/SPEC.md)
+  uses stable issue/workspace identities, eligibility checks, claims,
+  bounded concurrency, attempt state and reconciliation. Adapt return-state
+  and retry discipline to issue/PR checkpoints; do not deploy a new tracker,
+  polling service or persistent runner.
+- [Aider's repository map](https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/repomap.py)
+  caches tags, ranks definitions and references and fits a token budget.
+  Reuse the existing module map, Git symbol search and Cargo metadata first.
+  A new indexing service is not justified by the observed selector
+  mismatch; consider existing repo-map tooling only if navigation traces
+  show a remaining bottleneck.
+- [rust-analyzer's repository guidance](https://github.com/rust-lang/rust-analyzer/blob/8331f2ce9a3b914946c6ae16befe4d13b4c2cfc4/AGENTS.md)
+  routes readers to relevant architecture/testing docs and nearest
+  existing harnesses, runs narrow tests before wider checks and guards
+  generated outputs. Adopt locality and targeted fixtures; retain
+  RealWorld's distinct contribution and fail-closed policies.
+- [Vercel skills CLI installer](https://github.com/vercel-labs/skills/blob/71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862/src/agents/installer.ts)
+  uses project `.agents/skills` as a canonical directory for compatible
+  agents and offers copying/linking. Commit complete reviewed directories
+  directly rather than creating a bootstrapper, cross-platform symlink
+  scheme or dependency manager.
+- [OpenAI harness engineering](https://openai.com/index/harness-engineering/)
+  recommends short entry-point instructions backed by navigable sources
+  of truth. [Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988)
+  reports that extra generated context can increase cost without reliable
+  accuracy gains; this is not a RealWorld benchmark. Keep mandatory
+  instructions small and skills opt-in.
+
+## Cross-model efficiency and evidence
+
+The [delegation workflow](agent-workflow.md#delegate-only-when-it-saves-work)
+uses the same task/return contract for a low-cost executor, a frontier
+reviewer or a single direct agent. No hard-coded model or vendor is needed.
+A completed commit is reviewed, not reimplemented; missing inputs stop
+dependent execution, and host budget/attempt bounds govern retries.
+The upstream handoff skill reuses linked artifacts rather than copying
+their full contents. This targets reported duplicated work and unattended
+blocking, not measured quota savings.
+
+Evaluate ordinary tasks as they occur: record issue/base/head, model/effort
+if available, tool calls, elapsed time, failed or repeated commands,
+accepted diff and verification outcomes. Compare like scope and evidence
+standards; do not treat interrupted or unobserved phases as free.
+Do not add a telemetry service, publish private logs or require paid-model
+A/B experiments.
 
 ## Verification and limitations
 
