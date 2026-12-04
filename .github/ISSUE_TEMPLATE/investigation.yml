@@ -1,0 +1,29 @@
+name: Research or design investigation
+description: Resolve a question without assuming its answer or committing to implementation
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question and decision
+      description: What uncertainty needs resolving and what decision would the result inform?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Existing evidence and constraints
+      description: Link hypotheses, evidence IDs, limitations, ADRs or related issues. Distinguish what is known from what is not.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Investigation and stopping condition
+      description: Identify the smallest safe experiment or source review and what would justify a conclusion, including inconclusive outcomes.
+    validations:
+      required: true
+  - type: textarea
+    id: authority
+    attributes:
+      label: Dependencies and decision authority
+      description: State what needs maintainer input, external material or live-model authorization; link blockers. Do not include secrets or private evidence.
