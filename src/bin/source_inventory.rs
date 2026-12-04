@@ -10,7 +10,8 @@ use std::process;
 
 const LEGACY_CORE_TABLES: &[&str] = &["meta", "genesis", "control", "projection", "events"];
 const OPEN_WORLD_CORE_TABLES: &[&str] = &["open_v1_meta", "open_v1_events", "open_v1_projections"];
-const LEGACY_REGISTRY_TABLES: &[&str] = &["registry_meta", "registry_branches", "registry_operations"];
+const LEGACY_REGISTRY_TABLES: &[&str] =
+    &["registry_meta", "registry_branches", "registry_operations"];
 const OPEN_WORLD_REGISTRY_TABLES: &[&str] = &[
     "open_registry_meta",
     "open_registry_operations",

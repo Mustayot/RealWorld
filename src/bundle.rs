@@ -3850,9 +3850,12 @@ mod tests {
         let registry = crate::storage::external_registry_path(&source).expect("registry path");
         let _ = std::fs::remove_file(&source);
         let _ = std::fs::remove_file(&registry);
-        let runtime =
-            crate::Runtime::create_administration_scenario(&source, 0, crate::MockScenario::default())
-                .expect("create root");
+        let runtime = crate::Runtime::create_administration_scenario(
+            &source,
+            0,
+            crate::MockScenario::default(),
+        )
+        .expect("create root");
         drop(runtime);
         let before = hash_file(&source).expect("source digest");
         let snapshot = collect_source(&ExportOptions {

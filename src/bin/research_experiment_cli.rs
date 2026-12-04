@@ -418,7 +418,8 @@ fn run_g2_b03h_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
     let executable_sha256 = pilot_digest_bytes(
         &fs::read(&executable_path).map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?,
     );
-    let source_version_sha256 = dry_run_source_version_digest(Path::new(env!("CARGO_MANIFEST_DIR")))?;
+    let source_version_sha256 =
+        dry_run_source_version_digest(Path::new(env!("CARGO_MANIFEST_DIR")))?;
     let listener_observation = dry_run_listener_observation();
     let catalog_observation = json!({
         "schema_version": "g2.b03h.local-catalog-preflight/1",
@@ -635,7 +636,10 @@ fn run_g2_b03j_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn write_stable_ledger_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
+fn write_stable_ledger_source_manifest(
+    root: &Path,
+    output: &Path,
+) -> Result<String, (i32, String)> {
     let mut paths = vec![root.join("Cargo.toml"), root.join("Cargo.lock")];
     for directory in [root.join("src"), root.join("tests")] {
         collect_route_source_files(&directory, &mut paths)?;

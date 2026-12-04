@@ -8212,7 +8212,8 @@ pub fn prepare_g2_b03f_canary_preflight(
         }),
     )?;
 
-    let (mut runtime, mut host, pack) = open_frozen_call_runtime(&output, &approval, None, "preflight")?;
+    let (mut runtime, mut host, pack) =
+        open_frozen_call_runtime(&output, &approval, None, "preflight")?;
     let before_projection = runtime.projection()?;
     let before_research_head = host.head().clone();
     let candidate = build_frozen_call_candidate(&mut runtime, &mut host, &approval)?;
@@ -8911,7 +8912,12 @@ fn verify_dry_run_candidate_binding(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn write_dry_run_stop(output: &Path, code: &'static str, effective: bool, reason: &str) -> Result<Value> {
+fn write_dry_run_stop(
+    output: &Path,
+    code: &'static str,
+    effective: bool,
+    reason: &str,
+) -> Result<Value> {
     write_json(
         &output.join("b03h_gate_decision.json"),
         &json!({
@@ -9002,10 +9008,13 @@ pub fn run_g2_b03h_c0_dry_run(
             "external approval failed validation",
         );
     }
-    let (mut runtime, mut host, pack) = match open_semantic_bridge_runtime(&output, "b03h-dry-run", false) {
-        Ok(value) => value,
-        Err(error) => return write_dry_run_stop(&output, error.code(), true, "runtime open failed"),
-    };
+    let (mut runtime, mut host, pack) =
+        match open_semantic_bridge_runtime(&output, "b03h-dry-run", false) {
+            Ok(value) => value,
+            Err(error) => {
+                return write_dry_run_stop(&output, error.code(), true, "runtime open failed");
+            }
+        };
     let candidate = match build_semantic_bridge_candidate(
         &mut runtime,
         &mut host,
@@ -9016,7 +9025,9 @@ pub fn run_g2_b03h_c0_dry_run(
         Some(&approval.approval),
     ) {
         Ok(value) => value,
-        Err(error) => return write_dry_run_stop(&output, error.code(), true, "candidate binding failed"),
+        Err(error) => {
+            return write_dry_run_stop(&output, error.code(), true, "candidate binding failed");
+        }
     };
     if let Err(error) = verify_dry_run_candidate_binding(&approval, &candidate) {
         return write_dry_run_stop(&output, error.code(), true, "candidate binding mismatch");
@@ -10399,7 +10410,11 @@ fn semantic_bridge_provider_profile() -> Result<ProviderProfile> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn semantic_bridge_receipt_source(runtime: &OpenRuntime, owner: &str, marker: &str) -> Result<ResearchSource> {
+fn semantic_bridge_receipt_source(
+    runtime: &OpenRuntime,
+    owner: &str,
+    marker: &str,
+) -> Result<ResearchSource> {
     let projection = runtime.projection()?;
     let projection_digest = projection.semantic_digest()?;
     let receipt = projection
@@ -11732,7 +11747,8 @@ fn run_frozen_call_fault_matrix(
         frozen_ledger.freeze_approval(&identity)?;
         frozen_ledger.reserve_once(&identity, 1)?;
         frozen_ledger.mark_send_attempted(&identity)?;
-        let before = frozen_call_ledger_snapshot(&frozen_ledger, &identity.batch_id, &identity.slot)?;
+        let before =
+            frozen_call_ledger_snapshot(&frozen_ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         drop(frozen_ledger);
         copy_sqlite(
@@ -11873,7 +11889,11 @@ fn frozen_call_file_snapshot(path: &Path) -> Result<Value> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn frozen_call_ledger_snapshot(ledger: &G2AdmissionLedger, batch_id: &str, slot: &str) -> Result<Value> {
+fn frozen_call_ledger_snapshot(
+    ledger: &G2AdmissionLedger,
+    batch_id: &str,
+    slot: &str,
+) -> Result<Value> {
     Ok(json!({
         "present": true,
         "state": ledger.state(batch_id)?,
@@ -12043,7 +12063,10 @@ fn open_frozen_call_execution_runtime(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn synchronize_frozen_call_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
+fn synchronize_frozen_call_runtime_epoch(
+    runtime: &mut OpenRuntime,
+    host: &ResearchHost,
+) -> Result<()> {
     let research_epoch = host
         .head()
         .run_epoch
@@ -12201,7 +12224,10 @@ fn validate_frozen_call_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn verify_frozen_call_prior_execution(base_dir: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
+fn verify_frozen_call_prior_execution(
+    base_dir: &Path,
+    approval: &G2B03eApprovalFile,
+) -> Result<()> {
     let stop = || Error::new("G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED");
     let prior_commit_digest = approval
         .prior_commit_digest
@@ -15947,9 +15973,9 @@ fn build_b03j_candidate(
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
         .as_secs();
-    let approval = external_approval
-        .cloned()
-        .unwrap_or_else(|| stable_ledger_pending_approval(&profile, &pack.digest, approval_id, now));
+    let approval = external_approval.cloned().unwrap_or_else(|| {
+        stable_ledger_pending_approval(&profile, &pack.digest, approval_id, now)
+    });
     let review_catalog = approval
         .review_attestation_refs
         .iter()
@@ -19682,7 +19708,8 @@ mod b03k_tests {
     fn c2_same_position_move_is_rejected_or_records_no_effect() {
         let root = test_root("c2-same-position-move");
         let (mut runtime, mut host, _pack) =
-            open_semantic_bridge_runtime(&root, "c2-same-position-move", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c2-same-position-move", true)
+                .expect("offline runtime");
         commit_semantic_bridge_action(
             &mut runtime,
             &mut host,
@@ -19737,7 +19764,8 @@ mod b03k_tests {
     fn c2_move_retires_previous_position_fact_for_next_projection_binding() {
         let root = test_root("c2-position-retirement");
         let (mut runtime, mut host, _pack) =
-            open_semantic_bridge_runtime(&root, "c2-position-retirement", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c2-position-retirement", true)
+                .expect("offline runtime");
         for (label, destination) in [
             ("c2-retire-first", "loc-mirror"),
             ("c2-retire-second", "loc-archive"),
@@ -20795,7 +20823,8 @@ mod b03k_tests {
     fn c2_offline_correction_spy_preserves_testimony_and_two_legal_choices() {
         let root = test_root("c2-offline-correction-spy");
         let (mut runtime, mut host, pack) =
-            open_semantic_bridge_runtime(&root, "c2-offline-correction-spy", true).expect("offline runtime");
+            open_semantic_bridge_runtime(&root, "c2-offline-correction-spy", true)
+                .expect("offline runtime");
         c2_commit_offline_utterance(
             &mut runtime,
             "npc-a",
@@ -20885,8 +20914,8 @@ mod b03k_tests {
             &pending.request_bytes,
         )
         .expect("C2 decision request");
-        let oracle =
-            semantic_bridge_source_oracle(&pending.request_bytes, &request.body).expect("source oracle");
+        let oracle = semantic_bridge_source_oracle(&pending.request_bytes, &request.body)
+            .expect("source oracle");
         assert_eq!(oracle["principal"], "npc-b");
         assert_eq!(oracle["contains_rumor_b"], true);
         assert_eq!(oracle["contains_secret_a"], true);
@@ -21250,8 +21279,10 @@ mod b03k_tests {
             &pending.request_bytes,
         )
         .map_err(|_| Error::new("G2_C2_STOP_PROVIDER_REQUEST_BUILD"))?;
-        let profile =
-            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+        let profile = stable_ledger_provider_profile(
+            "http://127.0.0.1:7863/v1/chat/completions",
+            requested_model,
+        )?;
         let request = actor_decision_request_with_contract(
             &pending.call_id,
             &pending.job_id,
@@ -22373,8 +22404,10 @@ mod b03k_tests {
             None,
             None,
         )?;
-        let profile =
-            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+        let profile = stable_ledger_provider_profile(
+            "http://127.0.0.1:7863/v1/chat/completions",
+            requested_model,
+        )?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::new("G2_C3_STOP_CLOCK"))?
@@ -23036,8 +23069,10 @@ mod b03k_tests {
             &pending.request_bytes,
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let profile =
-            stable_ledger_provider_profile("http://127.0.0.1:7863/v1/chat/completions", requested_model)?;
+        let profile = stable_ledger_provider_profile(
+            "http://127.0.0.1:7863/v1/chat/completions",
+            requested_model,
+        )?;
         let request = actor_decision_request_with_contract(
             &pending.call_id,
             &pending.job_id,

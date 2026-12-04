@@ -40,9 +40,9 @@ Files covered: 88
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    300604  src/bin/research_experiment_cli.rs
-     28555  src/bin/source_inventory.rs
-    140294  src/bundle.rs
+    300623  src/bin/research_experiment_cli.rs
+     28559  src/bin/source_inventory.rs
+    140321  src/bundle.rs
     298311  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
      39511  src/controlled_intervention_fixture.rs
@@ -94,7 +94,7 @@ Files covered: 88
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    954847  src/research_multinpc.rs
+    955133  src/research_multinpc.rs
      45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
