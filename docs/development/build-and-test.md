@@ -248,12 +248,16 @@ with an explicit reason string.
 Run `pwsh -File scripts/test_source_lineage.ps1` to validate LF, CRLF,
 content-difference rejection and digest consistency.
 `gen_source_lineage.ps1 -Check` works on a clean Git checkout.
+Run `python scripts/check_incremental_lineage.py` with Cargo and a linker on
+PATH to exercise the production build script in a temporary dependency-free
+crate. It reuses one build directory across source additions, edits, renames
+and removals and reads the fingerprint from the resulting executable.
 
 ## 8. Build notes
 
 - `build.rs` traverses `src/**/*.rs`, computes the source lineage fingerprint
   and writes `$OUT_DIR/source_lineage.rs`, emitting `cargo:rerun-if-changed`
-  for each file. Any source-file change triggers a rebuild by design.
+  for the source directory so Cargo also notices newly added paths.
 - Algorithm and constants must agree. Library test
   `implementation_manifest::tests::embedded_source_lineage_matches_a_runtime_recomputation`
   independently recomputes with `sha2` at runtime;

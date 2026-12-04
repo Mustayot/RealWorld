@@ -167,6 +167,9 @@ jobs:
       - name: Check Rust formatting
         if: matrix.primary && matrix.configuration == 'default'
         run: cargo fmt --all --check
+      - name: Check warm-build source lineage
+        if: matrix.name == 'linux-default'
+        run: python scripts/check_incremental_lineage.py
       - name: Check all targets
         if: matrix.primary
         timeout-minutes: 20
