@@ -83,6 +83,16 @@ def parse_document(path, raw):
             issues.append("non-LF line ending")
         if not raw.endswith(b"\n"):
             issues.append("missing final newline")
+    # Project skill metadata is YAML, not a Markdown setext heading.
+    # Recognize only the supported two-field header; preserve line numbers.
+    if re.fullmatch(r"\.agents/skills/rw-[a-z0-9-]+/SKILL\.md", path):
+        header = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n", text)
+        if not header or header.group(1) != path.split("/")[2]:
+            issues.append("invalid project skill front matter")
+        else:
+            if contains_han(header.group(2)):
+                issues.append("Han characters in canonical skill description")
+            text = "\n" * header.group(0).count("\n") + text[header.end():]
     tokens = PARSER.parse(text)
     counts = Counter()
     previous = h1_count = 0

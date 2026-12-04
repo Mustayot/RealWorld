@@ -76,6 +76,14 @@ class RepositoryChecks(unittest.TestCase):
             errors, _, _ = check_docs(root, {path})
             self.assertTrue(any("skipped heading" in error for error in errors))
             self.assertTrue(any("requires a language" in error for error in errors))
+            target.write_text(raw.replace("name: rw-example", "name: wrong"),
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("invalid project skill front matter" in error for error in errors))
+            target.write_text(raw.replace("description: Example", "description: \u4e2d\u6587"),
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("Han characters" in error for error in errors))
 
     def test_document_language(self):
         with tempfile.TemporaryDirectory() as temporary:
