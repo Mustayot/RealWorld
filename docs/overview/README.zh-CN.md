@@ -165,7 +165,7 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 - 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
 - 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
 - 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
-- `tests/wp5b2a_export.rs` 会调用 `git rev-parse HEAD`，因此无 `.git` 的导出树中该 target 会失败。
+- `tests/bundle_export.rs` 会调用 `git rev-parse HEAD`，因此无 `.git` 的导出树中该 target 会失败。
 
 ## 开发与测试
 

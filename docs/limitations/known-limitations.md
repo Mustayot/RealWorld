@@ -166,7 +166,7 @@ Four integration cases:
 - Facts: `WP5B4B_EVIDENCE_FIXTURES` and `WP5B4C1_EVIDENCE_FIXTURES` are
   **optional** hooks. When set, copy run evidence to the designated
   directory; otherwise skip copying silently without affecting test pass
-  (`tests/wp5b4b_runtime_authority.rs`, `tests/wp5b4c1_managed_seal_pause.rs`,
+  (`tests/managed_runtime_authority.rs`, `tests/managed_seal_pause.rs`,
   both use `env::var_os`).
 - See [runbook](../development/operator-runbook.md) for operator
   configuration and output boundaries. Optional copying is not a normal
@@ -178,7 +178,7 @@ Four integration cases:
 ## L-10 `wp5b2a_export` requires `.git`
 
 - Status: STILL OPEN (structural dependency).
-- Facts: `current_build_head()` in `tests/wp5b2a_export.rs` executes
+- Facts: `current_build_head()` in `tests/bundle_export.rs` executes
   `git rev-parse HEAD` in the working directory and asserts success,
   length 40 and all hexadecimal. The target fails in tarballs or export
   directories without `.git`.

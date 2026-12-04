@@ -209,7 +209,7 @@ before drawing conclusions from this codebase. The short version:
   binary). Fixed and regression-tested in this release; see L-07.
 - 17 tests carry `#[ignore]` with an operator runbook reason; none of them is
   ignored to hide a failure.
-- `tests/wp5b2a_export.rs` shells out to `git rev-parse HEAD`, so that target
+- `tests/bundle_export.rs` shells out to `git rev-parse HEAD`, so that target
   fails in an exported tree without `.git`.
 
 ## Development and testing

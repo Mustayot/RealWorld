@@ -231,6 +231,20 @@ content-difference rejection and digest consistency.
 - Runtime artifacts (`*.sqlite`, transcripts, logs, `local-run/`) are
   excluded from version control by `.gitignore`.
 
+## Source names and implementation identity
+
+The explicit Cargo target paths preserve existing executable and integration
+test selectors despite semantic source filenames. Continue using the documented
+`--bin` and `--test` names; see [the module map](../architecture/module-map.md).
+A filename change is an implementation identity change even if its bytes are
+identical. The compile-time source-lineage digest, candidate implementation
+manifest, B03H source-version manifest and G3 C1R4 release-source manifest bind
+actual paths and bytes. Their existing algorithms and version domains remain
+unchanged. Approvals, permits and release pins for prior fingerprints must not
+be treated as approvals for a new build. Use the existing fail-closed checks;
+do not edit frozen approvals, regenerate historical evidence or authorize
+a real send as part of a rename.
+
 ## Automated quality checks
 
 Run in a normal Git checkout (Python 3.12):

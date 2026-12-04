@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Name active Rust source and regression files by responsibility while retaining
+  existing executable and test selectors, public API and research provenance.
+  Source-path changes produce new implementation and source-lineage fingerprints;
+  historical approvals remain bound to their original implementations.
 - Run Windows offline regressions with per-test timeouts and JUnit reports.
   The required release build and offline Demo smoke run in parallel.
 - Schedule the 39 registry stage-binding mutation cases independently.

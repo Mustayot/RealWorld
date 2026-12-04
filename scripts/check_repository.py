@@ -182,6 +182,38 @@ def check_docs(root, tracked):
     return errors, len(documents), external
 
 
+# Registered research protocols, not work-package implementation names.
+# Keep this exception list exact; new exceptions require a documented rationale.
+RESEARCH_PATH_NAMES = {
+    "src/g2_admission.rs",
+    "src/g2_live_admission.rs",
+    "src/g3_c0_offline.rs",
+    "src/g3_c1_offline.rs",
+    "src/bin/g3_c0_offline.rs",
+    "tests/g2_admission_runner.rs",
+    "tests/g2_canary_admission.rs",
+    "tests/g2_offline_semantic_bridge.rs",
+    "tests/g2_rebase_wire_compat.rs",
+    "tests/g3_c0_offline.rs",
+    "tests/g3_c1_offline.rs",
+}
+DELIVERY_PATH_PREFIX = re.compile(r"^(?:wp|g|r|exp)[0-9]+[a-z0-9]*(?:[_-]|$)", re.I)
+
+
+def check_engineering_paths(tracked):
+    """Check active Rust paths only, never identifiers or evidence contents."""
+    errors = []
+    for path in sorted(tracked):
+        if not path.startswith(("src/", "tests/")) or not path.endswith(".rs"):
+            continue
+        if path.startswith("tests/fixtures/") or path in RESEARCH_PATH_NAMES:
+            continue
+        parts = path[:-3].split("/")[1:]
+        if any(DELIVERY_PATH_PREFIX.match(part) for part in parts):
+            errors.append(f"{path}: opaque delivery label in active Rust path; use a responsibility name")
+    return errors
+
+
 def valid_subject(subject):
     if re.fullmatch(r'Revert "[^\n]+"', subject):
         return True  # Git-generated revert; merge commits excluded by git log.
@@ -200,6 +232,7 @@ def main():
     try:
         tracked = set(git(args.root, "ls-files", "-z").decode("utf-8").rstrip("\0").split("\0")) - {""}
         errors, count, external = check_docs(args.root, tracked)
+        errors.extend(check_engineering_paths(tracked))
         print(f"Checked {count} tracked Markdown files; {len(external)} unique external URLs (not fetched).")
         for url in sorted(external):
             print(f"External URL (manual verification): {url}")

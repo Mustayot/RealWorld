@@ -4,7 +4,7 @@ A flat inventory of crate modules, binaries and test targets, grouped by
 layer and responsibility. Use this when you know what to change but not
 where it lives. See [overview.md](overview.md) for the conceptual flow.
 
-`src/` contains 87 Rust files, all included in the compile-time source
+`src/` contains 88 Rust files, all included in the compile-time source
 lineage fingerprint (`build.rs`; inventory in `SOURCE_LINEAGE.md`).
 
 Source file names describe responsibilities. Cargo executable and integration
@@ -130,7 +130,7 @@ main binary and `src/bin/` contains 14 others.
 
 ## 9. Test targets
 
-- 42 `tests/*.rs` integration test files.
+- 43 `tests/*.rs` integration test files.
 - Library `#[cfg(test)]` modules (`src/**`) and `research_pilot_tests` in
   `src/bin/research_experiment_cli.rs`.
 - Fixtures: `tests/fixtures/wp5b0/**` (277 files, 53 directories, including
@@ -140,12 +140,21 @@ main binary and `src/bin/` contains 14 others.
 - See [build and test](../development/build-and-test.md) for feature gating
   and individual targets.
 
+The explicit target tables in `Cargo.toml` map historical executable and test
+selectors to their semantic source files. There is one source per target; no
+compatibility harness runs a second copy. G2 admission and G3 C0/C1 paths that
+describe registered research protocols retain their protocol names, including
+public module paths and experiment entry points. The repository checker permits
+only those specific Rust paths and excludes frozen fixtures. The private
+autonomy and administration modules have semantic names; their existing public
+root re-exports are unchanged.
+
 ## 10. Self-verification and documentation artifacts
 
 | File | Purpose |
 | --- | --- |
 | `build.rs` | Compile-time source lineage fingerprint, writes `$OUT_DIR/source_lineage.rs` (domain prefix `realworld-source-lineage/1`) |
-| `src/implementation_manifest.rs` | Exposes `source_lineage_digest()` and `source_lineage_file_count()` |
+| `src/implementation_manifest.rs` | Candidate implementation digest and compile-time source-lineage accessors |
 | `src/evidence_verifier.rs` | Evidence-package verifier |
 | `SOURCE_LINEAGE.md` | Human-readable fingerprint inventory (not read by code) |
 | `scripts/gen_source_lineage.ps1` | Recomputes and rewrites the inventory with the same algorithm |
