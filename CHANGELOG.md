@@ -39,6 +39,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Make product replay read an existing, verified history in one SQLite snapshot
+  without writer recovery. Product play rejects missing or uninitialized open
+  histories rather than creating replacements. Explicit init and fork retain
+  their creation semantics.
+
 - Bound G3 loopback test socket operations and cancel workers on early failure.
   The fault matrix retains its wire and ledger assertions.
 - Terminate Windows fixture process trees on timeout and when a direct child
