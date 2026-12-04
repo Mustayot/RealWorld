@@ -197,7 +197,15 @@ impl OpenStore {
     ) -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|_| Error::new("STORAGE_ERROR"))?;
         pack.verify()?;
-        Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false, false)
+        Self::initialize(
+            conn,
+            &pack.world_id,
+            branch_id,
+            &pack.digest,
+            pack,
+            false,
+            false,
+        )
     }
 
     pub fn create(
@@ -211,8 +219,15 @@ impl OpenStore {
         pack.verify()?;
         let target_path = path.as_ref().to_path_buf();
         let conn = Connection::open(&target_path).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut store =
-            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false, false)?;
+        let mut store = Self::initialize(
+            conn,
+            &pack.world_id,
+            branch_id,
+            &pack.digest,
+            pack,
+            false,
+            false,
+        )?;
         store.target_path = Some(target_path);
         Ok(store)
     }
@@ -275,8 +290,15 @@ impl OpenStore {
         let registry = crate::open_registry::ExternalBranchRegistry::open(registry_path.as_ref())?;
         let fence = registry.acquire_writer_fence(writer_lease_id, &target_path, &pack.digest)?;
         let conn = Connection::open(&target_path).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut store =
-            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, true, false)?;
+        let mut store = Self::initialize(
+            conn,
+            &pack.world_id,
+            branch_id,
+            &pack.digest,
+            pack,
+            true,
+            false,
+        )?;
         store.registry_path = Some(registry_path.as_ref().to_path_buf());
         store.writer_lease_id = Some(writer_lease_id.into());
         store.target_path = Some(target_path);
@@ -3766,10 +3788,7 @@ fn read_lineage_anchor(
 
 /// Verify the persisted projection independently of deterministic replay.
 /// Both writer reopen and the read-only observer use this same comparison.
-fn verify_replayed_projection(
-    conn: &Connection,
-    anchor: &LegacyAnchor,
-) -> Result<OpenProjection> {
+fn verify_replayed_projection(conn: &Connection, anchor: &LegacyAnchor) -> Result<OpenProjection> {
     let mut projection = read_projection(conn)?;
     let state_digest: String = conn
         .query_row(
@@ -3838,8 +3857,7 @@ fn read_branch_origin(conn: &Connection) -> Result<Option<serde_json::Value>> {
         .optional()
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
     json.map(|value| {
-        crate::wire::parse_json_persisted(value.as_bytes())
-            .map_err(|_| Error::new("CORRUPT_STATE"))
+        crate::wire::parse_json_persisted(value.as_bytes()).map_err(|_| Error::new("CORRUPT_STATE"))
     })
     .transpose()
 }
@@ -5351,13 +5369,9 @@ mod read_only_replay_tests {
         let before = replay_session(&root).unwrap();
         let branch = before["branch_id"].as_str().unwrap();
         let fixture = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID).unwrap();
-        let mut reader = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .unwrap();
-        assert!(
-            reader
-                .execute("DELETE FROM open_v1_meta", [])
-                .is_err()
-        );
+        let mut reader =
+            Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert!(reader.execute("DELETE FROM open_v1_meta", []).is_err());
         let tx = reader.transaction().unwrap();
         // The first SELECT pins the WAL snapshot. Advance the real product
         // writer before reading the remaining replay inputs.
@@ -5365,9 +5379,11 @@ mod read_only_replay_tests {
         writer.handle_line("/wait");
         let after = replay_session(&root).unwrap();
         assert!(after["replayed_seq"].as_u64() > before["replayed_seq"].as_u64());
-        let snapshot =
-            read_replay_snapshot_from_conn(&tx, fixture.open_pack(), branch).unwrap();
-        assert_eq!(snapshot.projection.seq, before["replayed_seq"].as_u64().unwrap());
+        let snapshot = read_replay_snapshot_from_conn(&tx, fixture.open_pack(), branch).unwrap();
+        assert_eq!(
+            snapshot.projection.seq,
+            before["replayed_seq"].as_u64().unwrap()
+        );
         let view = crate::product_view::read_replayed_player(&snapshot, &fixture).unwrap();
         assert_eq!(serde_json::to_value(view).unwrap(), before["player_view"]);
         tx.commit().unwrap();
