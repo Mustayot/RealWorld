@@ -42,7 +42,7 @@ observations, not measured agent behavior.
   Codebase Architecture scopes exploration; To Tickets uses verifiable
   slices and blockers; Implement uses targeted feedback; Code Review
   separates standards from spec; Retro fixes observed friction. Setup
-  supplies tracker/domain pointers. Eleven selected skills are now vendored with opt-in metadata; the remainder are reference-only.
+  supplies tracker/domain pointers. The maintainer already has the complete suite installed locally. Retain only Wayfinder, Improve Codebase Architecture, Codebase Design and their four fixed companion skills in the repository. The remainder are host-side.
   Architecture deepening belongs to #15.
 - [Cargo aliases](https://doc.rust-lang.org/cargo/reference/config.html#alias),
   [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html),
@@ -87,8 +87,8 @@ uses the same task/return contract for a low-cost executor, a frontier
 reviewer or a single direct agent. No hard-coded model or vendor is needed.
 A completed commit is reviewed, not reimplemented; missing inputs stop
 dependent execution, and host budget/attempt bounds govern retries.
-The upstream handoff skill reuses linked artifacts rather than copying
-their full contents. This targets reported duplicated work and unattended
+The upstream handoff skill (available from the separately installed suite)
+reuses linked artifacts rather than copying their full contents. This targets reported duplicated work and unattended
 blocking, not measured quota savings.
 
 Evaluate ordinary tasks as they occur: record issue/base/head, model/effort

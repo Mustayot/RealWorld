@@ -11,8 +11,8 @@ a semantic package version plus a separate research snapshot name.
 - Add native GitHub issue forms, scoped agent navigation and handoffs, and
   shared locked Cargo aliases for targeted development and existing CI.
   Research decisions and authorization remain separate from implementation.
-- Install pinned, opt-in upstream agent skills and define bounded cross-model
-  handoffs with explicit retry and blocker dispositions.
+- Retain pinned, opt-in research and architecture skills with their required
+  companions; define bounded cross-model handoffs and retry/blocker dispositions.
 
 - Added an explicit read-only model catalog command with bounded same-origin metadata queries and pagination across supported protocols.
 - Added profile-bound authentication choices, credential-free loopback configuration, and explicit modern Chat Completions parameter selection.

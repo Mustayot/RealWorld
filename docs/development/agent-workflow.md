@@ -115,8 +115,10 @@ unchanged failure, checkpoint and stop or escalate rather than looping.
 
 ## Skill selection
 
-The [installed skills](../agents/skills.md) are upstream copies with pinned
-provenance and opt-in Codex metadata. Invoke the relevant one explicitly;
-do not run the full set for each task. Architecture work remains coordinated
-with Issue #15. Use the manual decision route until native Wayfinder labels
-are provisioned. No new agent runner or paid-model benchmark is required.
+The [project skills](../agents/skills.md) retain only Wayfinder, Improve
+Codebase Architecture, Codebase Design and their required companions,
+with pinned provenance and opt-in Codex metadata. Other skills may be
+used from the separately installed host suite when relevant, not copied
+into this repository. Architecture work remains coordinated with Issue #15.
+Use the manual decision route until native Wayfinder labels are provisioned.
+No new agent runner or paid-model benchmark is required.

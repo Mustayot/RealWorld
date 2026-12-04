@@ -1,68 +1,61 @@
 # Project skills
 
-Eleven complete skill directories are committed under
-[`.agents/skills/`](../../.agents/skills/) from
+The repository retains three entry-point skills and their four required
+companion skills under [`.agents/skills/`](../../.agents/skills/), pinned to
 [Matt Pocock's skills](https://github.com/mattpocock/skills/tree/58af1d77d729302e277e034758973e42561a63f8)
-at `58af1d77d729302e277e034758973e42561a63f8`, including supporting references and the original
-[MIT license](../../.agents/skills/LICENSE-MATT-POCOCK).
-A compatible project-scope client can discover them without a global
-plugin or npm installer. Codex metadata opts out of implicit invocation
-for all selected skills. Do not also install the same names globally;
-on clients without this policy, invoke only the named skill and avoid
-redundant installations.
+at `58af1d77d729302e277e034758973e42561a63f8`, with complete supporting files
+and the original [MIT license](../../.agents/skills/LICENSE-MATT-POCOCK).
 
-| Need | Installed skill |
+| Entry point | Direct skill dependencies |
 | --- | --- |
-| Independent review of a concrete change | `code-review` |
-| Focused behavior regression and implementation | `tdd`, `implement` |
-| Review or design a module seam | `codebase-design` |
-| Recover or transfer a session | `handoff` |
-| Resolve a real design decision with a human | `grill-with-docs`, `grilling`, `domain-modeling` |
-| Explore a multi-session decision frontier | `wayfinder`, `research`, `prototype` |
+| `wayfinder` | `grilling`, `domain-modeling`, `research`, `prototype` |
+| `improve-codebase-architecture` | `codebase-design`, `grilling`, `domain-modeling` |
+| `codebase-design` | No additional skill; bundled design reference files |
 
-The last three are opt-in exploration tools, not the default delivery
-workflow. Wayfinder also needs the native labels described in
-[tracker conventions](issue-tracker.md); until provisioned, use the
-decision route manually. A research or prototype skill does not
-authorize live calls, push new branches or disclose evidence.
-Do not introduce throwaway Rust source into the integrated fingerprint
-or promote a prototype to research evidence without review.
+`setup-matt-pocock-skills` is a conditional setup prerequisite, not a
+runtime dependency: RealWorld already supplies the
+[tracker conventions](issue-tracker.md) and [domain docs](domain.md).
+Wayfinder's native labels must be provisioned before using its native
+workflow; until then use the manual decision route. Additional skills
+named by a particular Wayfinder map are task-specific, not fixed
+dependencies of this repository.
+
+All other general-purpose skills, including `code-review`, `tdd`,
+`implement`, `handoff`, `grill-with-docs` and `retro`, remain
+available from the maintainer's separately installed upstream suite;
+they are not duplicated here. A compatible project-scope client may
+discover the seven retained skills. If the host also discovers a global
+copy, use one definition rather than loading both. The repository does
+not modify the host's installed suite.
 
 ## Local adaptation and conflicts
 
-Skill Markdown and bundled references are unchanged upstream content.
-Only `agents/openai.yaml` files without an explicit policy were augmented
-with `policy.allow_implicit_invocation: false`. The original version and
-license remain traceable in Git. Repository [invariants](../../AGENTS.md),
-permissions, [domain docs](domain.md), review authority and
-[validation matrix](../development/build-and-test.md) override conflicting
-generic skill instructions.
+Skill Markdown and bundled references remain unchanged upstream content.
+The project copies' Codex metadata opts out of implicit invocation;
+existing global skill invocation policies are not changed. Repository
+[invariants](../../AGENTS.md), permissions, [domain docs](domain.md),
+review authority and [validation matrix](../development/build-and-test.md)
+override conflicting generic skill instructions.
 
 - Do not create a second glossary or ADR tree.
 - Do not interview an unavailable human or decide for them.
-- Do not spawn parallel or background agents unless the host supports
-  them and the task warrants it. A single review may cover both axes.
+- Do not spawn parallel or background agents unless supported and
+  justified by the task.
 - Do not run full test suites redundantly, close issues, publish branches
   or merge as a side effect of a skill.
-- Handoff files are temporary and redacted; durable status belongs in
-  the existing issue/PR, not a duplicate tracker.
-
-Other upstream skills (including Retro and its `writing-for-agents`
-dependency, To Tickets and Improve Codebase Architecture) are not
-installed by default. Inspect or install explicitly when recurring
-evidence warrants them. Avoid duplicate skill descriptions and mandatory
-orchestration for routine edits.
+- Research and prototype skills never authorize live model calls or
+  disclosure of evidence. Do not introduce throwaway Rust source into
+  the integrated fingerprint or promote prototypes to research evidence
+  without review.
+- Coordinate architectural changes with Issue #15.
 
 ## Updates
 
 Use the existing [skills CLI](https://github.com/vercel-labs/skills)
 or a pinned Git checkout to inspect the full source and compare changes.
-For an update, select the same dependency-closed directories from one
-reviewed upstream commit, preserve license and references, reapply
-explicit opt-in metadata and inspect the diff before committing.
-Update the exact imported Markdown list in
-[the repository checker](../../scripts/check_repository.py) if file
-paths change. Do not auto-follow upstream main or auto-install in CI.
-Use `git diff -- .agents/skills` and ordinary repository checks.
-Review new skills for dependencies, discovery cost, permissions and
-compatibility before adding them.
+Retain only the three entry points and their required dependencies,
+preserve license and references, reapply the explicit opt-in metadata
+and inspect the diff before committing. Update the exact imported
+Markdown list in [the repository checker](../../scripts/check_repository.py)
+if file paths change. Do not auto-follow upstream main or auto-install
+in CI. Use `git diff -- .agents/skills` and ordinary repository checks.

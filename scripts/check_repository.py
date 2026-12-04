@@ -27,24 +27,19 @@ LANGUAGE_EXEMPT = {
 # Original upstream skill Markdown retains its own formatting.
 # Exempt only the explicitly imported files from heading/fence style.
 IMPORTED_SKILL_MARKDOWN = {
-    ".agents/skills/code-review/SKILL.md",
     ".agents/skills/codebase-design/DEEPENING.md",
     ".agents/skills/codebase-design/DESIGN-IT-TWICE.md",
     ".agents/skills/codebase-design/SKILL.md",
     ".agents/skills/domain-modeling/ADR-FORMAT.md",
     ".agents/skills/domain-modeling/GLOSSARY-FORMAT.md",
     ".agents/skills/domain-modeling/SKILL.md",
-    ".agents/skills/grill-with-docs/SKILL.md",
     ".agents/skills/grilling/SKILL.md",
-    ".agents/skills/handoff/SKILL.md",
-    ".agents/skills/implement/SKILL.md",
+    ".agents/skills/improve-codebase-architecture/HTML-REPORT.md",
+    ".agents/skills/improve-codebase-architecture/SKILL.md",
     ".agents/skills/prototype/LOGIC.md",
     ".agents/skills/prototype/SKILL.md",
     ".agents/skills/prototype/UI.md",
     ".agents/skills/research/SKILL.md",
-    ".agents/skills/tdd/SKILL.md",
-    ".agents/skills/tdd/mocking.md",
-    ".agents/skills/tdd/tests.md",
     ".agents/skills/wayfinder/SKILL.md",
 }
 
