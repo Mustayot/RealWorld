@@ -166,7 +166,7 @@ Four integration cases:
 - Facts: `WP5B4B_EVIDENCE_FIXTURES` and `WP5B4C1_EVIDENCE_FIXTURES` are
   **optional** hooks. When set, copy run evidence to the designated
   directory; otherwise skip copying silently without affecting test pass
-  (`tests/wp5b4b_runtime_authority.rs`, `tests/wp5b4c1_managed_seal_pause.rs`,
+  (`tests/managed_runtime_authority.rs`, `tests/managed_seal_pause.rs`,
   both use `env::var_os`).
 - See [runbook](../development/operator-runbook.md) for operator
   configuration and output boundaries. Optional copying is not a normal
@@ -178,7 +178,7 @@ Four integration cases:
 ## L-10 `wp5b2a_export` requires `.git`
 
 - Status: STILL OPEN (structural dependency).
-- Facts: `current_build_head()` in `tests/wp5b2a_export.rs` executes
+- Facts: `current_build_head()` in `tests/bundle_export.rs` executes
   `git rev-parse HEAD` in the working directory and asserts success,
   length 40 and all hexadecimal. The target fails in tarballs or export
   directories without `.git`.
@@ -205,7 +205,7 @@ Four integration cases:
 | `causal_planned_kind` in `src/research_multinpc.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
 | `visible_source_report_from_provider` in `src/research_multinpc.rs` | Same | FIXED (reconstructs wire source surface) |
 | `provider_contract_report` in `src/research_multinpc.rs` | Scans first user message only | FIXED (scans all message sections) |
-| Audit in two evidence cases in `tests/g2_offline_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
+| Audit in two evidence cases in `tests/authorized_context_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
 
@@ -252,8 +252,8 @@ Four integration cases:
   Integration requires rewriting the data model or a new product migration
   bridge, beyond minimal repair.
 - Implication: worlds created by `realworld_demo` cannot use this chain.
-  The chain works on wp3c worlds (full black-box
-  `tests/r1_managed_transfer_cli.rs` passed). This conclusion is limited to
+  The `r1_managed_transfer_cli` black-box tests exercised the chain on worlds
+  using the `wp3c.protocol/0.1` protocol. This conclusion is limited to
   product worlds, not all wp3c worlds.
 
 ## L-16 No real data for G4 long-term personality

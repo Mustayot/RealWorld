@@ -53,7 +53,7 @@ game ready for release.
   `realworld_demo` product world cannot use this capability (L-15).
   Source sealing → export → destination precheck → staged import →
   activation → source release (`src/authority_registry.rs`, `src/bundle.rs`,
-  `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs`).
+  `src/bundle_import.rs`, `src/bin/managed_transfer.rs`).
 - Historical Windows baselines record successful compilation and zero test
   failures for default and formal research configurations
   (see [build and test](../development/build-and-test.md)).
@@ -94,7 +94,7 @@ Mind request (role + job + material digest)
    ▼
 ProviderPermit and admission ledger (record before send)
    │  src/provider.rs  ProviderPermit::authorize_for_call
-   │  src/g2_admission.rs  G2AdmissionLedger (research path)
+   │  src/provider_admission_ledger.rs  G2AdmissionLedger (research path)
    ▼
 Model transport (sole exit; fail closed, no retry)
    │  src/provider_http.rs  HttpModelTransport::invoke_with_response_capture
@@ -228,7 +228,7 @@ projection from events and report `mode: REPLAY`, `live_posts: 0`.
 | `OpenChange` / `OpenProposal` / `OpenDisposition` | `src/open_wire.rs` | Draft semantic changes and disposition (`propose` / `clarify` / `reject`); schema defined by `OPEN_SCHEMA_VERSION` |
 | `AdmissionDecision` / `ValidatedOpenChanges` | `src/open_semantics.rs` | Admission decision (ready / clarification / rejudge / rejection / pause) and validated change set; stable rejection codes |
 | `ResearchRecord` / `ResearchHead` / `ProviderCommitTicket` | `src/research_domain.rs` | Append-only host records, head digest and ticket binding provider output to one world commit |
-| `G2AdmissionIdentity` / `G2AuthorityCommitWitness` | `src/g2_admission.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
+| `G2AdmissionIdentity` / `G2AuthorityCommitWitness` | `src/provider_admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
 | `ProviderPermit` / `LiveApproval` | `src/provider.rs` | Single-call authorization bound to role, material digest, job, request digest and expiry |
 | `TransferGrant` / `WriterControl` / `DestinationOffer` / `TransferPhase` | `src/authority_registry.rs` | Managed-transfer authorization, writer control, destination offer and phase state machine |
 | `TrustedDispatchSetSeal` / `DependencyCertificate` | `src/open_trusted.rs` | Trusted dispatch-set seal and dependency certificate establishing ordered processing of the same candidates |
@@ -277,7 +277,7 @@ Created by `src/research_store.rs`: `meta`, `records`, `jobs`, `calls`
 - Coexisting migration-period schemas: legacy `meta` / `events` /
   `projection` / `control` in `src/storage.rs`, and `g2_admission_*`
   (`meta` / `approvals` / `slots` / `fences`) in
-  `src/g2_admission.rs`.
+  `src/provider_admission_ledger.rs`.
 
 ## 7. Safety and causal invariants
 
@@ -316,7 +316,7 @@ list, statuses and resolution conditions:
   `WRITER_NOT_ACTIVE`; the fix does not establish other reopen/write
   authority scenarios.
 - 17 `#[ignore]` cases depend on operator material or authorization;
-  `tests/wp5b2a_export.rs` requires `.git`.
+  `tests/bundle_export.rs` requires `.git`.
 - Legacy provider message readers have regression fixes (L-11). Exact
   restoration of historical captured material remains constrained by
   original wire contracts and external evidence; see the operator runbook.
@@ -333,12 +333,12 @@ list, statuses and resolution conditions:
 | Pause / resume / reopen | `pause` / `resume` / `quit` in `src/product_demo.rs`; world `pause` / `reopen` in `src/open_runtime.rs`; research `pause` / `resume` / `close` in `src/research_host.rs` |
 | Derive a child world | `ProductSession::fork` (`src/product_demo.rs`) → `ResearchHost::fork_at` + `OpenRuntime::create_fork_from_projection` |
 | Configure and authorize models | `src/provider.rs` (`ProviderProfile`, `LiveApproval`, `ProviderPermit`); `ProductRunMode::from_config` (`src/product_demo.rs`) |
-| Send admission ledger | `src/g2_admission.rs`, `src/g2_live_admission.rs`; `g2_admission_slots` |
+| Send admission ledger | `src/provider_admission_ledger.rs`, `src/provider_live_admission.rs`; `g2_admission_slots` |
 | Semantic validation criteria | `src/open_semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
 | Reduce events to projection | `src/open_reducer.rs` (`DeterministicOpenReplay`) |
 | Atomic world commit | `src/open_storage.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
 | World and NPC content | `src/product_world.rs` (`PRODUCT_NPC_IDS`, `PRODUCT_LOCATION_IDS`, `ROUTES`, `ACTORS`, `PRODUCT_UNSUPPORTED`) |
-| Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/r1_managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
+| Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
 | Run tests and configure features | [Build and test](../development/build-and-test.md) |
 | Evidence and gates | `research/`; [known limitations](../limitations/known-limitations.md) for offline artifacts and operator directories |
 | Implementation identity fingerprint | `build.rs` + `src/implementation_manifest.rs`; human-readable `SOURCE_LINEAGE.md` |

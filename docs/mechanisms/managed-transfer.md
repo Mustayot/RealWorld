@@ -115,11 +115,11 @@ resolution** remain outstanding (CAP-033, verdict `UNRESOLVED`).
 
 ## 6. Format guard and frozen fixtures
 
-`wp5b0_bundle_guard` (`src/bin/wp5b0_bundle_guard.rs`) adjudicates malformed
+`wp5b0_bundle_guard` (`src/bin/bundle_format_guard.rs`) adjudicates malformed
 bundle inputs case by case. Fixtures in `tests/fixtures/wp5b0/**` comprise
 277 files, 53 directories, 23 negative cases and two positive cases, with
 25 frozen cases in `oracle/EXPECTED_CASES.csv`.
-`tests/wp5b0_bundle_guard.rs` compares decisions for every case.
+`tests/bundle_format_guard.rs` compares decisions for every case.
 
 Bundle validation thus has expected outcomes for 25 frozen cases rather than
 being an assumption based on code inspection.
@@ -150,8 +150,8 @@ being an assumption based on code inspection.
 | Write-authority fence | `src/authority_fence.rs` |
 | Export sections and digests | `src/bundle.rs` |
 | Precheck, staging, activation, release | `src/bundle_import.rs` |
-| Full-chain CLI | `src/bin/r1_managed_transfer.rs` |
-| Format guard and frozen cases | `src/bin/wp5b0_bundle_guard.rs`, `tests/fixtures/wp5b0/**`, `tests/wp5b0_bundle_guard.rs` |
+| Full-chain CLI | `src/bin/managed_transfer.rs` |
+| Format guard and frozen cases | `src/bin/bundle_format_guard.rs`, `tests/fixtures/wp5b0/**`, `tests/bundle_format_guard.rs` |
 | Legacy store write restrictions | `src/storage.rs` (`require_legacy_writable`), `src/runtime.rs` (`RuntimeWriterMode`) |
 
 Prohibited changes: allow source writes after sealing, activate a destination

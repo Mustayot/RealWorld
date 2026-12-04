@@ -1,6 +1,5 @@
 //! Small host facade for the single-batch open flow.
 
-use crate::g2_admission::{G2AdmissionIdentity, G2AuthorityCommitWitness};
 use crate::open_context::{OpenRole, TrustedJobBinding};
 use crate::open_context_envelope::{HostContextBuilder, HostContextEnvelopeV1, HostContextPlan};
 use crate::open_domain::{AcceptedOpenEventRef, OpenProjection};
@@ -18,6 +17,7 @@ use crate::open_trusted::{
     TrustedDispatchSetSeal, TrustedReadOnlyResult,
 };
 use crate::open_wire::{OpenCandidateKind, OpenProposal, OpenProposalDraft};
+use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AuthorityCommitWitness};
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::{PendingCall, ProviderCommitTicket, ResearchRole};
 use crate::research_host::ResearchHost;
@@ -2393,7 +2393,7 @@ impl OpenRuntime {
     /// C4's MindInterpreter counterpart to the ActorIntent authority
     /// witness. It proves the no-world-fact Open event and the resulting head
     /// before the admission ledger is allowed to mark the proposal committed.
-    pub(crate) fn g2_mind_authority_commit_witness(
+    pub(crate) fn mind_admission_commit_witness(
         &self,
         submission: &OpenSubmission,
         ticket: &ProviderCommitTicket,

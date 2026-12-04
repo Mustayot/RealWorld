@@ -6690,15 +6690,15 @@ fn expected_mirror_values(
     );
     all.insert(
         "action_candidates".into(),
-        serialized_map(&state.a3_admissions)?,
+        serialized_map(&state.frontier_admissions)?,
     );
     all.insert(
         "frontier_groups".into(),
-        serialized_map(&state.a3_frontier_groups)?,
+        serialized_map(&state.frontier_groups)?,
     );
     all.insert(
         "actor_fairness".into(),
-        serialized_map(&state.a3_actor_fairness)?,
+        serialized_map(&state.actor_fairness)?,
     );
     Ok(all)
 }

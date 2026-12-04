@@ -1,4 +1,4 @@
-use realworld::g3_c0_offline::run_g3_c0_offline;
+use realworld::controlled_intervention_fixture::run_g3_c0_offline;
 
 #[test]
 fn g3_c0_runner_emits_three_branch_offline_evidence() {

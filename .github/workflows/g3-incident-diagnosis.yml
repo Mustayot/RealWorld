@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The historical overlay must remain compatible with both pinned candidates.
+          ref: 7913c507f644b4ae7d0b25429ebcf9c0dffe4e7c
           path: fixture
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -38,10 +40,15 @@ jobs:
         run: |
           git -C fixture rev-parse HEAD
           git -C candidate rev-parse HEAD
-          $expected = '2afa31e798eb4a5d461ddc5d987c0b7ffbd43824'
-          $actual = git -C candidate rev-parse HEAD:src/g3_c1_offline.rs
-          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw 'Original G3 source changed' }
-          Copy-Item fixture/src/g3_c1_offline.rs candidate/src/g3_c1_offline.rs
+          # These references have the pre-refactor source layout.
+          $historicalPath = 'src/g3_c1_offline.rs'
+          $originalBlob = '2afa31e798eb4a5d461ddc5d987c0b7ffbd43824'
+          $overlayBlob = '52df061f72b1fd3eeb3774a68d2f727ba4c9fc5e'
+          $original = git -C candidate rev-parse "HEAD:$historicalPath"
+          if ($LASTEXITCODE -ne 0 -or $original -ne $originalBlob) { throw 'Unexpected historical G3 candidate source' }
+          $overlay = git -C fixture rev-parse "HEAD:$historicalPath"
+          if ($LASTEXITCODE -ne 0 -or $overlay -ne $overlayBlob) { throw 'Unexpected historical G3 diagnostic overlay' }
+          Copy-Item "fixture/$historicalPath" "candidate/$historicalPath"
           git -C candidate diff --stat
           git -C candidate diff --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

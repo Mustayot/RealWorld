@@ -19,9 +19,9 @@ const LOCATIONS: [&str; 3] = ["hall", "reading_room", "archive"];
 const RESOURCES: [&str; 2] = ["key-unique", "letter-sealed"];
 const COMMUNICATION_CHANNELS: [&str; 3] = ["whisper", "speech", "direct_message"];
 pub(crate) const ZERO_TIME_LIMIT: u64 = 32;
-pub(crate) const A3_NO_PROGRESS_LIMIT: u64 = 32;
-pub(crate) const A3_MAX_EVENTS_PER_ADVANCE: u64 = 128;
-pub(crate) const A3_MAX_SIM_SPAN_MS: u64 = 3_600_000;
+pub(crate) const NO_PROGRESS_LIMIT: u64 = 32;
+pub(crate) const MAX_EVENTS_PER_ADVANCE: u64 = 128;
+pub(crate) const MAX_SIM_SPAN_MS: u64 = 3_600_000;
 
 fn valid_ascii_id(id: &str) -> bool {
     !id.is_empty()
@@ -49,14 +49,14 @@ pub(crate) fn goal_allows_recipient(goal_id: &str, recipient_id: &str) -> bool {
     )
 }
 
-fn b_goal_has_predicate(goal_id: &str) -> bool {
+fn goal_has_predicate(goal_id: &str) -> bool {
     matches!(
         goal_id,
         "goal-npc-a" | "goal-npc-b" | "goal-npc-c" | "goal-npc-d" | "goal-npc-e"
     )
 }
 
-fn b_goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
+fn goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
     match (goal_id, effect) {
         ("goal-npc-a", MockEffect::Communicate { recipient_id, .. }) => recipient_id == "npc-d",
         ("goal-npc-b", MockEffect::Communicate { recipient_id, .. }) => recipient_id == "npc-e",
@@ -67,7 +67,7 @@ fn b_goal_predicate_satisfied(goal_id: &str, effect: &MockEffect) -> bool {
     }
 }
 
-fn b_policy_effect(
+fn policy_effect(
     owner_id: &str,
     goal_id: &str,
     step: u8,
@@ -106,7 +106,7 @@ fn b_policy_effect(
     Ok((effect, entities, vec![location.into()]))
 }
 
-fn b_record_settlement(
+fn record_goal_settlement(
     state: &mut WorldState,
     task: &TaskRecord,
     effect: &MockEffect,
@@ -124,12 +124,12 @@ fn b_record_settlement(
         return Ok(());
     }
     let is_final_plan_step = state
-        .b_goal_plans
+        .goal_plans
         .values()
         .any(|plan| plan.goal_id == goal_id && plan.steps.last() == Some(&task.task_id));
     let succeeded =
-        is_final_plan_step && reason.is_none() && b_goal_predicate_satisfied(goal_id, effect);
-    if let Some(progress) = state.b_goal_progress.get_mut(goal_id) {
+        is_final_plan_step && reason.is_none() && goal_predicate_satisfied(goal_id, effect);
+    if let Some(progress) = state.goal_progress.get_mut(goal_id) {
         progress.last_checked_seq = seq;
         if succeeded {
             progress.status = "completed".into();
@@ -140,7 +140,7 @@ fn b_record_settlement(
     }
     if succeeded {
         for plan in state
-            .b_goal_plans
+            .goal_plans
             .values_mut()
             .filter(|plan| plan.goal_id == goal_id && plan.steps.contains(&task.task_id))
         {
@@ -266,7 +266,7 @@ fn dependency_reaches(scenario: &MockScenario, start_id: &str, target_id: &str) 
     false
 }
 
-fn validate_c_threat_relations(scenario: &MockScenario) -> Result<()> {
+fn validate_threat_consequences(scenario: &MockScenario) -> Result<()> {
     let mut consequence_targets = BTreeSet::new();
     for threat in &scenario.tasks {
         let MockEffect::VisibleThreat {
@@ -382,7 +382,10 @@ fn task_record(spec: &MockTaskSpec, versions: &Versions) -> TaskRecord {
     }
 }
 
-fn a3_mock_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3AdmissionRecord> {
+fn mock_admission_candidate(
+    state: &WorldState,
+    task: &TaskRecord,
+) -> Result<FrontierAdmissionRecord> {
     let mut read_keys = task.read_set.clone();
     read_keys.push(format!("actor:{}.location_id", task.owner_id));
     for entity_id in &task.impact_envelope.entity_ids {
@@ -394,7 +397,7 @@ fn a3_mock_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3Admissio
     }
     read_keys.sort();
     read_keys.dedup();
-    let read_snapshot = crate::runtime::a3_capture_snapshot(state, &read_keys)?;
+    let read_snapshot = crate::runtime::capture_snapshot(state, &read_keys)?;
     let mut write_keys = task.may_write_set.clone();
     for resource_id in &task.impact_envelope.resource_ids {
         write_keys.push(format!("item:{resource_id}"));
@@ -413,10 +416,10 @@ fn a3_mock_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3Admissio
             "effect": task.mock_effect,
         }))?[..32]
     );
-    Ok(A3AdmissionRecord {
+    Ok(FrontierAdmissionRecord {
         candidate_id,
         owner_id: task.owner_id.clone(),
-        origin: A3AdmissionOrigin::MockTask,
+        origin: AdmissionOrigin::MockTask,
         effect_time_ms: task.earliest_effect_time_ms,
         causal_layer: 1,
         read_keys,
@@ -436,7 +439,7 @@ fn a3_mock_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3Admissio
     })
 }
 
-fn register_a3_mock_admissions(state: &mut WorldState) -> Result<()> {
+fn register_mock_admissions(state: &mut WorldState) -> Result<()> {
     let tasks: Vec<TaskRecord> = state
         .scheduled_tasks
         .values()
@@ -444,8 +447,8 @@ fn register_a3_mock_admissions(state: &mut WorldState) -> Result<()> {
         .cloned()
         .collect();
     for task in tasks {
-        let candidate = a3_mock_candidate(state, &task)?;
-        crate::runtime::a3_admit_candidate(state, candidate)?;
+        let candidate = mock_admission_candidate(state, &task)?;
+        crate::runtime::admit_candidate(state, candidate)?;
     }
     Ok(())
 }
@@ -702,7 +705,7 @@ fn record_visible_observation(
     seq: u64,
 ) -> Result<Option<String>> {
     if !(state.versions.schema_version == crate::WP2C_PROTOCOL_VERSION
-        || crate::is_wp3_protocol(&state.versions.schema_version))
+        || crate::supports_cancellation(&state.versions.schema_version))
         || !player_can_observe(state, task)
     {
         return Ok(None);
@@ -895,10 +898,10 @@ fn accepted_outcome(status: &str, reason: Option<&str>, ack: Ack, task_id: &str)
     )
 }
 
-fn a3_candidate_ready(
+fn candidate_ready(
     _state: &WorldState,
     control: &ControlState,
-    candidate: &A3AdmissionRecord,
+    candidate: &FrontierAdmissionRecord,
 ) -> Result<bool> {
     if candidate.status == "cancelled" {
         return Ok(true);
@@ -907,7 +910,7 @@ fn a3_candidate_ready(
         return Ok(false);
     }
     match candidate.origin {
-        A3AdmissionOrigin::MockTask => {
+        AdmissionOrigin::MockTask => {
             let task_id = candidate
                 .task_id
                 .as_deref()
@@ -917,34 +920,34 @@ fn a3_candidate_ready(
             };
             Ok(attempt.status == "ready" && attempt.result.is_some())
         }
-        A3AdmissionOrigin::ActionStep | A3AdmissionOrigin::DeferredCompletion => Ok(true),
+        AdmissionOrigin::ActionStep | AdmissionOrigin::DeferredCompletion => Ok(true),
     }
 }
 
-fn a3_group_ready(
+fn group_ready(
     state: &WorldState,
     control: &ControlState,
-    group: &A3ClosedGroup,
+    group: &ClosedFrontierGroup,
 ) -> Result<bool> {
     for candidate_id in &group.member_candidate_ids {
         let candidate = state
-            .a3_admissions
+            .frontier_admissions
             .get(candidate_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        if !a3_candidate_ready(state, control, candidate)? {
+        if !candidate_ready(state, control, candidate)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn a3_freeze_order(
+fn freeze_group_order(
     state: &mut WorldState,
     group_id: &str,
     control: &ControlState,
 ) -> Result<Vec<String>> {
     let group = state
-        .a3_frontier_groups
+        .frontier_groups
         .get(group_id)
         .cloned()
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
@@ -953,7 +956,7 @@ fn a3_freeze_order(
         .iter()
         .filter(|candidate_id| {
             state
-                .a3_admissions
+                .frontier_admissions
                 .get(*candidate_id)
                 .is_some_and(|candidate| candidate.status != "cancelled")
         })
@@ -964,21 +967,21 @@ fn a3_freeze_order(
         .iter()
         .filter(|candidate_id| {
             state
-                .a3_admissions
+                .frontier_admissions
                 .get(*candidate_id)
                 .is_some_and(|candidate| candidate.status == "cancelled")
         })
         .cloned()
         .collect();
     cancelled.sort();
-    let mut simulated = state.a3_actor_fairness.clone();
+    let mut simulated = state.actor_fairness.clone();
     let mut ordered = Vec::new();
     let mut first_draw = None;
     let mut draws = Vec::new();
     while !remaining.is_empty() {
         let mut actors: Vec<String> = remaining
             .iter()
-            .map(|candidate_id| state.a3_admissions[candidate_id].owner_id.clone())
+            .map(|candidate_id| state.frontier_admissions[candidate_id].owner_id.clone())
             .collect();
         actors.sort();
         actors.dedup();
@@ -1013,10 +1016,12 @@ fn a3_freeze_order(
         };
         let selected_id = remaining
             .iter()
-            .filter(|candidate_id| state.a3_admissions[*candidate_id].owner_id == selected_actor)
+            .filter(|candidate_id| {
+                state.frontier_admissions[*candidate_id].owner_id == selected_actor
+            })
             .min_by(|left, right| {
-                let left_candidate = &state.a3_admissions[*left];
-                let right_candidate = &state.a3_admissions[*right];
+                let left_candidate = &state.frontier_admissions[*left];
+                let right_candidate = &state.frontier_admissions[*right];
                 left_candidate
                     .causal_layer
                     .cmp(&right_candidate.causal_layer)
@@ -1042,7 +1047,7 @@ fn a3_freeze_order(
     }
     ordered.extend(cancelled);
     let group = state
-        .a3_frontier_groups
+        .frontier_groups
         .get_mut(group_id)
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
     group.ordered_candidate_ids = ordered.clone();
@@ -1050,18 +1055,18 @@ fn a3_freeze_order(
     group.tie_draw = first_draw;
     for candidate_id in &group.member_candidate_ids {
         if let Some(effect) = state
-            .a3_admissions
+            .frontier_admissions
             .get(candidate_id)
             .and_then(|candidate| candidate.task_id.as_deref())
             .and_then(|task_id| control.attempts.get(task_id))
             .filter(|attempt| attempt.status == "ready")
             .and_then(|attempt| attempt.result.clone())
         {
-            if let Some(candidate) = state.a3_admissions.get_mut(candidate_id) {
+            if let Some(candidate) = state.frontier_admissions.get_mut(candidate_id) {
                 candidate.effect = Some(effect);
                 candidate.status = "ready".into();
             }
-        } else if let Some(candidate) = state.a3_admissions.get_mut(candidate_id)
+        } else if let Some(candidate) = state.frontier_admissions.get_mut(candidate_id)
             && candidate.status != "cancelled"
         {
             candidate.status = "ready".into();
@@ -1070,16 +1075,16 @@ fn a3_freeze_order(
     Ok(draws)
 }
 
-fn a3_update_fairness(
+fn update_actor_fairness(
     state: &mut WorldState,
     control: &ControlState,
-    group: &A3ClosedGroup,
+    group: &ClosedFrontierGroup,
     owner_id: &str,
     seq: u64,
     served: bool,
 ) -> Result<()> {
     let mut remaining_actors = BTreeSet::new();
-    for other in state.a3_frontier_groups.values().filter(|other| {
+    for other in state.frontier_groups.values().filter(|other| {
         other.sim_time_ms == group.sim_time_ms
             && matches!(other.phase.as_str(), "ordered" | "settling")
     }) {
@@ -1090,17 +1095,17 @@ fn a3_update_fairness(
         };
         for candidate_id in other.ordered_candidate_ids.iter().skip(start as usize) {
             let candidate = state
-                .a3_admissions
+                .frontier_admissions
                 .get(candidate_id)
                 .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
             if !matches!(candidate.status.as_str(), "cancelled" | "settled")
-                && a3_candidate_ready(state, control, candidate)?
+                && candidate_ready(state, control, candidate)?
             {
                 remaining_actors.insert(candidate.owner_id.clone());
             }
         }
     }
-    for (actor_id, fair) in &mut state.a3_actor_fairness {
+    for (actor_id, fair) in &mut state.actor_fairness {
         if served && actor_id == owner_id {
             fair.service_debt = 0;
             fair.last_opportunity_seq = seq;
@@ -1118,23 +1123,23 @@ fn a3_update_fairness(
     Ok(())
 }
 
-fn a3_group_debt(state: &WorldState, group: &A3ClosedGroup) -> u64 {
+fn group_debt(state: &WorldState, group: &ClosedFrontierGroup) -> u64 {
     group
         .member_candidate_ids
         .iter()
-        .filter_map(|candidate_id| state.a3_admissions.get(candidate_id))
+        .filter_map(|candidate_id| state.frontier_admissions.get(candidate_id))
         .filter(|candidate| candidate.status != "cancelled")
-        .filter_map(|candidate| state.a3_actor_fairness.get(&candidate.owner_id))
+        .filter_map(|candidate| state.actor_fairness.get(&candidate.owner_id))
         .map(|fair| fair.service_debt)
         .max()
         .unwrap_or(0)
 }
 
-fn a3_settle_mock(
+fn settle_mock_candidate(
     conn: &rusqlite::Connection,
     state: &mut WorldState,
     control: &mut ControlState,
-    candidate: &A3AdmissionRecord,
+    candidate: &FrontierAdmissionRecord,
     seq: u64,
     event_id: &str,
 ) -> Result<(&'static str, Option<&'static str>, String)> {
@@ -1157,7 +1162,9 @@ fn a3_settle_mock(
     effect_within_task(&task, &effect)?;
     let mut accepted = true;
     let mut reason = None;
-    if let Some((config_revision, config_digest)) = crate::runtime::c_config_binding(conn, state)? {
+    if let Some((config_revision, config_digest)) =
+        crate::runtime::read_config_binding(conn, state)?
+    {
         let attempt = control
             .attempts
             .get(task_id)
@@ -1167,7 +1174,7 @@ fn a3_settle_mock(
             reason = Some("STALE_CONFIG_REVISION");
         }
     }
-    if accepted && let Err(error) = crate::runtime::a3_read_snapshot_matches(state, candidate) {
+    if accepted && let Err(error) = crate::runtime::read_snapshot_matches(state, candidate) {
         accepted = false;
         reason = Some(error.code());
     }
@@ -1225,11 +1232,11 @@ fn a3_settle_mock(
     Ok((event_kind, reason, task.owner_id))
 }
 
-fn a3_group_can_run(state: &WorldState, group: &A3ClosedGroup) -> bool {
+fn group_can_run(state: &WorldState, group: &ClosedFrontierGroup) -> bool {
     let member_tasks: BTreeSet<String> = group
         .member_candidate_ids
         .iter()
-        .filter_map(|candidate_id| state.a3_admissions.get(candidate_id))
+        .filter_map(|candidate_id| state.frontier_admissions.get(candidate_id))
         .filter_map(|candidate| candidate.task_id.clone())
         .collect();
     let group_tasks: Vec<&TaskRecord> = member_tasks
@@ -1254,25 +1261,25 @@ fn a3_group_can_run(state: &WorldState, group: &A3ClosedGroup) -> bool {
     })
 }
 
-fn a3_parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<String>> {
+fn frontier_parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<String>> {
     Ok(storage::read_events(conn)?
         .last()
         .map(|event| vec![event.event_id.clone()])
         .unwrap_or_else(|| vec![state.world_identity.genesis_event_id.clone()]))
 }
 
-fn a3_tick_loaded(
+fn tick_frontier(
     conn: &rusqlite::Connection,
     state: &mut WorldState,
     control: &mut ControlState,
     fault: Option<crate::FaultPoint>,
 ) -> Result<Option<TickOutcome>> {
-    if let Some(reason) = crate::runtime::a3_progress_budget_reason(state) {
+    if let Some(reason) = crate::runtime::progress_budget_reason(state) {
         pause_with_reason(control, reason)?;
         storage::write_control(conn, control)?;
         return Ok(Some(outcome("paused", Some(reason), None, None)));
     }
-    if scheduler::b_replan_required(state) {
+    if scheduler::replan_required(state) {
         return Ok(Some(outcome(
             "waiting",
             Some("B_REPLAN_REQUIRED"),
@@ -1281,17 +1288,17 @@ fn a3_tick_loaded(
         )));
     }
     let mut ordered_group = state
-        .a3_frontier_groups
+        .frontier_groups
         .values()
         .filter(|group| {
             matches!(group.phase.as_str(), "ordered" | "settling")
                 && (group.settled_index as usize) < group.ordered_candidate_ids.len()
-                && a3_group_can_run(state, group)
+                && group_can_run(state, group)
         })
         .min_by(|left, right| {
             left.sim_time_ms
                 .cmp(&right.sim_time_ms)
-                .then_with(|| a3_group_debt(state, right).cmp(&a3_group_debt(state, left)))
+                .then_with(|| group_debt(state, right).cmp(&group_debt(state, left)))
                 .then_with(|| left.group_id.cmp(&right.group_id))
         })
         .cloned();
@@ -1307,7 +1314,7 @@ fn a3_tick_loaded(
                 None,
             )));
         }
-        if group.sim_time_ms.saturating_sub(state.sim_time_ms) > A3_MAX_SIM_SPAN_MS {
+        if group.sim_time_ms.saturating_sub(state.sim_time_ms) > MAX_SIM_SPAN_MS {
             pause_with_reason(control, "STEP_BUDGET_LIMIT")?;
             storage::write_control(conn, control)?;
             return Ok(Some(outcome(
@@ -1326,7 +1333,7 @@ fn a3_tick_loaded(
         }
         let candidate_id = group.ordered_candidate_ids[group.settled_index as usize].clone();
         let candidate = state
-            .a3_admissions
+            .frontier_admissions
             .get(&candidate_id)
             .cloned()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
@@ -1338,8 +1345,8 @@ fn a3_tick_loaded(
         let (event_kind, reason, owner_id) = if candidate.status == "cancelled" {
             (
                 match candidate.origin {
-                    A3AdmissionOrigin::MockTask => "MockTaskRejected",
-                    A3AdmissionOrigin::ActionStep | A3AdmissionOrigin::DeferredCompletion => {
+                    AdmissionOrigin::MockTask => "MockTaskRejected",
+                    AdmissionOrigin::ActionStep | AdmissionOrigin::DeferredCompletion => {
                         "ActionStepRejected"
                     }
                 },
@@ -1348,11 +1355,10 @@ fn a3_tick_loaded(
             )
         } else {
             match candidate.origin {
-                A3AdmissionOrigin::ActionStep | A3AdmissionOrigin::DeferredCompletion => {
+                AdmissionOrigin::ActionStep | AdmissionOrigin::DeferredCompletion => {
                     let mut accepted = true;
                     let mut reason = None;
-                    if let Err(error) = crate::runtime::a3_read_snapshot_matches(state, &candidate)
-                    {
+                    if let Err(error) = crate::runtime::read_snapshot_matches(state, &candidate) {
                         accepted = false;
                         reason = Some(error.code());
                     }
@@ -1376,7 +1382,7 @@ fn a3_tick_loaded(
                             })
                             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
                         let validation =
-                            if matches!(candidate.origin, A3AdmissionOrigin::DeferredCompletion) {
+                            if matches!(candidate.origin, AdmissionOrigin::DeferredCompletion) {
                                 let task_id = candidate
                                     .task_id
                                     .as_deref()
@@ -1413,7 +1419,7 @@ fn a3_tick_loaded(
                             reason = Some(error.code());
                         }
                     }
-                    let event_kind = crate::action::settle_a3_action_candidate(
+                    let event_kind = crate::action::settle_action_candidate(
                         state,
                         &candidate_id,
                         accepted,
@@ -1423,7 +1429,7 @@ fn a3_tick_loaded(
                     )?;
                     (event_kind, reason, candidate.owner_id.clone())
                 }
-                A3AdmissionOrigin::MockTask => {
+                AdmissionOrigin::MockTask => {
                     let task_for_goal = candidate
                         .task_id
                         .as_deref()
@@ -1436,30 +1442,30 @@ fn a3_tick_loaded(
                             .and_then(|attempt| attempt.result.clone())
                     });
                     let (event_kind, reason, owner_id) =
-                        a3_settle_mock(conn, state, control, &candidate, seq, &event_id)?;
+                        settle_mock_candidate(conn, state, control, &candidate, seq, &event_id)?;
                     if let (Some(task), Some(effect)) =
                         (task_for_goal.as_ref(), effect_for_goal.as_ref())
                     {
-                        b_record_settlement(state, task, effect, reason, &event_id, seq)?;
+                        record_goal_settlement(state, task, effect, reason, &event_id, seq)?;
                     }
                     (event_kind, reason, owner_id)
                 }
             }
         };
         let group_before = state
-            .a3_frontier_groups
+            .frontier_groups
             .get(&group.group_id)
             .cloned()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        if let Some(admission) = state.a3_admissions.get_mut(&candidate_id) {
+        if let Some(admission) = state.frontier_admissions.get_mut(&candidate_id) {
             admission.status = "settled".into();
-            if matches!(candidate.origin, A3AdmissionOrigin::MockTask) {
+            if matches!(candidate.origin, AdmissionOrigin::MockTask) {
                 admission.effect = candidate.effect.clone();
             }
             admission.result_reason = reason.map(str::to_string);
             admission.settled_event_id = Some(event_id.clone());
         }
-        a3_update_fairness(
+        update_actor_fairness(
             state,
             control,
             &group_before,
@@ -1468,7 +1474,7 @@ fn a3_tick_loaded(
             candidate.status != "cancelled",
         )?;
         let group_mut = state
-            .a3_frontier_groups
+            .frontier_groups
             .get_mut(&group.group_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         group_mut.settled_index = group_mut
@@ -1493,8 +1499,8 @@ fn a3_tick_loaded(
                 | Some("PRECONDITION_FAILED")
                 | Some("INVALID_REFERENCE")
         );
-        crate::runtime::record_a3_progress(state, previous_time, true, invalid_replan)?;
-        let parents = a3_parent_ids(conn, state)?;
+        crate::runtime::record_frontier_progress(state, previous_time, true, invalid_replan)?;
+        let parents = frontier_parent_ids(conn, state)?;
         let digest = crate::runtime::hash_value(&json!({
             "frontier_id": group.group_id,
             "candidate_id": candidate_id,
@@ -1534,29 +1540,29 @@ fn a3_tick_loaded(
     }
 
     let mut collecting = state
-        .a3_frontier_groups
+        .frontier_groups
         .values()
-        .filter(|group| group.phase == "collecting" && a3_group_can_run(state, group))
+        .filter(|group| group.phase == "collecting" && group_can_run(state, group))
         .min_by(|left, right| {
             left.sim_time_ms
                 .cmp(&right.sim_time_ms)
-                .then_with(|| a3_group_debt(state, right).cmp(&a3_group_debt(state, left)))
+                .then_with(|| group_debt(state, right).cmp(&group_debt(state, left)))
                 .then_with(|| left.group_id.cmp(&right.group_id))
         })
         .cloned();
     if let Some(group) = collecting.take()
-        && a3_group_ready(state, control, &group)?
+        && group_ready(state, control, &group)?
     {
-        let draws = a3_freeze_order(state, &group.group_id, control)?;
+        let draws = freeze_group_order(state, &group.group_id, control)?;
         let previous_time = state.sim_time_ms;
-        crate::runtime::record_a3_progress(state, previous_time, true, false)?;
+        crate::runtime::record_frontier_progress(state, previous_time, true, false)?;
         let seq = control
             .head_seq
             .checked_add(1)
             .ok_or_else(|| Error::new("OVERFLOW"))?;
         let digest = crate::runtime::hash_value(&json!({
             "frontier_id": group.group_id,
-            "ordered_candidate_ids": state.a3_frontier_groups[&group.group_id]
+            "ordered_candidate_ids": state.frontier_groups[&group.group_id]
                 .ordered_candidate_ids,
         }))?;
         crate::runtime::remember(
@@ -1576,7 +1582,7 @@ fn a3_tick_loaded(
             state.clone(),
             "scheduler",
             "FrontierOrderFrozen",
-            a3_parent_ids(conn, state)?,
+            frontier_parent_ids(conn, state)?,
             fault,
             draws,
         )?;
@@ -1588,8 +1594,8 @@ fn a3_tick_loaded(
         )));
     }
 
-    let unsealed: Vec<&A3AdmissionRecord> = state
-        .a3_admissions
+    let unsealed: Vec<&FrontierAdmissionRecord> = state
+        .frontier_admissions
         .values()
         .filter(|candidate| candidate.frontier_id.is_none())
         .collect();
@@ -1707,7 +1713,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP2C_PROTOCOL_VERSION.into();
         state.versions.observation_version = crate::WP2C_OBSERVATION_VERSION.into();
@@ -1745,13 +1751,22 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a1_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
     ) -> Result<Self> {
+        Self::create_cancellation_scenario(path, seed, scenario)
+    }
+
+    pub fn create_cancellation_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3_REDUCER_VERSION.into();
@@ -1791,13 +1806,22 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a2_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
     ) -> Result<Self> {
+        Self::create_action_workflow_scenario(path, seed, scenario)
+    }
+
+    pub fn create_action_workflow_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3A2_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3A2_REDUCER_VERSION.into();
@@ -1837,13 +1861,22 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_a3_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
     ) -> Result<Self> {
+        Self::create_frontier_scenario(path, seed, scenario)
+    }
+
+    pub fn create_frontier_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3A3_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3A3_REDUCER_VERSION.into();
@@ -1882,9 +1915,9 @@ impl Runtime {
                 .insert(task.task_id.clone(), task.clone());
         }
         for actor_id in state.physical_state.actors.keys() {
-            state.a3_actor_fairness.insert(
+            state.actor_fairness.insert(
                 actor_id.clone(),
-                A3ActorFairState {
+                ActorFairnessState {
                     actor_id: actor_id.clone(),
                     service_debt: 0,
                     last_opportunity_seq: 0,
@@ -1892,18 +1925,27 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
-        state.a3_progress_budget = Some(A3ProgressBudget::default());
+        register_mock_admissions(&mut state)?;
+        state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_b_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
     ) -> Result<Self> {
+        Self::create_autonomy_scenario(path, seed, scenario)
+    }
+
+    pub fn create_autonomy_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3B_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3B_REDUCER_VERSION.into();
@@ -1942,9 +1984,9 @@ impl Runtime {
                 .insert(task.task_id.clone(), task.clone());
         }
         for actor_id in state.physical_state.actors.keys() {
-            state.a3_actor_fairness.insert(
+            state.actor_fairness.insert(
                 actor_id.clone(),
-                A3ActorFairState {
+                ActorFairnessState {
                     actor_id: actor_id.clone(),
                     service_debt: 0,
                     last_opportunity_seq: 0,
@@ -1952,18 +1994,27 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
-        state.a3_progress_budget = Some(A3ProgressBudget::default());
+        register_mock_admissions(&mut state)?;
+        state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_wp3_c_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
     ) -> Result<Self> {
+        Self::create_administration_scenario(path, seed, scenario)
+    }
+
+    pub fn create_administration_scenario(
+        path: impl AsRef<Path>,
+        seed: u64,
+        scenario: MockScenario,
+    ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3C_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3C_REDUCER_VERSION.into();
@@ -2002,9 +2053,9 @@ impl Runtime {
                 .insert(task.task_id.clone(), task.clone());
         }
         for actor_id in state.physical_state.actors.keys() {
-            state.a3_actor_fairness.insert(
+            state.actor_fairness.insert(
                 actor_id.clone(),
-                A3ActorFairState {
+                ActorFairnessState {
                     actor_id: actor_id.clone(),
                     service_debt: 0,
                     last_opportunity_seq: 0,
@@ -2012,16 +2063,26 @@ impl Runtime {
                 },
             );
         }
-        register_a3_mock_admissions(&mut state)?;
-        state.a3_progress_budget = Some(A3ProgressBudget::default());
+        register_mock_admissions(&mut state)?;
+        state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn create_b_opportunity(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,
-        spec: crate::BOpportunitySpec,
+        spec: crate::DecisionOpportunitySpec,
+    ) -> Result<Ack> {
+        self.create_decision_opportunity(auth, binding, spec)
+    }
+
+    pub fn create_decision_opportunity(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        spec: crate::DecisionOpportunitySpec,
     ) -> Result<Ack> {
         let fault = self.fault;
         let tx = self.begin_write()?;
@@ -2037,7 +2098,10 @@ impl Runtime {
         if actor != spec.owner_id {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
-        if state.b_opportunities.contains_key(&spec.opportunity_id) {
+        if state
+            .decision_opportunities
+            .contains_key(&spec.opportunity_id)
+        {
             return Err(Error::new("IDEMPOTENCY_MISMATCH"));
         }
         let goal = state
@@ -2046,7 +2110,7 @@ impl Runtime {
             .find(|goal| goal.goal_id == spec.goal_id && goal.owner_id == spec.owner_id)
             .cloned()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        if !b_goal_has_predicate(&goal.goal_id) {
+        if !goal_has_predicate(&goal.goal_id) {
             return Err(Error::new("UNSUPPORTED_GOAL_PREDICATE"));
         }
         if spec.due_sim_time_ms < state.sim_time_ms
@@ -2074,12 +2138,12 @@ impl Runtime {
             "resource_ids": spec.resource_ids.clone(),
             "location_ids": spec.location_ids.clone(),
         }))?;
-        if let Some(existing) = state.b_opportunities.values().find(|existing| {
+        if let Some(existing) = state.decision_opportunities.values().find(|existing| {
             existing.owner_id == spec.owner_id
                 && existing.goal_id == spec.goal_id
                 && existing.due_sim_time_ms == spec.due_sim_time_ms
                 && state
-                    .b_goal_progress
+                    .goal_progress
                     .get(&existing.goal_id)
                     .is_none_or(|progress| progress.status != "completed")
         }) {
@@ -2123,9 +2187,9 @@ impl Runtime {
             "head_seq": control.head_seq,
         }))?;
         state
-            .b_goal_progress
+            .goal_progress
             .entry(spec.goal_id.clone())
-            .or_insert(BGoalProgressRecord {
+            .or_insert(GoalProgressRecord {
                 goal_id: spec.goal_id.clone(),
                 owner_id: spec.owner_id.clone(),
                 goal_version: goal.version,
@@ -2133,9 +2197,9 @@ impl Runtime {
                 evidence_event_ids: Vec::new(),
                 last_checked_seq: control.head_seq,
             });
-        state.b_opportunities.insert(
+        state.decision_opportunities.insert(
             spec.opportunity_id.clone(),
-            BDecisionOpportunityRecord {
+            DecisionOpportunityRecord {
                 opportunity_id: spec.opportunity_id.clone(),
                 owner_id: spec.owner_id.clone(),
                 goal_id: spec.goal_id,
@@ -2172,12 +2236,23 @@ impl Runtime {
         Ok(ack)
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn propose_b_plan(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,
         opportunity_id: &str,
-        spec: crate::BPlanSpec,
+        spec: crate::GoalPlanSpec,
+    ) -> Result<Ack> {
+        self.propose_goal_plan(auth, binding, opportunity_id, spec)
+    }
+
+    pub fn propose_goal_plan(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        opportunity_id: &str,
+        spec: crate::GoalPlanSpec,
     ) -> Result<Ack> {
         let fault = self.fault;
         let tx = self.begin_write()?;
@@ -2191,7 +2266,7 @@ impl Runtime {
         crate::runtime::check_binding(&control, binding)?;
         let actor = crate::runtime::actor_of(auth)?;
         let opportunity = state
-            .b_opportunities
+            .decision_opportunities
             .get(opportunity_id)
             .cloned()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
@@ -2201,7 +2276,7 @@ impl Runtime {
         if spec.plan_id.is_empty() || spec.steps.is_empty() {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        if state.b_goal_plans.contains_key(&spec.plan_id) {
+        if state.goal_plans.contains_key(&spec.plan_id) {
             return Err(Error::new("IDEMPOTENCY_MISMATCH"));
         }
         let mut tasks = Vec::new();
@@ -2238,11 +2313,11 @@ impl Runtime {
         allocate_planned_mind_jobs(&state, &mut tasks)?;
         let task_ids: Vec<String> = tasks.iter().map(|task| task.task_id.clone()).collect();
         for task in tasks {
-            let candidate = a3_mock_candidate(&state, &task)?;
+            let candidate = mock_admission_candidate(&state, &task)?;
             state.scheduled_tasks.insert(task.task_id.clone(), task);
-            crate::runtime::a3_admit_candidate(&mut state, candidate)?;
+            crate::runtime::admit_candidate(&mut state, candidate)?;
         }
-        let config_binding = crate::runtime::c_config_binding(&tx, &state)?;
+        let config_binding = crate::runtime::read_config_binding(&tx, &state)?;
         crate::runtime::rewrap_attempts_with_config(&state, &mut control, config_binding);
         let view_ref = crate::runtime::hash_value(&json!({
             "opportunity": opportunity_id,
@@ -2250,9 +2325,9 @@ impl Runtime {
             "branch": state.world_identity.branch_id,
             "head_seq": control.head_seq,
         }))?;
-        state.b_goal_plans.insert(
+        state.goal_plans.insert(
             spec.plan_id.clone(),
-            BGoalPlanRecord {
+            GoalPlanRecord {
                 plan_id: spec.plan_id.clone(),
                 owner_id: opportunity.owner_id.clone(),
                 goal_id: opportunity.goal_id.clone(),
@@ -2267,7 +2342,7 @@ impl Runtime {
             },
         );
         state
-            .b_opportunities
+            .decision_opportunities
             .get_mut(opportunity_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?
             .eligibility = "served".into();
@@ -2294,7 +2369,12 @@ impl Runtime {
     /// durable goal table, records a two-step plan, submits only the declared
     /// MockEffects, and advances the A3 frontier through the normal admission
     /// and settlement path.
-    pub fn run_b_autonomy(&mut self, binding: &Binding) -> Result<crate::BAutonomyReport> {
+    /// Compatibility entry point for the original protocol API.
+    pub fn run_b_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
+        self.run_mock_autonomy(binding)
+    }
+
+    pub fn run_mock_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
         let owners = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
         let mut opportunity_ids = Vec::new();
         let mut plan_ids = Vec::new();
@@ -2329,11 +2409,11 @@ impl Runtime {
                 let head = self.status()?.head_seq;
                 let opportunity_id = format!("auto-op-{owner_id}-{head}");
                 let due = self.status()?.sim_time_ms;
-                let (effect, entity_ids, location_ids) = b_policy_effect(owner_id, &goal_id, 1)?;
-                self.create_b_opportunity(
+                let (effect, entity_ids, location_ids) = policy_effect(owner_id, &goal_id, 1)?;
+                self.create_decision_opportunity(
                     &crate::AuthContext::Npc(owner_id.into()),
                     binding,
-                    crate::BOpportunitySpec {
+                    crate::DecisionOpportunitySpec {
                         opportunity_id: opportunity_id.clone(),
                         owner_id: owner_id.into(),
                         goal_id: goal_id.clone(),
@@ -2395,20 +2475,20 @@ impl Runtime {
                 .checked_add(1)
                 .ok_or_else(|| Error::new("OVERFLOW"))?;
             let (first_effect, first_entities, first_locations) =
-                b_policy_effect(owner_id, &goal_id, 1)?;
+                policy_effect(owner_id, &goal_id, 1)?;
             let (second_effect, second_entities, second_locations) =
-                b_policy_effect(owner_id, &goal_id, 2)?;
+                policy_effect(owner_id, &goal_id, 2)?;
             let plan_id = format!("auto-plan-{owner_id}-{}", self.status()?.head_seq);
             let first_task_id = format!("{plan_id}-step-1");
             let second_task_id = format!("{plan_id}-step-2");
-            self.propose_b_plan(
+            self.propose_goal_plan(
                 &crate::AuthContext::Npc(owner_id.into()),
                 binding,
                 &opportunity_id,
-                crate::BPlanSpec {
+                crate::GoalPlanSpec {
                     plan_id: plan_id.clone(),
                     steps: vec![
-                        crate::BPlanStep {
+                        crate::GoalPlanStep {
                             task_id: first_task_id.clone(),
                             due_sim_time_ms: base_time,
                             effect: first_effect.clone(),
@@ -2416,7 +2496,7 @@ impl Runtime {
                             resource_ids: Vec::new(),
                             location_ids: first_locations,
                         },
-                        crate::BPlanStep {
+                        crate::GoalPlanStep {
                             task_id: second_task_id.clone(),
                             due_sim_time_ms: next_time,
                             effect: second_effect.clone(),
@@ -2446,7 +2526,7 @@ impl Runtime {
                 }
             }
             let mut settled = false;
-            for _ in 0..crate::mock_runtime::A3_MAX_EVENTS_PER_ADVANCE {
+            for _ in 0..crate::mock_runtime::MAX_EVENTS_PER_ADVANCE {
                 let pending =
                     self.debug_state(&crate::AuthContext::Administrator)?["scheduled_tasks"]
                         .as_object()
@@ -2494,7 +2574,7 @@ impl Runtime {
             })
             .filter_map(|admission| admission["settled_event_id"].as_str().map(str::to_owned))
             .collect();
-        Ok(crate::BAutonomyReport {
+        Ok(crate::AutonomyReport {
             opportunity_ids,
             plan_ids,
             settled_event_ids,
@@ -2502,7 +2582,19 @@ impl Runtime {
         })
     }
 
+    /// Compatibility entry point for the original protocol API.
     pub fn replan_b_plan(
+        &mut self,
+        auth: &crate::AuthContext,
+        binding: &Binding,
+        plan_id: &str,
+        failed_task_id: &str,
+        reason: &str,
+    ) -> Result<Ack> {
+        self.replan_goal_plan(auth, binding, plan_id, failed_task_id, reason)
+    }
+
+    pub fn replan_goal_plan(
         &mut self,
         auth: &crate::AuthContext,
         binding: &Binding,
@@ -2522,7 +2614,7 @@ impl Runtime {
         crate::runtime::check_binding(&control, binding)?;
         let actor = crate::runtime::actor_of(auth)?;
         let plan = state
-            .b_goal_plans
+            .goal_plans
             .get(plan_id)
             .cloned()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
@@ -2533,7 +2625,7 @@ impl Runtime {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         let candidate = state
-            .a3_admissions
+            .frontier_admissions
             .values()
             .find(|candidate| candidate.task_id.as_deref() == Some(failed_task_id))
             .cloned()
@@ -2557,7 +2649,7 @@ impl Runtime {
             .cloned()
             .collect();
         if downstream_step_ids.iter().any(|task_id| {
-            state.a3_admissions.values().any(|admission| {
+            state.frontier_admissions.values().any(|admission| {
                 admission.task_id.as_deref() == Some(task_id.as_str())
                     && admission.status == "settled"
             })
@@ -2565,11 +2657,11 @@ impl Runtime {
             return Err(Error::new("PRECONDITION_FAILED"));
         }
         let audit_id = format!("replan-{plan_id}-{failed_task_id}");
-        if state.b_replan_audits.contains_key(&audit_id) {
+        if state.replan_audits.contains_key(&audit_id) {
             return Err(Error::new("IDEMPOTENCY_MISMATCH"));
         }
         let plan_mut = state
-            .b_goal_plans
+            .goal_plans
             .get_mut(plan_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         plan_mut.status = "replan_pending".into();
@@ -2578,7 +2670,7 @@ impl Runtime {
             .base_seq_or_read_keys
             .push(format!("replan_head_seq:{}", control.head_seq));
         let opportunity_id = plan_mut.source_opportunity.clone();
-        if let Some(opportunity) = state.b_opportunities.get_mut(&opportunity_id) {
+        if let Some(opportunity) = state.decision_opportunities.get_mut(&opportunity_id) {
             opportunity.eligibility = "ready".into();
             opportunity.plan_generation = opportunity
                 .plan_generation
@@ -2591,7 +2683,7 @@ impl Runtime {
             control.attempts.remove(task_id);
         }
         let invalidated_candidate_ids: BTreeSet<String> = state
-            .a3_admissions
+            .frontier_admissions
             .iter()
             .filter(|(_, admission)| {
                 admission
@@ -2602,10 +2694,10 @@ impl Runtime {
             .map(|(candidate_id, _)| candidate_id.clone())
             .collect();
         for candidate_id in &invalidated_candidate_ids {
-            state.a3_admissions.remove(candidate_id);
+            state.frontier_admissions.remove(candidate_id);
         }
         let mut empty_group_ids = Vec::new();
-        for group in state.a3_frontier_groups.values_mut() {
+        for group in state.frontier_groups.values_mut() {
             let removed_before_settled = group
                 .ordered_candidate_ids
                 .iter()
@@ -2632,11 +2724,11 @@ impl Runtime {
             }
         }
         for group_id in empty_group_ids {
-            state.a3_frontier_groups.remove(&group_id);
+            state.frontier_groups.remove(&group_id);
         }
-        state.b_replan_audits.insert(
+        state.replan_audits.insert(
             audit_id.clone(),
-            BReplanAuditRecord {
+            ReplanAuditRecord {
                 audit_id,
                 old_plan_id: plan_id.into(),
                 trigger_ref: trigger_ref.clone(),
@@ -2675,9 +2767,9 @@ impl Runtime {
         let tx = self.begin_write()?;
         let (state, mut control) = load_checked(&tx)?;
         check_binding(&control, binding)?;
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate) = state
-                .a3_admissions
+                .frontier_admissions
                 .values()
                 .find(|candidate| candidate.task_id.as_deref() == Some(task_id))
             && !state.scheduled_tasks.contains_key(task_id)
@@ -2707,7 +2799,7 @@ impl Runtime {
             .get_mut(task_id)
             .ok_or_else(|| Error::new("PRECONDITION_FAILED"))?;
         if let Some((config_revision, config_digest)) =
-            crate::runtime::c_config_binding(&tx, &state)?
+            crate::runtime::read_config_binding(&tx, &state)?
             && (attempt.config_revision != config_revision
                 || attempt.config_digest != config_digest)
         {
@@ -2742,9 +2834,9 @@ impl Runtime {
         let tx = self.begin_write()?;
         let (state, mut control) = load_checked(&tx)?;
         check_binding(&control, binding)?;
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate) = state
-                .a3_admissions
+                .frontier_admissions
                 .values()
                 .find(|candidate| candidate.task_id.as_deref() == Some(task_id))
             && candidate.status == "settled"
@@ -2806,11 +2898,11 @@ impl Runtime {
             return Ok(outcome("paused", Some("ZERO_TIME_LIMIT"), None, None));
         }
 
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && let Some(a3_outcome) = a3_tick_loaded(&tx, &mut state, &mut control, fault)?
+        if crate::supports_frontier(&state.versions.schema_version)
+            && let Some(frontier_tick) = tick_frontier(&tx, &mut state, &mut control, fault)?
         {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-            return Ok(a3_outcome);
+            return Ok(frontier_tick);
         }
 
         let plan = scheduler::plan(&state, &control);
@@ -3154,11 +3246,11 @@ mod a3_fairness_tests {
 
     use super::*;
 
-    fn candidate(candidate_id: &str, owner_id: &str) -> A3AdmissionRecord {
-        A3AdmissionRecord {
+    fn candidate(candidate_id: &str, owner_id: &str) -> FrontierAdmissionRecord {
+        FrontierAdmissionRecord {
             candidate_id: candidate_id.into(),
             owner_id: owner_id.into(),
-            origin: A3AdmissionOrigin::ActionStep,
+            origin: AdmissionOrigin::ActionStep,
             effect_time_ms: 0,
             causal_layer: 2,
             read_keys: Vec::new(),
@@ -3171,7 +3263,7 @@ mod a3_fairness_tests {
                 recipient_ids: Vec::new(),
                 earliest_effect_time_ms: 0,
             },
-            read_snapshot: A3ReadSnapshot::default(),
+            read_snapshot: AdmissionReadSnapshot::default(),
             task_id: None,
             workflow_id: None,
             action_step_id: None,
@@ -3185,8 +3277,8 @@ mod a3_fairness_tests {
         }
     }
 
-    fn group(group_id: &str, candidate_id: &str) -> A3ClosedGroup {
-        A3ClosedGroup {
+    fn group(group_id: &str, candidate_id: &str) -> ClosedFrontierGroup {
+        ClosedFrontierGroup {
             group_id: group_id.into(),
             sim_time_ms: 0,
             member_candidate_ids: vec![candidate_id.into()],
@@ -3214,9 +3306,9 @@ mod a3_fairness_tests {
     fn other_ordered_group_keeps_its_first_unsettled_actor_eligible() {
         let mut state = crate::genesis::state(0);
         for actor_id in ["player", "npc-a", "npc-b", "npc-c", "npc-d", "npc-e"] {
-            state.a3_actor_fairness.insert(
+            state.actor_fairness.insert(
                 actor_id.into(),
-                A3ActorFairState {
+                ActorFairnessState {
                     actor_id: actor_id.into(),
                     service_debt: 0,
                     last_opportunity_seq: 0,
@@ -3225,16 +3317,16 @@ mod a3_fairness_tests {
             );
         }
         state
-            .a3_admissions
+            .frontier_admissions
             .insert("candidate-a".into(), candidate("candidate-a", "npc-a"));
         state
-            .a3_admissions
+            .frontier_admissions
             .insert("candidate-b".into(), candidate("candidate-b", "npc-b"));
         state
-            .a3_frontier_groups
+            .frontier_groups
             .insert("group-a".into(), group("group-a", "candidate-a"));
         state
-            .a3_frontier_groups
+            .frontier_groups
             .insert("group-b".into(), group("group-b", "candidate-b"));
         let control = ControlState {
             run_epoch: 0,
@@ -3249,12 +3341,16 @@ mod a3_fairness_tests {
             next_mind_attempt_seq: 0,
             last_pause_reason: None,
         };
-        a3_freeze_order(&mut state, "group-a", &control).expect("freeze A");
-        a3_freeze_order(&mut state, "group-b", &control).expect("freeze B");
-        let group_a = state.a3_frontier_groups["group-a"].clone();
-        state.a3_admissions.get_mut("candidate-a").unwrap().status = "settled".into();
-        a3_update_fairness(&mut state, &control, &group_a, "npc-a", 1, true)
+        freeze_group_order(&mut state, "group-a", &control).expect("freeze A");
+        freeze_group_order(&mut state, "group-b", &control).expect("freeze B");
+        let group_a = state.frontier_groups["group-a"].clone();
+        state
+            .frontier_admissions
+            .get_mut("candidate-a")
+            .unwrap()
+            .status = "settled".into();
+        update_actor_fairness(&mut state, &control, &group_a, "npc-a", 1, true)
             .expect("record A service");
-        assert_eq!(state.a3_actor_fairness["npc-b"].service_debt, 1);
+        assert_eq!(state.actor_fairness["npc-b"].service_debt, 1);
     }
 }

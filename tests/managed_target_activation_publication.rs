@@ -73,7 +73,7 @@ fn fixture_with_external(label: &str, keep_external_registry: bool) -> Fixture {
 }
 
 fn fixture_with_event_history(label: &str) -> Fixture {
-    // Known-valid non-LLM event fixture from core/tests/wp5b2a_export.rs::eventful_source.
+    // Known-valid non-LLM event fixture from tests/bundle_export.rs::eventful_source.
     let scenario = MockScenario {
         tasks: vec![MockTaskSpec {
             task_id: "event-task".into(),
@@ -109,7 +109,7 @@ fn fixture_with_scenario(
     ));
     fs::create_dir_all(&root).expect("fixture root");
     let world = root.join("world.sqlite");
-    // The non-empty event history fixture follows the proven wp5b2a_export.rs
+    // The non-empty event history fixture follows the proven bundle_export.rs
     // eventful_source setup exactly: due_time=0 and initial seed/time argument=0.
     // Keep the original 17 for all pre-existing activation fixtures.
     let scenario_seed = if emit_event { 0 } else { 17 };

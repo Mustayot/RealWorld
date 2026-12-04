@@ -2,13 +2,13 @@
 //! Inference has one permit-bound send path, with no redirect, proxy, cookie,
 //! tool, or implicit retry path.
 
-use crate::g2_admission::G2AdmissionLedger;
-use crate::g2_live_admission::G2AdmissionAttempt;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
     ProviderProfile, ProviderProtocol, ProviderResult, ProviderSendReservation, ProviderUsage,
     ResponseCaptureSink, TransportResponseCapture,
 };
+use crate::provider_admission_ledger::G2AdmissionLedger;
+use crate::provider_live_admission::G2AdmissionAttempt;
 use crate::{Error, Result};
 #[cfg(feature = "live-model")]
 use reqwest::blocking::Client;
@@ -106,7 +106,7 @@ impl HttpModelTransport {
         context: &ProviderInvocationContext,
         cancel: &CancellationToken,
     ) -> Result<ProviderResult> {
-        crate::g2_live_admission::invoke_g2_admitted(
+        crate::provider_live_admission::invoke_g2_admitted(
             ledger, attempt, permit, request, context, self, cancel,
         )
     }
@@ -126,7 +126,7 @@ impl HttpModelTransport {
         cancel: &CancellationToken,
         sink: &mut dyn ResponseCaptureSink,
     ) -> Result<ProviderResult> {
-        crate::g2_live_admission::invoke_g2_admitted_with_response_capture(
+        crate::provider_live_admission::invoke_g2_admitted_with_response_capture(
             ledger, attempt, permit, request, context, self, cancel, sink,
         )
     }

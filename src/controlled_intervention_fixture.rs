@@ -854,7 +854,7 @@ fn execute_branch(
     }))
 }
 
-fn g3_c1_proposal() -> Value {
+fn follow_up_three_branch_proposal() -> Value {
     json!({
         "schema_version": "g3.c1.proposed-bounded-real/1",
         "status": "NOT_ACTIVE",
@@ -902,7 +902,7 @@ pub fn run_g3_c0_offline(output: impl AsRef<Path>) -> Result<Value> {
         key_on_hall_floor: true,
         npc_b_in_hall: true,
     };
-    let mut runtime = Runtime::create_wp3_c_scenario(&base_path, SEED, scenario)?;
+    let mut runtime = Runtime::create_administration_scenario(&base_path, SEED, scenario)?;
     let binding = runtime.run()?;
     let pause = runtime.pause("user")?;
     let checkpoint =
@@ -1023,7 +1023,7 @@ pub fn run_g3_c0_offline(output: impl AsRef<Path>) -> Result<Value> {
     )?;
     write_json(
         &root.join("G3_C1_PROPOSAL_NOT_ACTIVE.json"),
-        &g3_c1_proposal(),
+        &follow_up_three_branch_proposal(),
     )?;
     write_json(
         &root.join("zero_post_witness.json"),
@@ -1066,7 +1066,7 @@ mod tests {
 
     #[test]
     fn g3_c1_proposal_is_inactive_and_zero_post() {
-        let proposal = g3_c1_proposal();
+        let proposal = follow_up_three_branch_proposal();
         assert_eq!(proposal["status"], "NOT_ACTIVE");
         assert_eq!(proposal["live_release"], false);
         assert_eq!(proposal["actual_post_count"], 0);

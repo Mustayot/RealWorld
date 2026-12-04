@@ -164,21 +164,21 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 ";
 
-const WP3_CANCELLED_SCHEMA_SQL: &str = "
+const CANCELLED_TASK_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS cancelled_tasks (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
 );
 ";
 
-const WP3A2_ACTION_SCHEMA_SQL: &str = "
+const ACTION_WORKFLOW_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS action_workflows (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
 );
 ";
 
-const WP3A3_SCHEMA_SQL: &str = "
+const FRONTIER_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS frontier_groups (
     id TEXT PRIMARY KEY,
     json TEXT NOT NULL
@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS actor_fairness (
 );
 ";
 
-const WP3C_SCHEMA_SQL: &str = "
+const WORLD_ADMIN_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS config_revisions (
     id INTEGER PRIMARY KEY CHECK (id = 0),
     json TEXT NOT NULL
@@ -257,20 +257,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS registry_operations_branch_key
 pub(crate) fn create_schema(conn: &Connection, schema_version: &str) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    if crate::is_wp3_protocol(schema_version) {
-        conn.execute_batch(WP3_CANCELLED_SCHEMA_SQL)
+    if crate::supports_cancellation(schema_version) {
+        conn.execute_batch(CANCELLED_TASK_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
-    if crate::supports_wp3_a2(schema_version) {
-        conn.execute_batch(WP3A2_ACTION_SCHEMA_SQL)
+    if crate::supports_workflows(schema_version) {
+        conn.execute_batch(ACTION_WORKFLOW_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
-    if crate::is_wp3_a3_protocol(schema_version) {
-        conn.execute_batch(WP3A3_SCHEMA_SQL)
+    if crate::supports_frontier(schema_version) {
+        conn.execute_batch(FRONTIER_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     if schema_version == crate::WP3C_PROTOCOL_VERSION {
-        conn.execute_batch(WP3C_SCHEMA_SQL)
+        conn.execute_batch(WORLD_ADMIN_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
     Ok(())
@@ -474,7 +474,7 @@ pub(crate) fn write_branch_registry(
 pub(crate) fn read_external_operation(
     conn: &Connection,
     operation_id: &str,
-) -> Result<Option<crate::wp3_c::ExternalBranchOperationRecord>> {
+) -> Result<Option<crate::world_administration::ExternalBranchOperationRecord>> {
     let json: Option<String> = conn
         .query_row(
             "SELECT json FROM registry_operations WHERE operation_id = ?1",
@@ -489,7 +489,7 @@ pub(crate) fn read_external_operation(
 
 pub(crate) fn write_external_operation(
     conn: &Connection,
-    record: &crate::wp3_c::ExternalBranchOperationRecord,
+    record: &crate::world_administration::ExternalBranchOperationRecord,
 ) -> Result<()> {
     let json = serde_json::to_string(record).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     conn.execute(
@@ -976,14 +976,14 @@ pub(crate) fn write_action_workflows(conn: &Connection, state: &WorldState) -> R
 pub(crate) fn write_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     write_receipts(conn, state)?;
     write_tasks(conn, state)?;
-    if crate::is_wp3_protocol(&state.versions.schema_version) {
+    if crate::supports_cancellation(&state.versions.schema_version) {
         write_cancelled_tasks(conn, state)?;
     }
-    if crate::supports_wp3_a2(&state.versions.schema_version) {
+    if crate::supports_workflows(&state.versions.schema_version) {
         write_action_workflows(conn, state)?;
     }
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
-        write_a3_mirrors(conn, state)?;
+    if crate::supports_frontier(&state.versions.schema_version) {
+        write_frontier_mirrors(conn, state)?;
     }
     write_idempotency(conn, state)?;
     write_outbox(conn, state)?;
@@ -1015,7 +1015,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
     tasks.sort_by(|a, b| a.0.cmp(&b.0));
     check_mirror(conn, "tasks", &tasks)?;
 
-    if crate::is_wp3_protocol(&state.versions.schema_version) {
+    if crate::supports_cancellation(&state.versions.schema_version) {
         let mut cancelled_tasks: Vec<(String, String)> = Vec::new();
         for (id, rec) in &state.cancelled_tasks {
             let json = serde_json::to_string(rec).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
@@ -1025,7 +1025,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
         check_mirror(conn, "cancelled_tasks", &cancelled_tasks)?;
     }
 
-    if crate::supports_wp3_a2(&state.versions.schema_version) {
+    if crate::supports_workflows(&state.versions.schema_version) {
         let mut workflows = Vec::new();
         for (id, workflow) in &state.action_workflows {
             let json =
@@ -1036,8 +1036,8 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
         check_mirror(conn, "action_workflows", &workflows)?;
     }
 
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
-        validate_a3_mirrors(conn, state)?;
+    if crate::supports_frontier(&state.versions.schema_version) {
+        validate_frontier_mirrors(conn, state)?;
     }
 
     let mut idem: Vec<(String, String)> = Vec::new();
@@ -1059,9 +1059,9 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
     Ok(())
 }
 
-pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
+pub(crate) fn write_frontier_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
-        .a3_admissions
+        .frontier_admissions
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1074,7 +1074,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "action_candidates", &admission_rows)?;
 
     let group_rows = state
-        .a3_frontier_groups
+        .frontier_groups
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1087,7 +1087,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "frontier_groups", &group_rows)?;
 
     let fair_rows = state
-        .a3_actor_fairness
+        .actor_fairness
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1100,9 +1100,9 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "actor_fairness", &fair_rows)
 }
 
-fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
+fn validate_frontier_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
-        .a3_admissions
+        .frontier_admissions
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1115,7 +1115,7 @@ fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     check_mirror(conn, "action_candidates", &admission_rows)?;
 
     let group_rows = state
-        .a3_frontier_groups
+        .frontier_groups
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1128,7 +1128,7 @@ fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     check_mirror(conn, "frontier_groups", &group_rows)?;
 
     let fair_rows = state
-        .a3_actor_fairness
+        .actor_fairness
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)

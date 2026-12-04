@@ -1,6 +1,6 @@
 #![cfg(feature = "g2-admission-offline")]
 
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
+use realworld::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
 
 const NOW: u64 = 4_000_000_000;
 

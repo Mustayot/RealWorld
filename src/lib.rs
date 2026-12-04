@@ -8,6 +8,7 @@
 #[cfg(all(feature = "test-authority", feature = "live-model"))]
 compile_error!("test-authority cannot be combined with live-model");
 
+mod autonomy_requests;
 mod domain;
 mod fault;
 mod genesis;
@@ -23,8 +24,7 @@ mod storage;
 mod summary;
 mod view;
 mod wire;
-mod wp3_b;
-mod wp3_c;
+mod world_administration;
 
 mod action;
 mod authority_fence;
@@ -32,9 +32,13 @@ mod authority_registry;
 pub mod bundle;
 pub mod bundle_import;
 pub mod evidence_verifier;
+// Retain the original module identities for registered library test cases.
+// Active callers use the responsibility-based re-exports below.
+#[path = "provider_admission_ledger.rs"]
 pub mod g2_admission;
-pub mod g2_live_admission;
+#[path = "controlled_intervention_fixture.rs"]
 pub mod g3_c0_offline;
+#[path = "three_branch_study.rs"]
 pub mod g3_c1_offline;
 mod open_context;
 mod open_context_envelope;
@@ -65,6 +69,7 @@ pub mod product_world;
 pub mod provider;
 pub mod provider_fake;
 pub mod provider_http;
+pub mod provider_live_admission;
 pub mod research_context;
 pub mod research_domain;
 pub mod research_host;
@@ -92,7 +97,15 @@ pub use authority_registry::{
     SourcePauseProbe, SourceSealReceipt, TransferBinding, TransferEvidence, TransferGrant,
     TransferOperationRecord, TransferPhase, TransitionReceipt, TransitionRequest, WriterControl,
 };
+pub use autonomy_requests::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
+pub use autonomy_requests::{
+    BAutonomyReport as AutonomyReport, BOpportunitySpec as DecisionOpportunitySpec,
+    BPlanSpec as GoalPlanSpec, BPlanStep as GoalPlanStep,
+};
 pub use domain::SummaryRecord;
+pub use g2_admission as provider_admission_ledger;
+pub use g3_c0_offline as controlled_intervention_fixture;
+pub use g3_c1_offline as three_branch_study;
 pub use mind::{MindInput, MindReceiptInput};
 pub use mock::{MockEffect, MockScenario, MockTaskSpec, TickOutcome};
 pub use observation::{
@@ -153,6 +166,7 @@ pub use provider::{
     ProviderInvocationContext, ProviderLimits, ProviderPermit, ProviderProfile, ProviderResult,
     ProviderSendReservation, ProviderUsage,
 };
+pub use provider_live_admission as g2_live_admission;
 pub use research_domain::{
     BranchRef, CheckpointRef, PendingCall, ProviderCommitTicket, ResearchHead, ResearchPauseAck,
     ResearchRecord, ResearchRole, ResearchRunOutcome, ResearchWorldPack, RoleOutcome, RoleOutput,
@@ -174,8 +188,7 @@ pub use view::{
     RelationshipView, ResearchView, StrategyView, SummaryView, WorldFactView,
 };
 pub use wire::{canonical_json, parse_counter, parse_json_strict};
-pub use wp3_b::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
-pub use wp3_c::{
+pub use world_administration::{
     AdminDraft, AdminInterventionAudit, BranchRegistryRecord, BranchRewriteAck, BranchRewriteSpec,
     CheckpointRecord, ConfigPatch, ConfigRevision, InterventionEffect,
 };
@@ -202,7 +215,7 @@ pub const WP3C_SCHEDULER_VERSION: &str = "wp3c.scheduler/0.1";
 pub const WP2C_OBSERVATION_VERSION: &str = "wp2c.observation/0.1";
 pub const WP2_RETRIEVAL_VERSION: &str = "wp2.retrieval/0.2";
 
-pub(crate) fn is_wp3_protocol(version: &str) -> bool {
+pub(crate) fn supports_cancellation(version: &str) -> bool {
     matches!(
         version,
         WP3_PROTOCOL_VERSION
@@ -213,15 +226,17 @@ pub(crate) fn is_wp3_protocol(version: &str) -> bool {
     )
 }
 
-pub(crate) fn is_wp3_a2_protocol(version: &str) -> bool {
+// The original workflow protocol predates frontier scheduling. Later versions
+// support workflows too, but must use their own reducer and scheduler IDs.
+pub(crate) fn is_workflow_version(version: &str) -> bool {
     version == WP3A2_PROTOCOL_VERSION
 }
 
-pub(crate) fn supports_wp3_a2(version: &str) -> bool {
-    is_wp3_a2_protocol(version) || is_wp3_a3_protocol(version)
+pub(crate) fn supports_workflows(version: &str) -> bool {
+    is_workflow_version(version) || supports_frontier(version)
 }
 
-pub(crate) fn is_wp3_a3_protocol(version: &str) -> bool {
+pub(crate) fn supports_frontier(version: &str) -> bool {
     matches!(
         version,
         WP3A3_PROTOCOL_VERSION | WP3B_PROTOCOL_VERSION | WP3C_PROTOCOL_VERSION

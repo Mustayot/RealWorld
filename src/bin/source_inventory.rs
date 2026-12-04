@@ -8,18 +8,19 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process;
 
-const R1_CORE_TABLES: &[&str] = &["meta", "genesis", "control", "projection", "events"];
-const WP4A_CORE_TABLES: &[&str] = &["open_v1_meta", "open_v1_events", "open_v1_projections"];
-const R1_REGISTRY_TABLES: &[&str] = &["registry_meta", "registry_branches", "registry_operations"];
-const WP4A_REGISTRY_TABLES: &[&str] = &[
+const LEGACY_CORE_TABLES: &[&str] = &["meta", "genesis", "control", "projection", "events"];
+const OPEN_WORLD_CORE_TABLES: &[&str] = &["open_v1_meta", "open_v1_events", "open_v1_projections"];
+const LEGACY_REGISTRY_TABLES: &[&str] =
+    &["registry_meta", "registry_branches", "registry_operations"];
+const OPEN_WORLD_REGISTRY_TABLES: &[&str] = &[
     "open_registry_meta",
     "open_registry_operations",
     "open_registry_writer_leases",
 ];
-const R1_WP3C_VERSION: &str = "wp3c.protocol/0.1";
-const WP4A_VERSION: &str = "r1.open/1.0";
-const WP3C_REGISTRY_VERSION: &str = "wp3c.registry/0.1";
-const WP4A_REGISTRY_VERSION: &str = "r1.open-registry/1.0";
+const ADMINISTRATION_WORLD_VERSION: &str = "wp3c.protocol/0.1";
+const OPEN_WORLD_VERSION: &str = "r1.open/1.0";
+const ADMINISTRATION_REGISTRY_VERSION: &str = "wp3c.registry/0.1";
+const OPEN_WORLD_REGISTRY_VERSION: &str = "r1.open-registry/1.0";
 const LEGACY_VERSIONS: &[&str] = &[
     "r1.protocol/0.1",
     "wp2.protocol/0.1",
@@ -186,11 +187,11 @@ fn run_inventory_internal(
     test_hook: Option<&dyn Fn()>,
 ) -> Result<Value, Failure> {
     let r1_path = arguments.r1_db.expect("validated r1 path");
-    let wp3c_registry_path = derive_registry_path(&r1_path);
+    let administration_registry_path = derive_registry_path(&r1_path);
 
     let mut paths = vec![
         ("r1_primary", r1_path.clone()),
-        ("wp3c_registry", wp3c_registry_path.clone()),
+        ("wp3c_registry", administration_registry_path.clone()),
     ];
     if let Some(path) = arguments.wp4a_db.clone() {
         paths.push(("wp4a_primary", path));
@@ -201,7 +202,7 @@ fn run_inventory_internal(
     reject_duplicate_paths(&paths)?;
 
     let r1 = prepare_required("r1_primary", r1_path)?;
-    let wp3c_registry = prepare_optional("wp3c_registry", wp3c_registry_path)?;
+    let wp3c_registry = prepare_optional("wp3c_registry", administration_registry_path)?;
     let wp4a = match arguments.wp4a_db {
         Some(path) => Some(prepare_required("wp4a_primary", path)?),
         None => None,
@@ -464,7 +465,7 @@ fn inspect_connection(connection: &Connection) -> Result<DatabaseInventory, Fail
         .map_err(|_| SQLITE_READ_ONLY_OPEN_FAILED)?;
     let tables = read_tables(connection)?;
     let r1_version = read_key_value_version(connection, &tables, "meta")?;
-    let wp4a_version = read_key_value_version(connection, &tables, "open_v1_meta")?;
+    let open_world_version = read_key_value_version(connection, &tables, "open_v1_meta")?;
     let registry_version = read_single_column_version(connection, &tables, "registry_meta")?;
     let open_registry_version =
         read_single_column_version(connection, &tables, "open_registry_meta")?;
@@ -472,36 +473,36 @@ fn inspect_connection(connection: &Connection) -> Result<DatabaseInventory, Fail
         .iter()
         .map(|table| table.name.as_str())
         .collect::<Vec<_>>();
-    let r1_wp3c_match = contains_all(&table_names, R1_CORE_TABLES)
-        && r1_version.as_deref() == Some(R1_WP3C_VERSION);
-    let r1_legacy_match = contains_all(&table_names, R1_CORE_TABLES)
+    let administration_world_match = contains_all(&table_names, LEGACY_CORE_TABLES)
+        && r1_version.as_deref() == Some(ADMINISTRATION_WORLD_VERSION);
+    let legacy_world_match = contains_all(&table_names, LEGACY_CORE_TABLES)
         && r1_version
             .as_deref()
             .is_some_and(|version| LEGACY_VERSIONS.contains(&version));
-    let r1_match = r1_wp3c_match || r1_legacy_match;
-    let wp4a_match = contains_all(&table_names, WP4A_CORE_TABLES)
-        && wp4a_version.as_deref() == Some(WP4A_VERSION);
-    let schema_family = match (r1_match, wp4a_match) {
+    let r1_match = administration_world_match || legacy_world_match;
+    let open_world_match = contains_all(&table_names, OPEN_WORLD_CORE_TABLES)
+        && open_world_version.as_deref() == Some(OPEN_WORLD_VERSION);
+    let schema_family = match (r1_match, open_world_match) {
         (true, true) => Some("MIXED_R1_WP4A"),
-        (true, false) if r1_wp3c_match => Some("R1_WP3C"),
-        (true, false) if r1_legacy_match => Some("R1_LEGACY"),
+        (true, false) if administration_world_match => Some("R1_WP3C"),
+        (true, false) if legacy_world_match => Some("R1_LEGACY"),
         (false, true) => Some("WP4A_OPEN"),
         _ => None,
     };
     let schema_version = if r1_match {
         r1_version.clone()
-    } else if wp4a_match {
-        wp4a_version.clone()
+    } else if open_world_match {
+        open_world_version.clone()
     } else {
-        r1_version.or(wp4a_version)
+        r1_version.or(open_world_version)
     };
 
-    let registry_schema_family = if contains_all(&table_names, R1_REGISTRY_TABLES)
-        && registry_version.as_deref() == Some(WP3C_REGISTRY_VERSION)
+    let registry_schema_family = if contains_all(&table_names, LEGACY_REGISTRY_TABLES)
+        && registry_version.as_deref() == Some(ADMINISTRATION_REGISTRY_VERSION)
     {
         Some("WP3C_REGISTRY")
-    } else if contains_all(&table_names, WP4A_REGISTRY_TABLES)
-        && open_registry_version.as_deref() == Some(WP4A_REGISTRY_VERSION)
+    } else if contains_all(&table_names, OPEN_WORLD_REGISTRY_TABLES)
+        && open_registry_version.as_deref() == Some(OPEN_WORLD_REGISTRY_VERSION)
     {
         Some("WP4A_OPEN_REGISTRY")
     } else {
