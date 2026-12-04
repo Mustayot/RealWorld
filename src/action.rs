@@ -3,7 +3,7 @@
 use crate::{
     AuthContext, Binding, Error, Result, Runtime,
     domain::{
-        A3AdmissionOrigin, A3AdmissionRecord, A3ReadSnapshot, ActorRecord, FactRecord,
+        AdmissionOrigin, FrontierAdmissionRecord, AdmissionReadSnapshot, ActorRecord, FactRecord,
         ImpactEnvelope, InflightActionRecord, TaskRecord, WorldState,
     },
     runtime::{
@@ -520,7 +520,7 @@ pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
                 .is_some_and(|candidate_id| {
                     !crate::supports_frontier(&state.versions.schema_version)
                         || !state
-                            .a3_admissions
+                            .frontier_admissions
                             .get(candidate_id)
                             .is_some_and(|candidate| {
                                 candidate.owner_id == workflow.owner_id
@@ -639,7 +639,7 @@ fn action_read_snapshot(
     actor_id: &str,
     action: &Action,
     read_set: &mut Vec<String>,
-) -> Result<A3ReadSnapshot> {
+) -> Result<AdmissionReadSnapshot> {
     if let Action::Transfer {
         item_id,
         to_actor_id,
@@ -718,7 +718,7 @@ fn action_read_snapshot(
         };
         values.insert(key.clone(), value);
     }
-    Ok(A3ReadSnapshot { values })
+    Ok(AdmissionReadSnapshot { values })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -751,10 +751,10 @@ fn register_a3_action_candidate(
         .collect();
     runtime::admit_candidate(
         state,
-        A3AdmissionRecord {
+        FrontierAdmissionRecord {
             candidate_id: candidate_id.clone(),
             owner_id: actor_id.to_string(),
-            origin: A3AdmissionOrigin::ActionStep,
+            origin: AdmissionOrigin::ActionStep,
             effect_time_ms: impact.earliest_effect_time_ms,
             causal_layer: 2,
             read_keys: read_set.clone(),
@@ -810,10 +810,10 @@ fn register_a3_deferred_candidate(
     let write_keys = task.may_write_set.clone();
     runtime::admit_candidate(
         state,
-        A3AdmissionRecord {
+        FrontierAdmissionRecord {
             candidate_id: candidate_id.clone(),
             owner_id: actor_id.into(),
-            origin: A3AdmissionOrigin::DeferredCompletion,
+            origin: AdmissionOrigin::DeferredCompletion,
             effect_time_ms: task.earliest_effect_time_ms,
             causal_layer: 2,
             read_keys: read_set,
@@ -1403,7 +1403,7 @@ pub(crate) fn settle_a3_action_candidate(
     seq: u64,
 ) -> Result<&'static str> {
     let candidate = state
-        .a3_admissions
+        .frontier_admissions
         .get(candidate_id)
         .cloned()
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
@@ -1493,7 +1493,7 @@ pub(crate) fn settle_a3_action_candidate(
         event_id,
     );
     let admission = state
-        .a3_admissions
+        .frontier_admissions
         .get_mut(candidate_id)
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
     admission.status = "settled".into();
@@ -1910,7 +1910,7 @@ impl Runtime {
         }
         if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate_id) = pending_candidate_id.as_deref()
-            && let Some(candidate) = state.a3_admissions.get_mut(candidate_id)
+            && let Some(candidate) = state.frontier_admissions.get_mut(candidate_id)
         {
             candidate.status = "cancelled".into();
             candidate.result_reason = Some("USER_INTERRUPTED".into());

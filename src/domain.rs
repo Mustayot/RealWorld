@@ -299,7 +299,8 @@ pub struct GoalRecord {
 /// WP3-B durable progress, kept separate from the immutable goal definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BGoalProgressRecord {
+#[serde(rename = "BGoalProgressRecord")]
+pub struct GoalProgressRecord {
     pub goal_id: String,
     pub owner_id: String,
     pub goal_version: u64,
@@ -312,7 +313,8 @@ pub struct BGoalProgressRecord {
 /// A trusted opportunity created from a goal or a sourced world change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BDecisionOpportunityRecord {
+#[serde(rename = "BDecisionOpportunityRecord")]
+pub struct DecisionOpportunityRecord {
     pub opportunity_id: String,
     pub owner_id: String,
     pub goal_id: String,
@@ -336,7 +338,8 @@ pub struct BDecisionOpportunityRecord {
 /// A typed plan record. It authorizes future attempts but owns no resources.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BGoalPlanRecord {
+#[serde(rename = "BGoalPlanRecord")]
+pub struct GoalPlanRecord {
     pub plan_id: String,
     pub owner_id: String,
     pub goal_id: String,
@@ -354,7 +357,8 @@ pub struct BGoalPlanRecord {
 /// Audit for a replan caused by an actual rejection or an authorized observation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BReplanAuditRecord {
+#[serde(rename = "BReplanAuditRecord")]
+pub struct ReplanAuditRecord {
     pub audit_id: String,
     pub old_plan_id: String,
     pub trigger_ref: String,
@@ -368,7 +372,8 @@ pub struct BReplanAuditRecord {
 /// Provenance for a B experiment fork. C owns production history rewriting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct BExperimentForkOriginRecord {
+#[serde(rename = "BExperimentForkOriginRecord")]
+pub struct ExperimentForkOriginRecord {
     pub experiment_id: String,
     pub source_world: String,
     pub source_branch: String,
@@ -574,7 +579,8 @@ pub struct MockAttemptRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum A3AdmissionOrigin {
+#[serde(rename = "A3AdmissionOrigin")]
+pub enum AdmissionOrigin {
     MockTask,
     ActionStep,
     DeferredCompletion,
@@ -582,23 +588,25 @@ pub enum A3AdmissionOrigin {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct A3ReadSnapshot {
+#[serde(rename = "A3ReadSnapshot")]
+pub struct AdmissionReadSnapshot {
     pub values: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct A3AdmissionRecord {
+#[serde(rename = "A3AdmissionRecord")]
+pub struct FrontierAdmissionRecord {
     pub candidate_id: String,
     pub owner_id: String,
-    pub origin: A3AdmissionOrigin,
+    pub origin: AdmissionOrigin,
     #[serde(with = "u64_as_string")]
     pub effect_time_ms: u64,
     pub causal_layer: u8,
     pub read_keys: Vec<String>,
     pub write_keys: Vec<String>,
     pub impact_envelope: ImpactEnvelope,
-    pub read_snapshot: A3ReadSnapshot,
+    pub read_snapshot: AdmissionReadSnapshot,
     pub task_id: Option<String>,
     pub workflow_id: Option<String>,
     pub action_step_id: Option<String>,
@@ -615,7 +623,8 @@ pub struct A3AdmissionRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct A3ClosedGroup {
+#[serde(rename = "A3ClosedGroup")]
+pub struct ClosedFrontierGroup {
     pub group_id: String,
     #[serde(with = "u64_as_string")]
     pub sim_time_ms: u64,
@@ -635,7 +644,8 @@ pub struct A3ClosedGroup {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct A3ActorFairState {
+#[serde(rename = "A3ActorFairState")]
+pub struct ActorFairnessState {
     pub actor_id: String,
     #[serde(with = "u64_as_string")]
     pub service_debt: u64,
@@ -647,7 +657,8 @@ pub struct A3ActorFairState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct A3ProgressBudget {
+#[serde(rename = "A3ProgressBudget")]
+pub struct FrontierProgressBudget {
     #[serde(with = "u64_as_string")]
     pub consecutive_zero_time_or_no_progress: u64,
     #[serde(with = "u64_as_string")]
@@ -721,23 +732,32 @@ pub struct WorldState {
     pub rng_state: RngStateRecord,
     pub resource_manifest: BTreeMap<String, ResourceManifestEntry>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub a3_admissions: BTreeMap<String, A3AdmissionRecord>,
+    #[serde(rename = "a3_admissions")]
+    pub frontier_admissions: BTreeMap<String, FrontierAdmissionRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub a3_frontier_groups: BTreeMap<String, A3ClosedGroup>,
+    #[serde(rename = "a3_frontier_groups")]
+    pub frontier_groups: BTreeMap<String, ClosedFrontierGroup>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub a3_actor_fairness: BTreeMap<String, A3ActorFairState>,
+    #[serde(rename = "a3_actor_fairness")]
+    pub actor_fairness: BTreeMap<String, ActorFairnessState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub a3_progress_budget: Option<A3ProgressBudget>,
+    #[serde(rename = "a3_progress_budget")]
+    pub frontier_progress_budget: Option<FrontierProgressBudget>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub b_goal_progress: BTreeMap<String, BGoalProgressRecord>,
+    #[serde(rename = "b_goal_progress")]
+    pub goal_progress: BTreeMap<String, GoalProgressRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub b_opportunities: BTreeMap<String, BDecisionOpportunityRecord>,
+    #[serde(rename = "b_opportunities")]
+    pub decision_opportunities: BTreeMap<String, DecisionOpportunityRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub b_goal_plans: BTreeMap<String, BGoalPlanRecord>,
+    #[serde(rename = "b_goal_plans")]
+    pub goal_plans: BTreeMap<String, GoalPlanRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub b_replan_audits: BTreeMap<String, BReplanAuditRecord>,
+    #[serde(rename = "b_replan_audits")]
+    pub replan_audits: BTreeMap<String, ReplanAuditRecord>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub b_fork_origins: BTreeMap<String, BExperimentForkOriginRecord>,
+    #[serde(rename = "b_fork_origins")]
+    pub experiment_fork_origins: BTreeMap<String, ExperimentForkOriginRecord>,
 }
 
 /// Domain event record persisted in the event journal.

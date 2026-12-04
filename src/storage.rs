@@ -1061,7 +1061,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
 
 pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
-        .a3_admissions
+        .frontier_admissions
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1074,7 +1074,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "action_candidates", &admission_rows)?;
 
     let group_rows = state
-        .a3_frontier_groups
+        .frontier_groups
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1087,7 +1087,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
     rewrite_mirror(conn, "frontier_groups", &group_rows)?;
 
     let fair_rows = state
-        .a3_actor_fairness
+        .actor_fairness
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1102,7 +1102,7 @@ pub(crate) fn write_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<
 
 fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     let admission_rows = state
-        .a3_admissions
+        .frontier_admissions
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1115,7 +1115,7 @@ fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     check_mirror(conn, "action_candidates", &admission_rows)?;
 
     let group_rows = state
-        .a3_frontier_groups
+        .frontier_groups
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)
@@ -1128,7 +1128,7 @@ fn validate_a3_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     check_mirror(conn, "frontier_groups", &group_rows)?;
 
     let fair_rows = state
-        .a3_actor_fairness
+        .actor_fairness
         .iter()
         .map(|(id, value)| {
             serde_json::to_string(value)

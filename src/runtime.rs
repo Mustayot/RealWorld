@@ -344,17 +344,17 @@ pub(crate) fn snapshot_value(state: &WorldState, key: &str) -> Result<String> {
     Err(Error::new("INCOMPLETE_READ_SET"))
 }
 
-pub(crate) fn capture_snapshot(state: &WorldState, keys: &[String]) -> Result<A3ReadSnapshot> {
+pub(crate) fn capture_snapshot(state: &WorldState, keys: &[String]) -> Result<AdmissionReadSnapshot> {
     let mut values = BTreeMap::new();
     for key in keys {
         values.insert(key.clone(), snapshot_value(state, key)?);
     }
-    Ok(A3ReadSnapshot { values })
+    Ok(AdmissionReadSnapshot { values })
 }
 
 pub(crate) fn read_snapshot_matches(
     state: &WorldState,
-    candidate: &A3AdmissionRecord,
+    candidate: &FrontierAdmissionRecord,
 ) -> Result<()> {
     if candidate.read_snapshot.values.len() != candidate.read_keys.len()
         || candidate
@@ -373,7 +373,7 @@ pub(crate) fn read_snapshot_matches(
     Ok(())
 }
 
-pub(crate) fn candidates_conflict(left: &A3AdmissionRecord, right: &A3AdmissionRecord) -> bool {
+pub(crate) fn candidates_conflict(left: &FrontierAdmissionRecord, right: &FrontierAdmissionRecord) -> bool {
     envelopes_conflict(&left.impact_envelope, &right.impact_envelope)
         || ids_overlap(&left.read_keys, &right.write_keys)
         || ids_overlap(&right.read_keys, &left.write_keys)
@@ -382,7 +382,7 @@ pub(crate) fn candidates_conflict(left: &A3AdmissionRecord, right: &A3AdmissionR
 }
 
 pub(crate) fn progress_budget_reason(state: &WorldState) -> Option<&'static str> {
-    let budget = state.a3_progress_budget.as_ref()?;
+    let budget = state.frontier_progress_budget.as_ref()?;
     if state.rng_state.zero_time_steps >= crate::mock_runtime::ZERO_TIME_LIMIT
         || budget.consecutive_zero_time_or_no_progress >= crate::mock_runtime::NO_PROGRESS_LIMIT
     {
@@ -416,7 +416,7 @@ pub(crate) fn record_a3_progress(
     } else {
         0
     };
-    let budget = state.a3_progress_budget.get_or_insert_default();
+    let budget = state.frontier_progress_budget.get_or_insert_default();
     budget.consecutive_zero_time_or_no_progress = if same_time || !made_progress {
         budget
             .consecutive_zero_time_or_no_progress
@@ -445,7 +445,7 @@ pub(crate) fn record_a3_progress(
 
 pub(crate) fn admit_candidate(
     state: &mut WorldState,
-    mut candidate: A3AdmissionRecord,
+    mut candidate: FrontierAdmissionRecord,
 ) -> Result<()> {
     if !crate::supports_frontier(&state.versions.schema_version) {
         return Err(Error::new("UNSUPPORTED_VERSION"));
@@ -456,14 +456,14 @@ pub(crate) fn admit_candidate(
     {
         return Err(Error::new("INVALID_SCHEMA"));
     }
-    if let Some(existing) = state.a3_admissions.get(&candidate.candidate_id) {
+    if let Some(existing) = state.frontier_admissions.get(&candidate.candidate_id) {
         return if existing == &candidate {
             Ok(())
         } else {
             Err(Error::new("IDEMPOTENCY_MISMATCH"))
         };
     }
-    if state.a3_frontier_groups.values().any(|group| {
+    if state.frontier_groups.values().any(|group| {
         if !group.admission_closed
             || matches!(group.phase.as_str(), "settled" | "halted")
             || group.sim_time_ms != candidate.effect_time_ms
@@ -472,7 +472,7 @@ pub(crate) fn admit_candidate(
         }
         group.member_candidate_ids.iter().any(|member_id| {
             state
-                .a3_admissions
+                .frontier_admissions
                 .get(member_id)
                 .is_some_and(|member| candidates_conflict(member, &candidate))
         })
@@ -481,7 +481,7 @@ pub(crate) fn admit_candidate(
     }
     candidate.status = "admitted".into();
     state
-        .a3_admissions
+        .frontier_admissions
         .insert(candidate.candidate_id.clone(), candidate);
     Ok(())
 }
@@ -824,7 +824,7 @@ fn rebind_branch(mut state: WorldState, branch_id: &str) -> Result<WorldState> {
             *old_key = new_key.clone();
         }
     }
-    for candidate in state.a3_admissions.values_mut() {
+    for candidate in state.frontier_admissions.values_mut() {
         if let Some(old_key) = candidate.workflow_id.as_mut()
             && let Some(new_key) = workflow_keys.get(old_key)
         {
@@ -834,10 +834,10 @@ fn rebind_branch(mut state: WorldState, branch_id: &str) -> Result<WorldState> {
     for job in state.mind_obligations.values_mut() {
         job.branch_id = branch_id.into();
     }
-    for opportunity in state.b_opportunities.values_mut() {
+    for opportunity in state.decision_opportunities.values_mut() {
         opportunity.branch_id = branch_id.into();
     }
-    for origin in state.b_fork_origins.values_mut() {
+    for origin in state.experiment_fork_origins.values_mut() {
         origin.branch_id = branch_id.into();
     }
     for observation in state.observations.values_mut() {
@@ -1663,15 +1663,15 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
     crate::action::validate_workflow_state(s)?;
     crate::summary::validate_state_summaries(s)?;
     if crate::supports_frontier(&s.versions.schema_version) {
-        if s.a3_progress_budget.is_none()
-            || s.a3_actor_fairness.len() != s.physical_state.actors.len()
-            || s.a3_actor_fairness
+        if s.frontier_progress_budget.is_none()
+            || s.actor_fairness.len() != s.physical_state.actors.len()
+            || s.actor_fairness
                 .iter()
                 .any(|(id, fair)| id != &fair.actor_id || !s.physical_state.actors.contains_key(id))
         {
             return Err(Error::new("CORRUPT_STATE"));
         }
-        for (id, candidate) in &s.a3_admissions {
+        for (id, candidate) in &s.frontier_admissions {
             if id != &candidate.candidate_id
                 || candidate.owner_id.is_empty()
                 || !s.principals.contains_key(&candidate.owner_id)
@@ -1686,7 +1686,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                     "admitted" | "ready" | "settled" | "cancelled" | "invalidated"
                 )
                 || candidate.frontier_id.as_ref().is_some_and(|group_id| {
-                    !s.a3_frontier_groups
+                    !s.frontier_groups
                         .get(group_id)
                         .is_some_and(|group| group.member_candidate_ids.contains(id))
                 })
@@ -1694,7 +1694,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                 return Err(Error::new("CORRUPT_STATE"));
             }
         }
-        for (id, group) in &s.a3_frontier_groups {
+        for (id, group) in &s.frontier_groups {
             if id != &group.group_id
                 || group.member_candidate_ids.is_empty()
                 || group
@@ -1702,7 +1702,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                     .windows(2)
                     .any(|pair| pair[0] >= pair[1])
                 || group.member_candidate_ids.iter().any(|candidate_id| {
-                    !s.a3_admissions
+                    !s.frontier_admissions
                         .get(candidate_id)
                         .is_some_and(|candidate| candidate.frontier_id.as_deref() == Some(id))
                 })
@@ -1715,16 +1715,16 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                 return Err(Error::new("CORRUPT_STATE"));
             }
         }
-        if s.a3_actor_fairness
+        if s.actor_fairness
             .values()
             .any(|fair| fair.service_debt > 5)
         {
             return Err(Error::new("CORRUPT_STATE"));
         }
-    } else if !s.a3_admissions.is_empty()
-        || !s.a3_frontier_groups.is_empty()
-        || !s.a3_actor_fairness.is_empty()
-        || s.a3_progress_budget.is_some()
+    } else if !s.frontier_admissions.is_empty()
+        || !s.frontier_groups.is_empty()
+        || !s.actor_fairness.is_empty()
+        || s.frontier_progress_budget.is_some()
     {
         return Err(Error::new("UNSUPPORTED_VERSION"));
     }
@@ -2452,11 +2452,11 @@ fn validate_cancellation_transition(
             return Err(Error::new("CORRUPT_STATE"));
         }
         if crate::supports_frontier(&current.versions.schema_version)
-            && previous.a3_admissions.values().any(|candidate| {
+            && previous.frontier_admissions.values().any(|candidate| {
                 candidate.task_id.as_deref() == Some(task_id.as_str())
                     && !matches!(candidate.status.as_str(), "settled" | "invalidated")
             })
-            && !current.a3_admissions.values().any(|candidate| {
+            && !current.frontier_admissions.values().any(|candidate| {
                 candidate.task_id.as_deref() == Some(task_id.as_str())
                     && candidate.status == "cancelled"
             })
@@ -2537,7 +2537,7 @@ fn validate_cancellation_transition(
 fn has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
     crate::supports_frontier(&state.versions.schema_version)
         && task.task_kind == "mock_decision"
-        && state.a3_admissions.values().any(|candidate| {
+        && state.frontier_admissions.values().any(|candidate| {
             candidate.task_id.as_deref() == Some(task.task_id.as_str())
                 && !matches!(candidate.status.as_str(), "settled" | "invalidated")
         })
@@ -2545,7 +2545,7 @@ fn has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
 
 fn has_settled_cancelled_rejection(state: &WorldState, task_id: &str) -> bool {
     crate::supports_frontier(&state.versions.schema_version)
-        && state.a3_admissions.values().any(|candidate| {
+        && state.frontier_admissions.values().any(|candidate| {
             candidate.task_id.as_deref() == Some(task_id)
                 && candidate.status == "settled"
                 && candidate.result_reason.as_deref() == Some("CANCELLED")
@@ -3591,10 +3591,10 @@ impl Runtime {
             .values()
             .any(|barrier| barrier.status == "pending")
             || state
-                .a3_admissions
+                .frontier_admissions
                 .values()
                 .any(|candidate| matches!(candidate.status.as_str(), "admitted" | "ready"))
-            || state.a3_frontier_groups.values().any(|group| {
+            || state.frontier_groups.values().any(|group| {
                 matches!(
                     group.phase.as_str(),
                     "collecting" | "ready" | "ordered" | "settling"
@@ -3627,7 +3627,7 @@ impl Runtime {
         let pending_digest = hash_value(&json!({
             "scheduled_tasks": state.scheduled_tasks.clone(),
             "response_barriers": state.response_barriers.clone(),
-            "a3_admissions": state.a3_admissions.clone(),
+            "a3_admissions": state.frontier_admissions.clone(),
             "attempts": control.attempts.clone(),
         }))?;
         let checkpoint = crate::CheckpointRecord {
@@ -4612,7 +4612,7 @@ impl Runtime {
         check_binding(&c, binding)?;
         if crate::supports_frontier(&s.versions.schema_version)
             && let Some(candidate) = s
-                .a3_admissions
+                .frontier_admissions
                 .values()
                 .find(|candidate| candidate.task_id.as_deref() == Some(task_id))
         {
@@ -4725,7 +4725,7 @@ impl Runtime {
                 let closure = cancellation_closure(&state, &root, &cancellation_event_ref)?;
                 for cancellation in closure {
                     if crate::supports_frontier(&state.versions.schema_version) {
-                        for candidate in state.a3_admissions.values_mut().filter(|candidate| {
+                        for candidate in state.frontier_admissions.values_mut().filter(|candidate| {
                             candidate.task_id.as_deref() == Some(cancellation.task_id.as_str())
                         }) {
                             if !matches!(candidate.status.as_str(), "settled" | "invalidated") {
@@ -4959,7 +4959,7 @@ impl Runtime {
         }
         let scope = "wp3a3:seal_frontier";
         let mut candidates: Vec<String> = state
-            .a3_admissions
+            .frontier_admissions
             .values()
             .filter(|candidate| {
                 candidate.effect_time_ms == sim_time_ms && candidate.frontier_id.is_none()
@@ -5003,13 +5003,13 @@ impl Runtime {
             let mut frontier = vec![first];
             while let Some(current_id) = frontier.pop() {
                 let current = state
-                    .a3_admissions
+                    .frontier_admissions
                     .get(&current_id)
                     .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
                 let connected: Vec<String> = unseen
                     .iter()
                     .filter(|other_id| {
-                        let other = &state.a3_admissions[*other_id];
+                        let other = &state.frontier_admissions[*other_id];
                         let dependency_related =
                             current.task_id.as_ref().is_some_and(|task_id| {
                                 other.task_id.as_ref().is_some_and(|other_task_id| {
@@ -5045,7 +5045,7 @@ impl Runtime {
             };
             for candidate_id in &members {
                 let candidate = state
-                    .a3_admissions
+                    .frontier_admissions
                     .get(candidate_id)
                     .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
                 impact.global_unknown |= candidate.impact_envelope.global_unknown;
@@ -5081,14 +5081,14 @@ impl Runtime {
             );
             for candidate_id in &members {
                 state
-                    .a3_admissions
+                    .frontier_admissions
                     .get_mut(candidate_id)
                     .ok_or_else(|| Error::new("CORRUPT_STATE"))?
                     .frontier_id = Some(group_id.clone());
             }
-            state.a3_frontier_groups.insert(
+            state.frontier_groups.insert(
                 group_id.clone(),
-                A3ClosedGroup {
+                ClosedFrontierGroup {
                     group_id,
                     sim_time_ms,
                     member_candidate_ids: members.clone(),

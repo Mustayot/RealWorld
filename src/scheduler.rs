@@ -21,12 +21,12 @@ fn task_is_accepted(state: &WorldState, task_id: &str) -> bool {
     // dependency.  Keeping this guard at the shared dependency seam prevents
     // a later step from running merely because the rejected step has left the
     // pending-task map.
-    if state.a3_admissions.values().any(|candidate| {
+    if state.frontier_admissions.values().any(|candidate| {
         candidate.task_id.as_deref() == Some(task_id)
             && candidate.status == "settled"
             && candidate.result_reason.is_some()
             && state
-                .b_goal_plans
+                .goal_plans
                 .values()
                 .any(|plan| plan.steps.iter().any(|step| step == task_id))
     }) {
@@ -152,12 +152,12 @@ fn has_cancelled_dependency(state: &WorldState) -> bool {
 pub(crate) fn replan_required(state: &WorldState) -> bool {
     state.scheduled_tasks.values().any(|task| {
         task.dependency_ids.iter().any(|dependency_id| {
-            state.a3_admissions.values().any(|candidate| {
+            state.frontier_admissions.values().any(|candidate| {
                 candidate.task_id.as_deref() == Some(dependency_id.as_str())
                     && candidate.status == "settled"
                     && candidate.result_reason.is_some()
                     && state
-                        .b_goal_plans
+                        .goal_plans
                         .values()
                         .any(|plan| plan.steps.iter().any(|step| step == dependency_id))
             })
