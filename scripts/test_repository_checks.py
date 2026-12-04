@@ -1,12 +1,13 @@
 """Positive and negative regression cases for the repository checker."""
 
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_repository import check_docs, check_engineering_paths, valid_subject
+from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -33,33 +34,58 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue(any("requires a language" in error for error in errors))
             self.assertTrue(any("unclosed code fence" in error for error in errors))
 
-    def test_project_skill_invocation_policy(self):
-        root = Path(__file__).resolve().parents[1] / ".agents" / "skills"
-        expected = {
-            "rw-wayfinding", "rw-architecture-review", "rw-interface-design"
-        }
-        installed = {p.parent.name for p in root.glob("*/SKILL.md")}
-        self.assertEqual(installed, expected)
-        files = {p.relative_to(root).as_posix() for p in root.rglob("*")
-                 if p.is_file()}
-        self.assertEqual(files, {f"{name}/{path}" for name in expected
-                                 for path in ("SKILL.md", "agents/openai.yaml")})
-        for name in sorted(installed):
+    def assert_project_skills(self, root):
+        skills = root / ".agents" / "skills"
+        directories = {path.name: path for path in skills.iterdir() if path.is_dir()}
+        self.assertTrue(directories, "no project skills found")
+        index = (root / "docs" / "agents" / "skills.md").read_text(encoding="utf-8")
+        routes = re.findall(r"\.\./\.\./\.agents/skills/([^/]+)/SKILL\.md", index)
+        self.assertCountEqual(routes, directories.keys(), "skill routing index mismatch")
+        for name, path in sorted(directories.items()):
             with self.subTest(skill=name):
-                skill = (root / name / "SKILL.md").read_text(encoding="utf-8")
-                metadata = (root / name / "agents" / "openai.yaml").read_text(
-                    encoding="utf-8"
-                )
-                self.assertTrue(skill.startswith("---\n"))
-                frontmatter = skill.split("---", 2)[1]
-                self.assertIn(f"\nname: {name}\n", frontmatter)
-                self.assertIn("\ndescription: ", frontmatter)
-                self.assertNotIn("disable-model-invocation: true", frontmatter)
-                self.assertEqual(
-                    [line.strip() for line in metadata.splitlines()
-                     if line.strip().startswith("allow_implicit_invocation:")],
-                    ["allow_implicit_invocation: true"],
-                )
+                self.assertRegex(name, r"^rw-[a-z0-9]+(?:-[a-z0-9]+)*$")
+                entry = path / "SKILL.md"
+                self.assertTrue(entry.is_file(), f"missing skill entry: {name}")
+                errors, _, _ = parse_document(entry.relative_to(root).as_posix(), entry.read_bytes())
+                self.assertEqual(errors, [])
+                metadata = (path / "agents" / "openai.yaml").read_text(encoding="utf-8")
+                # The project uses a simple block-style policy mapping. Do
+                # not accept an invocation setting under an unrelated key.
+                policy = re.findall(r"(?m)^policy:[ \t]*\n((?: +[^\n]*\n)*)", metadata)
+                self.assertEqual(len(policy), 1, f"missing or duplicate policy: {name}")
+                fields = [line.strip() for line in policy[0].splitlines()
+                          if line.strip().startswith("allow_implicit_invocation:")]
+                self.assertEqual(fields, ["allow_implicit_invocation: true"])
+
+    def test_project_skill_invocation_policy(self):
+        self.assert_project_skills(Path(__file__).resolve().parents[1])
+
+    def test_project_skill_inventory_can_grow(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            index = root / "docs" / "agents" / "skills.md"
+            index.parent.mkdir(parents=True)
+            for name in ("rw-example", "rw-another"):
+                skill = root / ".agents" / "skills" / name
+                (skill / "agents").mkdir(parents=True)
+                (skill / "SKILL.md").write_text(
+                    f"---\nname: {name}\ndescription: Example task\n---\n\n# Example\n",
+                    encoding="utf-8", newline="\n")
+                (skill / "agents" / "openai.yaml").write_text(
+                    "policy:\n  allow_implicit_invocation: true\n",
+                    encoding="utf-8", newline="\n")
+            example = root / ".agents" / "skills" / "rw-example"
+            (example / "references").mkdir()
+            (example / "references" / "guide.md").write_text(
+                "# Guide\n", encoding="utf-8", newline="\n")
+            routes = ("[Example](../../.agents/skills/rw-example/SKILL.md)\n"
+                      "[Another](../../.agents/skills/rw-another/SKILL.md)\n")
+            index.write_text(routes, encoding="utf-8", newline="\n")
+            self.assert_project_skills(root)
+            index.write_text(routes.splitlines()[0] + "\n", encoding="utf-8", newline="\n")
+            with self.assertRaises(AssertionError):
+                self.assert_project_skills(root)
+            index.write_text(routes, encoding="utf-8", newline="\n")
 
     def test_project_skill_standard_style(self):
         with tempfile.TemporaryDirectory() as temporary:

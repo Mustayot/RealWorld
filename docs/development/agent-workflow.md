@@ -85,11 +85,12 @@ canonical tools or documentation only when the benefit is clear.
 
 ## Delegate only when it saves work
 
-Use a direct executor for routine, well-specified changes. Do not put a
-frontier model in a mandatory planning or approval loop for every edit.
-Escalate only when a real decision, cross-boundary correctness risk, failed
-diagnosis or conflicting evidence requires it. Model choice and budgets
-remain host-side; the repository is provider-neutral.
+Work directly for routine, well-specified changes. Do not require a
+separate planner or reviewer for every edit. Escalate only when a real
+decision, cross-boundary correctness risk, failed diagnosis or conflicting
+evidence requires it. Delegate only within the maintainer's authorized
+workflow. The repository imposes no model, provider, reasoning-effort or
+budget selection; follow the maintainer's choices.
 
 For a bounded delegation, send the existing issue/PR, immutable base and
 branch, owned paths, outcome, relevant invariants, permitted tools and
@@ -117,9 +118,4 @@ Limit each dispatch to a concrete deliverable. Set attempt and time/cost
 bounds in the host where supported; after the bound or a repeated
 unchanged failure, checkpoint and stop or escalate rather than looping.
 
-## Skill selection
-
-Use the [first-party project skills](../agents/skills.md) only for
-unresolved decisions, architectural friction or consequential interface
-design. There are no companion or external skill dependencies.
 Architecture work remains coordinated with Issue #15.

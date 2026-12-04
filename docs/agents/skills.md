@@ -1,6 +1,6 @@
 # Project skills
 
-Three first-party, self-contained Skills in [`.agents/skills/`](../../.agents/skills/)
+First-party, self-contained skills in [`.agents/skills/`](../../.agents/skills/)
 adapt established engineering ideas to RealWorld. No external skill,
 setup, label provisioning, installation or synchronization is required.
 
@@ -34,9 +34,14 @@ Use existing issue/PR records, terminology and ADRs.
 
 Revise first-party instructions only in response to observed friction or
 changed project constraints. Keep the skill body short and link canonical
-references rather than copying them. Use normal documentation checks and
-the repository configuration regression tests. Other host skills are
-optional, never prerequisites or a substitute for project invariants.
+references rather than copying them. For a new skill, use a unique
+`rw-` name, a matching SKILL.md with a task-specific description, and
+agents/openai.yaml with implicit invocation enabled. Update the selection
+table above; it is the canonical routing index. Supporting resources are
+allowed when needed. The regression checks discover the skill directories
+and verify their registration and invocation settings without a fixed
+inventory. Other host skills are optional, never prerequisites or a
+substitute for project invariants.
 
 The [workflow evaluation](../development/agent-workflow-evaluation.md)
 records the inspiration, rejected mechanisms and verification limits.

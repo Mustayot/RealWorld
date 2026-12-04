@@ -86,7 +86,7 @@ def parse_document(path, raw):
     # Project skill metadata is YAML, not a Markdown setext heading.
     # Recognize only the supported two-field header; preserve line numbers.
     if re.fullmatch(r"\.agents/skills/rw-[a-z0-9-]+/SKILL\.md", path):
-        header = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n", text)
+        header = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (\S[^\n]*)\n---\n", text)
         if not header or header.group(1) != path.split("/")[2]:
             issues.append("invalid project skill front matter")
         else:

@@ -26,14 +26,12 @@ Use the references relevant to your change:
   bounded delegation, targeted checks and blocked-work recovery.
 - **Issue tracker:** [GitHub Issues](docs/agents/issue-tracker.md).
 - **Domain docs:** [canonical vocabulary and ADRs](docs/agents/domain.md).
-- **Skills:** proactively load the relevant [project skill](docs/agents/skills.md)
-  when its trigger matches; no explicit user invocation is needed.
-  - Unresolved evidence or dependent decisions: `rw-wayfinding`.
-  - Systemic architecture and locality review: `rw-architecture-review`.
-  - Material module/interface/seam design: `rw-interface-design`.
-  Read the matching repository SKILL.md directly if host discovery fails.
-  Skip skills for routine bounded work; do not load all three by default.
-  Repository invariants and authorized scope take precedence.
+- **Skills:** use the [automatic selection guide](docs/agents/skills.md)
+  to load only the matching project skill without a user command.
+  Skip skills for routine bounded work. Repository invariants and authorized
+  scope take precedence.
+- Model, provider, reasoning effort and budget are maintainer choices.
+  Do not select or change them on the maintainer's behalf.
 - Unanswered human decisions or missing authorization block dependent work.
 
 ## Invariants

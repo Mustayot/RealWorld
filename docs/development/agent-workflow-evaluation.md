@@ -82,15 +82,16 @@ observations, not measured agent behavior.
 ## Cross-model efficiency and evidence
 
 The [delegation workflow](agent-workflow.md#delegate-only-when-it-saves-work)
-uses the same task/return contract for a low-cost executor, a frontier
-reviewer or a single direct agent. No hard-coded model or vendor is needed.
+uses the same task/return contract for implementation, review or a single
+direct agent. Model, provider, reasoning effort and budget are selected
+by the maintainer, not prescribed by the repository.
 A completed commit is reviewed, not reimplemented; missing inputs stop
 dependent execution, and host budget/attempt bounds govern retries.
 Reuse linked artifacts rather than copying their full contents. This targets reported duplicated work and unattended
 blocking, not measured quota savings.
 
-Evaluate ordinary tasks as they occur: record issue/base/head, model/effort
-if available, tool calls, elapsed time, failed or repeated commands,
+When evaluating ordinary tasks, record issue/base/head, model/effort
+only if useful and available, tool calls, elapsed time, failed or repeated commands,
 accepted diff and verification outcomes. Compare like scope and evidence
 standards; do not treat interrupted or unobserved phases as free.
 Do not add a telemetry service, publish private logs or require paid-model
@@ -102,7 +103,8 @@ The three first-party entry points have task-specific descriptions,
 unique project names and enabled implicit invocation. The root agent
 guide requires task-based routing with a direct-file fallback for clients
 that cannot invoke a discovered skill. The repository regression suite
-checks the exact project inventory, metadata and ordinary Markdown rules.
+discovers project skills and checks their canonical registration, invocation
+settings and ordinary Markdown rules without fixing the inventory size.
 This protects configuration, not probabilistic model compliance.
 
 Use ordinary work or a local smoke session to check positive and negative
