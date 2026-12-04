@@ -2751,11 +2751,8 @@ pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
     {
         return Err(Error::new("INVALID_REFERENCE"));
     }
-    let snapshot = OpenStore::read_replay_snapshot(
-        root.join(OPEN_DB),
-        fixture.open_pack(),
-        &meta.branch_id,
-    )?;
+    let snapshot =
+        OpenStore::read_replay_snapshot(root.join(OPEN_DB), fixture.open_pack(), &meta.branch_id)?;
     let view = read_replayed_player(&snapshot, &fixture)?;
     Ok(json!({
         "mode": "REPLAY",
@@ -3229,7 +3226,11 @@ mod tests {
             };
             assert_eq!(
                 error.code(),
-                if empty { "CORRUPT_STATE" } else { "STORAGE_ERROR" }
+                if empty {
+                    "CORRUPT_STATE"
+                } else {
+                    "STORAGE_ERROR"
+                }
             );
             if empty {
                 assert!(fs::read(&path).unwrap().is_empty());
@@ -3255,7 +3256,10 @@ mod tests {
         let expected = session.look().unwrap();
         let replay = replay_session(&root).unwrap();
         assert_eq!(replay["live_posts"], 0);
-        assert_eq!(replay["replayed_seq"], session.runtime.projection().unwrap().seq);
+        assert_eq!(
+            replay["replayed_seq"],
+            session.runtime.projection().unwrap().seq
+        );
         assert_eq!(replay["player_view"], expected["view"]);
         assert_eq!(fs::read(&path).unwrap(), before);
         let journal_count = || {
@@ -3576,7 +3580,10 @@ mod tests {
         let replay = replay_session(&child_root).expect("replay fork beside writer");
         assert_eq!(replay["live_posts"], 0);
         assert_eq!(replay["branch_id"], child.meta.branch_id);
-        assert_eq!(replay["replayed_seq"], child.runtime.projection().unwrap().seq);
+        assert_eq!(
+            replay["replayed_seq"],
+            child.runtime.projection().unwrap().seq
+        );
         assert_eq!(replay["player_view"], child.look().unwrap()["view"]);
         let sources = product_actor_sources(&child.runtime, &child.fixture, "keeper-yan")
             .expect("build forked actor sources");
