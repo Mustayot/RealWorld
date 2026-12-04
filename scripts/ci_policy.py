@@ -55,13 +55,13 @@ def determine_scope(base, head):
     return rust_required(raw)
 
 
-def gate_passes(documentation, required, rust, release, audit):
+def gate_passes(documentation, required, rust, release, audit, coverage):
     if documentation != "success":
         return False
     if required == "true":
-        return rust == release == audit == "success"
+        return rust == release == audit == coverage == "success"
     if required == "false":
-        return rust == release == audit == "skipped"
+        return rust == release == audit == coverage == "skipped"
     return False
 
 
@@ -72,7 +72,7 @@ def main():
     scope.add_argument("base")
     scope.add_argument("head")
     gate = commands.add_parser("gate")
-    for name in ("documentation", "required", "rust", "release", "audit"):
+    for name in ("documentation", "required", "rust", "release", "audit", "coverage"):
         gate.add_argument(name)
     args = parser.parse_args()
     if args.command == "scope":
@@ -81,13 +81,16 @@ def main():
             output.write(f"rust_required={required}\n")
         print(f"Rust validation required: {required}")
         return 0
-    if gate_passes(args.documentation, args.required, args.rust, args.release, args.audit):
+    if gate_passes(
+        args.documentation, args.required, args.rust, args.release, args.audit, args.coverage
+    ):
         print("All applicable quality jobs succeeded.")
         return 0
     print(
         "Quality gate rejected:",
         f"documentation={args.documentation!r}, scope={args.required!r},",
-        f"rust={args.rust!r}, release={args.release!r}, audit={args.audit!r}",
+        f"rust={args.rust!r}, release={args.release!r}, audit={args.audit!r}, "
+        f"coverage={args.coverage!r}",
     )
     return 1
 

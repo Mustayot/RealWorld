@@ -48,15 +48,14 @@ class QualityPolicy(unittest.TestCase):
 
     def test_gate_truth_table(self):
         states = ("success", "failure", "cancelled", "skipped", "")
-        for docs, required, rust, release, audit in itertools.product(
-            states, ("true", "false", "", "unknown"), states, states, states
-        ):
-            expected = (docs, required, rust, release, audit) in {
-                ("success", "true", "success", "success", "success"),
-                ("success", "false", "skipped", "skipped", "skipped"),
-            }
-            with self.subTest(docs=docs, required=required, rust=rust, release=release, audit=audit):
-                self.assertEqual(gate_passes(docs, required, rust, release, audit), expected)
+        cases = itertools.product(states, ("true", "false", "", "unknown"), *([states] * 4))
+        allowed = {
+            ("success", "true", "success", "success", "success", "success"),
+            ("success", "false", "skipped", "skipped", "skipped", "skipped"),
+        }
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertEqual(gate_passes(*case), case in allowed)
 
     def test_git_rename_and_invalid_base(self):
         with tempfile.TemporaryDirectory() as tmp:
