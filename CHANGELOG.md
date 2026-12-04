@@ -39,6 +39,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Refresh the embedded source-lineage fingerprint when a warm build discovers
+  a new Rust source file under `src/`.
+
 - Bound G3 loopback test socket operations and cancel workers on early failure.
   The fault matrix retains its wire and ledger assertions.
 - Terminate Windows fixture process trees on timeout and when a direct child

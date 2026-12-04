@@ -33,6 +33,9 @@ fn main() {
     let manifest_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set"));
     let src_dir = manifest_dir.join("src");
+    // The directory watch discovers additions. Individual watches below detect
+    // removals even when all remaining files have older modification times.
+    println!("cargo:rerun-if-changed=src");
     let mut files: Vec<(String, PathBuf)> = Vec::new();
     collect_rust_sources(&manifest_dir, &src_dir, &mut files)
         .unwrap_or_else(|error| panic!("walk src/ for source lineage: {error}"));
