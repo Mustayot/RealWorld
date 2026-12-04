@@ -709,7 +709,7 @@ fn digest_value(value: &Value) -> Result<String, CliFailure> {
 const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/bin/wp4ab_mock.rs"
+        "/src/bin/mock_experiment_cli.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -749,7 +749,7 @@ const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_gate.rs")),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/bin/wp4ab_research.rs"
+        "/src/bin/research_experiment_cli.rs"
     )),
 ];
 

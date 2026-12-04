@@ -238,7 +238,8 @@ test selectors despite semantic source filenames. Continue using the documented
 `--bin` and `--test` names; see [the module map](../architecture/module-map.md).
 A filename change is an implementation identity change even if its bytes are
 identical. The compile-time source-lineage digest, candidate implementation
-manifest, B03H source-version manifest and G3 C1R4 release-source manifest bind
+manifest, mock experiment source manifest, B03H source-version manifest and G3
+C1R4 release-source manifest bind
 actual paths and bytes. Their existing algorithms and version domains remain
 unchanged. Approvals, permits and release pins for prior fingerprints must not
 be treated as approvals for a new build. Use the existing fail-closed checks;

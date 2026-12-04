@@ -34,7 +34,7 @@ Files covered: 88
       4358  src/bin/crash_probe.rs
        536  src/bin/g3_c0_offline.rs
      24962  src/bin/managed_transfer.rs
-     28978  src/bin/mock_experiment_cli.rs
+     28996  src/bin/mock_experiment_cli.rs
       7107  src/bin/offline_admission_runner.rs
      11847  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
