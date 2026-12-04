@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::ManagedChild as Child;
+
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, ActivationReceipt, AuthorityBootstrap, AuthorityKey,
     AuthorityRegistry, AuthorityState, DestinationBootstrap, DestinationOffer, DestinationState,
@@ -10,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant},
@@ -143,16 +147,11 @@ fn wait_for_any(first: &Path, second: &Path, timeout: Duration) -> usize {
 
 fn spawn_child(test_name: &str, variables: &[(&str, String)]) -> Child {
     let mut command = Command::new(env::current_exe().expect("test executable"));
-    command
-        .arg("--exact")
-        .arg(test_name)
-        .arg("--nocapture")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.arg("--exact").arg(test_name).arg("--nocapture");
     for (name, value) in variables {
         command.env(name, value);
     }
-    command.spawn().expect("spawn child test process")
+    Child::spawn(&mut command).expect("spawn child test process")
 }
 
 fn assert_success(output: &Output) {

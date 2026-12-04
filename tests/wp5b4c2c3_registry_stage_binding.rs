@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -23,7 +29,7 @@ use std::{
 };
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::{
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     time::{Duration, Instant},
 };
 
@@ -1301,7 +1307,7 @@ fn spawn_stage_child(
     gate: &str,
     ready: &Path,
     release: &Path,
-) -> Child {
+) -> ManagedChild {
     Command::new(std::env::current_exe().expect("current test executable"))
         .args(["--exact", "child_stage_entry", "--nocapture"])
         .env("WP5B4C2C3_CHILD_MODE", mode)
@@ -1309,14 +1315,12 @@ fn spawn_stage_child(
         .env("WP5B4C2C3_STAGE_FAULT_GATE", gate)
         .env("WP5B4C2C3_STAGE_FAULT_READY", ready)
         .env("WP5B4C2C3_STAGE_FAULT_RELEASE", release)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .spawn_bounded()
         .expect("stage child process")
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn wait_for_ready(path: &Path, child: &mut Child) {
+fn wait_for_ready(path: &Path, child: &mut ManagedChild) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if path.is_file() {
@@ -1639,65 +1643,76 @@ fn s04_prepare_and_source_operation_ids_are_bound() {
     }
 }
 
-#[test]
-fn s05_each_typed_grant_identity_and_digest_field_fails_closed() {
-    let fields = [
-        "transfer_id",
-        "source_instance_id",
-        "destination_instance_id",
-        "branch_id",
-        "offer_nonce",
-        "source_generation",
-        "target_generation",
-        "sealed_head",
-        "semantic_state_hash",
-        "history_hash",
-        "bundle_digest",
-        "source_seal_operation_id",
-        "source_seal_receipt_source_instance_id",
-    ];
-    for field in fields {
-        let label = format!("s05-{field}");
-        let (fixture, mut grant, target, prepare_operation_id) = prepared_fixture(&label);
-        match field {
-            "transfer_id" => grant.binding.transfer_id.push_str("-tampered"),
-            "source_instance_id" => grant.binding.source_instance_id.push_str("-tampered"),
-            "destination_instance_id" => {
-                grant.binding.destination_instance_id.push_str("-tampered")
+/// Declares one `#[test]` per entry of a matrix case list, so the test runner
+/// can schedule every case on its own instead of one loop iteration at a time.
+///
+/// Each generated test forwards its exact matrix value to `$runner`, which
+/// replays one iteration of the loop it was split out of.
+macro_rules! matrix_cases {
+    ($runner:ident { $($case:ident => $value:literal,)* }) => {
+        $(
+            #[test]
+            fn $case() {
+                $runner($value);
             }
-            "branch_id" => grant.binding.branch_id.push_str("-tampered"),
-            "offer_nonce" => grant.binding.offer_nonce.push_str("-tampered"),
-            "source_generation" => grant.binding.source_generation += 1,
-            "target_generation" => grant.binding.target_generation += 1,
-            "sealed_head" => {
-                grant.binding.sealed_head = Some(grant.binding.sealed_head.unwrap() + 1)
-            }
-            "semantic_state_hash" => {
-                grant.binding.semantic_state_hash = Some(format!("sha256:{}", "0".repeat(64)))
-            }
-            "history_hash" => {
-                grant.binding.history_hash = Some(format!("sha256:{}", "0".repeat(64)))
-            }
-            "bundle_digest" => {
-                grant.binding.bundle_digest = Some(format!("sha256:{}", "0".repeat(64)))
-            }
-            "source_seal_operation_id" => grant.source_seal_operation_id.push_str("-tampered"),
-            "source_seal_receipt_source_instance_id" => grant
-                .source_seal_receipt
-                .source_instance_id
-                .push_str("-tampered"),
-            _ => unreachable!(),
+        )*
+    };
+}
+
+/// Replays one iteration of the former s05 typed-grant-field loop: a fixture is
+/// prepared, exactly one grant identity or digest field is tampered with, and the
+/// bind must fail closed without adding a destination operation.
+fn s05_case(field: &str) {
+    let label = format!("s05-{field}");
+    let (fixture, mut grant, target, prepare_operation_id) = prepared_fixture(&label);
+    match field {
+        "transfer_id" => grant.binding.transfer_id.push_str("-tampered"),
+        "source_instance_id" => grant.binding.source_instance_id.push_str("-tampered"),
+        "destination_instance_id" => grant.binding.destination_instance_id.push_str("-tampered"),
+        "branch_id" => grant.binding.branch_id.push_str("-tampered"),
+        "offer_nonce" => grant.binding.offer_nonce.push_str("-tampered"),
+        "source_generation" => grant.binding.source_generation += 1,
+        "target_generation" => grant.binding.target_generation += 1,
+        "sealed_head" => grant.binding.sealed_head = Some(grant.binding.sealed_head.unwrap() + 1),
+        "semantic_state_hash" => {
+            grant.binding.semantic_state_hash = Some(format!("sha256:{}", "0".repeat(64)))
         }
-        let error = bind(
-            &fixture,
-            &grant,
-            &prepare_operation_id,
-            &target,
-            &format!("stage-{field}"),
-        )
-        .expect_err(field);
-        assert!(!error.code().is_empty(), "{field}");
-        assert_eq!(operation_ids(&fixture.destination_registry).len(), 1);
+        "history_hash" => grant.binding.history_hash = Some(format!("sha256:{}", "0".repeat(64))),
+        "bundle_digest" => grant.binding.bundle_digest = Some(format!("sha256:{}", "0".repeat(64))),
+        "source_seal_operation_id" => grant.source_seal_operation_id.push_str("-tampered"),
+        "source_seal_receipt_source_instance_id" => grant
+            .source_seal_receipt
+            .source_instance_id
+            .push_str("-tampered"),
+        _ => unreachable!(),
+    }
+    let error = bind(
+        &fixture,
+        &grant,
+        &prepare_operation_id,
+        &target,
+        &format!("stage-{field}"),
+    )
+    .expect_err(field);
+    assert!(!error.code().is_empty(), "{field}");
+    assert_eq!(operation_ids(&fixture.destination_registry).len(), 1);
+}
+
+matrix_cases! {
+    s05_case {
+        s05_transfer_id_tamper_fails_closed => "transfer_id",
+        s05_source_instance_id_tamper_fails_closed => "source_instance_id",
+        s05_destination_instance_id_tamper_fails_closed => "destination_instance_id",
+        s05_branch_id_tamper_fails_closed => "branch_id",
+        s05_offer_nonce_tamper_fails_closed => "offer_nonce",
+        s05_source_generation_tamper_fails_closed => "source_generation",
+        s05_target_generation_tamper_fails_closed => "target_generation",
+        s05_sealed_head_tamper_fails_closed => "sealed_head",
+        s05_semantic_state_hash_tamper_fails_closed => "semantic_state_hash",
+        s05_history_hash_tamper_fails_closed => "history_hash",
+        s05_bundle_digest_tamper_fails_closed => "bundle_digest",
+        s05_source_seal_operation_id_tamper_fails_closed => "source_seal_operation_id",
+        s05_source_seal_receipt_source_instance_id_tamper_fails_closed => "source_seal_receipt_source_instance_id",
     }
 }
 
@@ -2352,72 +2367,76 @@ fn s09_prepared_stage_file_set_and_sidecars_are_strict() {
     }
 }
 
-#[test]
-fn s10_each_durable_payload_field_is_recomputed_not_trusted() {
-    let fields = [
-        "schema",
-        "stage_operation_id",
-        "prepare_operation_id",
-        "destination_offered_operation_id",
-        "destination_offered_request_digest",
-        "destination_revision_at_prepare",
-        "target_authority_root_path_sha256",
-        "target_dir_path_sha256",
-        "grant_sha256",
-        "managed_prepare_receipt_sha256",
-        "stage_receipt_sha256",
-        "stage_db_file",
-        "stage_db_sha256",
-        "wp3c_registry_db_file",
-        "wp3c_registry_db_sha256",
-        "stage_tree_sha256",
-        "bundle_digest",
-        "source_sealing_operation_id",
-        "source_sealed_operation_id",
-        "transfer_id",
-        "world_id",
-        "branch_id",
-        "source_instance_id",
-        "destination_instance_id",
-        "target_generation",
-        "writer_ownership",
-    ];
-    for field in fields {
-        let label = format!("s10-{field}");
-        let (fixture, grant, target, prepare_operation_id) = prepared_fixture(&label);
-        bind(
-            &fixture,
-            &grant,
-            &prepare_operation_id,
-            &target,
-            "stage-s10",
-        )
-        .expect("first bind");
-        let destination_registry_path = fixture.destination_registry.path().to_path_buf();
-        tamper_stage_payload(&fixture, "stage-s10", |payload| {
-            payload.insert(field.to_owned(), json!("tampered"));
-        });
-        let registry_after_tamper =
-            fs::read(&destination_registry_path).expect("tampered destination registry");
-        let error = verify_managed_destination_staged(
-            &fixture.world,
-            &fixture.candidate,
-            &fixture.source_registry,
-            &fixture.destination_registry,
-            &fixture.source_sealing_operation_id,
-            &fixture.source_sealed_operation_id,
-            &grant,
-            &prepare_operation_id,
-            &target,
-            "stage-s10",
-        )
-        .expect_err(field);
-        assert!(!error.code().is_empty(), "{field}");
-        assert_eq!(operation_ids(&fixture.destination_registry).len(), 2);
-        assert_eq!(
-            registry_after_tamper,
-            fs::read(&destination_registry_path).expect("destination registry after reject")
-        );
+/// Replays one iteration of the former s10 durable-payload-field loop: the first
+/// bind succeeds, exactly one durable payload field is overwritten with a
+/// non-matching value, and the staged verification must reject it without
+/// changing the destination registry bytes.
+fn s10_case(field: &str) {
+    let label = format!("s10-{field}");
+    let (fixture, grant, target, prepare_operation_id) = prepared_fixture(&label);
+    bind(
+        &fixture,
+        &grant,
+        &prepare_operation_id,
+        &target,
+        "stage-s10",
+    )
+    .expect("first bind");
+    let destination_registry_path = fixture.destination_registry.path().to_path_buf();
+    tamper_stage_payload(&fixture, "stage-s10", |payload| {
+        payload.insert(field.to_owned(), json!("tampered"));
+    });
+    let registry_after_tamper =
+        fs::read(&destination_registry_path).expect("tampered destination registry");
+    let error = verify_managed_destination_staged(
+        &fixture.world,
+        &fixture.candidate,
+        &fixture.source_registry,
+        &fixture.destination_registry,
+        &fixture.source_sealing_operation_id,
+        &fixture.source_sealed_operation_id,
+        &grant,
+        &prepare_operation_id,
+        &target,
+        "stage-s10",
+    )
+    .expect_err(field);
+    assert!(!error.code().is_empty(), "{field}");
+    assert_eq!(operation_ids(&fixture.destination_registry).len(), 2);
+    assert_eq!(
+        registry_after_tamper,
+        fs::read(&destination_registry_path).expect("destination registry after reject")
+    );
+}
+
+matrix_cases! {
+    s10_case {
+        s10_schema_tamper_fails_closed => "schema",
+        s10_stage_operation_id_tamper_fails_closed => "stage_operation_id",
+        s10_prepare_operation_id_tamper_fails_closed => "prepare_operation_id",
+        s10_destination_offered_operation_id_tamper_fails_closed => "destination_offered_operation_id",
+        s10_destination_offered_request_digest_tamper_fails_closed => "destination_offered_request_digest",
+        s10_destination_revision_at_prepare_tamper_fails_closed => "destination_revision_at_prepare",
+        s10_target_authority_root_path_sha256_tamper_fails_closed => "target_authority_root_path_sha256",
+        s10_target_dir_path_sha256_tamper_fails_closed => "target_dir_path_sha256",
+        s10_grant_sha256_tamper_fails_closed => "grant_sha256",
+        s10_managed_prepare_receipt_sha256_tamper_fails_closed => "managed_prepare_receipt_sha256",
+        s10_stage_receipt_sha256_tamper_fails_closed => "stage_receipt_sha256",
+        s10_stage_db_file_tamper_fails_closed => "stage_db_file",
+        s10_stage_db_sha256_tamper_fails_closed => "stage_db_sha256",
+        s10_wp3c_registry_db_file_tamper_fails_closed => "wp3c_registry_db_file",
+        s10_wp3c_registry_db_sha256_tamper_fails_closed => "wp3c_registry_db_sha256",
+        s10_stage_tree_sha256_tamper_fails_closed => "stage_tree_sha256",
+        s10_bundle_digest_tamper_fails_closed => "bundle_digest",
+        s10_source_sealing_operation_id_tamper_fails_closed => "source_sealing_operation_id",
+        s10_source_sealed_operation_id_tamper_fails_closed => "source_sealed_operation_id",
+        s10_transfer_id_tamper_fails_closed => "transfer_id",
+        s10_world_id_tamper_fails_closed => "world_id",
+        s10_branch_id_tamper_fails_closed => "branch_id",
+        s10_source_instance_id_tamper_fails_closed => "source_instance_id",
+        s10_destination_instance_id_tamper_fails_closed => "destination_instance_id",
+        s10_target_generation_tamper_fails_closed => "target_generation",
+        s10_writer_ownership_tamper_fails_closed => "writer_ownership",
     }
 }
 
@@ -3091,6 +3110,9 @@ fn sol_runtime_evidence_default_matrix_records_actual_snapshots() {
         );
     }
     {
+        // The s05 matrix is split into one test per field, so this record replays
+        // the `transfer_id` case (`s05_transfer_id_tamper_fails_closed`) and names
+        // that case rather than the retired whole-matrix test.
         let (fixture, mut grant, target, prepare_operation_id) = prepared_fixture("evidence-s05");
         grant.binding.transfer_id.push_str("-tampered");
         let before = runtime_snapshot(&fixture, &target);
@@ -3105,7 +3127,7 @@ fn sol_runtime_evidence_default_matrix_records_actual_snapshots() {
         let after = runtime_snapshot(&fixture, &target);
         write_runtime_evidence(
             "S05",
-            "s05_each_typed_grant_identity_and_digest_field_fails_closed",
+            "s05_transfer_id_tamper_fails_closed",
             &fixture,
             &target,
             "NONE",
@@ -3241,6 +3263,9 @@ fn sol_runtime_evidence_default_matrix_records_actual_snapshots() {
         );
     }
     {
+        // The s10 matrix is split into one test per field, so this record replays
+        // the `stage_tree_sha256` case (`s10_stage_tree_sha256_tamper_fails_closed`)
+        // and names that case rather than the retired whole-matrix test.
         let (fixture, grant, target, prepare_operation_id) = prepared_fixture("evidence-s10");
         bind(
             &fixture,
@@ -3270,7 +3295,7 @@ fn sol_runtime_evidence_default_matrix_records_actual_snapshots() {
         let after = runtime_snapshot(&fixture, &target);
         write_runtime_evidence(
             "S10",
-            "s10_each_durable_payload_field_is_recomputed_not_trusted",
+            "s10_stage_tree_sha256_tamper_fails_closed",
             &fixture,
             &target,
             "NONE",

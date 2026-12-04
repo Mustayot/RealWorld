@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 87
+Files covered: 88
 
 ```text
      70134  src/action.rs
@@ -42,14 +42,15 @@ Files covered: 87
       1833  src/bin/wp5b2a_export.rs
       1701  src/bin/wp5b2b_stage_import.rs
     140267  src/bundle.rs
-    281927  src/bundle_import.rs
+    298311  src/bundle_import.rs
+      6344  src/bundle_import_unix_tests.rs
      26289  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs
      41974  src/g2_admission.rs
      13514  src/g2_live_admission.rs
      39502  src/g3_c0_offline.rs
-    200486  src/g3_c1_offline.rs
+    217544  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6060  src/implementation_manifest.rs
      11771  src/lib.rs
@@ -87,21 +88,21 @@ Files covered: 87
      68779  src/product_wire.rs
      53823  src/product_world.rs
      47918  src/provider.rs
-      8695  src/provider_fake.rs
-     61696  src/provider_http.rs
+     12737  src/provider_fake.rs
+     82793  src/provider_http.rs
      16556  src/research_context.rs
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    952190  src/research_multinpc.rs
-     45443  src/research_pilot.rs
+    952789  src/research_multinpc.rs
+     45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
      21901  src/retrieval.rs
     214316  src/runtime.rs
      20062  src/scheduler.rs
      44555  src/storage.rs
-     82535  src/study_analysis.rs
+    105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
     457334  src/study_runner.rs

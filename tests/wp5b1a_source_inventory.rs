@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
@@ -143,7 +147,7 @@ fn run_inventory_in(args: &[&str], cwd: &Path) -> CommandOutput {
     let output = Command::new(executable)
         .args(args)
         .current_dir(cwd)
-        .output()
+        .output_bounded()
         .expect("inventory CLI should execute");
     CommandOutput {
         status: output.status,

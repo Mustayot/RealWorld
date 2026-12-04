@@ -7,14 +7,14 @@ use crate::provider::{
 };
 use crate::{Error, Result};
 use serde_json::Value;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct FakeHttpResponse {
@@ -48,7 +48,8 @@ pub enum HttpFault {
 pub struct FakeHttpServer {
     url: String,
     count: Arc<AtomicUsize>,
-    _thread: thread::JoinHandle<()>,
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl FakeHttpServer {
@@ -76,22 +77,28 @@ impl FakeHttpServer {
         );
         let count = Arc::new(AtomicUsize::new(0));
         let count_thread = count.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
         let thread = thread::spawn(move || {
-            loop {
+            while !stop_thread.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        // `TcpListener` is non-blocking so the accept loop can
-                        // poll without sleeping on the listener.  On Windows,
-                        // an accepted socket can retain that mode; restore a
-                        // blocking connection before reading a request whose
-                        // headers/body may arrive in separate packets.
-                        let _ = stream.set_nonblocking(false);
+                    Ok((stream, _)) => {
                         count_thread.fetch_add(1, Ordering::SeqCst);
-                        let _ = handle(&mut stream, response.clone(), expected_nonce.as_deref());
+                        if stream.set_nonblocking(true).is_err() {
+                            continue;
+                        }
+                        let mut connection = FakeConnection {
+                            stream,
+                            stop: &stop_thread,
+                            deadline: Instant::now() + Duration::from_secs(30),
+                        };
+                        let _ =
+                            handle(&mut connection, response.clone(), expected_nonce.as_deref());
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
                     }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                     Err(_) => break,
                 }
             }
@@ -99,7 +106,8 @@ impl FakeHttpServer {
         Self {
             url,
             count,
-            _thread: thread,
+            stop,
+            thread: Some(thread),
         }
     }
 
@@ -111,8 +119,70 @@ impl FakeHttpServer {
     }
 }
 
+impl Drop for FakeHttpServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.thread.take() {
+            let result = worker.join();
+            if !thread::panicking() {
+                result.expect("fake HTTP worker");
+            }
+        }
+    }
+}
+
+struct FakeConnection<'a> {
+    stream: TcpStream,
+    stop: &'a AtomicBool,
+    deadline: Instant,
+}
+
+fn retry_io<T>(
+    stop: &AtomicBool,
+    deadline: Instant,
+    mut operation: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "fake stopped",
+            ));
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "fake request deadline",
+            ));
+        }
+        match operation() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(2));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+
+impl Read for FakeConnection<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        retry_io(self.stop, self.deadline, || self.stream.read(buffer))
+    }
+}
+
+impl Write for FakeConnection<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        retry_io(self.stop, self.deadline, || self.stream.write(buffer))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
 fn handle(
-    stream: &mut TcpStream,
+    stream: &mut FakeConnection<'_>,
     response: std::result::Result<FakeHttpResponse, HttpFault>,
     expected_nonce: Option<&str>,
 ) -> Result<()> {
@@ -155,7 +225,10 @@ fn handle(
             })
         });
         if let Some(content_length) = content_length {
-            let expected = header_end + 4 + content_length;
+            let expected = (header_end + 4)
+                .checked_add(content_length)
+                .filter(|expected| *expected <= request.len())
+                .ok_or_else(|| Error::new("PROVIDER_TRANSPORT"))?;
             while size < expected {
                 let read = stream
                     .read(&mut request[size..])
@@ -180,7 +253,17 @@ fn handle(
     }
     match &response {
         Err(HttpFault::Disconnect) => return Ok(()),
-        Err(HttpFault::Delay(ms)) => thread::sleep(Duration::from_millis(*ms)),
+        Err(HttpFault::Delay(ms)) => {
+            let start = Instant::now();
+            retry_io(stream.stop, stream.deadline, || {
+                if start.elapsed() >= Duration::from_millis(*ms) {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::WouldBlock.into())
+                }
+            })
+            .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+        }
         _ => {}
     }
     let (status, content_type, body) = match response {
@@ -246,5 +329,51 @@ pub fn mock_usage(input: u64, completion: u64) -> ProviderUsage {
         input_total: Some(input),
         completion_total: Some(completion),
         ..ProviderUsage::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_server_drop_releases_listener_without_connection() {
+        let server = FakeHttpServer::start(FakeHttpResponse::json(serde_json::json!({})));
+        let address = server
+            .url()
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap()
+            .parse::<std::net::SocketAddr>()
+            .unwrap();
+        drop(server);
+        assert!(TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn fake_server_drop_reaps_stalled_connection() {
+        let server = FakeHttpServer::start(FakeHttpResponse::json(serde_json::json!({})));
+        let address = server
+            .url()
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap()
+            .parse::<std::net::SocketAddr>()
+            .unwrap();
+        let mut peer = TcpStream::connect(address).expect("connect");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.request_count() == 0 {
+            assert!(Instant::now() < deadline, "server did not accept peer");
+            thread::sleep(Duration::from_millis(2));
+        }
+        drop(server);
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        match peer.read(&mut [0_u8; 1]) {
+            Ok(0) => {}
+            Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {}
+            result => panic!("expected closed socket, got {result:?}"),
+        }
     }
 }

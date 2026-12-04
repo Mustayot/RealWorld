@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, AuthContext, AuthorityBootstrap, AuthorityKey, AuthorityRegistry,
     ConfigPatch, DestinationBootstrap, DestinationOffer, MockEffect, MockScenario, MockTaskSpec,
@@ -378,7 +382,7 @@ fn run_cli(exe: &Path, label: &str, args: &[String]) -> ProcessResult {
     if let Some(value) = env::var_os("TMP") {
         command.env("TMP", value);
     }
-    let output = command.output().expect("spawn external CLI");
+    let output = command.output_bounded().expect("spawn external CLI");
     let result = ProcessResult {
         exit_code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

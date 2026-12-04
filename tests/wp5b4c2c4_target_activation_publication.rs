@@ -1,3 +1,9 @@
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[path = "support/managed_child.rs"]
+mod managed_child;
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+use managed_child::{BoundedCommand, ManagedChild};
+
 use realworld::bundle::{
     ExportOptions, export_managed_source, finalize_managed_source_seal,
     issue_managed_transfer_grant_verified,
@@ -20,9 +26,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-use std::io::Read;
-#[cfg(all(feature = "fault-injection", debug_assertions))]
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 use std::thread;
 #[cfg(all(feature = "fault-injection", debug_assertions))]
@@ -2037,21 +2041,14 @@ mod fault_matrix {
         PathBuf::from(child_value(name))
     }
 
-    fn wait_for_ready(child: &mut Child, ready: &Path) {
+    fn wait_for_ready(child: &mut ManagedChild, ready: &Path) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
             if ready.is_file() {
                 return;
             }
             if let Some(status) = child.try_wait().expect("poll child") {
-                let mut stdout = Vec::new();
-                let mut stderr = Vec::new();
-                if let Some(mut stream) = child.stdout.take() {
-                    let _ = stream.read_to_end(&mut stdout);
-                }
-                if let Some(mut stream) = child.stderr.take() {
-                    let _ = stream.read_to_end(&mut stderr);
-                }
+                let (stdout, stderr) = child.captured_output().unwrap_or_default();
                 panic!(
                     "activation child exited before ready: status={status:?} stdout={} stderr={}",
                     String::from_utf8_lossy(&stdout),
@@ -2075,7 +2072,7 @@ mod fault_matrix {
         gate: &str,
         ready: &Path,
         release: &Path,
-    ) -> Child {
+    ) -> ManagedChild {
         spawn_publish_child_with_order(
             fixture,
             target,
@@ -2101,15 +2098,13 @@ mod fault_matrix {
         ready: &Path,
         release: &Path,
         reverse_keys: bool,
-    ) -> Child {
+    ) -> ManagedChild {
         let executable = env::current_exe().expect("activation test executable");
         let mut command = Command::new(executable);
         command
             .arg("--exact")
             .arg("fault_matrix::child_publish_activation")
             .arg("--nocapture")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .env("ACTIVATION_02_CHILD_MODE", "publish")
             .env("ACTIVATION_02_CHILD_ROOT", fixture.source_registry.root())
             .env("ACTIVATION_02_CHILD_WORLD_DB", &fixture.world)
@@ -2158,10 +2153,10 @@ mod fault_matrix {
             .env("WP5B4C2C4_ACTIVATION_FAULT_GATE", gate)
             .env("WP5B4C2C4_ACTIVATION_FAULT_READY", ready)
             .env("WP5B4C2C4_ACTIVATION_FAULT_RELEASE", release);
-        command.spawn().expect("spawn activation child")
+        command.spawn_bounded().expect("spawn activation child")
     }
 
-    fn spawn_open_paths_child(fixture: &Fixture, world_db: &Path, result: &Path) -> Child {
+    fn spawn_open_paths_child(fixture: &Fixture, world_db: &Path, result: &Path) -> ManagedChild {
         let executable = env::current_exe().expect("activation test executable");
         Command::new(executable)
             .args(["--exact", "fault_matrix::child_open_paths", "--nocapture"])
@@ -2181,13 +2176,11 @@ mod fault_matrix {
                 fixture.destination_registry.key().branch_id(),
             )
             .env("ACTIVATION_02_CHILD_RESULT", result)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .spawn_bounded()
             .expect("spawn open-path child")
     }
 
-    fn spawn_source_read_child(fixture: &Fixture, result: &Path) -> Child {
+    fn spawn_source_read_child(fixture: &Fixture, result: &Path) -> ManagedChild {
         let executable = env::current_exe().expect("activation test executable");
         Command::new(executable)
             .args(["--exact", "fault_matrix::child_read_source", "--nocapture"])
@@ -2206,9 +2199,7 @@ mod fault_matrix {
                 fixture.source_registry.key().branch_id(),
             )
             .env("ACTIVATION_02_CHILD_RESULT", result)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .spawn_bounded()
             .expect("spawn source-read child")
     }
 

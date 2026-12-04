@@ -1,3 +1,7 @@
+#[path = "support/managed_child.rs"]
+mod managed_child;
+use managed_child::BoundedCommand;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
@@ -20,7 +24,7 @@ fn run_guard_in(args: &[&str], cwd: &std::path::Path) -> CommandOutput {
     let output = Command::new(env!("CARGO_BIN_EXE_wp5b0_bundle_guard"))
         .args(args)
         .current_dir(cwd)
-        .output()
+        .output_bounded()
         .expect("bundle guard should execute");
     CommandOutput {
         status: output.status,

@@ -1,0 +1,79 @@
+name: G3 incident diagnosis
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g3-incident-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  bounded-reproduction:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - revision: f71711e1cf1ec7a7038cb5de43c4b7c132e45a9a
+            label: original-provider
+          - revision: cf822ac8a38a9efe637c88bb87d1946c2af6822f
+            label: corrected-provider
+    name: Bounded G3 (${{ matrix.label }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: fixture
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          path: candidate
+          persist-credentials: false
+      - name: Overlay only the bounded test fixture
+        shell: pwsh
+        run: |
+          git -C fixture rev-parse HEAD
+          git -C candidate rev-parse HEAD
+          $expected = '2afa31e798eb4a5d461ddc5d987c0b7ffbd43824'
+          $actual = git -C candidate rev-parse HEAD:src/g3_c1_offline.rs
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw 'Original G3 source changed' }
+          Copy-Item fixture/src/g3_c1_offline.rs candidate/src/g3_c1_offline.rs
+          git -C candidate diff --stat
+          git -C candidate diff --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install stable Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -Vv
+          cargo -V
+      - name: Fetch locked dependencies
+        working-directory: candidate
+        timeout-minutes: 10
+        run: cargo fetch --locked
+      - name: Compile bounded fixture on candidate
+        working-directory: candidate
+        timeout-minutes: 20
+        run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib --no-run --timings
+      - name: Run exact matrix with sanitized dispositions
+        working-directory: candidate
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
+          exit $LASTEXITCODE
+      - name: Preserve compilation timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g3-diagnosis-${{ matrix.label }}
+          path: candidate/target/cargo-timings/cargo-timing-*.html
+          if-no-files-found: warn
+          retention-days: 14

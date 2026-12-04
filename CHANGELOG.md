@@ -14,6 +14,9 @@ a semantic package version plus a separate research snapshot name.
 - Added an opt-in native Anthropic Messages product wire with profile-bound protocol selection, native authentication, strict text responses and conservative cache accounting.
 - Added an opt-in native OpenAI Responses wire for the product provider path.
 - Added a profile-bound user-message layout for configured compatible gateways and shared Chat Completions response interpretation across transports.
+- Run Windows offline regressions with per-test timeouts and JUnit reports.
+  The required release build and offline Demo smoke run in parallel.
+- Schedule the 39 registry stage-binding mutation cases independently.
 - Made the product host and model configurable through the approved provider profile. The session remembers the profile digest across restarts.
 - Made source-lineage checks accept LF and CRLF in the generated Markdown without changing source-byte hashes.
 - Added hash-verified local archive restoration for standalone assets and packaged members.
@@ -22,6 +25,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Bound G3 loopback test socket operations and cancel workers on early failure.
+  The fault matrix retains its wire and ledger assertions.
+- Terminate Windows fixture process trees on timeout and when a direct child
+  has exited with descendants still running.
+- Preserve Unix SQLite authority locks during activation admission and publication.
 - Restored the ordered-wire offline vertical slice and tightened the derived receipt checks.
 - Restored offline NPC mind persistence by reading the current-task section of the product wire.
 - Added a durable count of captured HTTP responses that includes malformed replies. The legacy slot summary retains its successful-outcome count.
