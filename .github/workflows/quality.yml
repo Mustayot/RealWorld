@@ -174,7 +174,7 @@ jobs:
         run: |
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
-          cargo check --locked --offline --all-targets @flags
+          cargo rw-check --offline @flags
       - name: Build ordinary offline test binaries
         timeout-minutes: 20
         shell: pwsh
@@ -196,7 +196,7 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           if ($env:NEXTEST_PARTITION) { $flags += @('--partition', $env:NEXTEST_PARTITION) }
-          cargo nextest run --locked --offline --lib --bins --tests --profile ci --test-threads 4 --no-tests fail @flags
+          cargo rw-test --offline --lib --bins --tests --test-threads 4 @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath 'target/nextest/ci/junit.xml' -PathType Leaf)) {
             throw 'Ordinary tests did not emit JUnit'

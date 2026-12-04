@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Add native GitHub issue forms, scoped agent navigation and handoffs, and
+  shared locked Cargo aliases for targeted development and existing CI.
+  Research decisions and authorization remain separate from implementation.
+
 - Added an explicit read-only model catalog command with bounded same-origin metadata queries and pagination across supported protocols.
 - Added profile-bound authentication choices, credential-free loopback configuration, and explicit modern Chat Completions parameter selection.
 - Added an opt-in native Gemini GenerateContent product wire with model-bound URLs, native authentication, strict candidate validation and separate reasoning-token accounting.

@@ -1,0 +1,78 @@
+# Agent workflow evaluation
+
+## Baseline and observed friction
+
+Issue #18 was inspected at integrated main
+`7bcf379a6bc67f5b06a0f9e60d3b3bfceaf2b9b6` (PR #17, Issue #16).
+The tracked tree has 578 entries including directories. It already has
+a module map, terminology, ADRs, a source-lineage guard, bounded test
+fixtures, nextest and an exhaustive quality gate. Issue #15 remains the
+place for deeper architecture work. No session transcript, token telemetry
+or maintainer workstation was accessible; the following are repository
+observations, not measured agent behavior.
+
+| Observed at baseline | Implemented response |
+| --- | --- |
+| No distinct issue forms for known implementation versus uncertain investigation | Two native GitHub forms, optional dependency/authority fields, no automatic dispatch. |
+| Semantic filenames differ from preserved historical Cargo selectors | Direct metadata discovery and canonical map links; no renaming or generated inventory. |
+| Repeated locked, feature and profile flags in local commands and CI | Native Cargo aliases reused in CI without changing checks, features, partitions or filters. |
+| Instructions lack explicit readiness, blocked-work and recovery routing | Linked guide, issue/PR checkpoint, explicit review scope and stop condition. |
+| Existing vocabulary and evidence could be duplicated by generic skill setup | Point upstream skills at the canonical terminology, ADRs and tracker. |
+
+## Upstream implementations inspected
+
+- Course Video Manager at
+  [aae5d13](https://github.com/mattpocock/course-video-manager/tree/aae5d135d16485672553f06cd083b5d1e970c3fb):
+  [agent entry point](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/CLAUDE.md),
+  [targeted testing](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/docs/agents/testing.md),
+  [quality workflow](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/.github/workflows/test.yml),
+  [implementation prompt](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/.sandcastle/implement/prompt.md),
+  [review prompt](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/.sandcastle/review/prompt.md)
+  and [bounded retries](https://github.com/mattpocock/course-video-manager/blob/aae5d135d16485672553f06cd083b5d1e970c3fb/.sandcastle/run-with-retry.ts).
+  It uses isolated worktrees, vocabulary, ADRs, targeted local checks,
+  exhaustive CI, lint ratchets and actual application verification.
+  Its agent workflows check for existing PRs and bound attempts. Reuse
+  RealWorld's quality and offline Demo gates rather than adopting
+  application-specific lints or browser infrastructure. No auto-merge,
+  Sandcastle service, agent runner or new credentials are introduced.
+- [Matt Pocock's engineering skills](https://github.com/mattpocock/skills/tree/58af1d77d729302e277e034758973e42561a63f8/skills/engineering)
+  at `58af1d77d729302e277e034758973e42561a63f8`: Wayfinder separates
+  decisions from executable tickets; Grill with Docs preserves domain
+  language; Codebase Design emphasizes depth and locality; Improve
+  Codebase Architecture scopes exploration; To Tickets uses verifiable
+  slices and blockers; Implement uses targeted feedback; Code Review
+  separates standards from spec; Retro fixes observed friction. Setup
+  supplies tracker/domain pointers. These are adapted, not vendored.
+  Architecture deepening belongs to #15.
+- [Cargo aliases](https://doc.rust-lang.org/cargo/reference/config.html#alias),
+  [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html),
+  [nextest selection](https://nexte.st/docs/selecting/) and
+  [Git worktrees](https://git-scm.com/docs/git-worktree) provide native
+  tools. GitHub issue forms and issue dependencies reuse the existing tracker.
+
+## Verification and limitations
+
+Static comparison checks that expanding the shared aliases preserves
+the prior CI command argument sets, including locked/offline operation,
+profile, partitions, targets and features. Flag order changes only.
+Relative link targets and form field IDs are also checked before commit.
+No source, fixtures, lockfile or source-lineage bytes are changed.
+
+Exercise bounded implementation using the implementation form and the
+existing product test surface:
+`cargo rw-test --lib -E 'test(product_demo::)'`.
+Exercise feature-gated work using
+`cargo rw-test-research --test g2_b03i_entry`.
+A selector matching nothing must fail. Nextest does not cover doctests;
+the existing CI runs those separately.
+
+For unresolved research, use an existing R1 issue to identify missing
+evidence or human decisions. An unapproved live send remains blocked
+even if its test target is known. Record a draft PR checkpoint and
+resume from its revision; do not claim a new R1 result.
+
+The GitHub connector can inspect and commit text and inspect CI, but
+this session cannot clone the repository or execute the pinned Rust
+toolchain. Alias execution, live form rendering after merge, actual
+agent-session outcomes and matched full CI require separate verification.
+No quota savings, faster wall time or research validity are claimed.

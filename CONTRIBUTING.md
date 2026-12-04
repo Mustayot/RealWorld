@@ -13,6 +13,10 @@ affected checks after integration. Open a draft PR while verification is
 incomplete. Before merging, review the actual diff, CI and any recorded
 limitations. Do not merge or publish without the maintainer's authorization.
 
+Use the [agent workflow](docs/development/agent-workflow.md) for task readiness,
+decision dependencies, interrupted sessions and handoffs. For new work,
+choose the implementation or investigation issue form when appropriate.
+
 For parallel edits, name an integrator and agree on ownership of overlapping
 files, interfaces and generated outputs. The integrator reviews the combined
 diff and verifies the applicable checks on the combined tree. A matching

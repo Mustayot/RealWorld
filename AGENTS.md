@@ -19,6 +19,21 @@ Use the references relevant to your change:
 3. [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md) — what is not proven and what is broken.
 4. [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) — the architectural decision everything else follows from.
 
+## Agent skills
+
+- Start with the issue, its current PR (if any), and the actual checkout.
+  [Working with agents](docs/development/agent-workflow.md) routes bounded
+  changes, investigations and interrupted or blocked work.
+- **Issue tracker:** GitHub Issues. See
+  [tracker conventions](docs/agents/issue-tracker.md).
+- **Domain docs:** single context; reuse the existing terminology and ADRs.
+  See [domain docs](docs/agents/domain.md).
+- Read relevant mechanism, decision and test files during iteration.
+  Use the targeted commands in [build and test](docs/development/build-and-test.md);
+  required final validation still applies to the integrated candidate.
+- Missing maintainer decisions or authorization block the dependent action.
+  Preserve progress rather than guessing, waiting indefinitely or retrying.
+
 ## Invariants
 
 Record the architectural decision when changing any of the following contracts.

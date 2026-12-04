@@ -1,0 +1,93 @@
+# AI-assisted development
+
+This is a routing guide, not a new research methodology.
+[AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md)
+remain authoritative. Reuse GitHub, Git, Cargo, nextest and existing CI.
+
+## Start and choose a route
+
+Read the issue and comments, dependencies and existing PRs. Locally run
+`git status --short --branch`, `git rev-parse HEAD`, and
+`git diff --stat`; inspect relevant changes before creating or resuming
+a branch. Do not overwrite unrelated edits or duplicate implementation.
+For remote-only work, pin the remote revision and inspect the PR/branch.
+
+| Situation | Action |
+| --- | --- |
+| Outcome and constraints are clear | Implement the smallest sufficient verifiable slice. |
+| A missing fact can be resolved | Inspect relevant source, ADR or existing evidence; run a bounded offline probe if needed. Record the result and continue if resolved. |
+| Product or research decision is genuinely unresolved | Define the question and evidence/stopping rule using the investigation form. Keep competing hypotheses and inconclusive outcomes visible. |
+| Human decision, authority, material or prerequisite is missing | Stop the dependent action; record the exact question, options, evidence, owner/prerequisite and next safe action. Continue only independent authorized work. |
+| Multi-session investigation | Use an existing parent issue as the map; create only sharp decision tickets and native dependencies where useful. Do not pre-plan the unknown. |
+
+Read the [domain docs](../agents/domain.md) and relevant rows of the
+[module map](../architecture/module-map.md), not all historical research.
+Use `git grep -n` over `src/` and `tests/` for symbols and
+`cargo metadata --locked --no-deps --format-version 1` for actual Cargo
+target names. The map distinguishes the legacy runtime and open semantics;
+the filename is not always the test selector. For research claims use
+[known limitations](../limitations/known-limitations.md) and
+[methodology](../../research/methodology/README.md).
+
+## Iterate and validate
+
+Use [targeted commands](build-and-test.md) for affected behavior.
+Establish a reproducer or failing regression where applicable, then fix
+and rerun. Expand coverage for cross-boundary changes to persistence,
+authorization, provider wire, source lineage or privacy. Use actual
+offline Demo smoke for player-visible changes, with a disposable session.
+Never weaken a guard or retry a live send to save time.
+
+The existing quality workflow runs required final checks on the proposed
+merge. A matching successful run can supply full validation instead of
+repeating the entire suite in every agent session. A local targeted pass,
+skipped job, stale SHA or pending CI is not full verification. Investigate
+the first failing step, targeted test and existing artifacts rather than
+downloading all logs or rerunning every job. Rerun infrastructure failures
+only after identifying the reason; do not retry deterministic failures
+unchanged. Inspect the pinned toolchain and existing environment before
+installing missing tools. Do not substitute a live run for offline tests.
+
+## Handoff and review
+
+Use one branch or isolated `git worktree` per independent write task
+where supported; keep caches local and do not share runtime databases or
+writable output directories. A single writer owns overlapping paths.
+Review-only agents receive the fixed base, head, issue, changed-file
+summary, relevant standards and validation links; they do not edit,
+merge or delegate writes unless asked. A fresh context is useful for
+review, but not mandatory for each small edit.
+
+For interrupted work, commit only coherent changes; keep incomplete work
+on its branch or draft PR. Record a compact checkpoint in that PR (or
+the existing issue when no branch exists):
+
+```text
+Issue / base SHA / branch / head SHA
+Outcome and explicit exclusions
+Changed paths and decisions (links, not duplicated text)
+Validation: command, scope, exit/result, evidence location
+Remaining work or blocker: precise question/prerequisite and owner
+Next safe action
+```
+
+Resume from this checkpoint and inspect actual status and diff. Reuse
+results only for the matching candidate and environment. Do not replay
+completed side effects, repeat setup or wait indefinitely for unavailable
+maintainers. Keep sensitive logs and operator material out of public
+issues. Review the issue/spec and engineering standards separately.
+Record recurring friction in the existing issue or PR and improve
+canonical tools or documentation only when the benefit is clear.
+
+## Skill selection
+
+Upstream skills are optional; installation and model effort are host-side
+choices. Use `grill-with-docs` for unresolved human decisions in one
+session, `wayfinder` for multi-session decisions, `to-tickets` for
+specified independent slices, `implement` for bounded work,
+`code-review` for independent review and `retro` for observed friction.
+Use `codebase-design` and `improve-codebase-architecture` for architecture
+work coordinated with Issue #15. The [tracker](../agents/issue-tracker.md)
+and [domain](../agents/domain.md) documents adapt upstream setup without
+duplicating repository facts. No new agent runner or paid-model benchmark
+is required.
