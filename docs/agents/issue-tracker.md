@@ -31,16 +31,8 @@ Give specific questions child issues, link actual blockers, and start
 only an unclaimed unblocked question with available authority. Record
 the answer once in the child issue or ADR and link it from the parent.
 Do not mark a decision ticket implementation-ready just because it is
-unblocked. If using upstream Wayfinder directly, its required
-`wayfinder:map`, `wayfinder:research`, `wayfinder:prototype`,
-`wayfinder:grilling` and `wayfinder:task` labels need provisioning;
-they are absent at the Issue #18 baseline. When label creation is
-authorized, provision only the missing labels using native GitHub tooling
-(for example `gh label create wayfinder:map --repo Mustayot/RealWorld`,
-and the four ticket-type names above); do not overwrite existing labels.
-If access or authorization is unavailable, follow the same decision
-route with explicit links and existing issues. Do not auto-dispatch work.
+unblocked. Use existing issues, native dependencies and explicit links;
+no special labels, automatic dispatch or separate tracker are required.
 
 See [agent workflow](../development/agent-workflow.md) for blocked work
-and recovery. No skill installation or additional credential is needed
-for the manual workflow.
+and recovery. No skill installation or additional credential is needed.

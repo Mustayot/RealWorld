@@ -28,12 +28,12 @@ Use the references relevant to your change:
 - **Domain docs:** [canonical vocabulary and ADRs](docs/agents/domain.md).
 - **Skills:** proactively load the relevant [project skill](docs/agents/skills.md)
   when its trigger matches; no explicit user invocation is needed.
-  - Unknown multi-session research or decision path: `wayfinder`.
-  - Systemic architectural review or deepening opportunities: `improve-codebase-architecture`.
-  - Material module/interface/seam design: `codebase-design`.
-  Read its repository `SKILL.md` directly if the host cannot invoke it.
-  Load companion skills only as required; skip all three for routine
-  bounded fixes. Repository invariants and authorized scope take precedence.
+  - Unresolved evidence or dependent decisions: `rw-wayfinding`.
+  - Systemic architecture and locality review: `rw-architecture-review`.
+  - Material module/interface/seam design: `rw-interface-design`.
+  Read the matching repository SKILL.md directly if host discovery fails.
+  Skip skills for routine bounded work; do not load all three by default.
+  Repository invariants and authorized scope take precedence.
 - Unanswered human decisions or missing authorization block dependent work.
 
 ## Invariants

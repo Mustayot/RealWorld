@@ -86,14 +86,8 @@ and narrow.
 - Do not publish credentials, original restricted evidence, internal hostnames
   or user directories. Use placeholders in examples.
 
-## Imported skill documents
-
-The exact upstream Markdown files documented in
-[project skills](../agents/skills.md) retain original front matter,
-heading structure and example fence formatting. This narrow style
-exemption does not waive UTF-8/LF, language, internal-link or evidence
-requirements and does not apply to first-party documentation.
-The original license and version are retained.
+Project skill Markdown follows the same style, language and link rules
+as other first-party documents. YAML skill front matter is permitted.
 
 ## Technical writing and maintenance
 

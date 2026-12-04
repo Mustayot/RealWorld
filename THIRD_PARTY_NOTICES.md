@@ -2,21 +2,12 @@
 
 RealWorld's own code is released under MIT (see `LICENSE`). Runtime
 third-party code is obtained as crate dependencies at build time.
-The project also includes third-party development instructions.
 
 The historical closeout license inventory is in
 [`docs/evidence/dependency-licenses.jsonl`](docs/evidence/dependency-licenses.jsonl)
 (177 rows, read directly from `Cargo.lock` and `Cargo.toml` files in the local
 offline registry). The distribution and direct dependency table are in
 [`docs/development/dependencies-and-licenses.md`](docs/development/dependencies-and-licenses.md).
-
-## Development instructions
-
-Selected Matt Pocock skills, copyright (c) 2026 Matt Pocock, are included
-under the MIT license. See the
-[original license](.agents/skills/LICENSE-MATT-POCOCK) and
-[skill provenance](docs/agents/skills.md). These are development-only
-instructions, not runtime crate dependencies.
 
 ## Main dependencies
 

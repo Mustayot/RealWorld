@@ -119,11 +119,7 @@ unchanged failure, checkpoint and stop or escalate rather than looping.
 
 ## Skill selection
 
-The [project skills](../agents/skills.md) retain only Wayfinder, Improve
-Codebase Architecture, Codebase Design and their required companions,
-with pinned provenance and automatic entry-point selection.
-Companions are loaded only when the selected skill needs them. Other skills may be
-used from the separately installed host suite when relevant, not copied
-into this repository. Architecture work remains coordinated with Issue #15.
-Use the manual decision route until native Wayfinder labels are provisioned.
-No new agent runner or paid-model benchmark is required.
+Use the [first-party project skills](../agents/skills.md) only for
+unresolved decisions, architectural friction or consequential interface
+design. There are no companion or external skill dependencies.
+Architecture work remains coordinated with Issue #15.

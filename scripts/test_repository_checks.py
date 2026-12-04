@@ -35,53 +35,47 @@ class RepositoryChecks(unittest.TestCase):
 
     def test_project_skill_invocation_policy(self):
         root = Path(__file__).resolve().parents[1] / ".agents" / "skills"
-        entry_points = {
-            "wayfinder", "improve-codebase-architecture", "codebase-design"
+        expected = {
+            "rw-wayfinding", "rw-architecture-review", "rw-interface-design"
         }
-        companions = {"grilling", "domain-modeling", "research", "prototype"}
         installed = {p.parent.name for p in root.glob("*/SKILL.md")}
-        self.assertEqual(installed, entry_points | companions)
+        self.assertEqual(installed, expected)
+        files = {p.relative_to(root).as_posix() for p in root.rglob("*")
+                 if p.is_file()}
+        self.assertEqual(files, {f"{name}/{path}" for name in expected
+                                 for path in ("SKILL.md", "agents/openai.yaml")})
         for name in sorted(installed):
             with self.subTest(skill=name):
                 skill = (root / name / "SKILL.md").read_text(encoding="utf-8")
                 metadata = (root / name / "agents" / "openai.yaml").read_text(
                     encoding="utf-8"
                 )
-                expected = "true" if name in entry_points else "false"
+                self.assertTrue(skill.startswith("---\n"))
+                frontmatter = skill.split("---", 2)[1]
+                self.assertIn(f"\nname: {name}\n", frontmatter)
+                self.assertIn("\ndescription: ", frontmatter)
+                self.assertNotIn("disable-model-invocation: true", frontmatter)
                 self.assertEqual(
                     [line.strip() for line in metadata.splitlines()
                      if line.strip().startswith("allow_implicit_invocation:")],
-                    [f"allow_implicit_invocation: {expected}"],
+                    ["allow_implicit_invocation: true"],
                 )
-                if name in entry_points:
-                    frontmatter = skill.split("---", 2)[1]
-                    self.assertIn(f"\nname: {name}\n", frontmatter)
-                    self.assertNotIn("disable-model-invocation: true", frontmatter)
 
-    def test_imported_skill_style_only(self):
+    def test_project_skill_standard_style(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            imported = ".agents/skills/grilling/SKILL.md"
-            other = ".agents/skills/local/SKILL.md"
-            raw = "---\nname: grilling\n---\n\n### Example\n\n```\nexample\n```\n"
-            for path in (imported, other):
-                target = root / path
-                target.parent.mkdir(parents=True)
-                target.write_text(raw, encoding="utf-8", newline="\n")
-            errors, _, _ = check_docs(root, {imported})
+            path = ".agents/skills/rw-example/SKILL.md"
+            target = root / path
+            target.parent.mkdir(parents=True)
+            raw = "---\nname: rw-example\ndescription: Example\n---\n\n# Example\n"
+            target.write_text(raw, encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
             self.assertEqual(errors, [])
-            errors, _, _ = check_docs(root, {other})
-            self.assertTrue(any("heading" in error or "fence" in error for error in errors))
-            (root / imported).write_text(
-                raw + "\n[missing](absent.md)\n\n\u4e2d\u6587\n",
-                encoding="utf-8", newline="\n"
-            )
-            errors, _, _ = check_docs(root, {imported})
-            self.assertTrue(any("missing or case-mismatched target" in error for error in errors))
-            self.assertTrue(any("Han characters" in error for error in errors))
-            (root / imported).write_bytes(raw.replace("\n", "\r\n").encode())
-            errors, _, _ = check_docs(root, {imported})
-            self.assertTrue(any("non-LF" in error for error in errors))
+            target.write_text(raw + "\n### Jump\n\n```\nexample\n```\n",
+                              encoding="utf-8", newline="\n")
+            errors, _, _ = check_docs(root, {path})
+            self.assertTrue(any("skipped heading" in error for error in errors))
+            self.assertTrue(any("requires a language" in error for error in errors))
 
     def test_document_language(self):
         with tempfile.TemporaryDirectory() as temporary:

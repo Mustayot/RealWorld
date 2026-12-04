@@ -1,0 +1,5 @@
+interface:
+  display_name: "RealWorld Wayfinding"
+  short_description: "Resolve uncertain decision paths"
+policy:
+  allow_implicit_invocation: true

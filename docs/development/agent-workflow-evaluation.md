@@ -17,7 +17,7 @@ observations, not measured agent behavior.
 | Semantic filenames differ from preserved historical Cargo selectors | Direct metadata discovery and canonical map links; no renaming or generated inventory. |
 | Repeated locked, feature and profile flags in local commands and CI | Native Cargo aliases reused in CI without changing checks, features, partitions or filters. |
 | Instructions lack explicit readiness, blocked-work and recovery routing | Linked guide, issue/PR checkpoint, explicit review scope and stop condition. |
-| Existing vocabulary and evidence could be duplicated by generic skill setup | Point upstream skills at the canonical terminology, ADRs and tracker. |
+| Existing vocabulary and evidence could be duplicated by generic skill setup | First-party skills reuse the canonical terminology, ADRs and tracker. |
 
 ## Upstream implementations inspected
 
@@ -42,7 +42,7 @@ observations, not measured agent behavior.
   Codebase Architecture scopes exploration; To Tickets uses verifiable
   slices and blockers; Implement uses targeted feedback; Code Review
   separates standards from spec; Retro fixes observed friction. Setup
-  supplies tracker/domain pointers. The maintainer already has the complete suite installed locally. Retain only Wayfinder, Improve Codebase Architecture, Codebase Design and their four fixed companion skills in the repository. The remainder are host-side.
+  supplies tracker/domain pointers. Use the underlying ideas, not the upstream skill text or dependency graph. The maintainer's separate installation is unaffected.
   Architecture deepening belongs to #15.
 - [Cargo aliases](https://doc.rust-lang.org/cargo/reference/config.html#alias),
   [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html),
@@ -70,9 +70,8 @@ observations, not measured agent behavior.
   RealWorld's distinct contribution and fail-closed policies.
 - [Vercel skills CLI installer](https://github.com/vercel-labs/skills/blob/71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862/src/agents/installer.ts)
   uses project `.agents/skills` as a canonical directory for compatible
-  agents and offers copying/linking. Commit complete reviewed directories
-  directly rather than creating a bootstrapper, cross-platform symlink
-  scheme or dependency manager.
+  agents and offers copying/linking. Use native project discovery for first-party instructions, without an
+  installer, symlink scheme or dependency manager.
 - [OpenAI harness engineering](https://openai.com/index/harness-engineering/)
   recommends short entry-point instructions backed by navigable sources
   of truth. [Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988)
@@ -87,8 +86,7 @@ uses the same task/return contract for a low-cost executor, a frontier
 reviewer or a single direct agent. No hard-coded model or vendor is needed.
 A completed commit is reviewed, not reimplemented; missing inputs stop
 dependent execution, and host budget/attempt bounds govern retries.
-The upstream handoff skill (available from the separately installed suite)
-reuses linked artifacts rather than copying their full contents. This targets reported duplicated work and unattended
+Reuse linked artifacts rather than copying their full contents. This targets reported duplicated work and unattended
 blocking, not measured quota savings.
 
 Evaluate ordinary tasks as they occur: record issue/base/head, model/effort
@@ -100,18 +98,18 @@ A/B experiments.
 
 ## Skill invocation verification
 
-The three entry points have task-specific descriptions and enabled
-implicit invocation; the four companions are explicit-only. The root
-agent guide requires task-based routing with a direct-file fallback for
-clients that cannot invoke a discovered skill. The existing repository
-regression suite checks the selected entry points and companion policies.
+The three first-party entry points have task-specific descriptions,
+unique project names and enabled implicit invocation. The root agent
+guide requires task-based routing with a direct-file fallback for clients
+that cannot invoke a discovered skill. The repository regression suite
+checks the exact project inventory, metadata and ordinary Markdown rules.
 This protects configuration, not probabilistic model compliance.
 
 Use ordinary work or a local smoke session to check positive and negative
 activation without a paid-model comparison: a multi-session uncertain
-research issue should select Wayfinder; a broad architectural health
-review should select Improve Codebase Architecture; a concrete module
-interface redesign should select Codebase Design; a routine typo fix
+research issue should select `rw-wayfinding`; a broad architectural health
+review should select `rw-architecture-review`; a concrete module
+interface redesign should select `rw-interface-design`; a routine typo fix
 should select none. Inspect the actual skill invocation or file-read
 trace, not just the agent's assertion. If a matching task fails to
 activate, inspect skill discovery, duplicate host definitions and the
@@ -140,19 +138,32 @@ even if its test target is known. Record a draft PR checkpoint and
 resume from its revision; do not claim a new R1 result.
 
 The GitHub connector can inspect and commit text and inspect CI, but
-this session cannot clone the repository or execute the pinned Rust
-toolchain. Alias execution, live form rendering after merge, actual
+remote text review does not execute the pinned Rust toolchain. Alias execution, live form rendering after merge, actual
 agent-session outcomes and matched full CI require separate verification.
 No quota savings, faster wall time or research validity are claimed.
 
 ## Skill suitability follow-up
 
-The upstream architecture skill now loads domain-modeling at the start of its
-grilling loop. RealWorld retains that fix and explicitly adapts all seven
-skill entry files to delegated engineering authority, bounded work, optional
-subagents, canonical evidence and existing tracker conventions. The design
-references treat adapter counts and test retirement as evidence-based choices,
-not automatic rules. Markdown reviews and offline Rust probes are preferred
-when sufficient; no mandatory HTML, new tickets, branch publication or human
-confirmation ritual. Actual local-agent activation and quota outcomes remain
-unverified.
+Review of the previous seven-skill candidate found conflicting instructions:
+Wayfinder prescribes one-ticket sessions, labels, mandatory interviews and
+subagents; the architecture workflow requires an HTML report and human
+selection; the design references prescribe fixed parallel alternatives
+and adapter-count heuristics. The local override layer did not remove
+those instructions or the recurring synchronization cost.
+
+| Retained idea | Native adaptation |
+| --- | --- |
+| Progressive discovery and a decision frontier | Resolve the next evidence-dependent question, update the existing issue only when useful, and implement resolved slices. |
+| Domain modeling, research and prototypes | Use canonical terminology/ADRs, primary evidence and bounded offline probes as needed; no companion prompts. |
+| Deep modules, cohesion, coupling and locality | Trace real callers and change propagation; protect independent trust boundaries and avoid file-count metrics. |
+| Small interfaces and alternative designs | Compare credible options proportional to risk; explicit Rust ownership and contracts, no fixed agent count or speculative adapters. |
+| Testability | Exercise observable behavior and failure contracts; preserve distinct invariant and research coverage. |
+
+The replacement is independently authored, with no vendored upstream
+files or synchronization obligation. Project names are distinct from
+the globally installed suite. The previous 22 imported skill files
+become six project files (three instructions and three metadata files).
+No changes to the existing issue forms, delegation contract, Cargo
+aliases or quality matrix are needed for this replacement.
+Actual agent activation, behavioral compliance and quota savings remain
+unverified; static configuration tests cannot establish them.

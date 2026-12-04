@@ -24,26 +24,6 @@ LANGUAGE_EXEMPT = {
 }
 
 
-# Original upstream skill Markdown retains its own formatting.
-# Exempt only the explicitly imported files from heading/fence style.
-IMPORTED_SKILL_MARKDOWN = {
-    ".agents/skills/codebase-design/DEEPENING.md",
-    ".agents/skills/codebase-design/DESIGN-IT-TWICE.md",
-    ".agents/skills/codebase-design/SKILL.md",
-    ".agents/skills/domain-modeling/ADR-FORMAT.md",
-    ".agents/skills/domain-modeling/GLOSSARY-FORMAT.md",
-    ".agents/skills/domain-modeling/SKILL.md",
-    ".agents/skills/grilling/SKILL.md",
-    ".agents/skills/improve-codebase-architecture/HTML-REPORT.md",
-    ".agents/skills/improve-codebase-architecture/SKILL.md",
-    ".agents/skills/prototype/LOGIC.md",
-    ".agents/skills/prototype/SKILL.md",
-    ".agents/skills/prototype/UI.md",
-    ".agents/skills/research/SKILL.md",
-    ".agents/skills/wayfinder/SKILL.md",
-}
-
-
 def contains_han(text):
     return any(unicodedata.name(ch, "").startswith(
         ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
@@ -90,7 +70,6 @@ def parse_document(path, raw):
     exempt = path.startswith(("fixtures/", "tests/fixtures/")) or path in {
         "README.md", "README.zh-CN.md", "SOURCE_LINEAGE.md", "THIRD_PARTY_NOTICES.md"
     }
-    exempt = exempt or path in IMPORTED_SKILL_MARKDOWN
     fixture = path.startswith(("fixtures/", "tests/fixtures/"))
     check_language = not fixture and path not in LANGUAGE_EXEMPT
     try:

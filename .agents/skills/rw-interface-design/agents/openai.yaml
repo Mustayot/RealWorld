@@ -1,0 +1,5 @@
+interface:
+  display_name: "RealWorld Interface Design"
+  short_description: "Design cohesive and testable module interfaces"
+policy:
+  allow_implicit_invocation: true
