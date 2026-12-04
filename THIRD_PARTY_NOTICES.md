@@ -4,7 +4,7 @@ RealWorld's own code is released under MIT (see `LICENSE`). This repository
 does not contain or vendor third-party source code; third-party code is obtained
 as crate dependencies at build time.
 
-The readable full license inventory is in
+The historical closeout license inventory is in
 [`docs/evidence/dependency-licenses.jsonl`](docs/evidence/dependency-licenses.jsonl)
 (177 rows, read directly from `Cargo.lock` and `Cargo.toml` files in the local
 offline registry). The distribution and direct dependency table are in
@@ -14,7 +14,7 @@ offline registry). The distribution and direct dependency table are in
 
 | Crate | Version | License expression |
 |---|---|---|
-| `rusqlite` | 0.40.2 (`bundled`) | MIT |
+| `rusqlite` | 0.41.1 (`bundled`) | MIT |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.151 | MIT OR Apache-2.0 |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 |
@@ -26,6 +26,10 @@ SQLite is in the public domain. `reqwest` is built only when `live-model` is
 enabled.
 
 ## Notes
+
+The Issue #16 security update changes five package versions. The original
+machine-readable inventory describes the previous lockfile, not a new
+license audit. See [dependency findings](docs/development/ci-infrastructure.md#dependency-audit-findings).
 
 - Full dependency license texts are available from the corresponding versions
   on <https://crates.io> or in the local Cargo registry cache.

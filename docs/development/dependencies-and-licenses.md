@@ -4,7 +4,7 @@ The project's own code uses MIT (see root `LICENSE`). **MIT covers only the
 parts we are entitled to license**; third-party dependencies retain their own
 licenses.
 
-## Findings
+## Historical closeout findings
 
 - `Cargo.lock` contains **177** package records, one of which is the repository
   itself (`realworld`).
@@ -55,7 +55,7 @@ licenses.
 `Unicode-3.0` is concentrated in the `icu_*` / `unicode-*` families;
 `ring` and `aws-lc-*` are cryptographic backends for `rustls`.
 
-## Direct dependencies
+## Historical direct dependencies
 
 | Crate | Version | Purpose | License (local cache) |
 |---|---|---|---|
@@ -66,7 +66,18 @@ licenses.
 | `ring` | `=0.17.14` | ED25519 and HMAC | `Apache-2.0 AND ISC` |
 | `reqwest` | `=0.13.5` (optional, `blocking`+`rustls`) | Live-model HTTP transport | `MIT OR Apache-2.0` |
 
-All direct versions are pinned exactly with `=`; `Cargo.lock` is committed.
+At closeout all direct versions were pinned exactly with `=`; the current
+manifest retains exact direct version pins.
+
+## Current security update
+
+Issue #16 updates rusqlite to 0.41.1, libsqlite3-sys to 0.39.1, url to
+2.5.9, form_urlencoded to 1.2.3 and pin-project-lite to 0.2.19. The
+historical inventory and counts above are not current-license verification
+for those versions. The bundled SQLite licensing model is unchanged.
+Regenerate a separately identified inventory from the final locked
+dependencies before redistribution. See
+[CI infrastructure](ci-infrastructure.md#dependency-audit-findings).
 
 ## Recalculation
 

@@ -49,11 +49,32 @@ for historical cache, fixture liveness and runner measurements.
 python -m unittest discover -s scripts -p 'test_*.py' -v
 go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
-cargo audit --file Cargo.lock
+cargo audit --file Cargo.lock --deny yanked
 ```
 
 Install cargo-audit 0.23.0 before the last command. See
 [build and test](build-and-test.md) for the complete offline matrix.
+
+## Dependency audit findings
+
+The [initial audit](https://github.com/Mustayot/RealWorld/actions/runs/47270635958)
+found two vulnerabilities and one yanked dependency in the 177-package lock:
+
+| Finding | Baseline | Resolved candidate |
+| --- | --- | --- |
+| [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html) | libsqlite3-sys 0.38.2 | 0.39.1 via rusqlite 0.41.1 |
+| [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) | url 2.5.8 | 2.5.9 |
+| Yanked release | pin-project-lite 0.2.17 | 0.2.19 |
+
+The [Cargo resolution run](https://github.com/Mustayot/RealWorld/actions/runs/47270920449)
+also moved form_urlencoded from 1.2.2 to 1.2.3, as required by url.
+The emitted lockfile diff changed exactly five package versions and checksums.
+Cargo audit 0.23.0 scanned 177 packages against 1597 advisories and exited
+successfully. The final lockfile matches the Git blob emitted by that run.
+The candidate bundled SQLite upgrade requires the full persistence,
+authorization, crash, replay, and offline regression gate. Do not infer
+runtime compatibility solely from a clean dependency audit. The historical
+license inventory is preserved as a historical record.
 
 ## Repository protection
 
