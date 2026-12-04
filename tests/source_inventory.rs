@@ -407,7 +407,14 @@ fn r1_database(path: &Path, version: &str) {
 }
 
 fn open_world_database(path: &Path) {
-    create_database(path, OPEN_WORLD_TABLES, None, Some("r1.open/1.0"), None, None);
+    create_database(
+        path,
+        OPEN_WORLD_TABLES,
+        None,
+        Some("r1.open/1.0"),
+        None,
+        None,
+    );
 }
 
 fn mixed_database(path: &Path) {
@@ -725,7 +732,10 @@ fn s08_wp4a_open_registry_is_classified() {
         "WP4A_OPEN_REGISTRY",
         Some("r1.open-registry/1.0"),
     );
-    assert_table_name_set(database(&payload, "wp4a_registry"), OPEN_WORLD_REGISTRY_TABLES);
+    assert_table_name_set(
+        database(&payload, "wp4a_registry"),
+        OPEN_WORLD_REGISTRY_TABLES,
+    );
 }
 
 #[test]

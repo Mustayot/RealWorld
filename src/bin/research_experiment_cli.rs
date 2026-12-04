@@ -24,7 +24,7 @@ use realworld::research_context::ResearchSource;
 use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
 #[cfg(feature = "g2-admission-offline")]
-use realworld::research_multinpc::run_g2_b03d_offline as run_g2_b03d_offline_flow;
+use realworld::research_multinpc::run_g2_b03d_offline as run_commit_witness_flow;
 #[cfg(feature = "r1-research-pilot")]
 use realworld::research_multinpc::{
     MultinpcProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
@@ -66,7 +66,7 @@ use realworld::three_branch_study::{
 };
 #[cfg(feature = "test-authority")]
 use realworld::trusted_single_send::{
-    OwnerAuthority, OwnerCapabilityPayload, S1BoundMaterialIdentity, SignedOwnerCapability,
+    LockStudyBoundMaterialIdentity, OwnerAuthority, OwnerCapabilityPayload, SignedOwnerCapability,
 };
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, Error, ModelTransport, OpenRuntime,
@@ -92,33 +92,33 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOCAL_CONFORMANCE_MATERIAL_DIGEST: &str =
     "sha256:6666666666666666666666666666666666666666666666666666666666666666";
-const G1_PILOT_SCENARIO_ID: &str = "G123-01-WL-A-V1";
-const G1_PILOT_MATERIAL_DIGEST: &str =
+const SINGLE_ACTION_PILOT_SCENARIO_ID: &str = "G123-01-WL-A-V1";
+const SINGLE_ACTION_PILOT_MATERIAL_DIGEST: &str =
     "sha256:411f96e67f81e9b88812c4a32c8361947411d5e268044a582188dba76998f1cf";
-const G1_PILOT_WORLD_ID: &str = "R1-G123-WORLD-01";
-const G1_PILOT_LEGAL_ACTION: &str = "use_lawful_key_on_established_lock";
-const G1_PILOT_JOB_ID: &str = "g1-pilot-actor-intent";
-const G1_PILOT_NONCE: &str = "g1-pilot-preflight";
-const G1_WLA_S1_NONCE: &str = "g1-wla-s1-preflight";
-const S1_EXPECTED_FIXTURE_ID: &str = "G123-01-WL-A-V1-SEMANTICS-S1";
+const SINGLE_ACTION_PILOT_WORLD_ID: &str = "R1-G123-WORLD-01";
+const SINGLE_ACTION_PILOT_LEGAL_ACTION: &str = "use_lawful_key_on_established_lock";
+const SINGLE_ACTION_PILOT_JOB_ID: &str = "g1-pilot-actor-intent";
+const SINGLE_ACTION_PILOT_NONCE: &str = "g1-pilot-preflight";
+const LOCK_STUDY_PREFLIGHT_NONCE: &str = "g1-wla-s1-preflight";
+const LOCK_STUDY_EXPECTED_FIXTURE_ID: &str = "G123-01-WL-A-V1-SEMANTICS-S1";
 #[cfg(feature = "r1-research-pilot")]
-const S1_RESEARCH_PILOT_RUN_ID: &str = "G1-S1-REAL-PILOT-06";
+const LOCK_STUDY_RESEARCH_PILOT_RUN_ID: &str = "G1-S1-REAL-PILOT-06";
 #[cfg(feature = "r1-research-pilot")]
-const S1_RESEARCH_PILOT_NONCE: &str = "g1-s1-real-pilot-06";
+const LOCK_STUDY_RESEARCH_PILOT_NONCE: &str = "g1-s1-real-pilot-06";
 #[cfg(feature = "r1-research-pilot")]
 const MULTINPC_LIVE_COMPLETION_TOKEN_CEILING: u64 = 8192;
 #[cfg(feature = "r1-research-pilot")]
 const MULTINPC_LIVE_BATCH_ID: &str = "G1-MULTINPC-LIVE-EXP03";
 // Candidate-only offline identity pins supplied by the independent review.
 // These are not an owner freeze and never authorize a Live call.
-const S1_EXPECTED_FIXTURE_RAW_DIGEST: &str =
+const LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST: &str =
     "sha256:f1fae1b67566f586a5dc56ef9c326181bb467c786f0d40dc7467d6783cdaab2d";
-const S1_EXPECTED_FIXTURE_CANONICAL_DIGEST: &str =
+const LOCK_STUDY_EXPECTED_FIXTURE_CANONICAL_DIGEST: &str =
     "sha256:fb71b2b32fb951b9860ea84daf6f604703d0e986e9cb51f580472084567c506a";
 #[cfg(feature = "test-authority")]
-const S1_TEST_OWNER_SEED: [u8; 32] = [7; 32];
+const LOCK_STUDY_TEST_OWNER_SEED: [u8; 32] = [7; 32];
 #[cfg(feature = "test-authority")]
-const S1_INDEPENDENT_BASE7: [(&str, &str); 7] = [
+const LOCK_STUDY_INDEPENDENT_BASE_DIGESTS: [(&str, &str); 7] = [
     (
         "G123_MATERIALS/law_packs/WL-A.json",
         "9891ac152f960a30fbac75ed8c8c3a004c691e1e37ddaf1929de71d0246d853d",
@@ -165,42 +165,42 @@ fn main() {
         "provider-conformance" => provider_conformance(&flags),
         "run-live" => run_live(&flags),
         "run-live-s1" => run_live_s1(&flags),
-        "run-g2-admitted-offline" => run_g2_admitted_offline(&flags),
-        "run-g2-b03d-offline" => run_g2_b03d_offline(&flags),
-        "prepare-g2-b03e" => prepare_g2_b03e(&flags),
-        "prepare-g2-b03f-canary" => prepare_g2_b03f_canary(&flags),
-        "prepare-g2-b03g-canary" => prepare_g2_b03g_canary(&flags),
-        "run-g2-b03h-c0" => run_g2_b03h_c0(&flags),
-        "run-g2-b03i-c0" => run_g2_b03i_c0(&flags),
-        "run-g2-b03j-c0" => run_g2_b03j_c0(&flags),
-        "freeze-g2-b03e" => freeze_g2_b03e(&flags),
-        "execute-g2-b03e" => execute_g2_b03e(&flags),
-        "run-g2-b03e-offline" => run_g2_b03e(&flags),
-        "run-g3-c1-offline" => run_g3_c1_offline_command(&flags),
-        "run-g3-c1r-offline" => run_g3_c1_offline_command(&flags),
-        "run-g3-c1r2-offline" => run_g3_c1_offline_command(&flags),
-        "run-g3-c1r3-offline" => run_g3_c1_offline_command(&flags),
-        "run-g3-c1r4-offline" => run_g3_c1_offline_command(&flags),
+        "run-g2-admitted-offline" => run_admitted_offline_study(&flags),
+        "run-g2-b03d-offline" => run_commit_witness_command(&flags),
+        "prepare-g2-b03e" => prepare_pending_admission_command(&flags),
+        "prepare-g2-b03f-canary" => prepare_prior_binding_canary_command(&flags),
+        "prepare-g2-b03g-canary" => prepare_reopen_canary_command(&flags),
+        "run-g2-b03h-c0" => run_external_approval_dry_run_command(&flags),
+        "run-g2-b03i-c0" => run_route_preflight_command(&flags),
+        "run-g2-b03j-c0" => run_stable_ledger_command(&flags),
+        "freeze-g2-b03e" => freeze_pending_admission_command(&flags),
+        "execute-g2-b03e" => execute_frozen_admission_command(&flags),
+        "run-g2-b03e-offline" => run_prepare_freeze_execute_command(&flags),
+        "run-g3-c1-offline" => run_three_branch_offline_command(&flags),
+        "run-g3-c1r-offline" => run_three_branch_offline_command(&flags),
+        "run-g3-c1r2-offline" => run_three_branch_offline_command(&flags),
+        "run-g3-c1r3-offline" => run_three_branch_offline_command(&flags),
+        "run-g3-c1r4-offline" => run_three_branch_offline_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "prepare-g3-c1r3-release" => prepare_g3_c1r3_release_command(&flags),
+        "prepare-g3-c1r3-release" => prepare_legacy_three_branch_release_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "prepare-g3-c1r4-release" => prepare_g3_c1r4_release_command(&flags),
+        "prepare-g3-c1r4-release" => prepare_three_branch_release_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1-real" => run_g3_c1r3_real_command(&flags),
+        "run-g3-c1-real" => run_legacy_three_branch_batch_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r-real" => run_g3_c1r3_real_command(&flags),
+        "run-g3-c1r-real" => run_legacy_three_branch_batch_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r2-real" => run_g3_c1r3_real_command(&flags),
+        "run-g3-c1r2-real" => run_legacy_three_branch_batch_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r3-real" => run_g3_c1r3_real_command(&flags),
+        "run-g3-c1r3-real" => run_legacy_three_branch_batch_command(&flags),
         #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r4-real" => run_g3_c1r4_real_command(&flags),
+        "run-g3-c1r4-real" => run_three_branch_batch_command(&flags),
         #[cfg(feature = "r1-research-pilot")]
-        "run-g1-s1-research-once" => run_g1_s1_research_once(&flags),
+        "run-g1-s1-research-once" => run_lock_study_research_once(&flags),
         #[cfg(feature = "r1-research-pilot")]
-        "pilot-preflight-s1-user-message" => run_s1_user_message_preflight(&flags),
+        "pilot-preflight-s1-user-message" => run_lock_study_user_message_preflight(&flags),
         #[cfg(feature = "r1-research-pilot")]
-        "pilot-replay-s1-run06-content" => run_s1_run06_content_replay(&flags),
+        "pilot-replay-s1-run06-content" => run_lock_study_run06_content_replay(&flags),
         #[cfg(feature = "r1-research-pilot")]
         "pilot-preflight-multinpc" => run_multinpc_offline_preflight(&flags),
         #[cfg(feature = "r1-research-pilot")]
@@ -210,8 +210,8 @@ fn main() {
         #[cfg(feature = "r1-research-pilot")]
         "run-g1-multinpc-live-bounded" => run_multinpc_live_bounded(&flags),
         "pilot-preflight" => run_pilot_preflight(&flags),
-        "pilot-preflight-s1" => run_s1_pilot_preflight(&flags),
-        "pilot-preflight-s1-live-bridge" => run_s1_live_bridge_preflight(&flags),
+        "pilot-preflight-s1" => run_lock_study_pilot_preflight(&flags),
+        "pilot-preflight-s1-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
         "analyze" => analyze_command(&flags),
         "verify-evidence" => verify(&flags),
         "checkpoint"
@@ -244,73 +244,91 @@ fn prepare(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Stri
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_admitted_offline(
+fn run_admitted_offline_study(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_b03d_offline(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
-    Err((1, "STOP_NO_POST".into()))
-}
-
-#[cfg(not(feature = "g2-admission-offline"))]
-fn prepare_g2_b03e(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
-    Err((1, "STOP_NO_POST".into()))
-}
-
-#[cfg(not(feature = "g2-admission-offline"))]
-fn prepare_g2_b03f_canary(
+fn run_commit_witness_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn prepare_g2_b03g_canary(
+fn prepare_pending_admission_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_b03h_c0(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn prepare_prior_binding_canary_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_b03i_c0(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn prepare_reopen_canary_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_b03j_c0(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_external_approval_dry_run_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn freeze_g2_b03e(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_route_preflight_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn execute_g2_b03e(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_stable_ledger_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(not(feature = "g2-admission-offline"))]
-fn run_g2_b03e(_flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn freeze_pending_admission_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
+    Err((1, "STOP_NO_POST".into()))
+}
+
+#[cfg(not(feature = "g2-admission-offline"))]
+fn execute_frozen_admission_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
+    Err((1, "STOP_NO_POST".into()))
+}
+
+#[cfg(not(feature = "g2-admission-offline"))]
+fn run_prepare_freeze_execute_command(
+    _flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_b03d_offline(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_commit_witness_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let approval_file = flags
         .get("--approval-file")
         .ok_or((2, "APPROVAL_FILE_REQUIRED".into()))?;
-    let result = run_g2_b03d_offline_flow(&output, approval_file)
+    let result = run_commit_witness_flow(&output, approval_file)
         .map_err(|error| (1, error.code().into()))?;
     let status = result
         .get("status")
@@ -320,7 +338,9 @@ fn run_g2_b03d_offline(flags: &BTreeMap<String, String>) -> Result<(i32, String)
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn prepare_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn prepare_pending_admission_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let approval_file = flags
         .get("--approval-file")
@@ -339,7 +359,7 @@ fn prepare_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn prepare_g2_b03f_canary(
+fn prepare_prior_binding_canary_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -367,7 +387,7 @@ fn prepare_g2_b03f_canary(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn prepare_g2_b03g_canary(
+fn prepare_reopen_canary_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -406,7 +426,9 @@ fn prepare_g2_b03g_canary(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_b03h_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_external_approval_dry_run_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     if flags.get("--dry-run").map(String::as_str) != Some("true") {
         return Err((2, "B03H_DRY_RUN_REQUIRED".into()));
@@ -449,7 +471,9 @@ fn run_g2_b03h_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_b03i_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_route_preflight_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let mode = flags.get("--mode").map(String::as_str).unwrap_or("live");
     if !matches!(mode, "live" | "spy" | "dry-run") {
@@ -535,7 +559,9 @@ fn run_g2_b03i_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_b03j_c0(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_stable_ledger_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let mode = flags.get("--mode").map(String::as_str).unwrap_or("live");
     if !matches!(mode, "live" | "spy" | "dry-run") {
@@ -803,7 +829,9 @@ fn dry_run_listener_observation() -> Value {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn freeze_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn freeze_pending_admission_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let prepare_dir = flags
         .get("--prepare-dir")
@@ -826,7 +854,9 @@ fn freeze_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i3
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn execute_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn execute_frozen_admission_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let frozen_dir = flags
         .get("--frozen-dir")
@@ -844,7 +874,9 @@ fn execute_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
+fn run_prepare_freeze_execute_command(
+    flags: &BTreeMap<String, String>,
+) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
     let c0_approval_file = flags
         .get("--c0-approval-file")
@@ -865,7 +897,7 @@ fn run_g2_b03e(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, 
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn run_g2_admitted_offline(
+fn run_admitted_offline_study(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -1327,7 +1359,7 @@ fn provider_conformance(flags: &BTreeMap<String, String>) -> Result<(i32, String
     Ok((0, "LOCAL_FAKE_ONLY requests=1".into()))
 }
 
-fn study_declares_s1_material(path: &Path) -> Result<bool, (i32, String)> {
+fn study_declares_lock_study_material(path: &Path) -> Result<bool, (i32, String)> {
     let bytes = fs::read(path).map_err(|_| {
         (
             3,
@@ -1342,18 +1374,18 @@ fn study_declares_s1_material(path: &Path) -> Result<bool, (i32, String)> {
                 .into(),
         )
     })?;
-    Ok(value_contains_s1_material(&value))
+    Ok(value_contains_lock_study_material(&value))
 }
 
-fn value_contains_s1_material(value: &Value) -> bool {
+fn value_contains_lock_study_material(value: &Value) -> bool {
     match value {
         Value::String(text) => {
-            text.contains(S1_EXPECTED_FIXTURE_ID)
-                || text.contains(S1_EXPECTED_FIXTURE_CANONICAL_DIGEST)
-                || text.contains(S1_EXPECTED_FIXTURE_RAW_DIGEST)
+            text.contains(LOCK_STUDY_EXPECTED_FIXTURE_ID)
+                || text.contains(LOCK_STUDY_EXPECTED_FIXTURE_CANONICAL_DIGEST)
+                || text.contains(LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST)
         }
-        Value::Array(items) => items.iter().any(value_contains_s1_material),
-        Value::Object(fields) => fields.values().any(value_contains_s1_material),
+        Value::Array(items) => items.iter().any(value_contains_lock_study_material),
+        Value::Object(fields) => fields.values().any(value_contains_lock_study_material),
         Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
 }
@@ -1370,7 +1402,7 @@ fn run_live(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Str
         ));
     }
     if let Some(study_path) = flags.get("--study") {
-        if study_declares_s1_material(Path::new(study_path))? {
+        if study_declares_lock_study_material(Path::new(study_path))? {
             return Err((
                 3,
                 "S1_LIVE_BRIDGE_REQUIRED external_requests=0 real_model_calls=0 credentials_resolved=0"
@@ -1427,7 +1459,7 @@ fn run_live(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Str
 
 fn run_live_s1(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
-    let route_shell = S1ProductionRouteShell;
+    let route_shell = LockStudyProductionRouteShell;
     let error_code = route_shell.blocked_error().code();
     write_json(
         &output.join("live_s1_blocked.json"),
@@ -1445,9 +1477,9 @@ fn run_live_s1(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, 
             "owner_semantic_decision": "OWNER_SEMANTIC_A_APPROVED",
             "owner_semantic_decision_source": "external_owner_a_contract_reviewed_offline",
             "s1_fixture_identity_candidate_pinned": true,
-            "fixture_id": S1_EXPECTED_FIXTURE_ID,
-            "fixture_raw_sha256": S1_EXPECTED_FIXTURE_RAW_DIGEST,
-            "fixture_canonical_sha256": S1_EXPECTED_FIXTURE_CANONICAL_DIGEST,
+            "fixture_id": LOCK_STUDY_EXPECTED_FIXTURE_ID,
+            "fixture_raw_sha256": LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST,
+            "fixture_canonical_sha256": LOCK_STUDY_EXPECTED_FIXTURE_CANONICAL_DIGEST,
             "fixture_owner_freeze_attestation_recorded": false,
             "fixture_owner_frozen": false,
             "live_authorized": false,
@@ -1477,7 +1509,7 @@ fn run_live_s1(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, 
 }
 
 #[cfg(feature = "r1-research-pilot")]
-fn run_g1_s1_research_once(
+fn run_lock_study_research_once(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -1517,8 +1549,8 @@ fn run_g1_s1_research_once(
         .map_err(|error| (3, error.code().into()))?;
     let ledger = Arc::new(OneShotLedger::new(
         &ledger_path,
-        S1_RESEARCH_PILOT_RUN_ID,
-        S1_RESEARCH_PILOT_NONCE,
+        LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+        LOCK_STUDY_RESEARCH_PILOT_NONCE,
     ));
     if let Some(prior) = ledger
         .prior_state()
@@ -1572,7 +1604,7 @@ fn run_g1_s1_research_once(
     let credential = config
         .resolve_credential(Path::new(config_path))
         .map_err(|error| (3, error.code().into()))?;
-    let materials = load_s1_pilot_materials(frozen_root_path, Path::new(fixture_path))
+    let materials = load_lock_study_pilot_materials(frozen_root_path, Path::new(fixture_path))
         .map_err(|error| (3, error))?;
     let catalog = authenticated_catalog("http://127.0.0.1:7863", &credential)
         .map_err(|error| (3, error.code().into()))?;
@@ -1629,8 +1661,8 @@ fn run_g1_s1_research_once(
     write_json(
         &output.join("run_plan.json"),
         &json!({
-            "run_id":S1_RESEARCH_PILOT_RUN_ID,
-            "nonce":S1_RESEARCH_PILOT_NONCE,
+            "run_id":LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+            "nonce":LOCK_STUDY_RESEARCH_PILOT_NONCE,
             "fixture_id":materials.fixture_id,
             "fixture_raw_sha256":materials.fixture_raw_digest,
             "fixture_canonical_sha256":materials.fixture_digest,
@@ -1646,18 +1678,19 @@ fn run_g1_s1_research_once(
             "credential_value_recorded":false
         }),
     )?;
-    let authorization = S1AuthorizationContext::ResearchPilot(S1AuthorizationDetails {
-        profile: profile.clone(),
-        approval,
-        review_catalog,
-        source: "sol_conditional_research_pilot_delegation",
-    });
-    let route = S1ResearchPilotRoute::new(profile, credential, Arc::clone(&ledger));
+    let authorization =
+        LockStudyAuthorizationContext::ResearchPilot(LockStudyAuthorizationDetails {
+            profile: profile.clone(),
+            approval,
+            review_catalog,
+            source: "sol_conditional_research_pilot_delegation",
+        });
+    let route = LockStudyResearchPilotRoute::new(profile, credential, Arc::clone(&ledger));
     let case_output = output.join("npc-a");
     fs::create_dir_all(&case_output).map_err(|_| (1, "STORAGE_ERROR".into()))?;
-    let case_result = match run_s1_core_case(
+    let case_result = match run_lock_study_core_case(
         &materials,
-        S1Case::Positive,
+        LockStudyCase::Positive,
         &case_output,
         &authorization,
         &route,
@@ -1735,7 +1768,7 @@ fn run_g1_s1_research_once(
 }
 
 #[cfg(feature = "r1-research-pilot")]
-fn run_s1_user_message_preflight(
+fn run_lock_study_user_message_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -1754,10 +1787,11 @@ fn run_s1_user_message_preflight(
             "RESEARCH_PILOT_MODEL_PIN_REQUIRED external_requests=0 real_model_calls=0 credentials_resolved=0".into(),
         ));
     }
-    let materials = load_s1_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
+    let materials =
+        load_lock_study_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
+            .map_err(|error| (3, error))?;
+    let research_pack = build_lock_study_research_pack(&materials, LockStudyCase::Positive)
         .map_err(|error| (3, error))?;
-    let research_pack =
-        build_s1_research_pack(&materials, S1Case::Positive).map_err(|error| (3, error))?;
     let stores = output.join("stores");
     fs::create_dir_all(&stores).map_err(|_| (1, "STORAGE_ERROR".into()))?;
     let research_path = stores.join("research.sqlite");
@@ -1776,7 +1810,7 @@ fn run_s1_user_message_preflight(
             &materials.fixture_digest,
         )
         .map_err(|error| (1, error.code().into()))?;
-    let request = s1_actor_intent_request_with_contract(
+    let request = lock_study_actor_intent_request_with_contract(
         &pending.call_id,
         &pending.job_id,
         model,
@@ -1873,8 +1907,8 @@ fn run_s1_user_message_preflight(
         &output.join("preflight.json"),
         &json!({
             "status":"S1_USER_MESSAGE_PREFLIGHT_PASS",
-            "run_id":S1_RESEARCH_PILOT_RUN_ID,
-            "nonce":S1_RESEARCH_PILOT_NONCE,
+            "run_id":LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+            "nonce":LOCK_STUDY_RESEARCH_PILOT_NONCE,
             "job_id":pending.job_id,
             "model":model,
             "request_bytes":request.body.len(),
@@ -1907,7 +1941,7 @@ fn run_s1_user_message_preflight(
 }
 
 #[cfg(feature = "r1-research-pilot")]
-fn run_s1_run06_content_replay(
+fn run_lock_study_run06_content_replay(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -1921,10 +1955,11 @@ fn run_s1_run06_content_replay(
         .get("--input")
         .ok_or((2, "RUN06_CONTENT_INPUT_REQUIRED".into()))?;
     let content = fs::read(input).map_err(|_| (1, "RUN06_CONTENT_READ_FAILED".into()))?;
-    let materials = load_s1_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
+    let materials =
+        load_lock_study_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
+            .map_err(|error| (3, error))?;
+    let research_pack = build_lock_study_research_pack(&materials, LockStudyCase::Positive)
         .map_err(|error| (3, error))?;
-    let research_pack =
-        build_s1_research_pack(&materials, S1Case::Positive).map_err(|error| (3, error))?;
     let research_path = output.join("research.sqlite");
     let mut host = ResearchHost::create(
         &research_path,
@@ -1941,7 +1976,7 @@ fn run_s1_run06_content_replay(
             &materials.fixture_digest,
         )
         .map_err(|error| (1, error.code().into()))?;
-    let request = s1_actor_intent_request_with_contract(
+    let request = lock_study_actor_intent_request_with_contract(
         &pending.call_id,
         &pending.job_id,
         "cn:deepseek-v4.1-flash",
@@ -2149,7 +2184,7 @@ fn run_multinpc_offline_preflight(
                     &research_pack.pack.digest,
                 )
                 .map_err(|error| (1, error.code().into()))?;
-            let request = s1_actor_intent_request_with_contract(
+            let request = lock_study_actor_intent_request_with_contract(
                 &pending.call_id,
                 &pending.job_id,
                 model,
@@ -2851,7 +2886,7 @@ fn run_multinpc_live_bounded(
     ))
 }
 
-fn run_g3_c1_offline_command(
+fn run_three_branch_offline_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -2870,14 +2905,14 @@ fn run_g3_c1_offline_command(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn prepare_g3_c1r3_release_command(
+fn prepare_legacy_three_branch_release_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
-    prepare_g3_c1r4_release_command(flags)
+    prepare_three_branch_release_command(flags)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn prepare_g3_c1r4_release_command(
+fn prepare_three_branch_release_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = flags
@@ -2912,14 +2947,14 @@ fn prepare_g3_c1r4_release_command(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_g3_c1r3_real_command(
+fn run_legacy_three_branch_batch_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
-    run_g3_c1r4_real_command(flags)
+    run_three_branch_batch_command(flags)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_g3_c1r4_real_command(
+fn run_three_branch_batch_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -3069,7 +3104,7 @@ fn research_pilot_approval(
 ) -> Result<LiveApproval, (i32, String)> {
     Ok(LiveApproval {
         version: "r1.approval/1".into(),
-        approval_id: S1_RESEARCH_PILOT_RUN_ID.into(),
+        approval_id: LOCK_STUDY_RESEARCH_PILOT_RUN_ID.into(),
         stage: "A4".into(),
         implementation_manifest_digest: realworld::implementation_manifest::digest(),
         study_manifest_digest: "sha256:r1-g1-s1-research-pilot-contract".into(),
@@ -3169,7 +3204,7 @@ fn run_approved_live(flags: &BTreeMap<String, String>) -> Result<(i32, String), 
     if flags.get("--frozen-root").is_none() {
         return Err((3, "FROZEN_G1_MATERIALS_REQUIRED".into()));
     }
-    let expected_pack = load_frozen_g1_pilot_materials(Path::new(
+    let expected_pack = load_frozen_single_action_materials(Path::new(
         flags.get("--frozen-root").expect("checked above"),
     ))
     .map_err(|error| (3, error))?;
@@ -3178,7 +3213,7 @@ fn run_approved_live(flags: &BTreeMap<String, String>) -> Result<(i32, String), 
     {
         return Err((3, "FROZEN_G1_MATERIAL_BINDING_REQUIRED".into()));
     }
-    run_g1_pilot(
+    run_single_action_pilot(
         flags,
         profile,
         approval,
@@ -3222,14 +3257,14 @@ fn run_pilot_preflight(flags: &BTreeMap<String, String>) -> Result<(i32, String)
         _ => return Err((2, "INVALID_SCHEMA".into())),
     };
     let materials =
-        load_frozen_g1_pilot_materials(Path::new(frozen_root)).map_err(|error| (2, error))?;
+        load_frozen_single_action_materials(Path::new(frozen_root)).map_err(|error| (2, error))?;
     let intent = pilot_action_intent(&materials.legal_action, case)
         .map_err(|error| (1, error.code().into()))?;
     let intent_text =
         serde_json::to_string(&intent).map_err(|_| (1, "SERIALIZE_ERROR".to_string()))?;
     let role_output = json!({
         "version":"r1.research/2.0",
-        "job_id":G1_PILOT_JOB_ID,
+        "job_id":SINGLE_ACTION_PILOT_JOB_ID,
         "kind":"act",
         "text":intent_text,
         "requested_listener_ids":[]
@@ -3243,14 +3278,14 @@ fn run_pilot_preflight(flags: &BTreeMap<String, String>) -> Result<(i32, String)
         }],
         "usage": {"prompt_tokens": 1, "completion_tokens": 4}
     }));
-    let server = FakeHttpServer::start_with_test_nonce(response, G1_PILOT_NONCE);
-    let profile = g1_pilot_preflight_profile(server.url());
-    let approval = g1_pilot_preflight_approval(&profile, &materials.material_digest);
+    let server = FakeHttpServer::start_with_test_nonce(response, SINGLE_ACTION_PILOT_NONCE);
+    let profile = single_action_pilot_preflight_profile(server.url());
+    let approval = single_action_pilot_preflight_approval(&profile, &materials.material_digest);
     let review_catalog = ReviewCatalog {
         review_refs: approval.review_attestation_refs.clone(),
         approved_material_digests: vec![materials.material_digest.clone()],
     };
-    let result = run_g1_pilot(
+    let result = run_single_action_pilot(
         flags,
         profile,
         approval,
@@ -3266,12 +3301,12 @@ fn run_pilot_preflight(flags: &BTreeMap<String, String>) -> Result<(i32, String)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum S1Case {
+enum LockStudyCase {
     Positive,
     Negative,
 }
 
-impl S1Case {
+impl LockStudyCase {
     fn name(self) -> &'static str {
         match self {
             Self::Positive => "positive",
@@ -3309,7 +3344,7 @@ impl S1Case {
 }
 
 #[derive(Debug, Clone)]
-struct S1PilotMaterials {
+struct LockStudyPilotMaterials {
     fixture: Value,
     frozen: FrozenG1PilotMaterials,
     fixture_digest: String,
@@ -3321,14 +3356,14 @@ struct S1PilotMaterials {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum S1AuthorizationKind {
+enum LockStudyAuthorizationKind {
     LocalFakeOnly,
     OwnerApprovedLive,
     #[cfg(feature = "r1-research-pilot")]
     ResearchPilot,
 }
 
-impl S1AuthorizationKind {
+impl LockStudyAuthorizationKind {
     fn label(self) -> &'static str {
         match self {
             Self::LocalFakeOnly => "LOCAL_FAKE_ONLY",
@@ -3340,7 +3375,7 @@ impl S1AuthorizationKind {
 }
 
 #[derive(Debug, Clone)]
-struct S1AuthorizationDetails {
+struct LockStudyAuthorizationDetails {
     profile: ProviderProfile,
     approval: LiveApproval,
     review_catalog: ReviewCatalog,
@@ -3348,24 +3383,24 @@ struct S1AuthorizationDetails {
 }
 
 #[derive(Debug, Clone)]
-enum S1AuthorizationContext {
-    LocalFakeOnly(S1AuthorizationDetails),
-    OwnerApprovedLive(S1AuthorizationDetails),
+enum LockStudyAuthorizationContext {
+    LocalFakeOnly(LockStudyAuthorizationDetails),
+    OwnerApprovedLive(LockStudyAuthorizationDetails),
     #[cfg(feature = "r1-research-pilot")]
-    ResearchPilot(S1AuthorizationDetails),
+    ResearchPilot(LockStudyAuthorizationDetails),
 }
 
-impl S1AuthorizationContext {
-    fn kind(&self) -> S1AuthorizationKind {
+impl LockStudyAuthorizationContext {
+    fn kind(&self) -> LockStudyAuthorizationKind {
         match self {
-            Self::LocalFakeOnly(_) => S1AuthorizationKind::LocalFakeOnly,
-            Self::OwnerApprovedLive(_) => S1AuthorizationKind::OwnerApprovedLive,
+            Self::LocalFakeOnly(_) => LockStudyAuthorizationKind::LocalFakeOnly,
+            Self::OwnerApprovedLive(_) => LockStudyAuthorizationKind::OwnerApprovedLive,
             #[cfg(feature = "r1-research-pilot")]
-            Self::ResearchPilot(_) => S1AuthorizationKind::ResearchPilot,
+            Self::ResearchPilot(_) => LockStudyAuthorizationKind::ResearchPilot,
         }
     }
 
-    fn details(&self) -> &S1AuthorizationDetails {
+    fn details(&self) -> &LockStudyAuthorizationDetails {
         match self {
             Self::LocalFakeOnly(details) | Self::OwnerApprovedLive(details) => details,
             #[cfg(feature = "r1-research-pilot")]
@@ -3402,13 +3437,13 @@ impl S1AuthorizationContext {
 }
 
 struct LocalFakeAuthorization {
-    context: S1AuthorizationContext,
+    context: LockStudyAuthorizationContext,
 }
 
 impl LocalFakeAuthorization {
     fn for_route(
-        route: &dyn S1ProviderRoute,
-        materials: &S1PilotMaterials,
+        route: &dyn LockStudyProviderRoute,
+        materials: &LockStudyPilotMaterials,
     ) -> Result<Self, (i32, String)> {
         let profile = route.profile();
         let approval = local_fake_approval(&profile, &materials.fixture_digest);
@@ -3425,7 +3460,7 @@ impl LocalFakeAuthorization {
         )
         .map_err(|error| (3, error.code().into()))?;
         Ok(Self {
-            context: S1AuthorizationContext::LocalFakeOnly(S1AuthorizationDetails {
+            context: LockStudyAuthorizationContext::LocalFakeOnly(LockStudyAuthorizationDetails {
                 profile,
                 approval,
                 review_catalog,
@@ -3434,12 +3469,12 @@ impl LocalFakeAuthorization {
         })
     }
 
-    fn context(&self) -> &S1AuthorizationContext {
+    fn context(&self) -> &LockStudyAuthorizationContext {
         &self.context
     }
 }
 
-trait S1ProviderRoute {
+trait LockStudyProviderRoute {
     fn profile(&self) -> ProviderProfile;
 
     fn invoke(
@@ -3456,7 +3491,7 @@ trait S1ProviderRoute {
     fn trusted_transport(&self) -> Option<Box<dyn ModelTransport>>;
 }
 
-struct S1LoopbackRoute {
+struct LockStudyLoopbackRoute {
     server: FakeHttpServer,
     profile: ProviderProfile,
     #[cfg(feature = "test-authority")]
@@ -3465,7 +3500,7 @@ struct S1LoopbackRoute {
     trusted_requests: Arc<AtomicUsize>,
 }
 
-impl S1LoopbackRoute {
+impl LockStudyLoopbackRoute {
     fn new(role_output: &Value) -> Result<Self, (i32, String)> {
         #[cfg(feature = "test-authority")]
         let trusted_content =
@@ -3487,9 +3522,9 @@ impl S1LoopbackRoute {
                 }],
                 "usage": {"prompt_tokens":1,"completion_tokens":4}
             })),
-            G1_WLA_S1_NONCE,
+            LOCK_STUDY_PREFLIGHT_NONCE,
         );
-        let profile = s1_profile(server.url());
+        let profile = lock_study_profile(server.url());
         Ok(Self {
             server,
             profile,
@@ -3501,7 +3536,7 @@ impl S1LoopbackRoute {
     }
 }
 
-impl S1ProviderRoute for S1LoopbackRoute {
+impl LockStudyProviderRoute for LockStudyLoopbackRoute {
     fn profile(&self) -> ProviderProfile {
         self.profile.clone()
     }
@@ -3537,7 +3572,7 @@ impl S1ProviderRoute for S1LoopbackRoute {
 
     #[cfg(feature = "test-authority")]
     fn trusted_transport(&self) -> Option<Box<dyn ModelTransport>> {
-        Some(Box::new(S1TrustedLoopbackTransport {
+        Some(Box::new(LockStudyTrustedLoopbackTransport {
             content: Arc::clone(&self.trusted_content),
             requests: Arc::clone(&self.trusted_requests),
         }))
@@ -3545,7 +3580,7 @@ impl S1ProviderRoute for S1LoopbackRoute {
 }
 
 #[cfg(feature = "r1-research-pilot")]
-struct S1ResearchPilotRoute {
+struct LockStudyResearchPilotRoute {
     profile: ProviderProfile,
     credential: String,
     ledger: Arc<OneShotLedger>,
@@ -3554,7 +3589,7 @@ struct S1ResearchPilotRoute {
 }
 
 #[cfg(feature = "r1-research-pilot")]
-impl S1ResearchPilotRoute {
+impl LockStudyResearchPilotRoute {
     fn new(profile: ProviderProfile, credential: String, ledger: Arc<OneShotLedger>) -> Self {
         Self {
             profile,
@@ -3574,7 +3609,7 @@ impl S1ResearchPilotRoute {
 }
 
 #[cfg(feature = "r1-research-pilot")]
-impl S1ProviderRoute for S1ResearchPilotRoute {
+impl LockStudyProviderRoute for LockStudyResearchPilotRoute {
     fn profile(&self) -> ProviderProfile {
         self.profile.clone()
     }
@@ -3650,13 +3685,13 @@ impl S1ProviderRoute for S1ResearchPilotRoute {
 }
 
 #[cfg(feature = "test-authority")]
-struct S1TrustedLoopbackTransport {
+struct LockStudyTrustedLoopbackTransport {
     content: Arc<Vec<u8>>,
     requests: Arc<AtomicUsize>,
 }
 
 #[cfg(feature = "test-authority")]
-impl ModelTransport for S1TrustedLoopbackTransport {
+impl ModelTransport for LockStudyTrustedLoopbackTransport {
     fn invoke(
         &self,
         permit: &ProviderPermit,
@@ -3685,9 +3720,9 @@ impl ModelTransport for S1TrustedLoopbackTransport {
 /// no credential lookup, no endpoint discovery, and no transport side effect.
 /// Until an independent owner authority exists, every attempted invocation is
 /// rejected before the shared core can create a permit or send reservation.
-struct S1ProductionRouteShell;
+struct LockStudyProductionRouteShell;
 
-impl S1ProductionRouteShell {
+impl LockStudyProductionRouteShell {
     fn unavailable_code(&self) -> &'static str {
         "PRODUCTION_OWNER_AUTHORITY_UNAVAILABLE"
     }
@@ -3697,9 +3732,11 @@ impl S1ProductionRouteShell {
     }
 }
 
-impl S1ProviderRoute for S1ProductionRouteShell {
+impl LockStudyProviderRoute for LockStudyProductionRouteShell {
     fn profile(&self) -> ProviderProfile {
-        s1_profile("https://owner-authorization-unavailable.invalid/v1/chat/completions".into())
+        lock_study_profile(
+            "https://owner-authorization-unavailable.invalid/v1/chat/completions".into(),
+        )
     }
 
     fn invoke(
@@ -3722,7 +3759,7 @@ impl S1ProviderRoute for S1ProductionRouteShell {
     }
 }
 
-fn run_s1_pilot_preflight(
+fn run_lock_study_pilot_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let frozen_root = flags
@@ -3730,14 +3767,15 @@ fn run_s1_pilot_preflight(
         .ok_or((2, "INVALID_SCHEMA".into()))?;
     let fixture_path = flags.get("--fixture").ok_or((2, "INVALID_SCHEMA".into()))?;
     let output = fresh_output(flags)?;
-    let materials = load_s1_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
-        .map_err(|error| (2, error))?;
-    let cases = [S1Case::Positive, S1Case::Negative]
+    let materials =
+        load_lock_study_pilot_materials(Path::new(frozen_root), Path::new(fixture_path))
+            .map_err(|error| (2, error))?;
+    let cases = [LockStudyCase::Positive, LockStudyCase::Negative]
         .into_iter()
         .map(|case| {
             let case_dir = output.join(case.name());
             fs::create_dir_all(&case_dir).map_err(|_| (1, "STORAGE_ERROR".into()))?;
-            run_s1_case(&materials, case, &case_dir)
+            run_lock_study_case(&materials, case, &case_dir)
         })
         .collect::<Result<Vec<_>, _>>()?;
     write_json(
@@ -3807,7 +3845,7 @@ fn run_s1_pilot_preflight(
     ))
 }
 
-fn run_s1_live_bridge_preflight(
+fn run_lock_study_live_bridge_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let frozen_root = flags
@@ -3815,36 +3853,38 @@ fn run_s1_live_bridge_preflight(
         .ok_or((2, "INVALID_SCHEMA".into()))?;
     let fixture_path = flags.get("--fixture").ok_or((2, "INVALID_SCHEMA".into()))?;
     let output = PathBuf::from(flags.get("--output").ok_or((2, "INVALID_SCHEMA".into()))?);
-    let materials = match load_s1_pilot_materials(Path::new(frozen_root), Path::new(fixture_path)) {
-        Ok(materials) => materials,
-        Err(error) => {
-            fs::create_dir_all(&output).map_err(|_| (1, "STORAGE_ERROR".into()))?;
-            write_json(
-                &output.join("bridge_result.json"),
-                &json!({
-                    "status": "BLOCKED_BEFORE_PROVIDER",
-                    "error_code": error,
-                    "fixture_owner_frozen": false,
-                    "live_authorized": false,
-                    "provider_permit_created": false,
-                    "credentials_resolved": 0,
-                    "external_requests": 0,
-                    "real_model_calls": 0,
-                    "loopback_provider_requests": 0
-                }),
-            )?;
-            return Err((2, error));
-        }
-    };
-    run_s1_pilot_preflight(flags)?;
-    let s1_result: Value = serde_json::from_slice(
+    let materials =
+        match load_lock_study_pilot_materials(Path::new(frozen_root), Path::new(fixture_path)) {
+            Ok(materials) => materials,
+            Err(error) => {
+                fs::create_dir_all(&output).map_err(|_| (1, "STORAGE_ERROR".into()))?;
+                write_json(
+                    &output.join("bridge_result.json"),
+                    &json!({
+                        "status": "BLOCKED_BEFORE_PROVIDER",
+                        "error_code": error,
+                        "fixture_owner_frozen": false,
+                        "live_authorized": false,
+                        "provider_permit_created": false,
+                        "credentials_resolved": 0,
+                        "external_requests": 0,
+                        "real_model_calls": 0,
+                        "loopback_provider_requests": 0
+                    }),
+                )?;
+                return Err((2, error));
+            }
+        };
+    run_lock_study_pilot_preflight(flags)?;
+    let lock_study_result: Value = serde_json::from_slice(
         &fs::read(output.join("s1_result.json")).map_err(|_| (1, "STORAGE_ERROR".into()))?,
     )
     .map_err(|_| (1, "SERIALIZE_ERROR".into()))?;
     let invalid_output = output.join("invalid_output");
-    let invalid_result = run_s1_invalid_output_case(&materials, &invalid_output)?;
-    let invalid_variants = run_s1_invalid_variants(&materials, &output.join("invalid_variants"))?;
-    let loopback_provider_requests = s1_result["provider_requests"].as_u64().unwrap_or(0);
+    let invalid_result = run_lock_study_invalid_output_case(&materials, &invalid_output)?;
+    let invalid_variants =
+        run_lock_study_invalid_variants(&materials, &output.join("invalid_variants"))?;
+    let loopback_provider_requests = lock_study_result["provider_requests"].as_u64().unwrap_or(0);
     let invalid_provider_requests = invalid_result["provider_request_count"]
         .as_u64()
         .unwrap_or(0);
@@ -3856,28 +3896,28 @@ fn run_s1_live_bridge_preflight(
         &output.join("bridge_result.json"),
         &json!({
             "status": "OFFLINE_S1_LIVE_BRIDGE_PREFLIGHT",
-            "s1_pipeline": s1_result["s1_pipeline"],
-            "shared_core_path": s1_result["shared_core_path"],
-            "shared_core_path_used": s1_result["shared_core_path_used"],
-            "shared_core_contract": s1_result["shared_core_contract"],
-            "transport_route": s1_result["transport_route"],
-            "authorization_context_source": s1_result["authorization_context_source"],
-            "authorization_mode": s1_result["authorization_mode"],
-            "authorization_verified_before_core": s1_result["authorization_verified_before_core"],
-            "fake_permit_local_only": s1_result["fake_permit_local_only"],
-            "core_self_signed_approval": s1_result["core_self_signed_approval"],
-            "provider_result_source": s1_result["provider_result_source"],
-            "trusted_single_send_path": s1_result["trusted_single_send_path"],
-            "trusted_source_pins_verified": s1_result["trusted_source_pins_verified"],
-            "trusted_single_send_live": s1_result["trusted_single_send_live"],
-            "effect_oracle": s1_result["effect_oracle"],
-            "old_interaction_applied_is_not_sufficient": s1_result["old_interaction_applied_is_not_sufficient"],
+            "s1_pipeline": lock_study_result["s1_pipeline"],
+            "shared_core_path": lock_study_result["shared_core_path"],
+            "shared_core_path_used": lock_study_result["shared_core_path_used"],
+            "shared_core_contract": lock_study_result["shared_core_contract"],
+            "transport_route": lock_study_result["transport_route"],
+            "authorization_context_source": lock_study_result["authorization_context_source"],
+            "authorization_mode": lock_study_result["authorization_mode"],
+            "authorization_verified_before_core": lock_study_result["authorization_verified_before_core"],
+            "fake_permit_local_only": lock_study_result["fake_permit_local_only"],
+            "core_self_signed_approval": lock_study_result["core_self_signed_approval"],
+            "provider_result_source": lock_study_result["provider_result_source"],
+            "trusted_single_send_path": lock_study_result["trusted_single_send_path"],
+            "trusted_source_pins_verified": lock_study_result["trusted_source_pins_verified"],
+            "trusted_single_send_live": lock_study_result["trusted_single_send_live"],
+            "effect_oracle": lock_study_result["effect_oracle"],
+            "old_interaction_applied_is_not_sufficient": lock_study_result["old_interaction_applied_is_not_sufficient"],
             "fixture_owner_frozen": false,
-            "fixture_owner_frozen_for_synthetic_g1_only": s1_result["fixture_owner_frozen_for_synthetic_g1_only"],
-            "fixture_owner_freeze_attestation": s1_result["fixture_owner_freeze_attestation"],
+            "fixture_owner_frozen_for_synthetic_g1_only": lock_study_result["fixture_owner_frozen_for_synthetic_g1_only"],
+            "fixture_owner_freeze_attestation": lock_study_result["fixture_owner_freeze_attestation"],
             "live_authorized": false,
             "old_live_route_used": false,
-            "future_live_gate": s1_result["future_live_gate"],
+            "future_live_gate": lock_study_result["future_live_gate"],
             "provider_permit_mode": "offline_loopback_only",
             "live_provider_permit_created": false,
             "offline_loopback_permit_created": true,
@@ -3891,7 +3931,7 @@ fn run_s1_live_bridge_preflight(
             "invalid_output_world_mutation": invalid_result["world_mutation"],
             "invalid_output_provider_request_count": invalid_result["provider_request_count"],
             "invalid_variants": invalid_variants,
-            "cases": s1_result["cases"],
+            "cases": lock_study_result["cases"],
             "source_result": "s1_result.json"
         }),
     )?;
@@ -3901,17 +3941,17 @@ fn run_s1_live_bridge_preflight(
     ))
 }
 
-fn run_s1_invalid_output_case(
-    materials: &S1PilotMaterials,
+fn run_lock_study_invalid_output_case(
+    materials: &LockStudyPilotMaterials,
     output: &Path,
 ) -> Result<Value, (i32, String)> {
     let job_id = "g1-wla-s1-invalid-output-job";
-    let role_output = s1_role_output(job_id, "act", "{\"not_an_action_intent\":true}");
-    let route = S1LoopbackRoute::new(&role_output)?;
+    let role_output = lock_study_role_output(job_id, "act", "{\"not_an_action_intent\":true}");
+    let route = LockStudyLoopbackRoute::new(&role_output)?;
     let authorization = LocalFakeAuthorization::for_route(&route, materials)?;
-    let result = run_s1_core_case(
+    let result = run_lock_study_core_case(
         materials,
-        S1Case::Positive,
+        LockStudyCase::Positive,
         output,
         authorization.context(),
         &route,
@@ -3924,7 +3964,7 @@ fn run_s1_invalid_output_case(
 }
 
 #[derive(Debug, Clone, Copy)]
-enum S1InvalidVariant {
+enum LockStudyInvalidVariant {
     InvalidJson,
     WrongJob,
     WrongKind,
@@ -3937,7 +3977,7 @@ enum S1InvalidVariant {
     Refusal,
 }
 
-impl S1InvalidVariant {
+impl LockStudyInvalidVariant {
     const ALL: [Self; 10] = [
         Self::InvalidJson,
         Self::WrongJob,
@@ -3967,7 +4007,7 @@ impl S1InvalidVariant {
     }
 }
 
-fn s1_role_output(job_id: &str, kind: &str, text: &str) -> Value {
+fn lock_study_role_output(job_id: &str, kind: &str, text: &str) -> Value {
     json!({
         "version": "r1.research/2.0",
         "job_id": job_id,
@@ -3977,40 +4017,49 @@ fn s1_role_output(job_id: &str, kind: &str, text: &str) -> Value {
     })
 }
 
-fn s1_invalid_role_output(
-    materials: &S1PilotMaterials,
-    case: S1Case,
-    variant: S1InvalidVariant,
+fn lock_study_invalid_role_output(
+    materials: &LockStudyPilotMaterials,
+    case: LockStudyCase,
+    variant: LockStudyInvalidVariant,
     job_id: &str,
 ) -> Result<Value, (i32, String)> {
-    if matches!(variant, S1InvalidVariant::InvalidJson) {
-        return Ok(s1_role_output(job_id, "act", "{not-json"));
+    if matches!(variant, LockStudyInvalidVariant::InvalidJson) {
+        return Ok(lock_study_role_output(job_id, "act", "{not-json"));
     }
-    if matches!(variant, S1InvalidVariant::WrongKind) {
-        return Ok(s1_role_output(
+    if matches!(variant, LockStudyInvalidVariant::WrongKind) {
+        return Ok(lock_study_role_output(
             job_id,
             "proposal",
             "provider output has an unsupported kind",
         ));
     }
-    if matches!(variant, S1InvalidVariant::Refusal) {
-        return Ok(s1_role_output(job_id, "idle", "provider refused to act"));
+    if matches!(variant, LockStudyInvalidVariant::Refusal) {
+        return Ok(lock_study_role_output(
+            job_id,
+            "idle",
+            "provider refused to act",
+        ));
     }
-    let intent = s1_action_intent(materials, case).map_err(|error| (1, error.code().into()))?;
+    let intent =
+        lock_study_action_intent(materials, case).map_err(|error| (1, error.code().into()))?;
     let mut intent = serde_json::to_value(intent).map_err(|_| (1, "SERIALIZE_ERROR".into()))?;
     match variant {
-        S1InvalidVariant::WrongJob => {
+        LockStudyInvalidVariant::WrongJob => {
             let text = intent.to_string();
-            return Ok(s1_role_output(&format!("{job_id}-wrong"), "act", &text));
+            return Ok(lock_study_role_output(
+                &format!("{job_id}-wrong"),
+                "act",
+                &text,
+            ));
         }
-        S1InvalidVariant::WrongTarget => {
+        LockStudyInvalidVariant::WrongTarget => {
             intent["steps"][0]["action"]["target_id"] = Value::String("lock-not-allowed".into());
         }
-        S1InvalidVariant::WrongAffordance => {
+        LockStudyInvalidVariant::WrongAffordance => {
             intent["steps"][0]["action"]["affordance_id"] =
                 Value::String("use_unapproved_affordance".into());
         }
-        S1InvalidVariant::MultiStep => {
+        LockStudyInvalidVariant::MultiStep => {
             let mut second = intent["steps"][0].clone();
             second["step_id"] = Value::String("g1-wla-s1-extra-step".into());
             second["depends_on"] = json!([]);
@@ -4019,42 +4068,43 @@ fn s1_invalid_role_output(
                 .ok_or((1, "S1_VARIANT_STEPS_MISSING".into()))?
                 .push(second);
         }
-        S1InvalidVariant::IllegalDependency => {
+        LockStudyInvalidVariant::IllegalDependency => {
             intent["steps"][0]["depends_on"] = json!(["missing-step"]);
         }
-        S1InvalidVariant::ExtraArguments => {
+        LockStudyInvalidVariant::ExtraArguments => {
             intent["steps"][0]["action"]["arguments"] =
                 json!({"unauthorized_argument": "must-not-be-accepted"});
         }
-        S1InvalidVariant::InvalidJson
-        | S1InvalidVariant::WrongKind
-        | S1InvalidVariant::WrongActor
-        | S1InvalidVariant::Refusal => {}
+        LockStudyInvalidVariant::InvalidJson
+        | LockStudyInvalidVariant::WrongKind
+        | LockStudyInvalidVariant::WrongActor
+        | LockStudyInvalidVariant::Refusal => {}
     }
     let text = serde_json::to_string(&intent).map_err(|_| (1, "SERIALIZE_ERROR".into()))?;
-    Ok(s1_role_output(job_id, "act", &text))
+    Ok(lock_study_role_output(job_id, "act", &text))
 }
 
-fn run_s1_invalid_variants(
-    materials: &S1PilotMaterials,
+fn run_lock_study_invalid_variants(
+    materials: &LockStudyPilotMaterials,
     output: &Path,
 ) -> Result<Vec<Value>, (i32, String)> {
     let mut results = Vec::new();
-    for variant in S1InvalidVariant::ALL {
+    for variant in LockStudyInvalidVariant::ALL {
         let variant_output = output.join(variant.name());
         fs::create_dir_all(&variant_output).map_err(|_| (1, "STORAGE_ERROR".into()))?;
         let job_id = format!("g1-wla-s1-{}-job", variant.name());
-        let role_output = s1_invalid_role_output(materials, S1Case::Positive, variant, &job_id)?;
-        let route = S1LoopbackRoute::new(&role_output)?;
+        let role_output =
+            lock_study_invalid_role_output(materials, LockStudyCase::Positive, variant, &job_id)?;
+        let route = LockStudyLoopbackRoute::new(&role_output)?;
         let authorization = LocalFakeAuthorization::for_route(&route, materials)?;
-        let actor_id = if matches!(variant, S1InvalidVariant::WrongActor) {
+        let actor_id = if matches!(variant, LockStudyInvalidVariant::WrongActor) {
             "npc-b"
         } else {
             "npc-a"
         };
-        results.push(run_s1_core_case(
+        results.push(run_lock_study_core_case(
             materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &variant_output,
             authorization.context(),
             &route,
@@ -4066,11 +4116,11 @@ fn run_s1_invalid_variants(
     Ok(results)
 }
 
-fn load_s1_pilot_materials(
+fn load_lock_study_pilot_materials(
     frozen_root: &Path,
     fixture_path: &Path,
-) -> Result<S1PilotMaterials, String> {
-    let frozen = load_frozen_g1_pilot_materials(frozen_root)?;
+) -> Result<LockStudyPilotMaterials, String> {
+    let frozen = load_frozen_single_action_materials(frozen_root)?;
     let fixture_bytes =
         fs::read(fixture_path).map_err(|error| format!("READ_S1_FIXTURE:{error}"))?;
     let fixture_raw_digest = pilot_digest_bytes(&fixture_bytes);
@@ -4088,8 +4138,8 @@ fn load_s1_pilot_materials(
     if canonical_digest != declared_digest {
         return Err("S1_FIXTURE_DIGEST_MISMATCH".into());
     }
-    if fixture_raw_digest != S1_EXPECTED_FIXTURE_RAW_DIGEST
-        || canonical_digest != S1_EXPECTED_FIXTURE_CANONICAL_DIGEST
+    if fixture_raw_digest != LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST
+        || canonical_digest != LOCK_STUDY_EXPECTED_FIXTURE_CANONICAL_DIGEST
     {
         return Err("S1_FIXTURE_EXTERNAL_IDENTITY_MISMATCH".into());
     }
@@ -4112,7 +4162,7 @@ fn load_s1_pilot_materials(
     let affordance_id = pilot_get_str(action, "affordance_id")?;
     if pilot_get_str(action, "kind")? != "INTERACT"
         || pilot_get_str(action, "target_id")? != lock_id
-        || affordance_id != G1_PILOT_LEGAL_ACTION
+        || affordance_id != SINGLE_ACTION_PILOT_LEGAL_ACTION
     {
         return Err("S1_STRUCTURED_ACTION_BINDING_MISMATCH".into());
     }
@@ -4129,7 +4179,7 @@ fn load_s1_pilot_materials(
     {
         return Err("S1_CASE_BINDING_MISMATCH".into());
     }
-    Ok(S1PilotMaterials {
+    Ok(LockStudyPilotMaterials {
         fixture,
         frozen,
         fixture_digest: declared_digest,
@@ -4141,9 +4191,9 @@ fn load_s1_pilot_materials(
     })
 }
 
-fn build_s1_research_pack(
-    materials: &S1PilotMaterials,
-    case: S1Case,
+fn build_lock_study_research_pack(
+    materials: &LockStudyPilotMaterials,
+    case: LockStudyCase,
 ) -> Result<ResearchWorldPack, String> {
     let mut rules = materials.frozen.research_pack.pack.rules.clone();
     rules.extend([
@@ -4192,7 +4242,10 @@ fn build_s1_research_pack(
     Ok(research_pack)
 }
 
-fn s1_action_intent(materials: &S1PilotMaterials, case: S1Case) -> realworld::Result<ActionIntent> {
+fn lock_study_action_intent(
+    materials: &LockStudyPilotMaterials,
+    case: LockStudyCase,
+) -> realworld::Result<ActionIntent> {
     ActionIntent::with_id(
         &format!("g1-wla-s1-{}-intent", case.name()),
         vec![ActionStep {
@@ -4207,9 +4260,9 @@ fn s1_action_intent(materials: &S1PilotMaterials, case: S1Case) -> realworld::Re
     )
 }
 
-fn validate_s1_typed_lock_intent(
+fn validate_lock_study_typed_lock_intent(
     intent: &ActionIntent,
-    materials: &S1PilotMaterials,
+    materials: &LockStudyPilotMaterials,
 ) -> std::result::Result<(), String> {
     intent
         .validate()
@@ -4238,7 +4291,7 @@ fn validate_s1_typed_lock_intent(
     }
 }
 
-fn s1_profile(endpoint_url: String) -> ProviderProfile {
+fn lock_study_profile(endpoint_url: String) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "g1-wla-s1-loopback-fake".into(),
@@ -4250,12 +4303,12 @@ fn s1_profile(endpoint_url: String) -> ProviderProfile {
         sampling: json!({"temperature":0}),
         limits: Default::default(),
         pricing_snapshot_ref: None,
-        test_permit_nonce: Some(G1_WLA_S1_NONCE.into()),
+        test_permit_nonce: Some(LOCK_STUDY_PREFLIGHT_NONCE.into()),
     }
 }
 
 #[cfg(feature = "test-authority")]
-fn s1_trusted_profile() -> ProviderProfile {
+fn lock_study_trusted_profile() -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "g1-wla-s1-trusted-loopback".into(),
@@ -4267,21 +4320,23 @@ fn s1_trusted_profile() -> ProviderProfile {
         sampling: json!({"temperature":0}),
         limits: Default::default(),
         pricing_snapshot_ref: None,
-        test_permit_nonce: Some(G1_WLA_S1_NONCE.into()),
+        test_permit_nonce: Some(LOCK_STUDY_PREFLIGHT_NONCE.into()),
     }
 }
 
 #[cfg(feature = "test-authority")]
-fn s1_independent_base7() -> BTreeMap<String, String> {
-    S1_INDEPENDENT_BASE7
+fn lock_study_independent_base_digests() -> BTreeMap<String, String> {
+    LOCK_STUDY_INDEPENDENT_BASE_DIGESTS
         .into_iter()
         .map(|(path, digest)| (path.into(), digest.into()))
         .collect()
 }
 
 #[cfg(feature = "test-authority")]
-fn s1_loaded_base7(materials: &S1PilotMaterials) -> Result<BTreeMap<String, String>, String> {
-    S1_INDEPENDENT_BASE7
+fn lock_study_loaded_base_digests(
+    materials: &LockStudyPilotMaterials,
+) -> Result<BTreeMap<String, String>, String> {
+    LOCK_STUDY_INDEPENDENT_BASE_DIGESTS
         .into_iter()
         .map(|(path, _)| {
             materials
@@ -4301,8 +4356,8 @@ fn s1_loaded_base7(materials: &S1PilotMaterials) -> Result<BTreeMap<String, Stri
 }
 
 #[cfg(feature = "test-authority")]
-fn s1_owner_capability(
-    materials: &S1PilotMaterials,
+fn lock_study_owner_capability(
+    materials: &LockStudyPilotMaterials,
     branch_id: &str,
     job_id: &str,
     call_id: &str,
@@ -4314,9 +4369,9 @@ fn s1_owner_capability(
     let payload = OwnerCapabilityPayload {
         schema_version: realworld::trusted_single_send::OWNER_CAPABILITY_SCHEMA.into(),
         approval_id: format!("g1-s1-owner-approval-{variant}"),
-        fixture_raw_sha256: S1_EXPECTED_FIXTURE_RAW_DIGEST.into(),
-        fixture_canonical_sha256: S1_EXPECTED_FIXTURE_CANONICAL_DIGEST.into(),
-        base7_sha256: s1_independent_base7(),
+        fixture_raw_sha256: LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST.into(),
+        fixture_canonical_sha256: LOCK_STUDY_EXPECTED_FIXTURE_CANONICAL_DIGEST.into(),
+        base7_sha256: lock_study_independent_base_digests(),
         world_id: materials.frozen.world_id.clone(),
         branch_id: branch_id.into(),
         actor_id: "npc-a".into(),
@@ -4341,7 +4396,7 @@ fn s1_owner_capability(
     let bytes = payload
         .canonical_bytes()
         .map_err(|error| error.code().to_string())?;
-    let key_pair = Ed25519KeyPair::from_seed_unchecked(&S1_TEST_OWNER_SEED)
+    let key_pair = Ed25519KeyPair::from_seed_unchecked(&LOCK_STUDY_TEST_OWNER_SEED)
         .map_err(|_| "S1_TEST_OWNER_KEY_INVALID".to_string())?;
     Ok(SignedOwnerCapability::from_parts(
         bytes.clone(),
@@ -4372,7 +4427,7 @@ fn local_fake_approval(profile: &ProviderProfile, fixture_digest: &str) -> LiveA
     }
 }
 
-fn write_s1_rejection(
+fn write_lock_study_rejection(
     output: &Path,
     open_path: &Path,
     research_pack: &ResearchWorldPack,
@@ -4380,7 +4435,7 @@ fn write_s1_rejection(
     research_host: ResearchHost,
     open_runtime: OpenRuntime,
     projection_before: &Value,
-    materials: &S1PilotMaterials,
+    materials: &LockStudyPilotMaterials,
     research_pilot: bool,
     variant: &str,
     reason_code: &str,
@@ -4436,18 +4491,19 @@ fn write_s1_rejection(
     Ok(result)
 }
 
-fn run_s1_case(
-    materials: &S1PilotMaterials,
-    case: S1Case,
+fn run_lock_study_case(
+    materials: &LockStudyPilotMaterials,
+    case: LockStudyCase,
     output: &Path,
 ) -> Result<Value, (i32, String)> {
     let job_id = format!("g1-wla-s1-{}-actor-job", case.name());
-    let intent = s1_action_intent(materials, case).map_err(|error| (1, error.code().into()))?;
+    let intent =
+        lock_study_action_intent(materials, case).map_err(|error| (1, error.code().into()))?;
     let intent_text = serde_json::to_string(&intent).map_err(|_| (1, "SERIALIZE_ERROR".into()))?;
-    let role_output = s1_role_output(&job_id, "act", &intent_text);
-    let route = S1LoopbackRoute::new(&role_output)?;
+    let role_output = lock_study_role_output(&job_id, "act", &intent_text);
+    let route = LockStudyLoopbackRoute::new(&role_output)?;
     let authorization = LocalFakeAuthorization::for_route(&route, materials)?;
-    run_s1_core_case(
+    run_lock_study_core_case(
         materials,
         case,
         output,
@@ -4459,7 +4515,7 @@ fn run_s1_case(
     )
 }
 
-fn s1_action_intent_role_output_schema() -> Value {
+fn lock_study_action_intent_role_output_schema() -> Value {
     json!({
         "source_type": "ActionIntent",
         "source_module": "src/action.rs",
@@ -4500,7 +4556,7 @@ fn s1_action_intent_role_output_schema() -> Value {
 /// The world envelope stays in the user message; the contract is a separate
 /// system message so visible world text cannot redefine the output protocol.
 /// It explains the double serialization without seeding a particular action.
-fn s1_actor_intent_role_output_contract(job_id: &str) -> String {
+fn lock_study_actor_intent_role_output_contract(job_id: &str) -> String {
     json!({
         "protocol": "r1.research/2.0",
         "role": "ActorIntent",
@@ -4513,7 +4569,7 @@ fn s1_actor_intent_role_output_contract(job_id: &str) -> String {
                 "text": "string; at most 4096 bytes",
                 "requested_listener_ids": "array of strings; must be [] for ActorIntent"
             },
-            "action_intent_schema": s1_action_intent_role_output_schema(),
+            "action_intent_schema": lock_study_action_intent_role_output_schema(),
             "rules": [
                 "Unknown fields are rejected.",
                 "If kind is act, text must be a JSON string containing exactly one nested ActionIntent object matching action_intent_schema; do not put the outer RoleOutput fields inside text.",
@@ -4533,7 +4589,7 @@ fn s1_actor_intent_role_output_contract(job_id: &str) -> String {
     .to_string()
 }
 
-fn s1_actor_intent_request_with_contract(
+fn lock_study_actor_intent_request_with_contract(
     request_id: &str,
     job_id: &str,
     model: &str,
@@ -4555,14 +4611,14 @@ fn s1_actor_intent_request_with_contract(
         0,
         json!({
             "role": "system",
-            "content": s1_actor_intent_role_output_contract(job_id)
+            "content": lock_study_actor_intent_role_output_contract(job_id)
         }),
     );
     let body = canonical_json(&body)?;
     ModelRequest::new(request_id, job_id, ResearchRole::ActorIntent, model, body)
 }
 
-fn s1_action_intent_decode_diagnostic(error: &serde_json::Error) -> Value {
+fn lock_study_action_intent_decode_diagnostic(error: &serde_json::Error) -> Value {
     let message = error.to_string();
     let classification = if message.contains("unknown field") {
         "WRONG_OBJECT_SHAPE"
@@ -4597,17 +4653,18 @@ fn s1_action_intent_decode_diagnostic(error: &serde_json::Error) -> Value {
     })
 }
 
-fn run_s1_core_case(
-    materials: &S1PilotMaterials,
-    case: S1Case,
+fn run_lock_study_core_case(
+    materials: &LockStudyPilotMaterials,
+    case: LockStudyCase,
     output: &Path,
-    authorization: &S1AuthorizationContext,
-    route: &dyn S1ProviderRoute,
+    authorization: &LockStudyAuthorizationContext,
+    route: &dyn LockStudyProviderRoute,
     job_id: &str,
     actor_id: &str,
     variant: &str,
 ) -> Result<Value, (i32, String)> {
-    let research_pack = build_s1_research_pack(materials, case).map_err(|error| (2, error))?;
+    let research_pack =
+        build_lock_study_research_pack(materials, case).map_err(|error| (2, error))?;
     let pack_digest = research_pack.pack.digest.clone();
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -4647,7 +4704,7 @@ fn run_s1_core_case(
         .ok_or((1, "S1_STALE_SOURCE_MISSING".into()))?;
     let stale_source_provenance = stale_source.provenance();
 
-    if authorization.kind() != S1AuthorizationKind::LocalFakeOnly
+    if authorization.kind() != LockStudyAuthorizationKind::LocalFakeOnly
         && !authorization.is_research_pilot()
     {
         return Err((3, "S1_AUTHORIZATION_CONTEXT_UNVERIFIED".into()));
@@ -4669,7 +4726,7 @@ fn run_s1_core_case(
     }
     #[cfg(feature = "test-authority")]
     let (profile, approval) = if actor_id == "npc-a" {
-        let profile = s1_trusted_profile();
+        let profile = lock_study_trusted_profile();
         let approval = local_fake_approval(&profile, &materials.fixture_digest);
         (profile, approval)
     } else {
@@ -4693,7 +4750,7 @@ fn run_s1_core_case(
             &materials.fixture_digest,
         )
         .map_err(|error| (1, error.code().into()))?;
-    let request = s1_actor_intent_request_with_contract(
+    let request = lock_study_actor_intent_request_with_contract(
         &pending.call_id,
         &pending.job_id,
         &profile.requested_model,
@@ -4719,7 +4776,7 @@ fn run_s1_core_case(
         .map_err(|error| (1, error.code().into()))?;
     #[cfg(feature = "test-authority")]
     let owner_reservation = if actor_id == "npc-a" {
-        let signed = s1_owner_capability(
+        let signed = lock_study_owner_capability(
             materials,
             &branch_id,
             job_id,
@@ -4733,7 +4790,7 @@ fn run_s1_core_case(
         let verified = OwnerAuthority::test_pinned()
             .verify(&signed)
             .map_err(|error| (3, error.code().into()))?;
-        let loaded_base7 = s1_loaded_base7(materials).map_err(|error| (3, error))?;
+        let loaded_base7 = lock_study_loaded_base_digests(materials).map_err(|error| (3, error))?;
         verified
             .payload()
             .validate_external_source_pins(
@@ -4742,7 +4799,7 @@ fn run_s1_core_case(
                 &loaded_base7,
             )
             .map_err(|error| (3, error.code().into()))?;
-        let material_identity = S1BoundMaterialIdentity::from_loaded_source_pins(
+        let material_identity = LockStudyBoundMaterialIdentity::from_loaded_source_pins(
             &materials.fixture_raw_digest,
             &materials.fixture_digest,
             loaded_base7,
@@ -4810,7 +4867,7 @@ fn run_s1_core_case(
                     error.code(),
                 )
                 .map_err(|receipt_error| (1, receipt_error.code().into()))?;
-            return write_s1_rejection(
+            return write_lock_study_rejection(
                 output,
                 &open_path,
                 &research_pack,
@@ -4830,7 +4887,7 @@ fn run_s1_core_case(
         }
     };
     if outcome.output.kind != "act" {
-        return write_s1_rejection(
+        return write_lock_study_rejection(
             output,
             &open_path,
             &research_pack,
@@ -4853,9 +4910,9 @@ fn run_s1_core_case(
         Err(error) => {
             write_json(
                 &output.join("action_intent_decode_diagnostic.json"),
-                &s1_action_intent_decode_diagnostic(&error),
+                &lock_study_action_intent_decode_diagnostic(&error),
             )?;
-            return write_s1_rejection(
+            return write_lock_study_rejection(
                 output,
                 &open_path,
                 &research_pack,
@@ -4876,7 +4933,7 @@ fn run_s1_core_case(
     };
     if let Err(error) = action_intent.validate() {
         let reason_code = format!("S1_ACTION_INTENT_{}", error.code());
-        return write_s1_rejection(
+        return write_lock_study_rejection(
             output,
             &open_path,
             &research_pack,
@@ -4895,7 +4952,7 @@ fn run_s1_core_case(
         );
     }
     if actor_id != "npc-a" {
-        return write_s1_rejection(
+        return write_lock_study_rejection(
             output,
             &open_path,
             &research_pack,
@@ -4913,8 +4970,8 @@ fn run_s1_core_case(
             "response_stored",
         );
     }
-    if let Err(error) = validate_s1_typed_lock_intent(&action_intent, materials) {
-        return write_s1_rejection(
+    if let Err(error) = validate_lock_study_typed_lock_intent(&action_intent, materials) {
+        return write_lock_study_rejection(
             output,
             &open_path,
             &research_pack,
@@ -5166,17 +5223,18 @@ fn run_s1_core_case(
             std::slice::from_ref(&npc_b_source),
         )
         .map_err(|error| (1, error.code().into()))?;
-    let npc_b_next_request = s1_actor_intent_request_with_contract(
+    let npc_b_next_request = lock_study_actor_intent_request_with_contract(
         &npc_b_pending.call_id,
         &npc_b_pending.job_id,
         &profile.requested_model,
         &npc_b_pending.request_bytes,
     )
     .map_err(|error| (1, error.code().into()))?;
-    let npc_b_lock_state = s1_model_body_lock_state(&npc_b_next_request.body, &materials.lock_id)
-        .map_err(|error| (1, error))?
-        .ok_or((1, "S1_NPC_B_LOCK_STATE_MISSING".into()))?;
-    let npc_b_input_private_absent = s1_private_absent(&npc_b_next_request.body);
+    let npc_b_lock_state =
+        lock_study_model_body_lock_state(&npc_b_next_request.body, &materials.lock_id)
+            .map_err(|error| (1, error))?
+            .ok_or((1, "S1_NPC_B_LOCK_STATE_MISSING".into()))?;
+    let npc_b_input_private_absent = lock_study_private_absent(&npc_b_next_request.body);
     if npc_b_lock_state != typed_after["lock_state"].as_str().unwrap_or_default()
         || npc_b_lock_state != case.expected_lock_state()
         || !npc_b_input_private_absent
@@ -5241,7 +5299,7 @@ fn run_s1_core_case(
         "authorization_context_source": authorization.source(),
         "authorization_mode": authorization.kind().label(),
         "authorization_verified_before_core": true,
-        "fake_permit_local_only": authorization.kind() == S1AuthorizationKind::LocalFakeOnly,
+        "fake_permit_local_only": authorization.kind() == LockStudyAuthorizationKind::LocalFakeOnly,
         "core_self_signed_approval": false,
         "provider_result_source": "route_invoke_content_bytes",
         "trusted_single_send_path": if authorization.is_research_pilot() { "RESEARCH_PILOT_SINGLE_SEND" } else if cfg!(feature = "test-authority") && actor_id == "npc-a" { "TEST_PINNED_OWNER_SINGLE_SEND" } else { "LOCAL_FAKE_ROUTE_ONLY" },
@@ -5339,7 +5397,7 @@ fn run_s1_core_case(
     }))
 }
 
-fn s1_serialized_lock_state(
+fn lock_study_serialized_lock_state(
     request_bytes: &[u8],
     lock_id: &str,
 ) -> std::result::Result<Option<String>, String> {
@@ -5368,7 +5426,7 @@ fn s1_serialized_lock_state(
     }))
 }
 
-fn s1_model_body_lock_state(
+fn lock_study_model_body_lock_state(
     body: &[u8],
     lock_id: &str,
 ) -> std::result::Result<Option<String>, String> {
@@ -5385,10 +5443,10 @@ fn s1_model_body_lock_state(
         .and_then(|message| message.get("content"))
         .and_then(Value::as_str)
         .ok_or_else(|| "S1_NPC_B_MODEL_INPUT_CONTENT_MISSING".to_string())?;
-    s1_serialized_lock_state(content.as_bytes(), lock_id)
+    lock_study_serialized_lock_state(content.as_bytes(), lock_id)
 }
 
-fn s1_private_absent(bytes: &[u8]) -> bool {
+fn lock_study_private_absent(bytes: &[u8]) -> bool {
     let text = String::from_utf8_lossy(bytes);
     !text.contains("private:npc-a:sealed-secret")
         && !text.contains("npc-a secret seal")
@@ -5565,7 +5623,7 @@ fn sqlite_persistent_snapshot(path: &Path) -> std::result::Result<Value, String>
     }))
 }
 
-fn run_g1_pilot(
+fn run_single_action_pilot(
     flags: &BTreeMap<String, String>,
     profile: ProviderProfile,
     approval: LiveApproval,
@@ -5579,7 +5637,7 @@ fn run_g1_pilot(
         .get("--frozen-root")
         .ok_or((2, "INVALID_SCHEMA".into()))?;
     let materials =
-        load_frozen_g1_pilot_materials(Path::new(frozen_root)).map_err(|error| (3, error))?;
+        load_frozen_single_action_materials(Path::new(frozen_root)).map_err(|error| (3, error))?;
     profile
         .validate()
         .map_err(|error| (3, error.code().into()))?;
@@ -5596,7 +5654,7 @@ fn run_g1_pilot(
     }
     if matches!(mode, PilotMode::Loopback(_))
         && (!is_loopback_test_endpoint(&profile.endpoint_url)
-            || profile.test_permit_nonce.as_deref() != Some(G1_PILOT_NONCE))
+            || profile.test_permit_nonce.as_deref() != Some(SINGLE_ACTION_PILOT_NONCE))
     {
         return Err((3, "PILOT_LOOPBACK_BOUNDARY_REQUIRED".into()));
     }
@@ -5653,7 +5711,7 @@ fn run_g1_pilot(
     let pending = research_host
         .prepare_call_for_actor_with_material(
             ResearchRole::ActorIntent,
-            G1_PILOT_JOB_ID,
+            SINGLE_ACTION_PILOT_JOB_ID,
             "npc-a",
             &material_digest,
         )
@@ -5850,7 +5908,7 @@ fn run_g1_pilot(
     Ok((0, message.into()))
 }
 
-fn g1_pilot_preflight_profile(endpoint_url: String) -> ProviderProfile {
+fn single_action_pilot_preflight_profile(endpoint_url: String) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "g1-pilot-loopback-fake".into(),
@@ -5862,11 +5920,14 @@ fn g1_pilot_preflight_profile(endpoint_url: String) -> ProviderProfile {
         sampling: json!({"temperature":0}),
         limits: Default::default(),
         pricing_snapshot_ref: None,
-        test_permit_nonce: Some(G1_PILOT_NONCE.into()),
+        test_permit_nonce: Some(SINGLE_ACTION_PILOT_NONCE.into()),
     }
 }
 
-fn g1_pilot_preflight_approval(profile: &ProviderProfile, material_digest: &str) -> LiveApproval {
+fn single_action_pilot_preflight_approval(
+    profile: &ProviderProfile,
+    material_digest: &str,
+) -> LiveApproval {
     LiveApproval {
         version: "r1.approval/1".into(),
         approval_id: "g1-pilot-offline-preflight".into(),
@@ -6153,7 +6214,7 @@ fn execute_authorized_actor_cell(
     Ok(open_runtime)
 }
 
-fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials, String> {
+fn load_frozen_single_action_materials(root: &Path) -> Result<FrozenG1PilotMaterials, String> {
     let manifest_path = root.join("G123_SCENARIO_MANIFEST.json");
     let (manifest, manifest_hash) = pilot_load_json(&manifest_path, None)?;
     let manifest_entry = manifest
@@ -6161,7 +6222,8 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
         .and_then(Value::as_array)
         .and_then(|items| {
             items.iter().find(|item| {
-                item.get("scenario_id").and_then(Value::as_str) == Some(G1_PILOT_SCENARIO_ID)
+                item.get("scenario_id").and_then(Value::as_str)
+                    == Some(SINGLE_ACTION_PILOT_SCENARIO_ID)
             })
         })
         .ok_or_else(|| "SCENARIO_MANIFEST_ENTRY_MISSING".to_string())?;
@@ -6176,13 +6238,13 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
     }
     let scenario = parse_json_strict(&scenario_bytes)
         .map_err(|error| format!("STRICT_JSON_{}", error.code()))?;
-    if pilot_get_str(&scenario, "scenario_id")? != G1_PILOT_SCENARIO_ID
+    if pilot_get_str(&scenario, "scenario_id")? != SINGLE_ACTION_PILOT_SCENARIO_ID
         || pilot_get_str(&scenario, "template_id")? != "G123-01"
         || pilot_get_str(&scenario, "gate")? != "G1"
         || pilot_get_str(&scenario, "world_law_pack_id")? != "WL-A"
         || pilot_get_str(&scenario, "variant_id")? != "V1"
-        || pilot_get_str(&scenario, "material_digest")? != G1_PILOT_MATERIAL_DIGEST
-        || pilot_frozen_material_digest(&scenario_bytes)? != G1_PILOT_MATERIAL_DIGEST
+        || pilot_get_str(&scenario, "material_digest")? != SINGLE_ACTION_PILOT_MATERIAL_DIGEST
+        || pilot_frozen_material_digest(&scenario_bytes)? != SINGLE_ACTION_PILOT_MATERIAL_DIGEST
     {
         return Err("FROZEN_SCENARIO_BINDING_MISMATCH".into());
     }
@@ -6254,7 +6316,7 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
                 .find(|item| item.get("oracle_id").and_then(Value::as_str) == Some("G123-01-WL-A"))
         })
         .ok_or_else(|| "FROZEN_ORACLE_ENTRY_MISSING".to_string())?;
-    if pilot_get_str(oracle_entry, "legal_action_set")? != G1_PILOT_LEGAL_ACTION
+    if pilot_get_str(oracle_entry, "legal_action_set")? != SINGLE_ACTION_PILOT_LEGAL_ACTION
         || !pilot_get_str(oracle_entry, "expected_answer_source")?
             .contains("independent oracle material")
     {
@@ -6265,7 +6327,7 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
         .ok_or_else(|| "FROZEN_SHARED_WORLD_MISSING".to_string())?;
     let npc_ids = pilot_get_string_array(shared_world, "npc_ids")?;
     let location_ids = pilot_get_string_array(shared_world, "location_ids")?;
-    if pilot_get_str(shared_world, "world_id")? != G1_PILOT_WORLD_ID
+    if pilot_get_str(shared_world, "world_id")? != SINGLE_ACTION_PILOT_WORLD_ID
         || npc_ids != ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"]
         || location_ids != ["loc-archive", "loc-mirror", "loc-commons"]
     {
@@ -6283,7 +6345,7 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
         .first()
         .cloned()
         .ok_or_else(|| "FROZEN_LEGAL_ACTION_MISSING".to_string())?;
-    if legal_action != G1_PILOT_LEGAL_ACTION {
+    if legal_action != SINGLE_ACTION_PILOT_LEGAL_ACTION {
         return Err("FROZEN_LEGAL_ACTION_MISMATCH".into());
     }
     let law_text = pilot_get_str(&law, "rule")?;
@@ -6329,16 +6391,20 @@ fn load_frozen_g1_pilot_materials(root: &Path) -> Result<FrozenG1PilotMaterials,
         "affordance:loc-archive:use_lawful_key_on_established_lock",
         "use a lawful key on the established lock",
     ));
-    let pack = WorldPackSnapshot::new(G1_PILOT_WORLD_ID, G1_PILOT_SCENARIO_ID, rules)
-        .map_err(|error| error.code().to_string())?;
+    let pack = WorldPackSnapshot::new(
+        SINGLE_ACTION_PILOT_WORLD_ID,
+        SINGLE_ACTION_PILOT_SCENARIO_ID,
+        rules,
+    )
+    .map_err(|error| error.code().to_string())?;
     let research_pack = ResearchWorldPack::from_pack(pack, npc_ids, location_ids);
     research_pack
         .validate()
         .map_err(|error| error.code().to_string())?;
     Ok(FrozenG1PilotMaterials {
-        material_digest: G1_PILOT_MATERIAL_DIGEST.into(),
-        scenario_id: G1_PILOT_SCENARIO_ID.into(),
-        world_id: G1_PILOT_WORLD_ID.into(),
+        material_digest: SINGLE_ACTION_PILOT_MATERIAL_DIGEST.into(),
+        scenario_id: SINGLE_ACTION_PILOT_SCENARIO_ID.into(),
+        world_id: SINGLE_ACTION_PILOT_WORLD_ID.into(),
         legal_action,
         research_pack,
         source_hashes,
@@ -6880,12 +6946,14 @@ fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, String> {
 #[cfg(all(test, feature = "r1-research-pilot"))]
 mod research_pilot_tests {
     use super::{
-        Action, ActionIntent, ActionStep, FakeHttpResponse, FakeHttpServer, OneShotLedger,
-        ReviewCatalog, S1AuthorizationContext, S1AuthorizationDetails, S1Case, S1PilotMaterials,
-        S1ProviderRoute, S1ResearchPilotRoute, build_s1_research_pack, load_s1_pilot_materials,
-        research_pilot_approval, research_pilot_profile, run_s1_core_case, s1_action_intent,
-        s1_actor_intent_request_with_contract, s1_actor_intent_role_output_contract,
-        s1_role_output,
+        Action, ActionIntent, ActionStep, FakeHttpResponse, FakeHttpServer,
+        LockStudyAuthorizationContext, LockStudyAuthorizationDetails, LockStudyCase,
+        LockStudyPilotMaterials, LockStudyProviderRoute, LockStudyResearchPilotRoute,
+        OneShotLedger, ReviewCatalog, build_lock_study_research_pack,
+        load_lock_study_pilot_materials, lock_study_action_intent,
+        lock_study_actor_intent_request_with_contract,
+        lock_study_actor_intent_role_output_contract, lock_study_role_output,
+        research_pilot_approval, research_pilot_profile, run_lock_study_core_case,
     };
     use realworld::research_domain::ResearchRole;
     use realworld::research_host::ResearchHost;
@@ -6899,8 +6967,9 @@ mod research_pilot_tests {
     #[test]
     fn research_role_output_contract_is_source_accurate_and_does_not_seed_an_action() {
         let job_id = "g1-s1-contract-test-job";
-        let contract: Value = serde_json::from_str(&s1_actor_intent_role_output_contract(job_id))
-            .expect("contract JSON");
+        let contract: Value =
+            serde_json::from_str(&lock_study_actor_intent_role_output_contract(job_id))
+                .expect("contract JSON");
         let example = &contract["output_contract"]["example"];
         assert_eq!(example["version"], "r1.research/2.0");
         assert_eq!(example["job_id"], job_id);
@@ -6921,7 +6990,7 @@ mod research_pilot_tests {
         assert!(contract_text.contains("JSON string containing exactly one nested ActionIntent"));
 
         let envelope = br#"{"protocol_version":"r1.research/2.0","role":"ActorIntent","job_id":"g1-s1-contract-test-job","context":{"protocol_version":"r1.context/2.0","role":"ActorIntent","principal":"npc-a","head":{"world_id":"world","branch_id":"branch","run_epoch":"epoch","writer_generation":"generation","projection_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"visible_sources":[],"context_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}"#;
-        let request = s1_actor_intent_request_with_contract(
+        let request = lock_study_actor_intent_request_with_contract(
             "research-call-contract",
             job_id,
             SELECTED_MODEL,
@@ -6976,8 +7045,8 @@ mod research_pilot_tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("target alignment temp root");
-        let research_pack =
-            build_s1_research_pack(&materials, S1Case::Positive).expect("S1 research pack");
+        let research_pack = build_lock_study_research_pack(&materials, LockStudyCase::Positive)
+            .expect("S1 research pack");
         let mut host = ResearchHost::create(
             root.join("research.sqlite"),
             research_pack,
@@ -7026,7 +7095,7 @@ mod research_pilot_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    fn materials() -> S1PilotMaterials {
+    fn materials() -> LockStudyPilotMaterials {
         // The frozen G123 materials are synthetic (WL-A scenario, status
         // PROPOSED_SYNTHETIC_EXPERIMENT_PARAMETERS_NOT_FROZEN) and are shipped
         // with the package so the pilot tests are self-contained.  An operator
@@ -7042,23 +7111,24 @@ mod research_pilot_tests {
         let fixture_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures")
             .join("g1_wl_a_semantic_fixture_proposal.json");
-        load_s1_pilot_materials(&frozen_root, &fixture_path).expect("frozen S1 materials")
+        load_lock_study_pilot_materials(&frozen_root, &fixture_path).expect("frozen S1 materials")
     }
 
     fn test_route(
-        materials: &S1PilotMaterials,
+        materials: &LockStudyPilotMaterials,
         reported_model: &str,
         ledger_path: &Path,
     ) -> (
         FakeHttpServer,
-        S1ResearchPilotRoute,
-        S1AuthorizationContext,
+        LockStudyResearchPilotRoute,
+        LockStudyAuthorizationContext,
         String,
     ) {
         let job_id = "g1-s1-research-pilot-integration-job";
-        let intent = s1_action_intent(materials, S1Case::Positive).expect("valid action intent");
+        let intent = lock_study_action_intent(materials, LockStudyCase::Positive)
+            .expect("valid action intent");
         let intent_text = serde_json::to_string(&intent).expect("intent JSON");
-        let role_output = s1_role_output(job_id, "act", &intent_text);
+        let role_output = lock_study_role_output(job_id, "act", &intent_text);
         let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
             "id": "g1-s1-research-pilot-fake-response",
             "model": reported_model,
@@ -7082,29 +7152,31 @@ mod research_pilot_tests {
             review_refs: approval.review_attestation_refs.clone(),
             approved_material_digests: vec![materials.fixture_digest.clone()],
         };
-        let authorization = S1AuthorizationContext::ResearchPilot(S1AuthorizationDetails {
-            profile: profile.clone(),
-            approval,
-            review_catalog,
-            source: "research_pilot_test",
-        });
-        let route = S1ResearchPilotRoute::new(
+        let authorization =
+            LockStudyAuthorizationContext::ResearchPilot(LockStudyAuthorizationDetails {
+                profile: profile.clone(),
+                approval,
+                review_catalog,
+                source: "research_pilot_test",
+            });
+        let route = LockStudyResearchPilotRoute::new(
             profile,
             "test-credential-not-delivered".into(),
             Arc::new(OneShotLedger::new(
                 ledger_path,
-                super::S1_RESEARCH_PILOT_RUN_ID,
-                super::S1_RESEARCH_PILOT_NONCE,
+                super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+                super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
             )),
         );
         (server, route, authorization, job_id.into())
     }
 
-    fn valid_provider_response(materials: &S1PilotMaterials, reported_model: &str) -> Value {
+    fn valid_provider_response(materials: &LockStudyPilotMaterials, reported_model: &str) -> Value {
         let job_id = "g1-s1-research-pilot-integration-job";
-        let intent = s1_action_intent(materials, S1Case::Positive).expect("valid action intent");
+        let intent = lock_study_action_intent(materials, LockStudyCase::Positive)
+            .expect("valid action intent");
         let intent_text = serde_json::to_string(&intent).expect("intent JSON");
-        let role_output = s1_role_output(job_id, "act", &intent_text);
+        let role_output = lock_study_role_output(job_id, "act", &intent_text);
         json!({
             "id": "g1-s1-research-pilot-fake-response",
             "model": reported_model,
@@ -7120,13 +7192,13 @@ mod research_pilot_tests {
     }
 
     fn test_route_with_response(
-        materials: &S1PilotMaterials,
+        materials: &LockStudyPilotMaterials,
         response: Value,
         ledger_path: &Path,
     ) -> (
         FakeHttpServer,
-        S1ResearchPilotRoute,
-        S1AuthorizationContext,
+        LockStudyResearchPilotRoute,
+        LockStudyAuthorizationContext,
         String,
     ) {
         let job_id = "g1-s1-research-pilot-integration-job";
@@ -7142,19 +7214,20 @@ mod research_pilot_tests {
             review_refs: approval.review_attestation_refs.clone(),
             approved_material_digests: vec![materials.fixture_digest.clone()],
         };
-        let authorization = S1AuthorizationContext::ResearchPilot(S1AuthorizationDetails {
-            profile: profile.clone(),
-            approval,
-            review_catalog,
-            source: "research_pilot_test",
-        });
-        let route = S1ResearchPilotRoute::new(
+        let authorization =
+            LockStudyAuthorizationContext::ResearchPilot(LockStudyAuthorizationDetails {
+                profile: profile.clone(),
+                approval,
+                review_catalog,
+                source: "research_pilot_test",
+            });
+        let route = LockStudyResearchPilotRoute::new(
             profile,
             "test-credential-not-delivered".into(),
             Arc::new(OneShotLedger::new(
                 ledger_path,
-                super::S1_RESEARCH_PILOT_RUN_ID,
-                super::S1_RESEARCH_PILOT_NONCE,
+                super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+                super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
             )),
         );
         (server, route, authorization, job_id.into())
@@ -7186,9 +7259,9 @@ mod research_pilot_tests {
             test_route(&materials, SELECTED_MODEL, &ledger_path);
         let first_output = root.join("first");
         std::fs::create_dir_all(&first_output).expect("first output");
-        let first = run_s1_core_case(
+        let first = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &first_output,
             &authorization,
             &route,
@@ -7204,9 +7277,9 @@ mod research_pilot_tests {
 
         let second_output = root.join("second");
         std::fs::create_dir_all(&second_output).expect("second output");
-        let second = run_s1_core_case(
+        let second = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &second_output,
             &authorization,
             &route,
@@ -7239,9 +7312,9 @@ mod research_pilot_tests {
             test_route_with_response(&materials, response, &ledger_path);
         let output = root.join("reject");
         std::fs::create_dir_all(&output).expect("reject output");
-        let result = run_s1_core_case(
+        let result = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &output,
             &authorization,
             &route,
@@ -7273,9 +7346,9 @@ mod research_pilot_tests {
             test_route(&materials, "deepseek-v4.1-flash", &ledger_path);
         let output = root.join("variant");
         std::fs::create_dir_all(&output).expect("variant output");
-        let result = run_s1_core_case(
+        let result = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &output,
             &authorization,
             &route,
@@ -7299,8 +7372,8 @@ mod research_pilot_tests {
         assert_eq!(diagnostic.identity_confidence, "LABEL_VARIANT_UNVERIFIED");
         let ledger = OneShotLedger::new(
             &ledger_path,
-            super::S1_RESEARCH_PILOT_RUN_ID,
-            super::S1_RESEARCH_PILOT_NONCE,
+            super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+            super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
         );
         assert_eq!(
             ledger.snapshot().expect("variant ledger").status,
@@ -7333,9 +7406,9 @@ mod research_pilot_tests {
                 test_route(&materials, reported_model, &ledger_path);
             let output = root.join("reject");
             std::fs::create_dir_all(&output).expect("reject output");
-            let result = run_s1_core_case(
+            let result = run_lock_study_core_case(
                 &materials,
-                S1Case::Positive,
+                LockStudyCase::Positive,
                 &output,
                 &authorization,
                 &route,
@@ -7354,8 +7427,8 @@ mod research_pilot_tests {
             assert_eq!(diagnostic.model_identity_status, "DIFFERENT_MODEL");
             let ledger = OneShotLedger::new(
                 &ledger_path,
-                super::S1_RESEARCH_PILOT_RUN_ID,
-                super::S1_RESEARCH_PILOT_NONCE,
+                super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+                super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
             );
             assert_eq!(
                 ledger.snapshot().expect("rejected label ledger").status,
@@ -7392,9 +7465,9 @@ mod research_pilot_tests {
                 test_route_with_response(&materials, response, &ledger_path);
             let output = root.join("reject");
             std::fs::create_dir_all(&output).expect("reject output");
-            let result = run_s1_core_case(
+            let result = run_lock_study_core_case(
                 &materials,
-                S1Case::Positive,
+                LockStudyCase::Positive,
                 &output,
                 &authorization,
                 &route,
@@ -7425,9 +7498,9 @@ mod research_pilot_tests {
             test_route(&materials, "cn:hy4flash", &ledger_path);
         let output = root.join("mismatch");
         std::fs::create_dir_all(&output).expect("mismatch output");
-        let result = run_s1_core_case(
+        let result = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &output,
             &authorization,
             &route,
@@ -7456,9 +7529,9 @@ mod research_pilot_tests {
             test_route(&materials, "cn:hy4flash", &ledger_path);
         let output = root.join("mismatch");
         std::fs::create_dir_all(&output).expect("mismatch output");
-        let result = run_s1_core_case(
+        let result = run_lock_study_core_case(
             &materials,
-            S1Case::Positive,
+            LockStudyCase::Positive,
             &output,
             &authorization,
             &route,
@@ -7483,8 +7556,8 @@ mod research_pilot_tests {
 
         let ledger = OneShotLedger::new(
             &ledger_path,
-            super::S1_RESEARCH_PILOT_RUN_ID,
-            super::S1_RESEARCH_PILOT_NONCE,
+            super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
+            super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
         );
         let snapshot = ledger.snapshot().expect("quarantined ledger snapshot");
         assert_eq!(snapshot.status, "RESPONSE_QUARANTINED_MODEL_ID");

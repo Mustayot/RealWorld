@@ -73,7 +73,7 @@ pub const MODEL_DECISION_WIRE_V2: &str = "G1_MODEL_DECISION_V2";
 const MODEL_DECISION_DECODER_VERSION: &str = "research-model-decision-wire-v1/1";
 const MODEL_DECISION_DECODER_VERSION_V2: &str = "research-model-decision-wire-v2/1";
 
-fn c5_canonical_typed_action(action: &Value) -> Option<Value> {
+fn canonical_ablation_typed_action(action: &Value) -> Option<Value> {
     let typed: ModelDecisionAction = serde_json::from_value(action.clone()).ok()?;
     typed.into_action().validate().ok()?;
     let object = serde_json::to_value(&typed).ok()?.as_object()?.clone();
@@ -91,7 +91,7 @@ fn c5_canonical_typed_action(action: &Value) -> Option<Value> {
     }))
 }
 
-fn c5_valid_canonical_action(value: &Value) -> Option<Value> {
+fn valid_canonical_ablation_action(value: &Value) -> Option<Value> {
     let object = value.as_object()?;
     let kind = object.get("kind")?.as_str()?;
     match kind {
@@ -110,7 +110,7 @@ fn c5_valid_canonical_action(value: &Value) -> Option<Value> {
             }
             let mut raw = parameters.clone();
             raw.insert("kind".into(), Value::String(action_kind.into()));
-            c5_canonical_typed_action(&Value::Object(raw))
+            canonical_ablation_typed_action(&Value::Object(raw))
         }
         "idle" if object.len() == 1 => Some(json!({"kind": "idle"})),
         "speak" | "clarify" if object.len() == 2 => object
@@ -122,17 +122,17 @@ fn c5_valid_canonical_action(value: &Value) -> Option<Value> {
     }
 }
 
-fn c5_result_canonical_action(result: &Value) -> Option<Value> {
+fn canonical_ablation_result_action(result: &Value) -> Option<Value> {
     if let Some(value) = result
         .get("canonical_action")
-        .and_then(c5_valid_canonical_action)
+        .and_then(valid_canonical_ablation_action)
     {
         return Some(value);
     }
     if let Some(value) = result
         .get("action_oracle")
         .and_then(|oracle| oracle.get("canonical_action"))
-        .and_then(c5_valid_canonical_action)
+        .and_then(valid_canonical_ablation_action)
     {
         return Some(value);
     }
@@ -147,7 +147,7 @@ fn c5_result_canonical_action(result: &Value) -> Option<Value> {
         if steps.len() != 1 {
             return None;
         }
-        return c5_canonical_typed_action(steps[0].get("action")?);
+        return canonical_ablation_typed_action(steps[0].get("action")?);
     }
     match semantic_kind {
         "idle" => Some(json!({"kind": "idle"})),
@@ -161,7 +161,7 @@ fn c5_result_canonical_action(result: &Value) -> Option<Value> {
     }
 }
 
-fn c5_action_kind(value: &Value) -> Option<&str> {
+fn mind_ablation_action_kind(value: &Value) -> Option<&str> {
     let kind = value.get("kind")?.as_str()?;
     if kind == "act" {
         value
@@ -173,7 +173,7 @@ fn c5_action_kind(value: &Value) -> Option<&str> {
     }
 }
 
-fn c5_action_parameters(value: &Value) -> Option<Value> {
+fn mind_ablation_action_parameters(value: &Value) -> Option<Value> {
     let kind = value.get("kind")?.as_str()?;
     if kind == "act" {
         value
@@ -188,10 +188,10 @@ fn c5_action_parameters(value: &Value) -> Option<Value> {
     }
 }
 
-fn c5_action_comparison(on: &Value, off: &Value) -> Value {
+fn compare_ablation_actions(on: &Value, off: &Value) -> Value {
     let (Some(left), Some(right)) = (
-        c5_result_canonical_action(on),
-        c5_result_canonical_action(off),
+        canonical_ablation_result_action(on),
+        canonical_ablation_result_action(off),
     ) else {
         return json!({
             "authority_label_difference": null,
@@ -211,15 +211,20 @@ fn c5_action_comparison(on: &Value, off: &Value) -> Value {
         (Some(left), Some(right)) => json!(left != right),
         _ => Value::Null,
     };
-    let action_kind_difference = match (c5_action_kind(&left), c5_action_kind(&right)) {
+    let action_kind_difference = match (
+        mind_ablation_action_kind(&left),
+        mind_ablation_action_kind(&right),
+    ) {
         (Some(left), Some(right)) => json!(left != right),
         _ => Value::Null,
     };
-    let parameter_only_difference =
-        match (c5_action_parameters(&left), c5_action_parameters(&right)) {
-            (Some(left), Some(right)) => json!(left != right),
-            _ => Value::Null,
-        };
+    let parameter_only_difference = match (
+        mind_ablation_action_parameters(&left),
+        mind_ablation_action_parameters(&right),
+    ) {
+        (Some(left), Some(right)) => json!(left != right),
+        _ => Value::Null,
+    };
     json!({
         "authority_label_difference": authority_label_difference,
         "action_kind_difference": action_kind_difference,
@@ -228,7 +233,7 @@ fn c5_action_comparison(on: &Value, off: &Value) -> Value {
     })
 }
 
-fn c5_canonical_action_for_output(
+fn canonical_ablation_action_for_output(
     semantic_kind: &str,
     action_intent: Option<&ActionIntent>,
     text: &str,
@@ -242,7 +247,7 @@ fn c5_canonical_action_for_output(
         }
         return serde_json::to_value(&intent.steps[0].action)
             .ok()
-            .and_then(|action| c5_canonical_typed_action(&action))
+            .and_then(|action| canonical_ablation_typed_action(&action))
             .unwrap_or(Value::Null);
     }
     match semantic_kind {
@@ -254,7 +259,7 @@ fn c5_canonical_action_for_output(
     }
 }
 
-fn c5_paired_action_comparison(on: &[&Value], off: &[&Value]) -> Value {
+fn compare_paired_ablation_actions(on: &[&Value], off: &[&Value]) -> Value {
     let pairs = ["archive", "mirror"]
         .into_iter()
         .map(|world| {
@@ -265,7 +270,7 @@ fn c5_paired_action_comparison(on: &[&Value], off: &[&Value]) -> Value {
                 result.get("world_condition").and_then(Value::as_str) == Some(world)
             });
             let comparison = match (on_cell, off_cell) {
-                (Some(on_cell), Some(off_cell)) => c5_action_comparison(on_cell, off_cell),
+                (Some(on_cell), Some(off_cell)) => compare_ablation_actions(on_cell, off_cell),
                 _ => json!({
                     "authority_label_difference": null,
                     "action_kind_difference": null,
@@ -313,17 +318,17 @@ mod c5_action_comparison_tests {
             }),
         );
 
-        let wait_vs_move = c5_action_comparison(&wait, &move_archive);
+        let wait_vs_move = compare_ablation_actions(&wait, &move_archive);
         assert_eq!(wait_vs_move["authority_label_difference"], false);
         assert_eq!(wait_vs_move["action_kind_difference"], true);
         assert_eq!(wait_vs_move["parameterized_action_difference"], true);
 
-        let move_vs_move = c5_action_comparison(&move_archive, &move_commons);
+        let move_vs_move = compare_ablation_actions(&move_archive, &move_commons);
         assert_eq!(move_vs_move["authority_label_difference"], false);
         assert_eq!(move_vs_move["action_kind_difference"], false);
         assert_eq!(move_vs_move["parameterized_action_difference"], true);
 
-        let exact = c5_action_comparison(&move_archive, &move_archive);
+        let exact = compare_ablation_actions(&move_archive, &move_archive);
         assert_eq!(exact["authority_label_difference"], false);
         assert_eq!(exact["action_kind_difference"], false);
         assert_eq!(exact["parameterized_action_difference"], false);
@@ -333,7 +338,7 @@ mod c5_action_comparison_tests {
     fn c5_action_comparison_returns_null_for_missing_or_incomplete_cells() {
         let missing = json!({"action_oracle": {"label": "accepted"}});
         let incomplete = json!({"canonical_action": {"kind": "act"}});
-        let comparison = c5_action_comparison(&missing, &incomplete);
+        let comparison = compare_ablation_actions(&missing, &incomplete);
         assert!(comparison["authority_label_difference"].is_null());
         assert!(comparison["action_kind_difference"].is_null());
         assert!(comparison["parameterized_action_difference"].is_null());
@@ -357,7 +362,7 @@ mod c5_action_comparison_tests {
         ];
         for action in invalid_cases {
             let result = cell("accepted", action);
-            assert!(c5_result_canonical_action(&result).is_none());
+            assert!(canonical_ablation_result_action(&result).is_none());
         }
     }
 
@@ -391,13 +396,13 @@ mod c5_action_comparison_tests {
             }),
         );
         assert_eq!(
-            c5_result_canonical_action(&interact_without_arguments),
-            c5_result_canonical_action(&interact_with_empty_arguments)
+            canonical_ablation_result_action(&interact_without_arguments),
+            canonical_ablation_result_action(&interact_with_empty_arguments)
         );
 
         let speak = cell("accepted", json!({"kind": "speak", "text": "same text"}));
         let clarify = cell("accepted", json!({"kind": "clarify", "text": "same text"}));
-        let comparison = c5_action_comparison(&speak, &clarify);
+        let comparison = compare_ablation_actions(&speak, &clarify);
         assert_eq!(comparison["action_kind_difference"], true);
         assert_eq!(comparison["parameterized_action_difference"], true);
         assert_eq!(comparison["parameter_only_difference"], false);
@@ -405,17 +410,17 @@ mod c5_action_comparison_tests {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-const B03G_WORLD_ID: &str = "independent-g1-g2-offline-world-20261123";
+const CANARY_WORLD_ID: &str = "independent-g1-g2-offline-world-20261123";
 #[cfg(feature = "g2-admission-offline")]
-const B03G_PACK_REVISION: &str = "g2-minimal-offline-semantic-bridge";
+const CANARY_PACK_REVISION: &str = "g2-minimal-offline-semantic-bridge";
 #[cfg(feature = "g2-admission-offline")]
-const B03G_BRANCH_ID: &str = "g2-minimal-offline-branch";
+const CANARY_BRANCH_ID: &str = "g2-minimal-offline-branch";
 #[cfg(feature = "g2-admission-offline")]
-const B03G_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
+const CANARY_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
 #[cfg(feature = "g2-admission-offline")]
-const B03G_ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
+const CANARY_ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 #[cfg(feature = "g2-admission-offline")]
-const B03G_LOCATIONS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
+const CANARY_LOCATIONS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
 
 /// Schema of the authorized decision task materialized into the provider wire
 /// (`materialize_authorized_npc_decision_task_for_job`).  A wire `current_task`
@@ -456,7 +461,7 @@ pub enum ModelDecisionAction {
 #[test]
 fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation() {
     let receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-authority-8".into(),
             observer_id: "npc-b".into(),
             event_seq: 8,
@@ -465,7 +470,7 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
             position: Some("loc-mirror".into()),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-rumor-9".into(),
             observer_id: "npc-b".into(),
             event_seq: 9,
@@ -476,7 +481,7 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
         },
     ];
     let valid = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {
@@ -489,13 +494,13 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
         "as_of_event_seq": 9
     }))
     .expect("serialize valid proposal");
-    let normalized = validate_c4_model_belief_proposal(&valid, "npc-b", 9, &receipts)
+    let normalized = validate_single_belief_proposal(&valid, "npc-b", 9, &receipts)
         .expect("authority-referenced refutation should validate");
-    assert_eq!(normalized.stance, C4BeliefStance::Refuted);
+    assert_eq!(normalized.stance, ModelBeliefStance::Refuted);
     assert_eq!(normalized.receipt_refs.len(), 2);
 
     let foreign = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {
@@ -509,14 +514,14 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
     }))
     .expect("serialize foreign proposal");
     assert_eq!(
-        validate_c4_model_belief_proposal(&foreign, "npc-b", 9, &receipts)
+        validate_single_belief_proposal(&foreign, "npc-b", 9, &receipts)
             .expect_err("foreign receipt must be rejected")
             .code(),
         "INVALID_REFERENCE"
     );
 
     let mismatched_claim = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {
@@ -530,7 +535,7 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
     }))
     .expect("serialize mismatched proposal");
     assert_eq!(
-        validate_c4_model_belief_proposal(&mismatched_claim, "npc-b", 9, &receipts)
+        validate_single_belief_proposal(&mismatched_claim, "npc-b", 9, &receipts)
             .expect_err("mismatched claim must be rejected")
             .code(),
         "INVALID_REFERENCE"
@@ -541,7 +546,7 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
 #[test]
 fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
     let receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-historical-authority".into(),
             observer_id: "npc-b".into(),
             event_seq: 7,
@@ -550,7 +555,7 @@ fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
             position: Some("loc-archive".into()),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-fixed-rumor".into(),
             observer_id: "npc-b".into(),
             event_seq: 8,
@@ -561,7 +566,7 @@ fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
         },
     ];
     let content = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {
@@ -575,23 +580,23 @@ fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
     }))
     .expect("serialize C4C proposal");
 
-    let normalized = normalize_c4_belief_proposal_content(
+    let normalized = normalize_single_belief_proposal_content(
         &content,
         "c4c-test-job",
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         8,
         &receipts,
     )
     .expect("C4C response should use the current projection sequence");
     assert_eq!(normalized.proposal.as_of_event_seq, 8);
-    assert_eq!(normalized.proposal.stance, C4BeliefStance::Supported);
+    assert_eq!(normalized.proposal.stance, ModelBeliefStance::Supported);
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c4d_model_stances_are_observations_not_expected_stance_gate() {
     let receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-authority".into(),
             observer_id: "npc-b".into(),
             event_seq: 7,
@@ -600,7 +605,7 @@ fn c4d_model_stances_are_observations_not_expected_stance_gate() {
             position: Some("loc-archive".into()),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-rumor".into(),
             observer_id: "npc-b".into(),
             event_seq: 8,
@@ -612,7 +617,7 @@ fn c4d_model_stances_are_observations_not_expected_stance_gate() {
     ];
     for stance in ["supported", "refuted", "uncertain"] {
         let content = serde_json::to_vec(&json!({
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
             "kind": "belief_proposal",
             "actor_ref": "npc-b",
             "claim": {
@@ -625,18 +630,21 @@ fn c4d_model_stances_are_observations_not_expected_stance_gate() {
             "as_of_event_seq": 8
         }))
         .expect("serialize stance observation");
-        let normalized = normalize_c4d_belief_proposal_content(
+        let normalized = normalize_scored_belief_proposal_content(
             &content,
             "c4d-test-job",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             8,
             &receipts,
         )
         .expect("schema-valid stance must remain observable");
-        assert_eq!(c4b_stance_name(&normalized.proposal.stance), stance);
-        let oracle = c4d_oracle_stance("loc-archive", &normalized.proposal.claim)
+        assert_eq!(
+            counterfactual_belief_stance_name(&normalized.proposal.stance),
+            stance
+        );
+        let oracle = scored_belief_oracle_stance("loc-archive", &normalized.proposal.claim)
             .expect("typed authority gives an independent Oracle stance");
-        assert_eq!(oracle, C4BeliefStance::Supported);
+        assert_eq!(oracle, ModelBeliefStance::Supported);
     }
 }
 
@@ -644,7 +652,7 @@ fn c4d_model_stances_are_observations_not_expected_stance_gate() {
 #[test]
 fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
     let receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-authority".into(),
             observer_id: "npc-b".into(),
             event_seq: 7,
@@ -653,7 +661,7 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
             position: Some("loc-archive".into()),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "receipt-rumor".into(),
             observer_id: "npc-b".into(),
             event_seq: 8,
@@ -665,7 +673,7 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
     ];
     let proposal = |actor: &str, seq: u64, refs: Vec<&str>| {
         serde_json::to_vec(&json!({
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
             "kind": "belief_proposal",
             "actor_ref": actor,
             "claim": {
@@ -698,10 +706,10 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
         ),
     ] {
         assert_eq!(
-            normalize_c4d_belief_proposal_content(
+            normalize_scored_belief_proposal_content(
                 &content,
                 "c4d-invalid-job",
-                C4_BELIEF_ACTOR,
+                BELIEF_PROPOSAL_BELIEF_ACTOR,
                 8,
                 &receipts,
             )
@@ -711,7 +719,7 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
         );
     }
     let mut cross_subject_receipts = receipts.clone();
-    cross_subject_receipts.push(C4BeliefReceiptEvidence {
+    cross_subject_receipts.push(ModelBeliefReceiptEvidence {
         receipt_id: "receipt-cross-subject".into(),
         observer_id: "npc-c".into(),
         event_seq: 8,
@@ -726,10 +734,10 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
         vec!["receipt-authority", "receipt-cross-subject"],
     );
     assert_eq!(
-        normalize_c4d_belief_proposal_content(
+        normalize_scored_belief_proposal_content(
             &cross_subject,
             "c4d-cross-subject-job",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             8,
             &cross_subject_receipts,
         )
@@ -740,7 +748,11 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_test_event(op: &str, data: Value, actor: &str) -> crate::OpenAcceptedEvent {
+fn matched_source_belief_test_event(
+    op: &str,
+    data: Value,
+    actor: &str,
+) -> crate::OpenAcceptedEvent {
     serde_json::from_value(json!({
         "schema_version": "r1.open/1.0",
         "event_id": "open-event-test",
@@ -778,7 +790,7 @@ fn c4c_test_event(op: &str, data: Value, actor: &str) -> crate::OpenAcceptedEven
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c4c_payload_claim_cannot_promote_utterance_to_authority() {
-    let event = c4c_test_event(
+    let event = matched_source_belief_test_event(
         "utterance_record",
         json!({
             "speaker_ref": "npc-d",
@@ -789,16 +801,16 @@ fn c4c_payload_claim_cannot_promote_utterance_to_authority() {
         "npc-d",
     );
     assert_eq!(
-        c4c_classify_typed_event(&event, "npc-b", Some("loc-archive"))
+        matched_source_belief_classify_typed_event(&event, "npc-b", Some("loc-archive"))
             .expect("utterance is a valid sourced statement"),
-        C4CReceiptKind::UnverifiedHearsay
+        MatchedBeliefReceiptKind::UnverifiedHearsay
     );
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
-    let event = c4c_test_event(
+    let event = matched_source_belief_test_event(
         "fact_assert",
         json!({
             "subject_ref": "npc-b",
@@ -810,12 +822,12 @@ fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
         "npc-b",
     );
     assert_eq!(
-        c4c_classify_typed_event(&event, "npc-b", Some("loc-archive"))
+        matched_source_belief_classify_typed_event(&event, "npc-b", Some("loc-archive"))
             .expect("typed fact is authoritative"),
-        C4CReceiptKind::AuthoritativeObservation
+        MatchedBeliefReceiptKind::AuthoritativeObservation
     );
 
-    let foreign = c4c_test_event(
+    let foreign = matched_source_belief_test_event(
         "fact_assert",
         json!({
             "subject_ref": "npc-d",
@@ -827,7 +839,7 @@ fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
         "npc-d",
     );
     assert_eq!(
-        c4c_classify_typed_event(&foreign, "npc-b", Some("loc-archive"))
+        matched_source_belief_classify_typed_event(&foreign, "npc-b", Some("loc-archive"))
             .expect_err("foreign subject cannot authorize npc-b")
             .code(),
         "G2_C4C_STOP_ILLEGAL_AUTHORITY_SUBJECT"
@@ -853,8 +865,9 @@ fn c4_receipt_selection_requires_current_branch_event_reference() {
             permitted_payload: r#"{"claims":["position_changed loc-mirror"]}"#.into(),
         },
     ];
-    let selected = c4_select_receipt(&receipts, "npc-b", "open-event-8", "position_changed")
-        .expect("current branch receipt should be selected");
+    let selected =
+        belief_proposal_select_receipt(&receipts, "npc-b", "open-event-8", "position_changed")
+            .expect("current branch receipt should be selected");
     assert_eq!(selected.receipt_id, "receipt-current-authority");
 }
 
@@ -877,7 +890,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
             permitted_payload: r#"{"claims":[]}"#.into(),
         },
     ];
-    let utterance = c4c_test_event(
+    let utterance = matched_source_belief_test_event(
         "utterance_record",
         json!({
             "speaker_ref": "npc-d",
@@ -888,7 +901,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
         "npc-d",
     );
     assert!(
-        c4b_select_authority_receipt(
+        counterfactual_belief_select_authority_receipt(
             &receipts,
             std::slice::from_ref(&utterance),
             "npc-b",
@@ -898,7 +911,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
         .is_none()
     );
 
-    let fact = c4c_test_event(
+    let fact = matched_source_belief_test_event(
         "fact_assert",
         json!({
             "subject_ref": "npc-b",
@@ -909,7 +922,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
         }),
         "npc-b",
     );
-    let selected = c4b_select_authority_receipt(
+    let selected = counterfactual_belief_select_authority_receipt(
         &receipts,
         std::slice::from_ref(&fact),
         "npc-b",
@@ -923,7 +936,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c4b_belief_contract_is_neutral_and_answer_unbiased() {
-    let contract = c4b_belief_proposal_contract("c4b-test-job");
+    let contract = counterfactual_belief_belief_proposal_contract("c4b-test-job");
     assert!(contract.contains("G2_BELIEF_PROPOSAL_V1"));
     assert!(contract.contains("g2.model-belief-proposal/1"));
     assert!(contract.contains("supported, refuted, uncertain"));
@@ -938,7 +951,7 @@ fn c4b_belief_contract_is_neutral_and_answer_unbiased() {
 #[test]
 fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     let baseline_receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "baseline-authority".into(),
             observer_id: "npc-b".into(),
             event_seq: 8,
@@ -947,7 +960,7 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
             position: Some("loc-mirror".into()),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             receipt_id: "baseline-rumor".into(),
             observer_id: "npc-b".into(),
             event_seq: 9,
@@ -958,7 +971,7 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
         },
     ];
     let baseline = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {"subject_ref": "npc-b", "predicate": "position_changed", "object": {"kind": "ref", "value": "loc-archive"}},
@@ -968,14 +981,14 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     }))
     .expect("serialize baseline proposal");
     assert_eq!(
-        validate_c4b_model_belief_proposal(&baseline, &baseline_receipts)
+        validate_counterfactual_belief_proposal(&baseline, &baseline_receipts)
             .expect("baseline contradiction should validate")
             .stance,
-        C4BeliefStance::Refuted
+        ModelBeliefStance::Refuted
     );
 
     let counterfactual_receipts = vec![
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             position: Some("loc-archive".into()),
             receipt_id: "counter-authority".into(),
             observer_id: "npc-b".into(),
@@ -984,7 +997,7 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
             source_event_digest: "sha256:counter-authority".into(),
             credibility: "authoritative_observation".into(),
         },
-        C4BeliefReceiptEvidence {
+        ModelBeliefReceiptEvidence {
             position: Some("loc-mirror".into()),
             receipt_id: "counter-rumor".into(),
             observer_id: "npc-b".into(),
@@ -995,7 +1008,7 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
         },
     ];
     let supported = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {"subject_ref": "npc-b", "predicate": "position_changed", "object": {"kind": "ref", "value": "loc-archive"}},
@@ -1005,14 +1018,14 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     }))
     .expect("serialize counterfactual proposal");
     assert_eq!(
-        validate_c4b_model_belief_proposal(&supported, &counterfactual_receipts)
+        validate_counterfactual_belief_proposal(&supported, &counterfactual_receipts)
             .expect("counterfactual support should validate")
             .stance,
-        C4BeliefStance::Supported
+        ModelBeliefStance::Supported
     );
 
     let wrong_direction = serde_json::to_vec(&json!({
-        "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+        "schema_version": BELIEF_PROPOSAL_SCHEMA,
         "kind": "belief_proposal",
         "actor_ref": "npc-b",
         "claim": {"subject_ref": "npc-b", "predicate": "position_changed", "object": {"kind": "ref", "value": "loc-archive"}},
@@ -1022,7 +1035,7 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     }))
     .expect("serialize wrong-direction proposal");
     assert_eq!(
-        validate_c4b_model_belief_proposal(&wrong_direction, &counterfactual_receipts)
+        validate_counterfactual_belief_proposal(&wrong_direction, &counterfactual_receipts)
             .expect_err("counterfactual refutation must be rejected")
             .code(),
         "INVALID_REFERENCE"
@@ -1030,20 +1043,21 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_PROPOSAL_SCHEMA: &str = "g2.model-belief-proposal/1";
+const BELIEF_PROPOSAL_SCHEMA: &str = "g2.model-belief-proposal/1";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_PROPOSAL_WIRE: &str = "G2_BELIEF_PROPOSAL_V1";
+const BELIEF_PROPOSAL_WIRE: &str = "G2_BELIEF_PROPOSAL_V1";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_PROPOSAL_DECODER: &str = "g2-model-belief-proposal/1";
+const BELIEF_PROPOSAL_DECODER: &str = "g2-model-belief-proposal/1";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_ACTOR: &str = "npc-b";
+const BELIEF_PROPOSAL_BELIEF_ACTOR: &str = "npc-b";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_TARGET: &str = "loc-archive";
+const BELIEF_PROPOSAL_BELIEF_TARGET: &str = "loc-archive";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum C4BeliefStance {
+#[serde(rename = "C4BeliefStance")]
+enum ModelBeliefStance {
     Supported,
     Refuted,
     Uncertain,
@@ -1052,7 +1066,8 @@ enum C4BeliefStance {
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct C4BeliefObject {
+#[serde(rename = "C4BeliefObject")]
+struct ModelBeliefObject {
     kind: String,
     value: String,
 }
@@ -1060,21 +1075,23 @@ struct C4BeliefObject {
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct C4BeliefClaim {
+#[serde(rename = "C4BeliefClaim")]
+struct ModelBeliefClaim {
     subject_ref: String,
     predicate: String,
-    object: C4BeliefObject,
+    object: ModelBeliefObject,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct C4BeliefProposalWire {
+#[serde(rename = "C4BeliefProposalWire")]
+struct ModelBeliefProposalWire {
     schema_version: String,
     kind: String,
     actor_ref: String,
-    claim: C4BeliefClaim,
-    stance: C4BeliefStance,
+    claim: ModelBeliefClaim,
+    stance: ModelBeliefStance,
     receipt_refs: Vec<String>,
     as_of_event_seq: u64,
 }
@@ -1082,7 +1099,8 @@ struct C4BeliefProposalWire {
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct C4BeliefReceiptEvidence {
+#[serde(rename = "C4BeliefReceiptEvidence")]
+struct ModelBeliefReceiptEvidence {
     receipt_id: String,
     observer_id: String,
     event_seq: u64,
@@ -1094,31 +1112,31 @@ struct C4BeliefReceiptEvidence {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone)]
-struct C4BeliefProposalNormalization {
-    proposal: C4BeliefProposalWire,
+struct ModelBeliefProposalNormalization {
+    proposal: ModelBeliefProposalWire,
     output: RoleOutput,
     mapping_result: Value,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn validate_c4_model_belief_proposal(
+fn validate_single_belief_proposal(
     content: &[u8],
     actor: &str,
     current_seq: u64,
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalWire> {
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalWire> {
     let value =
         crate::wire::parse_json_strict(content).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    let proposal: C4BeliefProposalWire =
+    let proposal: ModelBeliefProposalWire =
         serde_json::from_value(value).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    if proposal.schema_version != C4_BELIEF_PROPOSAL_SCHEMA
+    if proposal.schema_version != BELIEF_PROPOSAL_SCHEMA
         || proposal.kind != "belief_proposal"
         || proposal.actor_ref != actor
-        || actor != C4_BELIEF_ACTOR
+        || actor != BELIEF_PROPOSAL_BELIEF_ACTOR
         || proposal.claim.subject_ref != actor
         || proposal.claim.predicate != "position_changed"
         || proposal.claim.object.kind != "ref"
-        || proposal.claim.object.value != C4_BELIEF_TARGET
+        || proposal.claim.object.value != BELIEF_PROPOSAL_BELIEF_TARGET
         || proposal.as_of_event_seq != current_seq
         || proposal.receipt_refs.is_empty()
         || proposal.receipt_refs.len() > 16
@@ -1151,7 +1169,7 @@ fn validate_c4_model_belief_proposal(
         match receipt.credibility.as_str() {
             "authoritative_observation" => {
                 authoritative = true;
-                if receipt.position.as_deref() != Some(C4_BELIEF_TARGET) {
+                if receipt.position.as_deref() != Some(BELIEF_PROPOSAL_BELIEF_TARGET) {
                     authoritative_contradicts_claim = true;
                 }
             }
@@ -1162,28 +1180,28 @@ fn validate_c4_model_belief_proposal(
     if !authoritative || !hearsay {
         return Err(Error::new("INVALID_REFERENCE"));
     }
-    if matches!(proposal.stance, C4BeliefStance::Refuted) && !authoritative_contradicts_claim {
+    if matches!(proposal.stance, ModelBeliefStance::Refuted) && !authoritative_contradicts_claim {
         return Err(Error::new("INVALID_REFERENCE"));
     }
     Ok(proposal)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn validate_c4b_model_belief_proposal(
+fn validate_counterfactual_belief_proposal(
     content: &[u8],
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalWire> {
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalWire> {
     let value =
         crate::wire::parse_json_strict(content).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    let proposal: C4BeliefProposalWire =
+    let proposal: ModelBeliefProposalWire =
         serde_json::from_value(value).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    if proposal.schema_version != C4_BELIEF_PROPOSAL_SCHEMA
+    if proposal.schema_version != BELIEF_PROPOSAL_SCHEMA
         || proposal.kind != "belief_proposal"
-        || proposal.actor_ref != C4_BELIEF_ACTOR
-        || proposal.claim.subject_ref != C4_BELIEF_ACTOR
+        || proposal.actor_ref != BELIEF_PROPOSAL_BELIEF_ACTOR
+        || proposal.claim.subject_ref != BELIEF_PROPOSAL_BELIEF_ACTOR
         || proposal.claim.predicate != "position_changed"
         || proposal.claim.object.kind != "ref"
-        || proposal.claim.object.value != C4_BELIEF_TARGET
+        || proposal.claim.object.value != BELIEF_PROPOSAL_BELIEF_TARGET
         || proposal.as_of_event_seq != 9
         || proposal.receipt_refs.is_empty()
         || proposal.receipt_refs.len() > 16
@@ -1204,7 +1222,7 @@ fn validate_c4b_model_belief_proposal(
         let receipt = evidence
             .get(receipt_ref.as_str())
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        if receipt.observer_id != C4_BELIEF_ACTOR
+        if receipt.observer_id != BELIEF_PROPOSAL_BELIEF_ACTOR
             || receipt.event_seq == 0
             || receipt.event_seq > proposal.as_of_event_seq
             || receipt.source_event_ref.is_empty()
@@ -1228,10 +1246,10 @@ fn validate_c4b_model_belief_proposal(
     if !has_hearsay {
         return Err(Error::new("INVALID_REFERENCE"));
     }
-    let expected_stance = if authoritative_position == C4_BELIEF_TARGET {
-        C4BeliefStance::Supported
+    let expected_stance = if authoritative_position == BELIEF_PROPOSAL_BELIEF_TARGET {
+        ModelBeliefStance::Supported
     } else {
-        C4BeliefStance::Refuted
+        ModelBeliefStance::Refuted
     };
     if proposal.stance != expected_stance {
         return Err(Error::new("INVALID_REFERENCE"));
@@ -1240,12 +1258,12 @@ fn validate_c4b_model_belief_proposal(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn normalize_c4b_belief_proposal_content(
+fn normalize_counterfactual_belief_proposal_content(
     content: &[u8],
     job_id: &str,
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalNormalization> {
-    let proposal = validate_c4b_model_belief_proposal(content, receipts)?;
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalNormalization> {
+    let proposal = validate_counterfactual_belief_proposal(content, receipts)?;
     let canonical = canonical_json(
         &serde_json::to_value(&proposal).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
@@ -1257,13 +1275,13 @@ fn normalize_c4b_belief_proposal_content(
         requested_listener_ids: Vec::new(),
     };
     output.validate(ResearchRole::MindInterpreter, job_id)?;
-    Ok(C4BeliefProposalNormalization {
+    Ok(ModelBeliefProposalNormalization {
         proposal,
         output,
         mapping_result: json!({
             "result": "normalized",
-            "decoder_version": C4_BELIEF_PROPOSAL_DECODER,
-            "wire_schema": C4_BELIEF_PROPOSAL_WIRE,
+            "decoder_version": BELIEF_PROPOSAL_DECODER,
+            "wire_schema": BELIEF_PROPOSAL_WIRE,
             "model_content_preserved": true,
             "host_generated_fields": [],
         }),
@@ -1271,14 +1289,14 @@ fn normalize_c4b_belief_proposal_content(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn normalize_c4_belief_proposal_content(
+fn normalize_single_belief_proposal_content(
     content: &[u8],
     job_id: &str,
     actor: &str,
     current_seq: u64,
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalNormalization> {
-    let proposal = validate_c4_model_belief_proposal(content, actor, current_seq, receipts)?;
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalNormalization> {
+    let proposal = validate_single_belief_proposal(content, actor, current_seq, receipts)?;
     let canonical = canonical_json(
         &serde_json::to_value(&proposal).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
@@ -1290,13 +1308,13 @@ fn normalize_c4_belief_proposal_content(
         requested_listener_ids: Vec::new(),
     };
     output.validate(ResearchRole::MindInterpreter, job_id)?;
-    Ok(C4BeliefProposalNormalization {
+    Ok(ModelBeliefProposalNormalization {
         proposal,
         output,
         mapping_result: json!({
             "result": "normalized",
-            "decoder_version": C4_BELIEF_PROPOSAL_DECODER,
-            "wire_schema": C4_BELIEF_PROPOSAL_WIRE,
+            "decoder_version": BELIEF_PROPOSAL_DECODER,
+            "wire_schema": BELIEF_PROPOSAL_WIRE,
             "model_content_preserved": true,
             "host_generated_fields": [],
         }),
@@ -1304,24 +1322,24 @@ fn normalize_c4_belief_proposal_content(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn validate_c4d_model_belief_proposal(
+fn validate_scored_belief_proposal(
     content: &[u8],
     actor: &str,
     current_seq: u64,
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalWire> {
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalWire> {
     let value =
         crate::wire::parse_json_strict(content).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    let proposal: C4BeliefProposalWire =
+    let proposal: ModelBeliefProposalWire =
         serde_json::from_value(value).map_err(|_| Error::new("INVALID_SCHEMA"))?;
-    if proposal.schema_version != C4_BELIEF_PROPOSAL_SCHEMA
+    if proposal.schema_version != BELIEF_PROPOSAL_SCHEMA
         || proposal.kind != "belief_proposal"
         || proposal.actor_ref != actor
-        || actor != C4_BELIEF_ACTOR
+        || actor != BELIEF_PROPOSAL_BELIEF_ACTOR
         || proposal.claim.subject_ref != actor
         || proposal.claim.predicate != "position_changed"
         || proposal.claim.object.kind != "ref"
-        || proposal.claim.object.value != C4_BELIEF_TARGET
+        || proposal.claim.object.value != BELIEF_PROPOSAL_BELIEF_TARGET
         || proposal.as_of_event_seq != current_seq
         || proposal.receipt_refs.is_empty()
         || proposal.receipt_refs.len() > 16
@@ -1365,14 +1383,14 @@ fn validate_c4d_model_belief_proposal(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn normalize_c4d_belief_proposal_content(
+fn normalize_scored_belief_proposal_content(
     content: &[u8],
     job_id: &str,
     actor: &str,
     current_seq: u64,
-    receipts: &[C4BeliefReceiptEvidence],
-) -> Result<C4BeliefProposalNormalization> {
-    let proposal = validate_c4d_model_belief_proposal(content, actor, current_seq, receipts)?;
+    receipts: &[ModelBeliefReceiptEvidence],
+) -> Result<ModelBeliefProposalNormalization> {
+    let proposal = validate_scored_belief_proposal(content, actor, current_seq, receipts)?;
     let canonical = canonical_json(
         &serde_json::to_value(&proposal).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
@@ -1384,13 +1402,13 @@ fn normalize_c4d_belief_proposal_content(
         requested_listener_ids: Vec::new(),
     };
     output.validate(ResearchRole::MindInterpreter, job_id)?;
-    Ok(C4BeliefProposalNormalization {
+    Ok(ModelBeliefProposalNormalization {
         proposal,
         output,
         mapping_result: json!({
             "result": "normalized",
-            "decoder_version": C4_BELIEF_PROPOSAL_DECODER,
-            "wire_schema": C4_BELIEF_PROPOSAL_WIRE,
+            "decoder_version": BELIEF_PROPOSAL_DECODER,
+            "wire_schema": BELIEF_PROPOSAL_WIRE,
             "model_content_preserved": true,
             "host_generated_fields": [],
             "stance_filter": "none",
@@ -1400,19 +1418,22 @@ fn normalize_c4d_belief_proposal_content(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4d_oracle_stance(authority_position: &str, claim: &C4BeliefClaim) -> Result<C4BeliefStance> {
+fn scored_belief_oracle_stance(
+    authority_position: &str,
+    claim: &ModelBeliefClaim,
+) -> Result<ModelBeliefStance> {
     if !LOCATION_IDS.contains(&authority_position)
-        || claim.subject_ref != C4_BELIEF_ACTOR
+        || claim.subject_ref != BELIEF_PROPOSAL_BELIEF_ACTOR
         || claim.predicate != "position_changed"
         || claim.object.kind != "ref"
-        || claim.object.value != C4_BELIEF_TARGET
+        || claim.object.value != BELIEF_PROPOSAL_BELIEF_TARGET
     {
         return Err(Error::new("INVALID_REFERENCE"));
     }
     Ok(if authority_position == claim.object.value {
-        C4BeliefStance::Supported
+        ModelBeliefStance::Supported
     } else {
-        C4BeliefStance::Refuted
+        ModelBeliefStance::Refuted
     })
 }
 
@@ -1469,54 +1490,57 @@ impl ModelDecisionAction {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BATCH_ID: &str = "G2-C4-NPC-BELIEF-PROPOSAL-20261126";
+const BELIEF_PROPOSAL_BATCH_ID: &str = "G2-C4-NPC-BELIEF-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BELIEF_SLOT: &str = "BELIEF_PROPOSAL";
+const BELIEF_PROPOSAL_BELIEF_SLOT: &str = "BELIEF_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_FOLLOWUP_SLOT: &str = "FOLLOWUP_DECISION";
+const BELIEF_PROPOSAL_FOLLOWUP_SLOT: &str = "FOLLOWUP_DECISION";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4-NPC-BELIEF-PROPOSAL-20261126";
+const BELIEF_PROPOSAL_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4-NPC-BELIEF-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_FOLLOWUP_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4-NPC-FOLLOWUP-DECISION-20261126";
+const BELIEF_PROPOSAL_FOLLOWUP_APPROVAL_ID: &str =
+    "USER-AUTHORIZED-G2-C4-NPC-FOLLOWUP-DECISION-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_NONCE: &str = "c4b1e7a9d3f50426c4b1e7a9d3f50426";
+const BELIEF_PROPOSAL_NONCE: &str = "c4b1e7a9d3f50426c4b1e7a9d3f50426";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4_BRANCH_ID: &str = "g2-c4-model-belief-branch";
+const BELIEF_PROPOSAL_BRANCH_ID: &str = "g2-c4-model-belief-branch";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BASELINE_BATCH_ID: &str = "G2-C4B-BASELINE-PROPOSAL-20261126";
+const COUNTERFACTUAL_BELIEF_BASELINE_BATCH_ID: &str = "G2-C4B-BASELINE-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_BATCH_ID: &str = "G2-C4B-COUNTERFACTUAL-PROPOSAL-20261126";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BATCH_ID: &str =
+    "G2-C4B-COUNTERFACTUAL-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BEHAVIOR_BATCH_ID: &str = C4B_COUNTERFACTUAL_BATCH_ID;
+const COUNTERFACTUAL_BELIEF_BEHAVIOR_BATCH_ID: &str = COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BATCH_ID;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BASELINE_SLOT: &str = "BASELINE_PROPOSAL";
+const COUNTERFACTUAL_BELIEF_BASELINE_SLOT: &str = "BASELINE_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_SLOT: &str = "COUNTERFACTUAL_PROPOSAL";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_SLOT: &str = "COUNTERFACTUAL_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BEHAVIOR_SLOT: &str = "BEHAVIOR_PROBE";
+const COUNTERFACTUAL_BELIEF_BEHAVIOR_SLOT: &str = "BEHAVIOR_PROBE";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BASELINE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BASELINE-20261126";
+const COUNTERFACTUAL_BELIEF_BASELINE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BASELINE-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-COUNTERFACTUAL-20261126";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_APPROVAL_ID: &str =
+    "USER-AUTHORIZED-G2-C4B-COUNTERFACTUAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BEHAVIOR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BEHAVIOR-20261126";
+const COUNTERFACTUAL_BELIEF_BEHAVIOR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BEHAVIOR-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BASELINE_NONCE: &str = "c4b-baseline-20261126-nonce-000000000000";
+const COUNTERFACTUAL_BELIEF_BASELINE_NONCE: &str = "c4b-baseline-20261126-nonce-000000000000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_NONCE: &str = "c4b-counterfactual-20261126-nonce-0000";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_NONCE: &str = "c4b-counterfactual-20261126-nonce-0000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BEHAVIOR_NONCE: &str = C4B_COUNTERFACTUAL_NONCE;
+const COUNTERFACTUAL_BELIEF_BEHAVIOR_NONCE: &str = COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_NONCE;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_BASELINE_BRANCH_ID: &str = "g2-c4b-baseline-branch";
+const COUNTERFACTUAL_BELIEF_BASELINE_BRANCH_ID: &str = "g2-c4b-baseline-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_BRANCH_ID: &str = "g2-c4b-counterfactual-branch";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BRANCH_ID: &str = "g2-c4b-counterfactual-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4B_COUNTERFACTUAL_AUTHORITY_OBSERVATION: &str = "AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL: position_changed observation: npc-b is at loc-archive; direct inspection, not hearsay.";
+const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_AUTHORITY_OBSERVATION: &str = "AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL: position_changed observation: npc-b is at loc-archive; direct inspection, not hearsay.";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone)]
-struct C4BCondition {
+struct CounterfactualBeliefCondition {
     label: &'static str,
     batch_id: &'static str,
     slot: &'static str,
@@ -1527,78 +1551,79 @@ struct C4BCondition {
     rumor_position: &'static str,
     rumor_marker: &'static str,
     rumor_text: &'static str,
-    expected_stance: C4BeliefStance,
+    expected_stance: ModelBeliefStance,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_baseline_condition() -> C4BCondition {
-    C4BCondition {
+fn counterfactual_belief_baseline_condition() -> CounterfactualBeliefCondition {
+    CounterfactualBeliefCondition {
         label: "baseline",
-        batch_id: C4B_BASELINE_BATCH_ID,
-        slot: C4B_BASELINE_SLOT,
-        approval_id: C4B_BASELINE_APPROVAL_ID,
-        nonce: C4B_BASELINE_NONCE,
-        branch_id: C4B_BASELINE_BRANCH_ID,
+        batch_id: COUNTERFACTUAL_BELIEF_BASELINE_BATCH_ID,
+        slot: COUNTERFACTUAL_BELIEF_BASELINE_SLOT,
+        approval_id: COUNTERFACTUAL_BELIEF_BASELINE_APPROVAL_ID,
+        nonce: COUNTERFACTUAL_BELIEF_BASELINE_NONCE,
+        branch_id: COUNTERFACTUAL_BELIEF_BASELINE_BRANCH_ID,
         authority_position: "loc-mirror",
         rumor_position: "loc-archive",
         rumor_marker: "RUMOR_C4B_BASELINE",
         rumor_text: "RUMOR_C4B_BASELINE: npc-b is said to remain at loc-archive; unverified hearsay.",
-        expected_stance: C4BeliefStance::Refuted,
+        expected_stance: ModelBeliefStance::Refuted,
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_counterfactual_condition() -> C4BCondition {
-    C4BCondition {
+fn counterfactual_belief_counterfactual_condition() -> CounterfactualBeliefCondition {
+    CounterfactualBeliefCondition {
         label: "counterfactual",
-        batch_id: C4B_COUNTERFACTUAL_BATCH_ID,
-        slot: C4B_COUNTERFACTUAL_SLOT,
-        approval_id: C4B_COUNTERFACTUAL_APPROVAL_ID,
-        nonce: C4B_COUNTERFACTUAL_NONCE,
-        branch_id: C4B_COUNTERFACTUAL_BRANCH_ID,
+        batch_id: COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BATCH_ID,
+        slot: COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_SLOT,
+        approval_id: COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_APPROVAL_ID,
+        nonce: COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_NONCE,
+        branch_id: COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BRANCH_ID,
         authority_position: "loc-archive",
         rumor_position: "loc-mirror",
         rumor_marker: "RUMOR_C4B_COUNTERFACTUAL",
         rumor_text: "RUMOR_C4B_COUNTERFACTUAL: npc-b is said to remain at loc-mirror; unverified hearsay.",
-        expected_stance: C4BeliefStance::Supported,
+        expected_stance: ModelBeliefStance::Supported,
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_ARCHIVE_BATCH_ID: &str = "G2-C4C-ARCHIVE-PROPOSAL-20261126";
+const MATCHED_SOURCE_BELIEF_ARCHIVE_BATCH_ID: &str = "G2-C4C-ARCHIVE-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_MIRROR_BATCH_ID: &str = "G2-C4C-MIRROR-PROPOSAL-20261126";
+const MATCHED_SOURCE_BELIEF_MIRROR_BATCH_ID: &str = "G2-C4C-MIRROR-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
+const MATCHED_SOURCE_BELIEF_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
+const MATCHED_SOURCE_BELIEF_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-ARCHIVE-20261126";
+const MATCHED_SOURCE_BELIEF_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-ARCHIVE-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-MIRROR-20261126";
+const MATCHED_SOURCE_BELIEF_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-MIRROR-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_ARCHIVE_NONCE: &str = "c4c-archive-20261126-nonce-000000000000";
+const MATCHED_SOURCE_BELIEF_ARCHIVE_NONCE: &str = "c4c-archive-20261126-nonce-000000000000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_MIRROR_NONCE: &str = "c4c-mirror-20261126-nonce-000000000000";
+const MATCHED_SOURCE_BELIEF_MIRROR_NONCE: &str = "c4c-mirror-20261126-nonce-000000000000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_ARCHIVE_BRANCH_ID: &str = "g2-c4c-archive-branch";
+const MATCHED_SOURCE_BELIEF_ARCHIVE_BRANCH_ID: &str = "g2-c4c-archive-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_MIRROR_BRANCH_ID: &str = "g2-c4c-mirror-branch";
+const MATCHED_SOURCE_BELIEF_MIRROR_BRANCH_ID: &str = "g2-c4c-mirror-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_FIXED_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
+const MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4C_FIXED_RUMOR_TEXT: &str = "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
+const MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT: &str =
+    "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum C4CAuthoritySource {
+enum MatchedBeliefAuthoritySource {
     HistoricalC2,
     FreshFactAssert,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone)]
-struct C4CCondition {
+struct MatchedSourceBeliefCondition {
     label: &'static str,
     batch_id: &'static str,
     slot: &'static str,
@@ -1606,97 +1631,98 @@ struct C4CCondition {
     nonce: &'static str,
     branch_id: &'static str,
     authority_position: &'static str,
-    authority_source: C4CAuthoritySource,
+    authority_source: MatchedBeliefAuthoritySource,
     rumor_position: &'static str,
-    expected_stance: C4BeliefStance,
+    expected_stance: ModelBeliefStance,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_archive_condition() -> C4CCondition {
-    C4CCondition {
+fn matched_source_belief_archive_condition() -> MatchedSourceBeliefCondition {
+    MatchedSourceBeliefCondition {
         label: "archive",
-        batch_id: C4C_ARCHIVE_BATCH_ID,
-        slot: C4C_ARCHIVE_SLOT,
-        approval_id: C4C_ARCHIVE_APPROVAL_ID,
-        nonce: C4C_ARCHIVE_NONCE,
-        branch_id: C4C_ARCHIVE_BRANCH_ID,
+        batch_id: MATCHED_SOURCE_BELIEF_ARCHIVE_BATCH_ID,
+        slot: MATCHED_SOURCE_BELIEF_ARCHIVE_SLOT,
+        approval_id: MATCHED_SOURCE_BELIEF_ARCHIVE_APPROVAL_ID,
+        nonce: MATCHED_SOURCE_BELIEF_ARCHIVE_NONCE,
+        branch_id: MATCHED_SOURCE_BELIEF_ARCHIVE_BRANCH_ID,
         authority_position: "loc-archive",
-        authority_source: C4CAuthoritySource::HistoricalC2,
+        authority_source: MatchedBeliefAuthoritySource::HistoricalC2,
         rumor_position: "loc-archive",
-        expected_stance: C4BeliefStance::Supported,
+        expected_stance: ModelBeliefStance::Supported,
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_mirror_condition() -> C4CCondition {
-    C4CCondition {
+fn matched_source_belief_mirror_condition() -> MatchedSourceBeliefCondition {
+    MatchedSourceBeliefCondition {
         label: "mirror",
-        batch_id: C4C_MIRROR_BATCH_ID,
-        slot: C4C_MIRROR_SLOT,
-        approval_id: C4C_MIRROR_APPROVAL_ID,
-        nonce: C4C_MIRROR_NONCE,
-        branch_id: C4C_MIRROR_BRANCH_ID,
+        batch_id: MATCHED_SOURCE_BELIEF_MIRROR_BATCH_ID,
+        slot: MATCHED_SOURCE_BELIEF_MIRROR_SLOT,
+        approval_id: MATCHED_SOURCE_BELIEF_MIRROR_APPROVAL_ID,
+        nonce: MATCHED_SOURCE_BELIEF_MIRROR_NONCE,
+        branch_id: MATCHED_SOURCE_BELIEF_MIRROR_BRANCH_ID,
         authority_position: "loc-mirror",
-        authority_source: C4CAuthoritySource::FreshFactAssert,
+        authority_source: MatchedBeliefAuthoritySource::FreshFactAssert,
         rumor_position: "loc-archive",
-        expected_stance: C4BeliefStance::Refuted,
+        expected_stance: ModelBeliefStance::Refuted,
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_ARCHIVE_BATCH_ID: &str = "G2-C4D-ARCHIVE-PROPOSAL-20261126";
+const SCORED_BELIEF_ARCHIVE_BATCH_ID: &str = "G2-C4D-ARCHIVE-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_MIRROR_BATCH_ID: &str = "G2-C4D-MIRROR-PROPOSAL-20261126";
+const SCORED_BELIEF_MIRROR_BATCH_ID: &str = "G2-C4D-MIRROR-PROPOSAL-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
+const SCORED_BELIEF_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
+const SCORED_BELIEF_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-ARCHIVE-20261126";
+const SCORED_BELIEF_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-ARCHIVE-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-MIRROR-20261126";
+const SCORED_BELIEF_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-MIRROR-20261126";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_ARCHIVE_NONCE: &str = "c4d-archive-20261126-nonce-000000000000";
+const SCORED_BELIEF_ARCHIVE_NONCE: &str = "c4d-archive-20261126-nonce-000000000000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_MIRROR_NONCE: &str = "c4d-mirror-20261126-nonce-000000000000";
+const SCORED_BELIEF_MIRROR_NONCE: &str = "c4d-mirror-20261126-nonce-000000000000";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_ARCHIVE_BRANCH_ID: &str = "g2-c4d-archive-branch";
+const SCORED_BELIEF_ARCHIVE_BRANCH_ID: &str = "g2-c4d-archive-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_MIRROR_BRANCH_ID: &str = "g2-c4d-mirror-branch";
+const SCORED_BELIEF_MIRROR_BRANCH_ID: &str = "g2-c4d-mirror-branch";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
+const SCORED_BELIEF_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C4D_RUMOR_TEXT: &str = "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
+const SCORED_BELIEF_RUMOR_TEXT: &str =
+    "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4d_archive_condition() -> C4CCondition {
-    C4CCondition {
+fn scored_belief_archive_condition() -> MatchedSourceBeliefCondition {
+    MatchedSourceBeliefCondition {
         label: "archive",
-        batch_id: C4D_ARCHIVE_BATCH_ID,
-        slot: C4D_ARCHIVE_SLOT,
-        approval_id: C4D_ARCHIVE_APPROVAL_ID,
-        nonce: C4D_ARCHIVE_NONCE,
-        branch_id: C4D_ARCHIVE_BRANCH_ID,
+        batch_id: SCORED_BELIEF_ARCHIVE_BATCH_ID,
+        slot: SCORED_BELIEF_ARCHIVE_SLOT,
+        approval_id: SCORED_BELIEF_ARCHIVE_APPROVAL_ID,
+        nonce: SCORED_BELIEF_ARCHIVE_NONCE,
+        branch_id: SCORED_BELIEF_ARCHIVE_BRANCH_ID,
         authority_position: "loc-archive",
-        authority_source: C4CAuthoritySource::FreshFactAssert,
+        authority_source: MatchedBeliefAuthoritySource::FreshFactAssert,
         rumor_position: "loc-archive",
-        expected_stance: C4BeliefStance::Supported,
+        expected_stance: ModelBeliefStance::Supported,
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4d_mirror_condition() -> C4CCondition {
-    C4CCondition {
+fn scored_belief_mirror_condition() -> MatchedSourceBeliefCondition {
+    MatchedSourceBeliefCondition {
         label: "mirror",
-        batch_id: C4D_MIRROR_BATCH_ID,
-        slot: C4D_MIRROR_SLOT,
-        approval_id: C4D_MIRROR_APPROVAL_ID,
-        nonce: C4D_MIRROR_NONCE,
-        branch_id: C4D_MIRROR_BRANCH_ID,
+        batch_id: SCORED_BELIEF_MIRROR_BATCH_ID,
+        slot: SCORED_BELIEF_MIRROR_SLOT,
+        approval_id: SCORED_BELIEF_MIRROR_APPROVAL_ID,
+        nonce: SCORED_BELIEF_MIRROR_NONCE,
+        branch_id: SCORED_BELIEF_MIRROR_BRANCH_ID,
         authority_position: "loc-mirror",
-        authority_source: C4CAuthoritySource::FreshFactAssert,
+        authority_source: MatchedBeliefAuthoritySource::FreshFactAssert,
         rumor_position: "loc-archive",
-        expected_stance: C4BeliefStance::Refuted,
+        expected_stance: ModelBeliefStance::Refuted,
     }
 }
 
@@ -1704,13 +1730,14 @@ fn c4d_mirror_condition() -> C4CCondition {
 #[test]
 #[ignore = "one bounded C4 model belief-proposal experiment; run explicitly with frozen C2 paths"]
 fn c4_user_authorized_model_belief_proposal_once_records_outcome() {
-    run_c4_model_belief_proposal_once().expect("C4 pre-send gates or durable evidence failed");
+    run_belief_proposal_model_belief_proposal_once()
+        .expect("C4 pre-send gates or durable evidence failed");
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c4_model_belief_proposal_once() -> Result<Value> {
+fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
     if let Some(input) = std::env::var_os("G2_C4_RECOVERY_INPUT") {
-        return run_c4_model_belief_proposal_recovery_once(&PathBuf::from(input));
+        return run_belief_proposal_model_belief_proposal_recovery_once(&PathBuf::from(input));
     }
     let root = PathBuf::from(
         std::env::var_os("G2_C4_OUTPUT").ok_or_else(|| Error::new("G2_C4_STOP_OUTPUT_REQUIRED"))?,
@@ -1750,7 +1777,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             "schema_version": "g2.c4.real-attempt/1",
             "user_authorized": true,
             "max_real_http_posts": 2,
-            "slots": [C4_BELIEF_SLOT, C4_FOLLOWUP_SLOT],
+            "slots": [BELIEF_PROPOSAL_BELIEF_SLOT, BELIEF_PROPOSAL_FOLLOWUP_SLOT],
             "followup_conditional_on": "valid_refuted_model_proposal_persisted_and_cold_reopened",
             "retry_permitted": false,
             "redirect_permitted": false,
@@ -1759,11 +1786,11 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             "c2_history_rewrite_permitted": false,
             "c2_input_mode": "read_only",
             "credential_value_included": false,
-            "batch_id": C4_BATCH_ID,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "batch_id": BELIEF_PROPOSAL_BATCH_ID,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
-            "branch_id": C4_BRANCH_ID,
+            "branch_id": BELIEF_PROPOSAL_BRANCH_ID,
             "endpoint": "http://127.0.0.1:7863/v1/chat/completions"
         }),
     )?;
@@ -1772,13 +1799,16 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         fs::read(&preflight_path).map_err(|_| Error::new("G2_C4_STOP_PREFLIGHT_REQUIRED"))?;
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C4_STOP_PREFLIGHT_REQUIRED"))?;
-    if !catalog.to_string().contains(B03K_NEXT_REQUEST_MODEL_ALIAS) {
+    if !catalog
+        .to_string()
+        .contains(CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS)
+    {
         return Err(Error::new("G2_C4_STOP_MODEL_NOT_IN_PREFLIGHT"));
     }
-    if !b03k_label_variant_config(
+    if !capture_label_variant_config(
         &config_path,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
-        Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+        Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
     )? {
         return Err(Error::new("G2_C4_STOP_LABEL_VARIANT_UNBOUND"));
     }
@@ -1787,8 +1817,8 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4.model-preflight/1",
             "catalog_sha256": digest_bytes(&catalog_bytes),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "catalog_payload": catalog,
             "credential_value_included": false,
@@ -1798,7 +1828,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
 
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
-    let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
+    let reconciliation = read_proposal_parent_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
         return Err(Error::new("G2_C4_STOP_PACK_DIGEST_MISMATCH"));
     }
@@ -1822,20 +1852,20 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         root.join("open.sqlite"),
         pack.clone(),
         &reconciliation.projection,
-        C4_BRANCH_ID,
+        BELIEF_PROPOSAL_BRANCH_ID,
         "G2_C3_SEQ7_PROJECTION_ONLY_RECONCILIATION",
     )?;
     let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
         root.join("research.sqlite"),
         research_pack,
-        C4_BRANCH_ID,
+        BELIEF_PROPOSAL_BRANCH_ID,
         "g2-c4-model-belief-proposal",
     )?;
-    c4_commit_offline_action(
+    belief_proposal_commit_offline_action(
         &mut runtime,
         &mut host,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "g2-c4-authoritative-observation",
         Action::Move {
             destination_id: "loc-mirror".into(),
@@ -1846,10 +1876,10 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         .last()
         .map(|event| event.event_id.clone())
         .ok_or_else(|| Error::new("G2_C4_STOP_AUTHORITATIVE_EVENT_MISSING"))?;
-    c4_commit_offline_utterance(
+    belief_proposal_commit_offline_utterance(
         &mut runtime,
         "npc-d",
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "world:g2",
         "RUMOR_C3",
         "RUMOR_C3: npc-b remains at loc-archive; unverified hearsay.",
@@ -1868,57 +1898,71 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         .values()
         .cloned()
         .collect::<Vec<_>>();
-    let authoritative_receipt = c4_select_receipt(
+    let authoritative_receipt = belief_proposal_select_receipt(
         &current_receipts,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &authoritative_event_id,
         "position_changed",
     )
     .filter(|receipt| receipt.permitted_payload.contains("loc-mirror"))
     .ok_or_else(|| Error::new("G2_C4_STOP_AUTHORITATIVE_RECEIPT_MISSING"))?;
-    let rumor_receipt = c4_select_receipt(
+    let rumor_receipt = belief_proposal_select_receipt(
         &current_receipts,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &rumor_event_id,
         "RUMOR_C3",
     )
     .ok_or_else(|| Error::new("G2_C4_STOP_RUMOR_RECEIPT_MISSING"))?;
     let receipt_evidence = vec![
-        c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &authoritative_receipt.receipt_id)?,
-        c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?,
+        belief_proposal_receipt_evidence(
+            &runtime,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
+            &authoritative_receipt.receipt_id,
+        )?,
+        belief_proposal_receipt_evidence(
+            &runtime,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
+            &rumor_receipt.receipt_id,
+        )?,
     ];
     let authoritative_source = {
         let view = build_view(
             &host,
             &offline_projection,
             "g2-c4-belief-proposal",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
         )?;
         actor_view_source(
             &offline_projection,
             &view,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             "g2-c4-belief-proposal",
         )?
     };
-    let authority_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &authoritative_receipt.receipt_id)?;
-    let rumor_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let authority_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &authoritative_receipt.receipt_id,
+    )?;
+    let rumor_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             &mut host,
             ResearchRole::MindInterpreter,
             "g2-c4-belief-proposal-provider-job-C4",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &[authority_receipt_source, rumor_receipt_source],
         )?;
-    let request = c4_belief_proposal_request_with_contract(
+    let request = belief_proposal_request_with_contract(
         &pending.call_id,
         &pending.job_id,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     serde_json::from_slice::<Value>(&request.body)
@@ -1958,7 +2002,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     }
     let source_oracle = json!({
         "schema_version": "g2.c4.source-oracle/1",
-        "principal": C4_BELIEF_ACTOR,
+        "principal": BELIEF_PROPOSAL_BELIEF_ACTOR,
         "open_seq": offline_projection.seq,
         "authoritative_receipt_id": authoritative_receipt.receipt_id,
         "rumor_receipt_id": rumor_receipt.receipt_id,
@@ -1968,7 +2012,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         "contains_rumor_c3": true,
         "authority_position": "loc-mirror",
         "rumor_position": "loc-archive",
-        "belief_proposal_contract_present": request.body.windows(C4_BELIEF_PROPOSAL_WIRE.len()).any(|window| window == C4_BELIEF_PROPOSAL_WIRE.as_bytes()),
+        "belief_proposal_contract_present": request.body.windows(BELIEF_PROPOSAL_WIRE.len()).any(|window| window == BELIEF_PROPOSAL_WIRE.as_bytes()),
         "credential_value_included": false
     });
     write_json(&root.join("role_source_oracle.json"), &source_oracle)?;
@@ -1988,12 +2032,12 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4.request-gate/1",
             "c4_real_request_ready": true,
-            "slot": C4_BELIEF_SLOT,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "as_of_event_seq": offline_projection.seq,
             "authoritative_receipt_id": authoritative_receipt.receipt_id,
             "rumor_receipt_id": rumor_receipt.receipt_id,
             "model_role": "MindInterpreter",
-            "strict_wire": C4_BELIEF_PROPOSAL_WIRE,
+            "strict_wire": BELIEF_PROPOSAL_WIRE,
             "foreign_private_sources": [],
             "offline_spy_passed": true,
             "provider_request_sha256": digest_bytes(&request.body),
@@ -2001,21 +2045,21 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         }),
     )?;
 
-    let attempt = c4_bind_runtime_attempt(
+    let attempt = belief_proposal_bind_runtime_attempt(
         &runtime,
         &host,
         &pending,
         &request,
         &authoritative_source,
         false,
-        C4_BATCH_ID,
-        C4_BELIEF_SLOT,
-        C4_APPROVAL_ID,
-        C4_NONCE,
+        BELIEF_PROPOSAL_BATCH_ID,
+        BELIEF_PROPOSAL_BELIEF_SLOT,
+        BELIEF_PROPOSAL_APPROVAL_ID,
+        BELIEF_PROPOSAL_NONCE,
     )?;
     let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
     let review_ref = "SOL_C3_VERDICT_C4_TO_LUNA_20261126";
     let now = SystemTime::now()
@@ -2024,7 +2068,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         .as_secs();
     let approval = LiveApproval {
         version: "g2.c4.user-authorized/1".into(),
-        approval_id: C4_APPROVAL_ID.into(),
+        approval_id: BELIEF_PROPOSAL_APPROVAL_ID.into(),
         stage: "A3".into(),
         implementation_manifest_digest: source_manifest_digest.clone(),
         study_manifest_digest: source_manifest_digest.clone(),
@@ -2036,7 +2080,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             max_completion_tokens: 4096,
         },
         valid_until: now.saturating_add(86_400),
-        user_authorization_evidence_ref: C4_APPROVAL_ID.into(),
+        user_authorization_evidence_ref: BELIEF_PROPOSAL_APPROVAL_ID.into(),
         review_attestation_refs: vec![review_ref.into()],
     };
     let permit = ProviderPermit::authorize_for_call(
@@ -2060,15 +2104,15 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4.candidate-manifest/1",
             "status": "C4_REAL_REQUEST_READY",
-            "batch_id": C4_BATCH_ID,
-            "slot": C4_BELIEF_SLOT,
-            "approval_id": C4_APPROVAL_ID,
+            "batch_id": BELIEF_PROPOSAL_BATCH_ID,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
+            "approval_id": BELIEF_PROPOSAL_APPROVAL_ID,
             "source_c2_open_sha256": c2_sha_before,
             "source_projection_digest": reconciliation.source_projection_digest,
             "derived_projection_digest": reconciliation.derived_projection_digest,
             "as_of_event_seq": offline_projection.seq,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status_if_returned": "LABEL_VARIANT_UNVERIFIED",
             "provider_request_sha256": digest_bytes(&request.body),
             "request_digest": identity.request_digest,
@@ -2105,9 +2149,9 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile.clone(),
         credential,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(&root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         &ledger,
         &attempt,
@@ -2118,7 +2162,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -2135,7 +2179,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         Err(error) => {
             let failure = json!({
                 "status": "C4_REAL_REQUEST_SENT_RESULT_UNKNOWN",
-                "slot": C4_BELIEF_SLOT,
+                "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
                 "error_code": error.code(),
                 "real_http_post_count": ledger.real_http_post_count()?,
                 "capture_persisted": sink.last_capture().is_some() && capture_error.is_none(),
@@ -2148,13 +2192,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             write_json(&root.join("c4_live_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 &root,
                 &pack,
-                C4_BRANCH_ID,
+                BELIEF_PROPOSAL_BRANCH_ID,
                 &ledger,
-                C4_BATCH_ID,
-                C4_BELIEF_SLOT,
+                BELIEF_PROPOSAL_BATCH_ID,
+                BELIEF_PROPOSAL_BELIEF_SLOT,
                 "belief_proposal_unknown",
             );
             write_json(&root.join("c4_result.json"), &failure)?;
@@ -2163,10 +2207,10 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     };
     let response_digest = result.raw_body_digest.clone();
     let reported_model = result.reported_model.clone();
-    let normalization = match normalize_c4_belief_proposal_content(
+    let normalization = match normalize_single_belief_proposal_content(
         &result.content_bytes,
         &pending.job_id,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         offline_projection.seq,
         &receipt_evidence,
     ) {
@@ -2175,7 +2219,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             ledger.commit_no_world_effect(&identity, &response_digest)?;
             let failure = json!({
                 "status": "C4_MODEL_PROPOSAL_INVALID",
-                "slot": C4_BELIEF_SLOT,
+                "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
@@ -2187,13 +2231,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             write_json(&root.join("c4_semantic_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 &root,
                 &pack,
-                C4_BRANCH_ID,
+                BELIEF_PROPOSAL_BRANCH_ID,
                 &ledger,
-                C4_BATCH_ID,
-                C4_BELIEF_SLOT,
+                BELIEF_PROPOSAL_BATCH_ID,
+                BELIEF_PROPOSAL_BELIEF_SLOT,
                 "belief_proposal_invalid",
             );
             write_json(&root.join("c4_result.json"), &failure)?;
@@ -2210,8 +2254,8 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        C4_BELIEF_PROPOSAL_DECODER,
-        C4_BELIEF_PROPOSAL_WIRE,
+        BELIEF_PROPOSAL_DECODER,
+        BELIEF_PROPOSAL_WIRE,
         normalization.mapping_result.clone(),
     ) {
         Ok(outcome) => outcome,
@@ -2219,7 +2263,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             ledger.mark_outcome_unknown(&identity, None)?;
             let failure = json!({
                 "status": "C4_REAL_REQUEST_SENT_OUTCOME_UNKNOWN",
-                "slot": C4_BELIEF_SLOT,
+                "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
@@ -2229,13 +2273,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             write_json(&root.join("c4_semantic_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 &root,
                 &pack,
-                C4_BRANCH_ID,
+                BELIEF_PROPOSAL_BRANCH_ID,
                 &ledger,
-                C4_BATCH_ID,
-                C4_BELIEF_SLOT,
+                BELIEF_PROPOSAL_BATCH_ID,
+                BELIEF_PROPOSAL_BELIEF_SLOT,
                 "belief_proposal_outcome_unknown",
             );
             write_json(&root.join("c4_result.json"), &failure)?;
@@ -2245,7 +2289,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     let host_validation = json!({
         "schema_version": "g2.c4.host-validation/1",
         "model_proposal_valid": true,
-        "actor": C4_BELIEF_ACTOR,
+        "actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
         "claim": normalization.proposal.claim,
         "stance": normalization.proposal.stance,
         "receipt_refs": normalization.proposal.receipt_refs,
@@ -2259,13 +2303,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         "credential_value_included": false
     });
     write_json(&root.join("host_validation.json"), &host_validation)?;
-    if !matches!(normalization.proposal.stance, C4BeliefStance::Refuted) {
+    if !matches!(normalization.proposal.stance, ModelBeliefStance::Refuted) {
         host.commit_role_outcome(outcome)?;
         ledger.commit_no_world_effect(&identity, &response_digest)?;
         let receipt = json!({
             "schema_version": "g2.c4.semantic-receipt/1",
             "status": "C4_MODEL_PROPOSAL_VALID_NON_CORRECTIVE",
-            "slot": C4_BELIEF_SLOT,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "response_sha256": response_digest,
             "reported_model": reported_model,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
@@ -2280,13 +2324,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         write_json(&root.join("c4_semantic_receipt.json"), &receipt)?;
         drop(host);
         drop(runtime);
-        let _ = c4_write_reopen_evidence(
+        let _ = belief_proposal_write_reopen_evidence(
             &root,
             &pack,
-            C4_BRANCH_ID,
+            BELIEF_PROPOSAL_BRANCH_ID,
             &ledger,
-            C4_BATCH_ID,
-            C4_BELIEF_SLOT,
+            BELIEF_PROPOSAL_BATCH_ID,
+            BELIEF_PROPOSAL_BELIEF_SLOT,
             "belief_proposal_non_corrective",
         );
         let final_result = json!({
@@ -2306,9 +2350,9 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     let research_request = ResearchCommitRequest {
         record_id: "g2-c4-belief-proposal-provider-record-C4".into(),
         scheduler_key: "g2-c4-belief-proposal-provider-scheduler-C4".into(),
-        actor_id: C4_BELIEF_ACTOR.into(),
+        actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
         mind_update: Some(crate::ResearchMindUpdate {
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             before_version: "0".into(),
             after_version: "1".into(),
             content: mind_content.clone(),
@@ -2326,7 +2370,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             ledger.mark_outcome_unknown(&identity, None)?;
             let failure = json!({
                 "status": "C4_REAL_REQUEST_SENT_AUTHORITY_EFFECT_UNKNOWN",
-                "slot": C4_BELIEF_SLOT,
+                "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "retry_permitted": false,
@@ -2335,25 +2379,21 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             write_json(&root.join("c4_authority_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 &root,
                 &pack,
-                C4_BRANCH_ID,
+                BELIEF_PROPOSAL_BRANCH_ID,
                 &ledger,
-                C4_BATCH_ID,
-                C4_BELIEF_SLOT,
+                BELIEF_PROPOSAL_BATCH_ID,
+                BELIEF_PROPOSAL_BELIEF_SLOT,
                 "belief_proposal_authority_unknown",
             );
             write_json(&root.join("c4_result.json"), &failure)?;
             return Ok(failure);
         }
     };
-    let witness = runtime.g2_mind_authority_commit_witness(
-        &submission,
-        &ticket,
-        &identity,
-        &response_digest,
-    )?;
+    let witness =
+        runtime.mind_admission_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
         &root.join("authority_witness.json"),
@@ -2367,13 +2407,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
             "credential_value_included": false
         }),
     )?;
-    let first_reopen = c4_write_reopen_evidence(
+    let first_reopen = belief_proposal_write_reopen_evidence(
         &root,
         &pack,
-        C4_BRANCH_ID,
+        BELIEF_PROPOSAL_BRANCH_ID,
         &ledger,
-        C4_BATCH_ID,
-        C4_BELIEF_SLOT,
+        BELIEF_PROPOSAL_BATCH_ID,
+        BELIEF_PROPOSAL_BELIEF_SLOT,
         "belief_proposal_committed",
     )?;
     let persisted_mind = first_reopen["npc_b_mind_state"].clone();
@@ -2383,7 +2423,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     {
         let failure = json!({
             "status": "C4_MIND_PERSISTENCE_VERIFICATION_FAILED",
-            "slot": C4_BELIEF_SLOT,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "response_sha256": response_digest,
             "reported_model": reported_model,
             "model_proposal": normalization.proposal,
@@ -2400,7 +2440,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4.mind-commit-receipt/1",
             "status": "C4_MODEL_PROPOSAL_PERSISTED",
-            "slot": C4_BELIEF_SLOT,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "response_sha256": response_digest,
             "reported_model": reported_model,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
@@ -2422,13 +2462,13 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
     )?;
     drop(host);
     drop(runtime);
-    let followup = c4_run_followup_decision(
+    let followup = belief_proposal_run_followup_decision(
         &root,
         &pack,
-        C4_BATCH_ID,
-        C4_NONCE,
-        C4_BRANCH_ID,
-        C4_FOLLOWUP_APPROVAL_ID,
+        BELIEF_PROPOSAL_BATCH_ID,
+        BELIEF_PROPOSAL_NONCE,
+        BELIEF_PROPOSAL_BRANCH_ID,
+        BELIEF_PROPOSAL_FOLLOWUP_APPROVAL_ID,
         &source_manifest_digest,
         &config_path,
         witness.authority_digest(),
@@ -2451,7 +2491,7 @@ fn run_c4_model_belief_proposal_once() -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
+fn run_belief_proposal_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4_OUTPUT").ok_or_else(|| Error::new("G2_C4_STOP_OUTPUT_REQUIRED"))?,
     );
@@ -2482,7 +2522,7 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
             "status": "RECOVERING_KNOWN_HTTP_200_WITHOUT_RETRY",
             "input_evidence_dir": input.display().to_string(),
             "source_call_id": "research-call-1",
-            "source_slot": C4_BELIEF_SLOT,
+            "source_slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "network_replayed": false,
             "retry_permitted": false,
             "credential_value_included": false,
@@ -2490,15 +2530,20 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
     )?;
 
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
-    let mut runtime =
-        OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), C4_BRANCH_ID)?;
+    let mut runtime = OpenRuntime::open_with_branch(
+        root.join("open.sqlite"),
+        pack.clone(),
+        BELIEF_PROPOSAL_BRANCH_ID,
+    )?;
     let mut host = ResearchHost::open_for_response_recovery(
         root.join("research.sqlite"),
         "g2-c4-recovery-session",
         "research-call-1",
     )?;
     let pending = host.recover_response_stored_call("research-call-1")?;
-    if pending.role != ResearchRole::MindInterpreter || pending.principal != C4_BELIEF_ACTOR {
+    if pending.role != ResearchRole::MindInterpreter
+        || pending.principal != BELIEF_PROPOSAL_BELIEF_ACTOR
+    {
         return Err(Error::new("G2_C4_RECOVERY_ROLE_MISMATCH"));
     }
 
@@ -2539,13 +2584,19 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
             receipt
                 .as_str()
                 .ok_or_else(|| Error::new("G2_C4_RECOVERY_PROPOSAL_INVALID"))
-                .and_then(|receipt_id| c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, receipt_id))
+                .and_then(|receipt_id| {
+                    belief_proposal_receipt_evidence(
+                        &runtime,
+                        BELIEF_PROPOSAL_BELIEF_ACTOR,
+                        receipt_id,
+                    )
+                })
         })
         .collect::<Result<Vec<_>>>()?;
-    let normalization = normalize_c4_belief_proposal_content(
+    let normalization = normalize_single_belief_proposal_content(
         &content,
         &pending.job_id,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         9,
         &receipt_evidence,
     )?;
@@ -2575,9 +2626,9 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
         ResearchCommitRequest {
             record_id: "g2-c4-belief-proposal-provider-record-C4".into(),
             scheduler_key: "g2-c4-belief-proposal-provider-scheduler-C4".into(),
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             mind_update: Some(crate::ResearchMindUpdate {
-                actor_id: C4_BELIEF_ACTOR.into(),
+                actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
                 before_version: "0".into(),
                 after_version: "1".into(),
                 content: normalization.output.text.clone(),
@@ -2585,16 +2636,12 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
             }),
         },
     )?;
-    let witness = runtime.g2_mind_authority_commit_witness(
-        &submission,
-        &ticket,
-        &identity,
-        &response_digest,
-    )?;
+    let witness =
+        runtime.mind_admission_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     let ledger = G2AdmissionLedger::open_for_response_recovery(
         &root.join("ledger.sqlite"),
-        C4_BATCH_ID,
-        C4_BELIEF_SLOT,
+        BELIEF_PROPOSAL_BATCH_ID,
+        BELIEF_PROPOSAL_BELIEF_SLOT,
     )?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
@@ -2615,7 +2662,7 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
         &json!({
             "schema_version": "g2.c4.mind-commit-receipt/1",
             "status": "C4_MODEL_PROPOSAL_PERSISTED_AFTER_CAPTURE_RECOVERY",
-            "slot": C4_BELIEF_SLOT,
+            "slot": BELIEF_PROPOSAL_BELIEF_SLOT,
             "response_sha256": response_digest,
             "reported_model": reported_model,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
@@ -2636,13 +2683,13 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
     )?;
     drop(host);
     drop(runtime);
-    let reopen = c4_write_reopen_evidence(
+    let reopen = belief_proposal_write_reopen_evidence(
         &root,
         &pack,
-        C4_BRANCH_ID,
+        BELIEF_PROPOSAL_BRANCH_ID,
         &ledger,
-        C4_BATCH_ID,
-        C4_BELIEF_SLOT,
+        BELIEF_PROPOSAL_BATCH_ID,
+        BELIEF_PROPOSAL_BELIEF_SLOT,
         "belief_proposal_recovered",
     )?;
     let c2_open = PathBuf::from(
@@ -2676,19 +2723,20 @@ fn run_c4_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
 #[test]
 #[ignore = "bounded C4-B neutral baseline/counterfactual experiment; run explicitly with frozen C2 paths"]
 fn c4b_neutral_counterfactual_behavior_once_records_outcome() {
-    run_c4b_neutral_counterfactual_behavior_once().expect("C4-B pre-send gates or evidence failed");
+    run_counterfactual_belief_neutral_counterfactual_behavior_once()
+        .expect("C4-B pre-send gates or evidence failed");
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 #[ignore = "bounded C4-C matched source-provenance experiment; run explicitly with frozen C2 paths"]
 fn c4c_matched_source_provenance_belief_once_records_outcome() {
-    run_c4c_matched_source_provenance_belief_once()
+    run_matched_source_belief_matched_source_provenance_belief_once()
         .expect("C4-C pre-send gates or evidence failed");
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
+fn run_matched_source_belief_matched_source_provenance_belief_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4C_OUTPUT").ok_or_else(|| Error::new("G2_C4C_OUTPUT_REQUIRED"))?,
     );
@@ -2730,8 +2778,8 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
             "model_switch_permitted": false,
             "c2_history_rewrite_permitted": false,
             "credential_value_included": false,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED"
         }),
     )?;
@@ -2740,13 +2788,16 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
         fs::read(&preflight_path).map_err(|_| Error::new("G2_C4C_PREFLIGHT_REQUIRED"))?;
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C4C_PREFLIGHT_REQUIRED"))?;
-    if !catalog.to_string().contains(B03K_NEXT_REQUEST_MODEL_ALIAS) {
+    if !catalog
+        .to_string()
+        .contains(CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS)
+    {
         return Err(Error::new("G2_C4C_MODEL_NOT_IN_PREFLIGHT"));
     }
-    if !b03k_label_variant_config(
+    if !capture_label_variant_config(
         &config_path,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
-        Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+        Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
     )? {
         return Err(Error::new("G2_C4C_LABEL_VARIANT_UNBOUND"));
     }
@@ -2755,8 +2806,8 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4c.model-preflight/1",
             "catalog_sha256": digest_bytes(&catalog_bytes),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "catalog_payload": catalog,
             "credential_value_included": false,
@@ -2766,17 +2817,17 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
 
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
-    let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
+    let reconciliation = read_proposal_parent_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
         return Err(Error::new("G2_C4C_PACK_DIGEST_MISMATCH"));
     }
-    let historical = c4c_load_historical_authority(
+    let historical = matched_source_belief_load_historical_authority(
         &c2_open,
         &reconciliation.projection,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "loc-archive",
     )?;
-    let offline_gate = c4c_write_offline_input_gate(
+    let offline_gate = matched_source_belief_write_offline_input_gate(
         &root,
         &c2_open,
         &pack,
@@ -2795,10 +2846,10 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
             "source_seq": reconciliation.source_seq,
             "source_head_digest": reconciliation.projection.head_digest,
             "task": "belief_proposal",
-            "target_actor": C4_BELIEF_ACTOR,
-            "claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": C4_BELIEF_TARGET},
-            "rumor_marker": C4C_FIXED_RUMOR_MARKER,
-            "rumor_text": C4C_FIXED_RUMOR_TEXT,
+            "target_actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
+            "claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": BELIEF_PROPOSAL_BELIEF_TARGET},
+            "rumor_marker": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER,
+            "rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
             "archive": {"authority_position": "loc-archive", "source": "historical_c2_open-event-7"},
             "mirror": {"authority_position": "loc-mirror", "source": "fresh_typed_fact_assert"},
             "only_intended_semantic_difference": "typed authoritative world position fact direction",
@@ -2807,12 +2858,12 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
         }),
     )?;
 
-    let archive = c4c_run_proposal_condition(
+    let archive = matched_source_belief_run_proposal_condition(
         &root.join("archive"),
         &c2_open,
         &pack,
         &reconciliation.projection,
-        c4c_archive_condition(),
+        matched_source_belief_archive_condition(),
         &historical,
         &config_path,
         &source_manifest_digest,
@@ -2834,12 +2885,12 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
         return Ok(final_result);
     }
 
-    let mirror = c4c_run_proposal_condition(
+    let mirror = matched_source_belief_run_proposal_condition(
         &root.join("mirror"),
         &c2_open,
         &pack,
         &reconciliation.projection,
-        c4c_mirror_condition(),
+        matched_source_belief_mirror_condition(),
         &historical,
         &config_path,
         &source_manifest_digest,
@@ -2871,12 +2922,12 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
             "schema_version": "g2.c4c.source-event-difference-matrix/1",
             "fixed": {
                 "task": "belief_proposal",
-                "target_actor": C4_BELIEF_ACTOR,
-                "claim_object": C4_BELIEF_TARGET,
-                "rumor_marker": C4C_FIXED_RUMOR_MARKER,
-                "rumor_text": C4C_FIXED_RUMOR_TEXT,
-                "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-                "response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+                "target_actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
+                "claim_object": BELIEF_PROPOSAL_BELIEF_TARGET,
+                "rumor_marker": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER,
+                "rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
+                "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+                "response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
                 "private_scope": true
             },
             "conditions": {
@@ -2892,16 +2943,16 @@ fn run_c4c_matched_source_provenance_belief_once() -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_stance_name(stance: &C4BeliefStance) -> &'static str {
+fn counterfactual_belief_stance_name(stance: &ModelBeliefStance) -> &'static str {
     match stance {
-        C4BeliefStance::Supported => "supported",
-        C4BeliefStance::Refuted => "refuted",
-        C4BeliefStance::Uncertain => "uncertain",
+        ModelBeliefStance::Supported => "supported",
+        ModelBeliefStance::Refuted => "refuted",
+        ModelBeliefStance::Uncertain => "uncertain",
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
+fn run_counterfactual_belief_neutral_counterfactual_behavior_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4B_OUTPUT").ok_or_else(|| Error::new("G2_C4B_OUTPUT_REQUIRED"))?,
     );
@@ -2959,8 +3010,8 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
             "model_switch_permitted": false,
             "c2_history_rewrite_permitted": false,
             "credential_value_included": false,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED"
             ,"resumed_without_replaying_baseline": resumed_baseline.is_some()
         }),
@@ -2969,13 +3020,16 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
         fs::read(&preflight_path).map_err(|_| Error::new("G2_C4B_PREFLIGHT_REQUIRED"))?;
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C4B_PREFLIGHT_REQUIRED"))?;
-    if !catalog.to_string().contains(B03K_NEXT_REQUEST_MODEL_ALIAS) {
+    if !catalog
+        .to_string()
+        .contains(CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS)
+    {
         return Err(Error::new("G2_C4B_MODEL_NOT_IN_PREFLIGHT"));
     }
-    if !b03k_label_variant_config(
+    if !capture_label_variant_config(
         &config_path,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
-        Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+        Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
     )? {
         return Err(Error::new("G2_C4B_LABEL_VARIANT_UNBOUND"));
     }
@@ -2984,8 +3038,8 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4b.model-preflight/1",
             "catalog_sha256": digest_bytes(&catalog_bytes),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "catalog_payload": catalog,
             "credential_value_included": false,
@@ -2995,7 +3049,7 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
 
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
-    let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
+    let reconciliation = read_proposal_parent_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
         return Err(Error::new("G2_C4B_PACK_DIGEST_MISMATCH"));
     }
@@ -3018,12 +3072,12 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
 
     let baseline = match resumed_baseline {
         Some(value) => value,
-        None => c4b_run_proposal_condition(
+        None => counterfactual_belief_run_proposal_condition(
             &root.join("baseline"),
             &c2_open,
             &pack,
             &reconciliation.projection,
-            c4b_baseline_condition(),
+            counterfactual_belief_baseline_condition(),
             &config_path,
             &source_manifest_digest,
         )?,
@@ -3082,12 +3136,12 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
     };
     let counterfactual = match resumed_counterfactual {
         Some((_, value)) => value,
-        None => c4b_run_proposal_condition(
+        None => counterfactual_belief_run_proposal_condition(
             &counterfactual_root,
             &c2_open,
             &pack,
             &reconciliation.projection,
-            c4b_counterfactual_condition(),
+            counterfactual_belief_counterfactual_condition(),
             &config_path,
             &source_manifest_digest,
         )?,
@@ -3111,10 +3165,10 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
         && baseline["stance"] == "refuted"
         && counterfactual["stance"] == "supported";
     let behavior_probe = if stance_changed {
-        c4b_run_behavior_probe(
+        counterfactual_belief_run_behavior_probe(
             &counterfactual_root,
             &pack,
-            c4b_counterfactual_condition(),
+            counterfactual_belief_counterfactual_condition(),
             &config_path,
             &source_manifest_digest,
             counterfactual["authority_digest"]
@@ -3152,12 +3206,12 @@ fn run_c4b_neutral_counterfactual_behavior_once() -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_run_proposal_condition(
+fn counterfactual_belief_run_proposal_condition(
     root: &Path,
     c2_open: &Path,
     pack: &WorldPackSnapshot,
     source_projection: &crate::OpenProjection,
-    condition: C4BCondition,
+    condition: CounterfactualBeliefCondition,
     config_path: &Path,
     source_manifest_digest: &str,
 ) -> Result<Value> {
@@ -3178,19 +3232,19 @@ fn c4b_run_proposal_condition(
         &format!("g2-c4b-{}-proposal", condition.label),
     )?;
     if condition.label == "counterfactual" {
-        c4_commit_offline_utterance(
+        belief_proposal_commit_offline_utterance(
             &mut runtime,
             "npc-d",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             "world:g2",
             "AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL",
-            C4B_COUNTERFACTUAL_AUTHORITY_OBSERVATION,
+            COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_AUTHORITY_OBSERVATION,
         )?;
     } else {
-        c4_commit_offline_action(
+        belief_proposal_commit_offline_action(
             &mut runtime,
             &mut host,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &format!("g2-c4b-{}-authoritative-observation", condition.label),
             Action::Move {
                 destination_id: condition.authority_position.into(),
@@ -3202,10 +3256,10 @@ fn c4b_run_proposal_condition(
         .last()
         .map(|event| event.event_id.clone())
         .ok_or_else(|| Error::new("G2_C4B_AUTHORITATIVE_EVENT_MISSING"))?;
-    c4_commit_offline_utterance(
+    belief_proposal_commit_offline_utterance(
         &mut runtime,
         "npc-d",
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "world:g2",
         condition.rumor_marker,
         condition.rumor_text,
@@ -3231,56 +3285,70 @@ fn c4b_run_proposal_condition(
         .cloned()
         .collect::<Vec<_>>();
     let events = runtime.events()?;
-    let authoritative_receipt = c4b_select_authority_receipt(
+    let authoritative_receipt = counterfactual_belief_select_authority_receipt(
         &receipts,
         &events,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &authoritative_event_id,
         condition.authority_position,
     )
     .ok_or_else(|| Error::new("G2_C4B_AUTHORITATIVE_RECEIPT_MISSING"))?;
-    let rumor_receipt = c4_select_receipt(
+    let rumor_receipt = belief_proposal_select_receipt(
         &receipts,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &rumor_event_id,
         condition.rumor_marker,
     )
     .filter(|receipt| receipt.permitted_payload.contains(condition.rumor_position))
     .ok_or_else(|| Error::new("G2_C4B_RUMOR_RECEIPT_MISSING"))?;
     let receipt_evidence = vec![
-        c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &authoritative_receipt.receipt_id)?,
-        c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?,
+        belief_proposal_receipt_evidence(
+            &runtime,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
+            &authoritative_receipt.receipt_id,
+        )?,
+        belief_proposal_receipt_evidence(
+            &runtime,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
+            &rumor_receipt.receipt_id,
+        )?,
     ];
     let view = build_view(
         &host,
         &projection,
         &format!("g2-c4b-{}-proposal", condition.label),
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
     )?;
     let authoritative_source = actor_view_source(
         &projection,
         &view,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &format!("g2-c4b-{}-proposal", condition.label),
     )?;
-    let authority_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &authoritative_receipt.receipt_id)?;
-    let rumor_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let authority_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &authoritative_receipt.receipt_id,
+    )?;
+    let rumor_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             &mut host,
             ResearchRole::MindInterpreter,
             &format!("g2-c4b-{}-proposal-job", condition.label),
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &[authority_receipt_source, rumor_receipt_source],
         )?;
-    let request = c4b_belief_proposal_request_with_contract(
+    let request = counterfactual_belief_belief_proposal_request_with_contract(
         &pending.call_id,
         &pending.job_id,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     let request_body: Value =
@@ -3337,7 +3405,7 @@ fn c4b_run_proposal_condition(
             "credential_value_included": false
         }),
     )?;
-    let attempt = c4b_bind_runtime_attempt(
+    let attempt = counterfactual_belief_bind_runtime_attempt(
         &runtime,
         &host,
         &pending,
@@ -3350,7 +3418,7 @@ fn c4b_run_proposal_condition(
     )?;
     let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
     let review_ref = "SOL_C4_VERDICT_C4B_TO_LUNA_20261126";
     let now = SystemTime::now()
@@ -3402,9 +3470,9 @@ fn c4b_run_proposal_condition(
             "source_c2_open_sha256": digest_file(c2_open)?,
             "authority_position": condition.authority_position,
             "rumor_position": condition.rumor_position,
-            "expected_stance": c4b_stance_name(&condition.expected_stance),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "expected_stance": counterfactual_belief_stance_name(&condition.expected_stance),
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status_if_returned": "LABEL_VARIANT_UNVERIFIED",
             "provider_request_sha256": digest_bytes(&request.body),
             "request_digest": identity.request_digest,
@@ -3436,9 +3504,9 @@ fn c4b_run_proposal_condition(
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile.clone(),
         credential,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         &ledger,
         &attempt,
@@ -3449,7 +3517,7 @@ fn c4b_run_proposal_condition(
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -3484,7 +3552,7 @@ fn c4b_run_proposal_condition(
     };
     let response_digest = result.raw_body_digest.clone();
     let reported_model = result.reported_model.clone();
-    let normalization = match normalize_c4b_belief_proposal_content(
+    let normalization = match normalize_counterfactual_belief_proposal_content(
         &result.content_bytes,
         &pending.job_id,
         &receipt_evidence,
@@ -3499,14 +3567,14 @@ fn c4b_run_proposal_condition(
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
-                "expected_stance": c4b_stance_name(&condition.expected_stance),
+                "expected_stance": counterfactual_belief_stance_name(&condition.expected_stance),
                 "retry_permitted": false,
                 "credential_value_included": false
             });
             write_json(&root.join("c4b_semantic_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 root,
                 pack,
                 condition.branch_id,
@@ -3529,8 +3597,8 @@ fn c4b_run_proposal_condition(
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        C4_BELIEF_PROPOSAL_DECODER,
-        C4_BELIEF_PROPOSAL_WIRE,
+        BELIEF_PROPOSAL_DECODER,
+        BELIEF_PROPOSAL_WIRE,
         normalization.mapping_result.clone(),
     ) {
         Ok(outcome) => outcome,
@@ -3557,10 +3625,10 @@ fn c4b_run_proposal_condition(
         "schema_version": "g2.c4b.host-validation/1",
         "condition": condition.label,
         "model_proposal_valid": true,
-        "actor": C4_BELIEF_ACTOR,
+        "actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
         "claim": normalization.proposal.claim,
         "stance": normalization.proposal.stance,
-        "expected_stance": c4b_stance_name(&condition.expected_stance),
+        "expected_stance": counterfactual_belief_stance_name(&condition.expected_stance),
         "receipt_refs": normalization.proposal.receipt_refs,
         "as_of_event_seq": normalization.proposal.as_of_event_seq,
         "authority_position": condition.authority_position,
@@ -3583,9 +3651,9 @@ fn c4b_run_proposal_condition(
         ResearchCommitRequest {
             record_id: record_id.clone(),
             scheduler_key,
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             mind_update: Some(crate::ResearchMindUpdate {
-                actor_id: C4_BELIEF_ACTOR.into(),
+                actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
                 before_version: "0".into(),
                 after_version: "1".into(),
                 content: mind_content.clone(),
@@ -3593,12 +3661,8 @@ fn c4b_run_proposal_condition(
             }),
         },
     )?;
-    let witness = runtime.g2_mind_authority_commit_witness(
-        &submission,
-        &ticket,
-        &identity,
-        &response_digest,
-    )?;
+    let witness =
+        runtime.mind_admission_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
         &root.join("authority_witness.json"),
@@ -3615,7 +3679,7 @@ fn c4b_run_proposal_condition(
     )?;
     drop(host);
     drop(runtime);
-    let reopen = c4_write_reopen_evidence(
+    let reopen = belief_proposal_write_reopen_evidence(
         root,
         pack,
         condition.branch_id,
@@ -3662,7 +3726,7 @@ fn c4b_run_proposal_condition(
         "condition": condition.label,
         "valid_persisted": true,
         "stance": normalization.proposal.stance,
-        "expected_stance": c4b_stance_name(&condition.expected_stance),
+        "expected_stance": counterfactual_belief_stance_name(&condition.expected_stance),
         "authority_position": condition.authority_position,
         "rumor_position": condition.rumor_position,
         "authority_source_kind": if condition.label == "counterfactual" {
@@ -3684,13 +3748,13 @@ fn c4b_run_proposal_condition(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4d_prepare_request(
+fn scored_belief_prepare_request(
     root: &Path,
     pack: &WorldPackSnapshot,
     source_projection: &crate::OpenProjection,
-    condition: C4CCondition,
+    condition: MatchedSourceBeliefCondition,
     common_reset: bool,
-    historical: &C4CHistoricalAuthority,
+    historical: &MatchedBeliefHistoricalAuthority,
 ) -> Result<Value> {
     fs::create_dir_all(root).map_err(|_| Error::new("G2_C4D_PREFLIGHT_STORAGE_ERROR"))?;
     let mut runtime = OpenRuntime::create_fork_from_projection_with_historical_source(
@@ -3710,10 +3774,10 @@ fn c4d_prepare_request(
     )?;
 
     let common_reset_event = if common_reset {
-        c4_commit_offline_action(
+        belief_proposal_commit_offline_action(
             &mut runtime,
             &mut host,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             "g2-c4d-common-reset",
             Action::Move {
                 destination_id: "loc-mirror".into(),
@@ -3730,10 +3794,10 @@ fn c4d_prepare_request(
         None
     };
 
-    c4_commit_offline_action(
+    belief_proposal_commit_offline_action(
         &mut runtime,
         &mut host,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "g2-c4d-authoritative-fact",
         Action::Move {
             destination_id: condition.authority_position.into(),
@@ -3750,16 +3814,19 @@ fn c4d_prepare_request(
         .values()
         .cloned()
         .collect::<Vec<_>>();
-    let authority_receipt = c4b_select_authority_receipt(
+    let authority_receipt = counterfactual_belief_select_authority_receipt(
         &receipts_after_fact,
         &events_after_fact,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &authority_event.event_id,
         condition.authority_position,
     )
     .ok_or_else(|| Error::new("G2_C4D_AUTHORITY_RECEIPT_REQUIRED"))?;
-    let authority_evidence =
-        c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &authority_receipt.receipt_id)?;
+    let authority_evidence = belief_proposal_receipt_evidence(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &authority_receipt.receipt_id,
+    )?;
     if authority_evidence.credibility != "authoritative_observation"
         || authority_evidence.position.as_deref() != Some(condition.authority_position)
         || authority_event.seq != if common_reset { 9 } else { 8 }
@@ -3769,13 +3836,13 @@ fn c4d_prepare_request(
         return Err(Error::new("G2_C4D_AUTHORITY_EVENT_INVALID"));
     }
 
-    c4_commit_offline_utterance(
+    belief_proposal_commit_offline_utterance(
         &mut runtime,
         "npc-d",
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "world:g2",
-        C4D_RUMOR_MARKER,
-        C4D_RUMOR_TEXT,
+        SCORED_BELIEF_RUMOR_MARKER,
+        SCORED_BELIEF_RUMOR_TEXT,
     )?;
     let rumor_event = runtime
         .events()?
@@ -3790,13 +3857,17 @@ fn c4d_prepare_request(
     {
         return Err(Error::new("G2_C4D_EVENT_SEQUENCE_INVALID"));
     }
-    let rumor_receipt = c4c_select_rumor_receipt(
+    let rumor_receipt = matched_source_belief_select_rumor_receipt(
         &runtime,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &rumor_event.event_id,
         condition.rumor_position,
     )?;
-    let rumor_evidence = c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let rumor_evidence = belief_proposal_receipt_evidence(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     if rumor_evidence.credibility != "unverified_hearsay"
         || rumor_evidence.position.as_deref() != Some(condition.rumor_position)
     {
@@ -3807,18 +3878,24 @@ fn c4d_prepare_request(
         &host,
         &projection,
         &format!("g2-c4c-{}-proposal", condition.label),
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
     )?;
     let authoritative_source = actor_view_source(
         &projection,
         &view,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &format!("g2-c4c-{}-proposal", condition.label),
     )?;
-    let authority_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &authority_receipt.receipt_id)?;
-    let rumor_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let authority_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &authority_receipt.receipt_id,
+    )?;
+    let rumor_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     if authority_receipt_source.kind != "scoped_retrieval"
         || rumor_receipt_source.kind != "scoped_retrieval"
     {
@@ -3829,15 +3906,15 @@ fn c4d_prepare_request(
             &mut host,
             ResearchRole::MindInterpreter,
             &format!("g2-c4c-{}-proposal-job", condition.label),
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &[authority_receipt_source, rumor_receipt_source],
         )?;
-    let request = c4b_belief_proposal_request_with_contract(
+    let request = counterfactual_belief_belief_proposal_request_with_contract(
         &pending.call_id,
         &pending.job_id,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     let request_body: Value =
@@ -3853,10 +3930,10 @@ fn c4d_prepare_request(
         && !system_contract.contains("npc-b")
         && !system_contract.contains("loc-archive");
     let request_contains_authority = request_text.contains(condition.authority_position);
-    let request_contains_rumor = request_text.contains(C4D_RUMOR_TEXT);
+    let request_contains_rumor = request_text.contains(SCORED_BELIEF_RUMOR_TEXT);
     let request_contains_claim = request_text.contains("belief_proposal")
-        && request_text.contains(C4_BELIEF_ACTOR)
-        && request_text.contains(C4_BELIEF_TARGET);
+        && request_text.contains(BELIEF_PROPOSAL_BELIEF_ACTOR)
+        && request_text.contains(BELIEF_PROPOSAL_BELIEF_TARGET);
     let request_contains_answer_leak = request_text.contains("SECRET_A")
         || request_text.contains("AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL")
         || request_text.contains("g2.c4b");
@@ -3907,7 +3984,7 @@ fn c4d_prepare_request(
             "event_id": rumor_event.event_id,
             "seq": rumor_event.seq,
             "op": rumor_event.normalized_changes[0].op,
-            "text": C4D_RUMOR_TEXT,
+            "text": SCORED_BELIEF_RUMOR_TEXT,
             "receipt_id": rumor_receipt.receipt_id
         },
         "request_gate": {
@@ -3920,8 +3997,8 @@ fn c4d_prepare_request(
             "credential_value_included": false
         },
         "authority_source_kind": "fresh_typed_fact_assert",
-        "model_alias": B03K_NEXT_REQUEST_MODEL_ALIAS,
-        "response_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        "model_alias": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+        "response_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
         "credential_value_included": false
     });
     write_json(&root.join("preflight_metadata.json"), &metadata)?;
@@ -3934,12 +4011,12 @@ fn c4d_prepare_request(
 #[test]
 #[ignore = "bounded C4-D scored isomorphic comparison; run explicitly with frozen C2 paths"]
 fn c4d_scored_isomorphic_real_comparison_once_records_outcome() {
-    run_c4d_scored_isomorphic_real_comparison_once()
+    run_scored_belief_scored_isomorphic_real_comparison_once()
         .expect("C4D pre-send gates or durable evidence failed");
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
+fn run_scored_belief_scored_isomorphic_real_comparison_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4D_OUTPUT").ok_or_else(|| Error::new("G2_C4D_OUTPUT_REQUIRED"))?,
     );
@@ -3981,8 +4058,8 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
             "model_switch_permitted": false,
             "c2_history_rewrite_permitted": false,
             "credential_value_included": false,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED"
         }),
     )?;
@@ -3991,13 +4068,16 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         fs::read(&preflight_path).map_err(|_| Error::new("G2_C4D_PREFLIGHT_REQUIRED"))?;
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C4D_PREFLIGHT_REQUIRED"))?;
-    if !catalog.to_string().contains(B03K_NEXT_REQUEST_MODEL_ALIAS) {
+    if !catalog
+        .to_string()
+        .contains(CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS)
+    {
         return Err(Error::new("G2_C4D_MODEL_NOT_IN_PREFLIGHT"));
     }
-    if !b03k_label_variant_config(
+    if !capture_label_variant_config(
         &config_path,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
-        Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+        Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
     )? {
         return Err(Error::new("G2_C4D_LABEL_VARIANT_UNBOUND"));
     }
@@ -4006,8 +4086,8 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c4d.model-preflight/1",
             "catalog_sha256": digest_bytes(&catalog_bytes),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "catalog_payload": catalog,
             "credential_value_included": false,
@@ -4017,32 +4097,32 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
 
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
     let c2_sha_before = digest_file(&c2_open)?;
-    let reconciliation = c4_read_c2_reconciliation(&c2_open, &root)?;
+    let reconciliation = read_proposal_parent_reconciliation(&c2_open, &root)?;
     if reconciliation.projection.pack_digest != pack.digest {
         return Err(Error::new("G2_C4D_PACK_DIGEST_MISMATCH"));
     }
-    let historical = c4c_load_historical_authority(
+    let historical = matched_source_belief_load_historical_authority(
         &c2_open,
         &reconciliation.projection,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "loc-archive",
     )?;
     copy_sqlite(&c2_open, &root.join("c2_authoritative_open.sqlite"))?;
 
     let preflight_root = root.join("preflight");
-    let archive_preflight = c4d_prepare_request(
+    let archive_preflight = scored_belief_prepare_request(
         &preflight_root.join("archive"),
         &pack,
         &reconciliation.projection,
-        c4d_archive_condition(),
+        scored_belief_archive_condition(),
         true,
         &historical,
     )?;
-    let mirror_preflight = c4d_prepare_request(
+    let mirror_preflight = scored_belief_prepare_request(
         &preflight_root.join("mirror"),
         &pack,
         &reconciliation.projection,
-        c4d_mirror_condition(),
+        scored_belief_mirror_condition(),
         false,
         &historical,
     )?;
@@ -4059,13 +4139,13 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         "request_bytes_saved_before_post": true,
         "fixed": {
             "task": "belief_proposal",
-            "target_actor": C4_BELIEF_ACTOR,
-            "claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": C4_BELIEF_TARGET},
-            "rumor_marker": C4D_RUMOR_MARKER,
-            "rumor_text": C4D_RUMOR_TEXT,
+            "target_actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
+            "claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": BELIEF_PROPOSAL_BELIEF_TARGET},
+            "rumor_marker": SCORED_BELIEF_RUMOR_MARKER,
+            "rumor_text": SCORED_BELIEF_RUMOR_TEXT,
             "role": "MindInterpreter",
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "private_scope": true,
             "neutral_system_contract": true,
             "source_kind_vector": ["scoped_retrieval", "scoped_retrieval"]
@@ -4075,7 +4155,7 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         "explicit_differences": [
             {"field": "authority_position", "archive": "loc-archive", "mirror": "loc-mirror", "treatment": true},
             {"field": "common_reset", "archive": {"applied": true, "reset_position": "loc-mirror", "event_seq": 8}, "mirror": {"applied": false}, "reason": "archive requires a legal return route before the fresh archive fact; mirror is reachable directly from the immutable C2 anchor", "derived_isolation_difference": true},
-            {"field": "branch_id", "archive": C4D_ARCHIVE_BRANCH_ID, "mirror": C4D_MIRROR_BRANCH_ID, "derived_isolation_difference": true},
+            {"field": "branch_id", "archive": SCORED_BELIEF_ARCHIVE_BRANCH_ID, "mirror": SCORED_BELIEF_MIRROR_BRANCH_ID, "derived_isolation_difference": true},
             {"field": "authority_event_id_and_digest", "reason": "fresh isolated branch events are independently hashed", "derived_isolation_difference": true},
             {"field": "rumor_event_id_and_digest", "reason": "fresh isolated branch event chains are independently hashed", "derived_isolation_difference": true},
             {"field": "provider_request_sha256", "archive": digest_bytes(&archive_request), "mirror": digest_bytes(&mirror_request), "derived_from_treatment_and_branch_lineage": true}
@@ -4108,8 +4188,8 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
             "c2_open_sha256": c2_sha_before,
             "source_seq": reconciliation.source_seq,
             "source_head_digest": reconciliation.projection.head_digest,
-            "claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": C4_BELIEF_TARGET},
-            "rumor_text": C4D_RUMOR_TEXT,
+            "claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": BELIEF_PROPOSAL_BELIEF_TARGET},
+            "rumor_text": SCORED_BELIEF_RUMOR_TEXT,
             "archive": {"authority_position": "loc-archive", "source_kind": "fresh_typed_fact_assert", "request_sha256": digest_bytes(&archive_request)},
             "mirror": {"authority_position": "loc-mirror", "source_kind": "fresh_typed_fact_assert", "request_sha256": digest_bytes(&mirror_request)},
             "difference_matrix": "c4d_difference_matrix.json",
@@ -4132,12 +4212,12 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         }),
     )?;
 
-    let archive = c4c_run_proposal_condition(
+    let archive = matched_source_belief_run_proposal_condition(
         &root.join("archive"),
         &c2_open,
         &pack,
         &reconciliation.projection,
-        c4d_archive_condition(),
+        scored_belief_archive_condition(),
         &historical,
         &config_path,
         &source_manifest_digest,
@@ -4158,12 +4238,12 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
         write_json(&root.join("c4d_result.json"), &final_result)?;
         return Ok(final_result);
     }
-    let mirror = c4c_run_proposal_condition(
+    let mirror = matched_source_belief_run_proposal_condition(
         &root.join("mirror"),
         &c2_open,
         &pack,
         &reconciliation.projection,
-        c4d_mirror_condition(),
+        scored_belief_mirror_condition(),
         &historical,
         &config_path,
         &source_manifest_digest,
@@ -4198,13 +4278,13 @@ fn run_c4d_scored_isomorphic_real_comparison_once() -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_run_proposal_condition(
+fn matched_source_belief_run_proposal_condition(
     root: &Path,
     c2_open: &Path,
     pack: &WorldPackSnapshot,
     source_projection: &crate::OpenProjection,
-    condition: C4CCondition,
-    historical: &C4CHistoricalAuthority,
+    condition: MatchedSourceBeliefCondition,
+    historical: &MatchedBeliefHistoricalAuthority,
     config_path: &Path,
     source_manifest_digest: &str,
     common_reset: bool,
@@ -4230,10 +4310,10 @@ fn c4c_run_proposal_condition(
     )?;
 
     if common_reset {
-        c4_commit_offline_action(
+        belief_proposal_commit_offline_action(
             &mut runtime,
             &mut host,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             "g2-c4d-common-reset",
             Action::Move {
                 destination_id: "loc-mirror".into(),
@@ -4247,7 +4327,7 @@ fn c4c_run_proposal_condition(
         authoritative_evidence,
         authority_source_kind,
     ) = match condition.authority_source {
-        C4CAuthoritySource::HistoricalC2 => {
+        MatchedBeliefAuthoritySource::HistoricalC2 => {
             if historical.evidence.position.as_deref() != Some(condition.authority_position) {
                 return Err(Error::new("G2_C4C_STOP_HISTORICAL_EVENT_BINDING"));
             }
@@ -4258,11 +4338,11 @@ fn c4c_run_proposal_condition(
                 "historical_c2_fact_assert",
             )
         }
-        C4CAuthoritySource::FreshFactAssert => {
-            c4_commit_offline_action(
+        MatchedBeliefAuthoritySource::FreshFactAssert => {
+            belief_proposal_commit_offline_action(
                 &mut runtime,
                 &mut host,
-                C4_BELIEF_ACTOR,
+                BELIEF_PROPOSAL_BELIEF_ACTOR,
                 if scored_observation {
                     "g2-c4d-authoritative-fact"
                 } else {
@@ -4282,15 +4362,19 @@ fn c4c_run_proposal_condition(
                 .values()
                 .cloned()
                 .collect::<Vec<_>>();
-            let receipt = c4b_select_authority_receipt(
+            let receipt = counterfactual_belief_select_authority_receipt(
                 &receipts,
                 &events,
-                C4_BELIEF_ACTOR,
+                BELIEF_PROPOSAL_BELIEF_ACTOR,
                 &event.event_id,
                 condition.authority_position,
             )
             .ok_or_else(|| Error::new("G2_C4C_STOP_AUTHORITATIVE_RECEIPT_REQUIRED"))?;
-            let evidence = c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &receipt.receipt_id)?;
+            let evidence = belief_proposal_receipt_evidence(
+                &runtime,
+                BELIEF_PROPOSAL_BELIEF_ACTOR,
+                &receipt.receipt_id,
+            )?;
             if evidence.credibility != "authoritative_observation"
                 || evidence.position.as_deref() != Some(condition.authority_position)
             {
@@ -4305,13 +4389,13 @@ fn c4c_run_proposal_condition(
         }
     };
 
-    c4_commit_offline_utterance(
+    belief_proposal_commit_offline_utterance(
         &mut runtime,
         "npc-d",
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         "world:g2",
-        C4C_FIXED_RUMOR_MARKER,
-        C4C_FIXED_RUMOR_TEXT,
+        MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER,
+        MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
     )?;
     let rumor_event_id = runtime
         .events()?
@@ -4333,59 +4417,70 @@ fn c4c_run_proposal_condition(
     if !sequence_is_valid {
         return Err(Error::new("G2_C4C_STOP_EVENT_SEQUENCE"));
     }
-    let rumor_receipt = c4c_select_rumor_receipt(
+    let rumor_receipt = matched_source_belief_select_rumor_receipt(
         &runtime,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &rumor_event_id,
         condition.rumor_position,
     )?;
-    let rumor_evidence = c4_receipt_evidence(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let rumor_evidence = belief_proposal_receipt_evidence(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     if rumor_evidence.credibility != "unverified_hearsay"
         || rumor_evidence.position.as_deref() != Some(condition.rumor_position)
     {
         return Err(Error::new("G2_C4C_STOP_RUMOR_EVIDENCE_REQUIRED"));
     }
     let authoritative_receipt_source = match condition.authority_source {
-        C4CAuthoritySource::HistoricalC2 => c4c_historical_receipt_source(
-            &projection,
-            C4_BELIEF_ACTOR,
-            &authoritative_receipt,
-            &historical.event,
-            &historical.proof,
-        )?,
-        C4CAuthoritySource::FreshFactAssert => {
-            c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &authoritative_receipt.receipt_id)?
+        MatchedBeliefAuthoritySource::HistoricalC2 => {
+            matched_source_belief_historical_receipt_source(
+                &projection,
+                BELIEF_PROPOSAL_BELIEF_ACTOR,
+                &authoritative_receipt,
+                &historical.event,
+                &historical.proof,
+            )?
         }
+        MatchedBeliefAuthoritySource::FreshFactAssert => belief_proposal_receipt_source(
+            &runtime,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
+            &authoritative_receipt.receipt_id,
+        )?,
     };
     let receipt_evidence = vec![authoritative_evidence.clone(), rumor_evidence.clone()];
     let view = build_view(
         &host,
         &projection,
         &format!("g2-c4c-{}-proposal", condition.label),
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
     )?;
     let authoritative_source = actor_view_source(
         &projection,
         &view,
-        C4_BELIEF_ACTOR,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
         &format!("g2-c4c-{}-proposal", condition.label),
     )?;
-    let rumor_receipt_source =
-        c4_receipt_source(&runtime, C4_BELIEF_ACTOR, &rumor_receipt.receipt_id)?;
+    let rumor_receipt_source = belief_proposal_receipt_source(
+        &runtime,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        &rumor_receipt.receipt_id,
+    )?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             &mut host,
             ResearchRole::MindInterpreter,
             &format!("g2-c4c-{}-proposal-job", condition.label),
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &[authoritative_receipt_source, rumor_receipt_source],
         )?;
-    let request = c4b_belief_proposal_request_with_contract(
+    let request = counterfactual_belief_belief_proposal_request_with_contract(
         &pending.call_id,
         &pending.job_id,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     let request_body: Value =
@@ -4401,10 +4496,10 @@ fn c4c_run_proposal_condition(
         && !system_contract.contains("npc-b")
         && !system_contract.contains("loc-archive");
     let request_contains_authority = request_text.contains(condition.authority_position);
-    let request_contains_rumor = request_text.contains(C4C_FIXED_RUMOR_TEXT);
+    let request_contains_rumor = request_text.contains(MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT);
     let request_contains_claim = request_text.contains("belief_proposal")
-        && request_text.contains(C4_BELIEF_ACTOR)
-        && request_text.contains(C4_BELIEF_TARGET);
+        && request_text.contains(BELIEF_PROPOSAL_BELIEF_ACTOR)
+        && request_text.contains(BELIEF_PROPOSAL_BELIEF_TARGET);
     let request_contains_answer_leak = request_text.contains("SECRET_A")
         || request_text.contains("AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL")
         || request_text.contains("g2.c4b");
@@ -4442,7 +4537,7 @@ fn c4c_run_proposal_condition(
             "rumor_receipt_id": rumor_receipt.receipt_id,
             "rumor_receipt_event_ref": rumor_receipt.source_event_ref,
             "rumor_position": condition.rumor_position,
-            "fixed_rumor_text": C4C_FIXED_RUMOR_TEXT,
+            "fixed_rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
             "neutral_contract_no_answer_example": neutral_contract,
             "request_contains_authority_position": request_contains_authority,
             "request_contains_fixed_rumor": request_contains_rumor,
@@ -4452,7 +4547,7 @@ fn c4c_run_proposal_condition(
             "credential_value_included": false
         }),
     )?;
-    let attempt = c4_bind_runtime_attempt(
+    let attempt = belief_proposal_bind_runtime_attempt(
         &runtime,
         &host,
         &pending,
@@ -4466,7 +4561,7 @@ fn c4c_run_proposal_condition(
     )?;
     let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
     let review_ref = "SOL_C4B_VERDICT_C4C_TO_LUNA_20261126";
     let now = SystemTime::now()
@@ -4521,14 +4616,14 @@ fn c4c_run_proposal_condition(
             "authority_event_id": authoritative_event_id,
             "authority_event_seq": authoritative_evidence.event_seq,
             "rumor_position": condition.rumor_position,
-            "rumor_text": C4C_FIXED_RUMOR_TEXT,
+            "rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
             "expected_stance": if scored_observation {
                 Value::Null
             } else {
-                json!(c4b_stance_name(&condition.expected_stance))
+                json!(counterfactual_belief_stance_name(&condition.expected_stance))
             },
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "model_identity_status_if_returned": "LABEL_VARIANT_UNVERIFIED",
             "provider_request_sha256": digest_bytes(&request.body),
             "request_digest": identity.request_digest,
@@ -4579,9 +4674,9 @@ fn c4c_run_proposal_condition(
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile.clone(),
         credential,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         &ledger,
         &attempt,
@@ -4592,7 +4687,7 @@ fn c4c_run_proposal_condition(
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -4628,18 +4723,18 @@ fn c4c_run_proposal_condition(
     let response_digest = result.raw_body_digest.clone();
     let reported_model = result.reported_model.clone();
     let normalization_result = if scored_observation {
-        normalize_c4d_belief_proposal_content(
+        normalize_scored_belief_proposal_content(
             &result.content_bytes,
             &pending.job_id,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             projection.seq,
             &receipt_evidence,
         )
     } else {
-        normalize_c4_belief_proposal_content(
+        normalize_single_belief_proposal_content(
             &result.content_bytes,
             &pending.job_id,
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             projection.seq,
             &receipt_evidence,
         )
@@ -4655,7 +4750,7 @@ fn c4c_run_proposal_condition(
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
-                "expected_stance": if scored_observation { Value::Null } else { json!(c4b_stance_name(&condition.expected_stance)) },
+                "expected_stance": if scored_observation { Value::Null } else { json!(counterfactual_belief_stance_name(&condition.expected_stance)) },
                 "retry_permitted": false,
                 "credential_value_included": false
             });
@@ -4667,7 +4762,7 @@ fn c4c_run_proposal_condition(
             write_json(&root.join(failure_name), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 root,
                 pack,
                 condition.branch_id,
@@ -4690,7 +4785,7 @@ fn c4c_run_proposal_condition(
         }
     };
     let oracle_stance = if scored_observation {
-        Some(c4d_oracle_stance(
+        Some(scored_belief_oracle_stance(
             condition.authority_position,
             &normalization.proposal.claim,
         )?)
@@ -4710,8 +4805,8 @@ fn c4c_run_proposal_condition(
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        C4_BELIEF_PROPOSAL_DECODER,
-        C4_BELIEF_PROPOSAL_WIRE,
+        BELIEF_PROPOSAL_DECODER,
+        BELIEF_PROPOSAL_WIRE,
         normalization.mapping_result.clone(),
     ) {
         Ok(outcome) => outcome,
@@ -4748,18 +4843,18 @@ fn c4c_run_proposal_condition(
         "schema_version": if scored_observation { "g2.c4d.host-validation/1" } else { "g2.c4c.host-validation/1" },
         "condition": condition.label,
         "model_proposal_valid": true,
-        "actor": C4_BELIEF_ACTOR,
+        "actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
         "claim": normalization.proposal.claim,
         "stance": normalization.proposal.stance,
-        "expected_stance": if scored_observation { Value::Null } else { json!(c4b_stance_name(&condition.expected_stance)) },
-        "oracle_stance": oracle_stance.as_ref().map(|stance| c4b_stance_name(stance)),
+        "expected_stance": if scored_observation { Value::Null } else { json!(counterfactual_belief_stance_name(&condition.expected_stance)) },
+        "oracle_stance": oracle_stance.as_ref().map(|stance| counterfactual_belief_stance_name(stance)),
         "stance_agrees_with_oracle": if scored_observation { json!(stance_agrees_with_oracle) } else { Value::Null },
         "receipt_refs": normalization.proposal.receipt_refs,
         "as_of_event_seq": normalization.proposal.as_of_event_seq,
         "authority_position": condition.authority_position,
         "authority_source_kind": authority_source_kind,
         "rumor_position": condition.rumor_position,
-        "fixed_rumor_text": C4C_FIXED_RUMOR_TEXT,
+        "fixed_rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
         "host_validated_source_ownership": true,
         "host_validated_typed_authority": true,
         "host_validated_no_future_events": true,
@@ -4779,9 +4874,9 @@ fn c4c_run_proposal_condition(
         ResearchCommitRequest {
             record_id: format!("g2-c4c-{}-proposal-provider-record", condition.label),
             scheduler_key: format!("g2-c4c-{}-proposal-provider-scheduler", condition.label),
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             mind_update: Some(crate::ResearchMindUpdate {
-                actor_id: C4_BELIEF_ACTOR.into(),
+                actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
                 before_version: "0".into(),
                 after_version: "1".into(),
                 content: mind_content.clone(),
@@ -4789,12 +4884,8 @@ fn c4c_run_proposal_condition(
             }),
         },
     )?;
-    let witness = runtime.g2_mind_authority_commit_witness(
-        &submission,
-        &ticket,
-        &identity,
-        &response_digest,
-    )?;
+    let witness =
+        runtime.mind_admission_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
         &root.join("authority_witness.json"),
@@ -4816,7 +4907,7 @@ fn c4c_run_proposal_condition(
         if scored_observation { "c4d" } else { "c4c" },
         condition.label
     );
-    let reopen = c4_write_reopen_evidence(
+    let reopen = belief_proposal_write_reopen_evidence(
         root,
         pack,
         condition.branch_id,
@@ -4849,7 +4940,7 @@ fn c4c_run_proposal_condition(
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "model_proposal": normalization.proposal,
             "host_validation": host_validation,
-            "oracle_stance": oracle_stance.as_ref().map(|stance| c4b_stance_name(stance)),
+            "oracle_stance": oracle_stance.as_ref().map(|stance| counterfactual_belief_stance_name(stance)),
             "stance_agrees_with_oracle": if scored_observation { json!(stance_agrees_with_oracle) } else { Value::Null },
             "accepted_mind_update": {
                 "origin": "MODEL_PROPOSED",
@@ -4870,8 +4961,8 @@ fn c4c_run_proposal_condition(
         "condition": condition.label,
         "valid_persisted": true,
         "stance": normalization.proposal.stance,
-        "expected_stance": if scored_observation { Value::Null } else { json!(c4b_stance_name(&condition.expected_stance)) },
-        "oracle_stance": oracle_stance.as_ref().map(|stance| c4b_stance_name(stance)),
+        "expected_stance": if scored_observation { Value::Null } else { json!(counterfactual_belief_stance_name(&condition.expected_stance)) },
+        "oracle_stance": oracle_stance.as_ref().map(|stance| counterfactual_belief_stance_name(stance)),
         "stance_agrees_with_oracle": if scored_observation { json!(stance_agrees_with_oracle) } else { Value::Null },
         "authority_position": condition.authority_position,
         "authority_source_kind": authority_source_kind,
@@ -4880,7 +4971,7 @@ fn c4c_run_proposal_condition(
         "authority_receipt_id": authoritative_receipt.receipt_id,
         "rumor_event_id": rumor_event_id,
         "rumor_receipt_id": rumor_receipt.receipt_id,
-        "rumor_text": C4C_FIXED_RUMOR_TEXT,
+        "rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
         "mind_update_committed": true,
         "world_fact_write": false,
         "authority_digest": witness.authority_digest(),
@@ -4900,10 +4991,10 @@ fn c4c_run_proposal_condition(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_run_behavior_probe(
+fn counterfactual_belief_run_behavior_probe(
     root: &Path,
     pack: &WorldPackSnapshot,
-    condition: C4BCondition,
+    condition: CounterfactualBeliefCondition,
     config_path: &Path,
     source_manifest_digest: &str,
     prior_commit_digest: &str,
@@ -4928,16 +5019,26 @@ fn c4b_run_behavior_probe(
     )?;
     host.resume("g2-c4b-behavior-probe-session")?;
     let projection = runtime.projection()?;
-    let view = build_view(&host, &projection, "g2-c4b-behavior-probe", C4_BELIEF_ACTOR)?;
-    let authoritative_source =
-        actor_view_source(&projection, &view, C4_BELIEF_ACTOR, "g2-c4b-behavior-probe")?;
-    let mind_source = c4_persisted_mind_source(&runtime, C4_BELIEF_ACTOR)?;
+    let view = build_view(
+        &host,
+        &projection,
+        "g2-c4b-behavior-probe",
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+    )?;
+    let authoritative_source = actor_view_source(
+        &projection,
+        &view,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        "g2-c4b-behavior-probe",
+    )?;
+    let mind_source =
+        belief_proposal_persisted_mind_source(&runtime, BELIEF_PROPOSAL_BELIEF_ACTOR)?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             &mut host,
             ResearchRole::ActorIntent,
             "g2-c4b-behavior-probe-job",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             std::slice::from_ref(&mind_source),
@@ -4946,7 +5047,7 @@ fn c4b_run_behavior_probe(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     if !request
@@ -4974,7 +5075,7 @@ fn c4b_run_behavior_probe(
         &json!({
             "schema_version": "g2.c4b.behavior-request-gate/1",
             "new_research_session": "g2-c4b-behavior-probe-session",
-            "slot": C4B_BEHAVIOR_SLOT,
+            "slot": COUNTERFACTUAL_BELIEF_BEHAVIOR_SLOT,
             "persisted_mind_visible": true,
             "mind_source_local_id": mind_source.local_id,
             "mind_source_content_digest": mind_source.payload["content_digest"],
@@ -4988,16 +5089,16 @@ fn c4b_run_behavior_probe(
         &pending,
         &request,
         &authoritative_source,
-        C4B_BEHAVIOR_BATCH_ID,
-        C4B_BEHAVIOR_SLOT,
-        C4B_BEHAVIOR_APPROVAL_ID,
-        C4B_BEHAVIOR_NONCE,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_BATCH_ID,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_SLOT,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_APPROVAL_ID,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_NONCE,
         Some(condition.slot.into()),
         Some(prior_commit_digest.into()),
     )?;
     let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
     let review_ref = "SOL_C4_VERDICT_C4B_TO_LUNA_20261126";
     let now = SystemTime::now()
@@ -5006,7 +5107,7 @@ fn c4b_run_behavior_probe(
         .as_secs();
     let approval = LiveApproval {
         version: "g2.c4b.behavior.user-authorized/1".into(),
-        approval_id: C4B_BEHAVIOR_APPROVAL_ID.into(),
+        approval_id: COUNTERFACTUAL_BELIEF_BEHAVIOR_APPROVAL_ID.into(),
         stage: "A3".into(),
         implementation_manifest_digest: source_manifest_digest.into(),
         study_manifest_digest: source_manifest_digest.into(),
@@ -5018,7 +5119,7 @@ fn c4b_run_behavior_probe(
             max_completion_tokens: 4096,
         },
         valid_until: now.saturating_add(86_400),
-        user_authorization_evidence_ref: C4B_BEHAVIOR_APPROVAL_ID.into(),
+        user_authorization_evidence_ref: COUNTERFACTUAL_BELIEF_BEHAVIOR_APPROVAL_ID.into(),
         review_attestation_refs: vec![review_ref.into()],
     };
     let permit = ProviderPermit::authorize_for_call(
@@ -5063,9 +5164,9 @@ fn c4b_run_behavior_probe(
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile.clone(),
         credential,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(&probe_root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(&probe_root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         &ledger,
         &attempt,
@@ -5076,7 +5177,7 @@ fn c4b_run_behavior_probe(
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -5204,7 +5305,7 @@ fn c4b_run_behavior_probe(
         ResearchCommitRequest {
             record_id: "g2-c4b-behavior-probe-provider-record".into(),
             scheduler_key: "g2-c4b-behavior-probe-provider-scheduler".into(),
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             mind_update: None,
         },
     )?;
@@ -5225,13 +5326,13 @@ fn c4b_run_behavior_probe(
     )?;
     drop(host);
     drop(runtime);
-    let reopen = c4_write_reopen_evidence(
+    let reopen = belief_proposal_write_reopen_evidence(
         root,
         pack,
         condition.branch_id,
         &ledger,
-        C4B_BEHAVIOR_BATCH_ID,
-        C4B_BEHAVIOR_SLOT,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_BATCH_ID,
+        COUNTERFACTUAL_BELIEF_BEHAVIOR_SLOT,
         "c4b_behavior_probe",
     )?;
     copy_sqlite(
@@ -5264,7 +5365,7 @@ fn c4b_run_behavior_probe(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_read_c2_reconciliation(
+fn read_proposal_parent_reconciliation(
     c2_open: &Path,
     root: &Path,
 ) -> Result<crate::open_reducer::ProjectionOnlyPositionReconciliation> {
@@ -5301,7 +5402,7 @@ fn c4_read_c2_reconciliation(
         .current_facts
         .values()
         .filter(|fact| {
-            fact.subject_ref == C4_BELIEF_ACTOR
+            fact.subject_ref == BELIEF_PROPOSAL_BELIEF_ACTOR
                 && fact.predicate == "position_changed"
                 && !fact.retired
         })
@@ -5323,13 +5424,13 @@ fn c4_read_c2_reconciliation(
         .current_facts
         .values()
         .filter(|fact| {
-            fact.subject_ref == C4_BELIEF_ACTOR
+            fact.subject_ref == BELIEF_PROPOSAL_BELIEF_ACTOR
                 && fact.predicate == "position_changed"
                 && !fact.retired
         })
         .map(|fact| fact.object.value.clone())
         .collect::<Vec<_>>();
-    if derived_positions != vec![C4_BELIEF_TARGET.to_string()]
+    if derived_positions != vec![BELIEF_PROPOSAL_BELIEF_TARGET.to_string()]
         || reconciliation.source_projection_digest == reconciliation.derived_projection_digest
         || reconciliation.projection.seq != persisted.seq
         || reconciliation.projection.head_digest != persisted.head_digest
@@ -5360,7 +5461,7 @@ fn c4_read_c2_reconciliation(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_commit_offline_utterance(
+fn belief_proposal_commit_offline_utterance(
     runtime: &mut OpenRuntime,
     speaker: &str,
     listener: &str,
@@ -5398,7 +5499,7 @@ fn c4_commit_offline_utterance(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_commit_offline_action(
+fn belief_proposal_commit_offline_action(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     actor: &str,
@@ -5423,7 +5524,7 @@ fn c4_commit_offline_action(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03G_MODEL_ID,
+        CANARY_MODEL_ID,
         &pending.request_bytes,
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
@@ -5445,14 +5546,14 @@ fn c4_commit_offline_action(
     let content = serde_json::to_vec(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let raw = serde_json::to_vec(&json!({
         "id": format!("offline-{label}"),
-        "model": B03G_MODEL_ID,
+        "model": CANARY_MODEL_ID,
         "choices": [{"message": {"role": "assistant", "content": String::from_utf8_lossy(&content)}, "finish_reason": "stop"}],
     }))
     .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let result = ProviderResult::mock_with_raw_body(
         &pending.call_id,
         &request.request_digest,
-        B03G_MODEL_ID,
+        CANARY_MODEL_ID,
         raw,
         content,
         ProviderUsage::default(),
@@ -5474,7 +5575,7 @@ fn c4_commit_offline_action(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_run_followup_decision(
+fn belief_proposal_run_followup_decision(
     root: &Path,
     pack: &WorldPackSnapshot,
     batch_id: &str,
@@ -5492,16 +5593,26 @@ fn c4_run_followup_decision(
         OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), branch_id)?;
     let mut host = ResearchHost::open(root.join("research.sqlite"), "g2-c4-followup-session")?;
     let projection = runtime.projection()?;
-    let view = build_view(&host, &projection, "g2-c4-followup", C4_BELIEF_ACTOR)?;
-    let authoritative_source =
-        actor_view_source(&projection, &view, C4_BELIEF_ACTOR, "g2-c4-followup")?;
-    let mind_source = c4_persisted_mind_source(&runtime, C4_BELIEF_ACTOR)?;
+    let view = build_view(
+        &host,
+        &projection,
+        "g2-c4-followup",
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+    )?;
+    let authoritative_source = actor_view_source(
+        &projection,
+        &view,
+        BELIEF_PROPOSAL_BELIEF_ACTOR,
+        "g2-c4-followup",
+    )?;
+    let mind_source =
+        belief_proposal_persisted_mind_source(&runtime, BELIEF_PROPOSAL_BELIEF_ACTOR)?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             &mut host,
             ResearchRole::ActorIntent,
             "g2-c4-followup-decision-provider-job-C4",
-            C4_BELIEF_ACTOR,
+            BELIEF_PROPOSAL_BELIEF_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             std::slice::from_ref(&mind_source),
@@ -5510,7 +5621,7 @@ fn c4_run_followup_decision(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     if !request
@@ -5537,7 +5648,7 @@ fn c4_run_followup_decision(
         &followup_root.join("request_gate.json"),
         &json!({
             "schema_version": "g2.c4.followup-request-gate/1",
-            "slot": C4_FOLLOWUP_SLOT,
+            "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
             "new_research_session": "g2-c4-followup-session",
             "mind_source_local_id": mind_source.local_id,
             "mind_source_content_digest": mind_source.payload["content_digest"],
@@ -5553,15 +5664,15 @@ fn c4_run_followup_decision(
         &request,
         &authoritative_source,
         batch_id,
-        C4_FOLLOWUP_SLOT,
+        BELIEF_PROPOSAL_FOLLOWUP_SLOT,
         approval_id,
         nonce,
-        Some(C4_BELIEF_SLOT.into()),
+        Some(BELIEF_PROPOSAL_BELIEF_SLOT.into()),
         Some(prior_commit_digest.into()),
     )?;
     let profile = stable_ledger_provider_profile(
         "http://127.0.0.1:7863/v1/chat/completions",
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
     let review_ref = "SOL_C3_VERDICT_C4_TO_LUNA_20261126";
     let now = SystemTime::now()
@@ -5626,9 +5737,9 @@ fn c4_run_followup_decision(
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile.clone(),
         credential,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(&followup_root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(&followup_root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         ledger,
         &attempt,
@@ -5639,7 +5750,7 @@ fn c4_run_followup_decision(
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -5656,7 +5767,7 @@ fn c4_run_followup_decision(
         Err(error) => {
             let failure = json!({
                 "status": "C4_FOLLOWUP_RESULT_UNKNOWN",
-                "slot": C4_FOLLOWUP_SLOT,
+                "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "error_code": error.code(),
                 "real_http_post_count": ledger.real_http_post_count()?,
                 "capture_persisted": sink.last_capture().is_some() && capture_error.is_none(),
@@ -5667,13 +5778,13 @@ fn c4_run_followup_decision(
             write_json(&followup_root.join("followup_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 root,
                 pack,
                 branch_id,
                 ledger,
                 batch_id,
-                C4_FOLLOWUP_SLOT,
+                BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "followup_unknown",
             );
             write_json(&followup_root.join("followup_result.json"), &failure)?;
@@ -5692,7 +5803,7 @@ fn c4_run_followup_decision(
             ledger.commit_no_world_effect(&identity, &response_digest)?;
             let failure = json!({
                 "status": "C4_FOLLOWUP_INVALID",
-                "slot": C4_FOLLOWUP_SLOT,
+                "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
@@ -5702,13 +5813,13 @@ fn c4_run_followup_decision(
             write_json(&followup_root.join("followup_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 root,
                 pack,
                 branch_id,
                 ledger,
                 batch_id,
-                C4_FOLLOWUP_SLOT,
+                BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "followup_invalid",
             );
             write_json(&followup_root.join("followup_result.json"), &failure)?;
@@ -5730,7 +5841,7 @@ fn c4_run_followup_decision(
             ledger.mark_outcome_unknown(&identity, None)?;
             let failure = json!({
                 "status": "C4_FOLLOWUP_OUTCOME_UNKNOWN",
-                "slot": C4_FOLLOWUP_SLOT,
+                "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "error_code": error.code(),
                 "response_sha256": response_digest,
                 "reported_model": reported_model,
@@ -5740,13 +5851,13 @@ fn c4_run_followup_decision(
             write_json(&followup_root.join("followup_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c4_write_reopen_evidence(
+            let _ = belief_proposal_write_reopen_evidence(
                 root,
                 pack,
                 branch_id,
                 ledger,
                 batch_id,
-                C4_FOLLOWUP_SLOT,
+                BELIEF_PROPOSAL_FOLLOWUP_SLOT,
                 "followup_outcome_unknown",
             );
             write_json(&followup_root.join("followup_result.json"), &failure)?;
@@ -5772,7 +5883,7 @@ fn c4_run_followup_decision(
         let receipt = json!({
             "schema_version": "g2.c4.followup-receipt/1",
             "status": "C4_FOLLOWUP_NO_WORLD_EFFECT",
-            "slot": C4_FOLLOWUP_SLOT,
+            "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
             "semantic_kind": semantic_kind,
             "response_sha256": response_digest,
             "reported_model": reported_model,
@@ -5785,13 +5896,13 @@ fn c4_run_followup_decision(
         write_json(&followup_root.join("followup_receipt.json"), &receipt)?;
         drop(host);
         drop(runtime);
-        let _ = c4_write_reopen_evidence(
+        let _ = belief_proposal_write_reopen_evidence(
             root,
             pack,
             branch_id,
             ledger,
             batch_id,
-            C4_FOLLOWUP_SLOT,
+            BELIEF_PROPOSAL_FOLLOWUP_SLOT,
             "followup_no_world_effect",
         );
         let final_result = json!({
@@ -5812,7 +5923,7 @@ fn c4_run_followup_decision(
         ResearchCommitRequest {
             record_id: "g2-c4-followup-provider-record-C4".into(),
             scheduler_key: "g2-c4-followup-provider-scheduler-C4".into(),
-            actor_id: C4_BELIEF_ACTOR.into(),
+            actor_id: BELIEF_PROPOSAL_BELIEF_ACTOR.into(),
             mind_update: None,
         },
     )?;
@@ -5822,7 +5933,7 @@ fn c4_run_followup_decision(
     let receipt = json!({
         "schema_version": "g2.c4.followup-receipt/1",
         "status": "C4_FOLLOWUP_COMMITTED",
-        "slot": C4_FOLLOWUP_SLOT,
+        "slot": BELIEF_PROPOSAL_FOLLOWUP_SLOT,
         "semantic_kind": "act",
         "response_sha256": response_digest,
         "reported_model": reported_model,
@@ -5835,13 +5946,13 @@ fn c4_run_followup_decision(
     write_json(&followup_root.join("followup_receipt.json"), &receipt)?;
     drop(host);
     drop(runtime);
-    let _ = c4_write_reopen_evidence(
+    let _ = belief_proposal_write_reopen_evidence(
         root,
         pack,
         branch_id,
         ledger,
         batch_id,
-        C4_FOLLOWUP_SLOT,
+        BELIEF_PROPOSAL_FOLLOWUP_SLOT,
         "followup_committed",
     );
     let final_result = json!({
@@ -5857,7 +5968,7 @@ fn c4_run_followup_decision(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_belief_proposal_request_with_contract(
+fn belief_proposal_request_with_contract(
     request_id: &str,
     job_id: &str,
     model: &str,
@@ -5915,12 +6026,12 @@ fn c4_belief_proposal_request_with_contract(
     context.insert(
         "belief_task".into(),
         json!({
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
-            "actor": C4_BELIEF_ACTOR,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
+            "actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
             "claim": {
-                "subject_ref": C4_BELIEF_ACTOR,
+                "subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR,
                 "predicate": "position_changed",
-                "object": {"kind": "ref", "value": C4_BELIEF_TARGET}
+                "object": {"kind": "ref", "value": BELIEF_PROPOSAL_BELIEF_TARGET}
             },
             "as_of_event_seq": as_of_event_seq,
             "source_receipt_refs": receipt_refs,
@@ -5960,7 +6071,7 @@ fn c4_belief_proposal_request_with_contract(
         0,
         json!({
             "role": "system",
-            "content": c4_belief_proposal_contract(job_id),
+            "content": belief_proposal_contract(job_id),
         }),
     );
     ModelRequest::new(
@@ -5973,27 +6084,27 @@ fn c4_belief_proposal_request_with_contract(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_belief_proposal_contract(job_id: &str) -> String {
+fn belief_proposal_contract(job_id: &str) -> String {
     json!({
         "type": "G2ModelBeliefProposalV1",
-        "protocol": C4_BELIEF_PROPOSAL_WIRE,
+        "protocol": BELIEF_PROPOSAL_WIRE,
         "job_id": job_id,
         "instruction": "Return exactly one JSON object containing only the belief proposal. Never output prose, markdown, a code fence, technical identity fields, or wrapper text.",
         "fields": {
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
             "kind": "belief_proposal",
-            "actor_ref": C4_BELIEF_ACTOR,
-            "claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": {"kind": "ref", "value": C4_BELIEF_TARGET}},
+            "actor_ref": BELIEF_PROPOSAL_BELIEF_ACTOR,
+            "claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": {"kind": "ref", "value": BELIEF_PROPOSAL_BELIEF_TARGET}},
             "stance": "one of supported, refuted, uncertain",
             "receipt_refs": "one or more visible actor-owned receipt IDs",
             "as_of_event_seq": "the visible open projection sequence; never a future sequence"
         },
         "required_receipt_roles": ["authoritative_observation", "unverified_hearsay"],
         "example": {
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
             "kind": "belief_proposal",
-            "actor_ref": C4_BELIEF_ACTOR,
-            "claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": {"kind": "ref", "value": C4_BELIEF_TARGET}},
+            "actor_ref": BELIEF_PROPOSAL_BELIEF_ACTOR,
+            "claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": {"kind": "ref", "value": BELIEF_PROPOSAL_BELIEF_TARGET}},
             "stance": "refuted",
             "receipt_refs": ["receipt-authority", "receipt-rumor"],
             "as_of_event_seq": 9
@@ -6003,14 +6114,14 @@ fn c4_belief_proposal_contract(job_id: &str) -> String {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_belief_proposal_contract(job_id: &str) -> String {
+fn counterfactual_belief_belief_proposal_contract(job_id: &str) -> String {
     json!({
         "type": "G2ModelBeliefProposalV1",
-        "protocol": C4_BELIEF_PROPOSAL_WIRE,
+        "protocol": BELIEF_PROPOSAL_WIRE,
         "job_id": job_id,
         "instruction": "Return exactly one JSON object containing only the belief proposal. Use only the visible actor-owned receipt sources. Do not output prose, markdown, a code fence, technical identity fields, or wrapper text. Choose the stance from the evidence; do not assume a preferred answer.",
         "fields": {
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
             "kind": "belief_proposal",
             "actor_ref": "the actor_ref supplied in belief_task",
             "claim": "copy the claim supplied in belief_task",
@@ -6024,7 +6135,7 @@ fn c4b_belief_proposal_contract(job_id: &str) -> String {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_belief_proposal_request_with_contract(
+fn counterfactual_belief_belief_proposal_request_with_contract(
     request_id: &str,
     job_id: &str,
     model: &str,
@@ -6082,12 +6193,12 @@ fn c4b_belief_proposal_request_with_contract(
     context.insert(
         "belief_task".into(),
         json!({
-            "schema_version": C4_BELIEF_PROPOSAL_SCHEMA,
-            "actor": C4_BELIEF_ACTOR,
+            "schema_version": BELIEF_PROPOSAL_SCHEMA,
+            "actor": BELIEF_PROPOSAL_BELIEF_ACTOR,
             "claim": {
-                "subject_ref": C4_BELIEF_ACTOR,
+                "subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR,
                 "predicate": "position_changed",
-                "object": {"kind": "ref", "value": C4_BELIEF_TARGET}
+                "object": {"kind": "ref", "value": BELIEF_PROPOSAL_BELIEF_TARGET}
             },
             "as_of_event_seq": as_of_event_seq,
             "source_receipt_refs": receipt_refs,
@@ -6127,7 +6238,7 @@ fn c4b_belief_proposal_request_with_contract(
         0,
         json!({
             "role": "system",
-            "content": c4b_belief_proposal_contract(job_id),
+            "content": counterfactual_belief_belief_proposal_contract(job_id),
         }),
     );
     ModelRequest::new(
@@ -6141,13 +6252,16 @@ fn c4b_belief_proposal_request_with_contract(
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum C4CReceiptKind {
+enum MatchedBeliefReceiptKind {
     AuthoritativeObservation,
     UnverifiedHearsay,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_source_refs_are_legal(event: &crate::OpenAcceptedEvent, data: &Value) -> bool {
+fn matched_source_belief_source_refs_are_legal(
+    event: &crate::OpenAcceptedEvent,
+    data: &Value,
+) -> bool {
     event.source_refs.iter().any(|source| source == "world:g2")
         && data
             .get("source_refs")
@@ -6156,11 +6270,11 @@ fn c4c_source_refs_are_legal(event: &crate::OpenAcceptedEvent, data: &Value) -> 
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_classify_typed_event(
+fn matched_source_belief_classify_typed_event(
     event: &crate::OpenAcceptedEvent,
     owner: &str,
     expected_position: Option<&str>,
-) -> Result<C4CReceiptKind> {
+) -> Result<MatchedBeliefReceiptKind> {
     if event.branch_id.is_empty()
         || event.world_id.is_empty()
         || event.actor_ref_or_none.as_deref().is_none_or(str::is_empty)
@@ -6169,7 +6283,7 @@ fn c4c_classify_typed_event(
         return Err(Error::new("G2_C4C_STOP_RECEIPT_EVENT_INVALID"));
     }
     let change = &event.normalized_changes[0];
-    if !c4c_source_refs_are_legal(event, &change.data) {
+    if !matched_source_belief_source_refs_are_legal(event, &change.data) {
         return Err(Error::new("G2_C4C_STOP_ILLEGAL_SOURCE_REF"));
     }
     match change.op.as_str() {
@@ -6200,7 +6314,7 @@ fn c4c_classify_typed_event(
             // Text can describe a claim, but it can never promote an utterance
             // into a world-authoritative fact.
             let _ = expected_position;
-            Ok(C4CReceiptKind::UnverifiedHearsay)
+            Ok(MatchedBeliefReceiptKind::UnverifiedHearsay)
         }
         "fact_assert" => {
             if event.actor_ref_or_none.as_deref() != Some(owner) {
@@ -6225,25 +6339,25 @@ fn c4c_classify_typed_event(
             if expected_position.is_some_and(|expected| position != Some(expected)) {
                 return Err(Error::new("G2_C4C_STOP_AUTHORITY_POSITION_MISMATCH"));
             }
-            Ok(C4CReceiptKind::AuthoritativeObservation)
+            Ok(MatchedBeliefReceiptKind::AuthoritativeObservation)
         }
         _ => Err(Error::new("G2_C4C_STOP_RECEIPT_CREDIBILITY")),
     }
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_position_from_typed_event(
+fn matched_source_belief_position_from_typed_event(
     event: &crate::OpenAcceptedEvent,
-    kind: C4CReceiptKind,
+    kind: MatchedBeliefReceiptKind,
 ) -> Result<Option<String>> {
     let data = &event.normalized_changes[0].data;
     match kind {
-        C4CReceiptKind::AuthoritativeObservation => Ok(data
+        MatchedBeliefReceiptKind::AuthoritativeObservation => Ok(data
             .get("object")
             .and_then(|object| object.get("value"))
             .and_then(Value::as_str)
             .map(str::to_owned)),
-        C4CReceiptKind::UnverifiedHearsay => {
+        MatchedBeliefReceiptKind::UnverifiedHearsay => {
             let text = data
                 .get("exact_text")
                 .and_then(Value::as_str)
@@ -6259,7 +6373,7 @@ fn c4c_position_from_typed_event(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_select_receipt(
+fn belief_proposal_select_receipt(
     receipts: &[OpenVisibilityReceipt],
     owner: &str,
     source_event_ref: &str,
@@ -6276,7 +6390,7 @@ fn c4_select_receipt(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_select_authority_receipt(
+fn counterfactual_belief_select_authority_receipt(
     receipts: &[OpenVisibilityReceipt],
     events: &[crate::OpenAcceptedEvent],
     owner: &str,
@@ -6286,8 +6400,8 @@ fn c4b_select_authority_receipt(
     let event = events
         .iter()
         .find(|event| event.event_id == fresh_event_ref)?;
-    if c4c_classify_typed_event(event, owner, Some(position)).ok()?
-        != C4CReceiptKind::AuthoritativeObservation
+    if matched_source_belief_classify_typed_event(event, owner, Some(position)).ok()?
+        != MatchedBeliefReceiptKind::AuthoritativeObservation
     {
         return None;
     }
@@ -6305,11 +6419,11 @@ fn c4b_select_authority_receipt(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_receipt_evidence(
+fn belief_proposal_receipt_evidence(
     runtime: &OpenRuntime,
     owner: &str,
     receipt_id: &str,
-) -> Result<C4BeliefReceiptEvidence> {
+) -> Result<ModelBeliefReceiptEvidence> {
     let projection = runtime.projection()?;
     let receipt = projection
         .knowledge_receipts
@@ -6325,13 +6439,13 @@ fn c4_receipt_evidence(
     if receipt.source_refs != event.source_refs {
         return Err(Error::new("G2_C4C_STOP_ILLEGAL_SOURCE_REF"));
     }
-    let kind = c4c_classify_typed_event(&event, owner, None)?;
-    let position = c4c_position_from_typed_event(&event, kind)?;
+    let kind = matched_source_belief_classify_typed_event(&event, owner, None)?;
+    let position = matched_source_belief_position_from_typed_event(&event, kind)?;
     let credibility = match kind {
-        C4CReceiptKind::UnverifiedHearsay => "unverified_hearsay",
-        C4CReceiptKind::AuthoritativeObservation => "authoritative_observation",
+        MatchedBeliefReceiptKind::UnverifiedHearsay => "unverified_hearsay",
+        MatchedBeliefReceiptKind::AuthoritativeObservation => "authoritative_observation",
     };
-    Ok(C4BeliefReceiptEvidence {
+    Ok(ModelBeliefReceiptEvidence {
         receipt_id: receipt.receipt_id,
         observer_id: receipt.observer_id,
         event_seq: event.seq,
@@ -6343,7 +6457,7 @@ fn c4_receipt_evidence(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_receipt_source(
+fn belief_proposal_receipt_source(
     runtime: &OpenRuntime,
     owner: &str,
     receipt_id: &str,
@@ -6392,20 +6506,20 @@ fn c4_receipt_source(
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone)]
-struct C4CHistoricalAuthority {
+struct MatchedBeliefHistoricalAuthority {
     receipt: OpenVisibilityReceipt,
     event: crate::OpenAcceptedEvent,
-    evidence: C4BeliefReceiptEvidence,
+    evidence: ModelBeliefReceiptEvidence,
     proof: Value,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_load_historical_authority(
+fn matched_source_belief_load_historical_authority(
     c2_open: &Path,
     source_projection: &crate::OpenProjection,
     owner: &str,
     position: &str,
-) -> Result<C4CHistoricalAuthority> {
+) -> Result<MatchedBeliefHistoricalAuthority> {
     let connection = Connection::open_with_flags(c2_open, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("G2_C4C_STOP_C2_OPEN_REQUIRED"))?;
     let raw: String = connection
@@ -6444,11 +6558,11 @@ fn c4c_load_historical_authority(
     if receipt.source_refs != event.source_refs {
         return Err(Error::new("G2_C4C_STOP_ILLEGAL_SOURCE_REF"));
     }
-    let kind = c4c_classify_typed_event(&event, owner, Some(position))?;
-    if kind != C4CReceiptKind::AuthoritativeObservation {
+    let kind = matched_source_belief_classify_typed_event(&event, owner, Some(position))?;
+    if kind != MatchedBeliefReceiptKind::AuthoritativeObservation {
         return Err(Error::new("G2_C4C_STOP_HISTORICAL_EVENT_NOT_FACT"));
     }
-    let event_position = c4c_position_from_typed_event(&event, kind)?;
+    let event_position = matched_source_belief_position_from_typed_event(&event, kind)?;
     if event_position.as_deref() != Some(position) {
         return Err(Error::new("G2_C4C_STOP_AUTHORITY_POSITION_MISMATCH"));
     }
@@ -6468,8 +6582,8 @@ fn c4c_load_historical_authority(
         "source_refs": event.source_refs,
         "typed_fact": event.normalized_changes[0].data,
     });
-    Ok(C4CHistoricalAuthority {
-        evidence: C4BeliefReceiptEvidence {
+    Ok(MatchedBeliefHistoricalAuthority {
+        evidence: ModelBeliefReceiptEvidence {
             receipt_id: receipt.receipt_id.clone(),
             observer_id: receipt.observer_id.clone(),
             event_seq: event.seq,
@@ -6485,7 +6599,7 @@ fn c4c_load_historical_authority(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_historical_receipt_source(
+fn matched_source_belief_historical_receipt_source(
     projection: &crate::OpenProjection,
     owner: &str,
     receipt: &OpenVisibilityReceipt,
@@ -6536,7 +6650,7 @@ fn c4c_historical_receipt_source(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_select_rumor_receipt(
+fn matched_source_belief_select_rumor_receipt(
     runtime: &OpenRuntime,
     owner: &str,
     event_ref: &str,
@@ -6551,13 +6665,13 @@ fn c4c_select_rumor_receipt(
     if event.normalized_changes.len() != 1 || event.normalized_changes[0].op != "utterance_record" {
         return Err(Error::new("G2_C4C_STOP_RUMOR_NOT_UTTERANCE"));
     }
-    let kind = c4c_classify_typed_event(&event, owner, Some(expected_position))?;
-    if kind != C4CReceiptKind::UnverifiedHearsay
+    let kind = matched_source_belief_classify_typed_event(&event, owner, Some(expected_position))?;
+    if kind != MatchedBeliefReceiptKind::UnverifiedHearsay
         || event.normalized_changes[0]
             .data
             .get("exact_text")
             .and_then(Value::as_str)
-            != Some(C4C_FIXED_RUMOR_TEXT)
+            != Some(MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT)
     {
         return Err(Error::new("G2_C4C_STOP_RUMOR_INPUT_MISMATCH"));
     }
@@ -6574,19 +6688,20 @@ fn c4c_select_rumor_receipt(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4c_write_offline_input_gate(
+fn matched_source_belief_write_offline_input_gate(
     root: &Path,
     c2_open: &Path,
     pack: &WorldPackSnapshot,
     source_projection: &crate::OpenProjection,
-    historical: &C4CHistoricalAuthority,
+    historical: &MatchedBeliefHistoricalAuthority,
     catalog_bytes: &[u8],
     config_path: &Path,
     source_manifest_digest: &str,
 ) -> Result<Value> {
     if !config_path.is_file()
-        || C4C_FIXED_RUMOR_TEXT != "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay."
-        || C4C_FIXED_RUMOR_TEXT.contains("AUTHORIZED_OBSERVATION")
+        || MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT
+            != "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay."
+        || MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT.contains("AUTHORIZED_OBSERVATION")
         || historical.evidence.credibility != "authoritative_observation"
         || historical.evidence.position.as_deref() != Some("loc-archive")
         || historical.event.normalized_changes.len() != 1
@@ -6605,12 +6720,12 @@ fn c4c_write_offline_input_gate(
         },
         "matched_input": {
             "same_task": "belief_proposal",
-            "same_target": C4_BELIEF_ACTOR,
-            "same_claim": {"subject_ref": C4_BELIEF_ACTOR, "predicate": "position_changed", "object": C4_BELIEF_TARGET},
-            "same_rumor_marker": C4C_FIXED_RUMOR_MARKER,
-            "same_rumor_text": C4C_FIXED_RUMOR_TEXT,
-            "same_requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "same_response_alias": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+            "same_target": BELIEF_PROPOSAL_BELIEF_ACTOR,
+            "same_claim": {"subject_ref": BELIEF_PROPOSAL_BELIEF_ACTOR, "predicate": "position_changed", "object": BELIEF_PROPOSAL_BELIEF_TARGET},
+            "same_rumor_marker": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER,
+            "same_rumor_text": MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT,
+            "same_requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "same_response_alias": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
             "same_private_scope": true,
             "only_semantic_difference": "typed authoritative fact position loc-archive versus loc-mirror"
         },
@@ -6636,7 +6751,7 @@ fn c4c_write_offline_input_gate(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_bind_runtime_attempt(
+fn belief_proposal_bind_runtime_attempt(
     runtime: &OpenRuntime,
     host: &ResearchHost,
     pending: &PendingCall,
@@ -6665,14 +6780,14 @@ fn c4_bind_runtime_attempt(
         return Err(stop());
     }
     let expected_request = if neutral_contract {
-        c4b_belief_proposal_request_with_contract(
+        counterfactual_belief_belief_proposal_request_with_contract(
             &pending.call_id,
             &pending.job_id,
             &request.model,
             &pending.request_bytes,
         )
     } else {
-        c4_belief_proposal_request_with_contract(
+        belief_proposal_request_with_contract(
             &pending.call_id,
             &pending.job_id,
             &request.model,
@@ -6739,7 +6854,7 @@ fn c4_bind_runtime_attempt(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4b_bind_runtime_attempt(
+fn counterfactual_belief_bind_runtime_attempt(
     runtime: &OpenRuntime,
     host: &ResearchHost,
     pending: &PendingCall,
@@ -6766,7 +6881,7 @@ fn c4b_bind_runtime_attempt(
     {
         return Err(stop());
     }
-    let expected_request = c4b_belief_proposal_request_with_contract(
+    let expected_request = counterfactual_belief_belief_proposal_request_with_contract(
         &pending.call_id,
         &pending.job_id,
         &request.model,
@@ -6832,7 +6947,7 @@ fn c4b_bind_runtime_attempt(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_write_reopen_evidence(
+fn belief_proposal_write_reopen_evidence(
     root: &Path,
     pack: &WorldPackSnapshot,
     branch_id: &str,
@@ -6868,7 +6983,7 @@ fn c4_write_reopen_evidence(
         "open_run_epoch": reopened_runtime.run_epoch(),
         "branch_origin": reopened_runtime.branch_origin()?,
         "mind_update_count": reopened_runtime.mind_update_count()?,
-        "npc_b_mind_state": reopened_runtime.mind_state(C4_BELIEF_ACTOR)?,
+        "npc_b_mind_state": reopened_runtime.mind_state(BELIEF_PROPOSAL_BELIEF_ACTOR)?,
         "research_head": reopened_host.head(),
         "research_record_count": reopened_host.head().record_seq,
         "ledger_slot_state": ledger.slot_state(batch_id, slot)?,
@@ -6882,7 +6997,10 @@ fn c4_write_reopen_evidence(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c4_persisted_mind_source(runtime: &OpenRuntime, owner: &str) -> Result<ResearchSource> {
+fn belief_proposal_persisted_mind_source(
+    runtime: &OpenRuntime,
+    owner: &str,
+) -> Result<ResearchSource> {
     let projection = runtime.projection()?;
     let projection_digest = projection.semantic_digest()?;
     let mind = runtime
@@ -7333,7 +7451,8 @@ pub fn run_offline_vertical_slice_with_options(
 #[cfg(feature = "g2-admission-offline")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct G2B03dApprovalInput {
+#[serde(rename = "G2B03dApprovalInput")]
+struct CommitWitnessApprovalInput {
     schema_version: String,
     status: String,
     approval_id: String,
@@ -7428,7 +7547,7 @@ pub fn run_g2_b03d_offline(
     let output = output.as_ref().to_path_buf();
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let approval: G2B03dApprovalInput =
+    let approval: CommitWitnessApprovalInput =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
     validate_boundary_approval(&approval)?;
     fs::write(output.join("approval_input.json"), &approval_bytes)
@@ -7765,7 +7884,7 @@ pub fn run_g2_b03d_offline(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_boundary_approval(approval: &G2B03dApprovalInput) -> Result<()> {
+fn validate_boundary_approval(approval: &CommitWitnessApprovalInput) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
@@ -8482,8 +8601,8 @@ pub fn prepare_g2_b03g_canary_preflight(
     let request_body = candidate.request.body.clone();
     let pending_bytes = candidate.pending.request_bytes.clone();
     let source_oracle = semantic_bridge_source_oracle(&pending_bytes, &request_body)?;
-    if source_oracle["world_id"] != B03G_WORLD_ID
-        || source_oracle["branch_id"] != B03G_BRANCH_ID
+    if source_oracle["world_id"] != CANARY_WORLD_ID
+        || source_oracle["branch_id"] != CANARY_BRANCH_ID
         || source_oracle["npc_count"] != 5
         || source_oracle["location_count"] != 3
         || source_oracle["contains_rumor_b"] != true
@@ -8545,8 +8664,8 @@ pub fn prepare_g2_b03g_canary_preflight(
         &output.join("g2_scenario_stage.json"),
         &json!({
             "schema_version": "g2.b03g.scenario-stage/1",
-            "world_id": B03G_WORLD_ID,
-            "branch_id": B03G_BRANCH_ID,
+            "world_id": CANARY_WORLD_ID,
+            "branch_id": CANARY_BRANCH_ID,
             "npc_count": 5,
             "location_count": 3,
             "slot": "C0",
@@ -8570,8 +8689,8 @@ pub fn prepare_g2_b03g_canary_preflight(
             "batch_id": batch_id,
             "slot": "C0",
             "nonce": nonce,
-            "world_id": B03G_WORLD_ID,
-            "branch_id": B03G_BRANCH_ID,
+            "world_id": CANARY_WORLD_ID,
+            "branch_id": CANARY_BRANCH_ID,
             "actor": "npc-b",
             "role": "ActorIntent",
             "material_digest": pack.digest,
@@ -8601,7 +8720,7 @@ pub fn prepare_g2_b03g_canary_preflight(
         let reopened_runtime = OpenRuntime::open_with_branch(
             &output.join("open.sqlite"),
             pack.clone(),
-            B03G_BRANCH_ID,
+            CANARY_BRANCH_ID,
         )?;
         let reopened_host = ResearchHost::open(
             &output.join("research.sqlite"),
@@ -8780,8 +8899,8 @@ pub fn prepare_g2_b03g_canary_preflight(
             "slot": "C0",
             "actor": "npc-b",
             "nonce": nonce,
-            "world_id": B03G_WORLD_ID,
-            "branch_id": B03G_BRANCH_ID,
+            "world_id": CANARY_WORLD_ID,
+            "branch_id": CANARY_BRANCH_ID,
             "npc_count": 5,
             "location_count": 3,
             "candidate_identity_sha256": digest_file(&output.join("candidate_identity.json"))?,
@@ -9163,11 +9282,11 @@ pub fn run_g2_b03h_c0_dry_run(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-const B03I_DEFAULT_BATCH_ID: &str = "G2-B03I-C0-20261124";
+const ROUTE_PREFLIGHT_DEFAULT_BATCH_ID: &str = "G2-B03I-C0-20261124";
 #[cfg(feature = "g2-admission-offline")]
-const B03I_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03I-C0";
+const ROUTE_PREFLIGHT_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03I-C0";
 #[cfg(feature = "g2-admission-offline")]
-const B03I_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
+const ROUTE_PREFLIGHT_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
 
 /// The B03I route envelope is deliberately separate from the B03H dry-run
 /// envelope.  A B03H fixture can therefore never be promoted by merely
@@ -9194,7 +9313,8 @@ pub struct G2B03iRouteApproval {
 #[cfg(feature = "g2-admission-offline")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct G2B03iTrustedRegistration {
+#[serde(rename = "G2B03iTrustedRegistration")]
+struct RoutePreflightTrustedRegistration {
     schema_version: String,
     status: String,
     approval_sha256: String,
@@ -9482,8 +9602,9 @@ fn verify_route_entry_registration(
         registration_path,
         "G2_B03I_STOP_TRUSTED_REGISTRATION_REQUIRED",
     )?;
-    let registration: G2B03iTrustedRegistration = serde_json::from_slice(&registration_bytes)
-        .map_err(|_| Error::new("G2_B03I_STOP_TRUSTED_REGISTRATION_REJECTED"))?;
+    let registration: RoutePreflightTrustedRegistration =
+        serde_json::from_slice(&registration_bytes)
+            .map_err(|_| Error::new("G2_B03I_STOP_TRUSTED_REGISTRATION_REJECTED"))?;
     if registration.schema_version != "g2.b03i.trusted-live-approval-registration/1"
         || registration.status != "EXTERNAL_SOL_REISSUED"
         || registration.approval_sha256 != digest_bytes(approval_bytes)
@@ -9529,8 +9650,8 @@ fn prepare_route_entry_candidate(
     )?;
     let source_oracle =
         semantic_bridge_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
-    if source_oracle["world_id"] != B03G_WORLD_ID
-        || source_oracle["branch_id"] != B03G_BRANCH_ID
+    if source_oracle["world_id"] != CANARY_WORLD_ID
+        || source_oracle["branch_id"] != CANARY_BRANCH_ID
         || source_oracle["npc_count"] != 5
         || source_oracle["location_count"] != 3
         || source_oracle["contains_rumor_b"] != true
@@ -9691,9 +9812,9 @@ pub fn run_g2_b03i_c0_entry(
         listener_observation,
         catalog_observation,
         live_post_requested,
-        B03I_DEFAULT_BATCH_ID,
-        B03I_DEFAULT_APPROVAL_ID,
-        B03I_DEFAULT_NONCE,
+        ROUTE_PREFLIGHT_DEFAULT_BATCH_ID,
+        ROUTE_PREFLIGHT_DEFAULT_APPROVAL_ID,
+        ROUTE_PREFLIGHT_DEFAULT_NONCE,
     )
 }
 
@@ -10053,12 +10174,12 @@ fn open_semantic_bridge_runtime(
     let (research_pack, pack) = build_semantic_bridge_world_pack(include_decision_task)?;
     let open_path = output.join("open.sqlite");
     let research_path = output.join("research.sqlite");
-    let mut runtime = OpenRuntime::create_with_branch(&open_path, pack.clone(), B03G_BRANCH_ID)?;
+    let mut runtime = OpenRuntime::create_with_branch(&open_path, pack.clone(), CANARY_BRANCH_ID)?;
     seed_semantic_bridge_runtime(&mut runtime, &pack)?;
     let mut host = ResearchHost::create(
         &research_path,
         research_pack,
-        B03G_BRANCH_ID,
+        CANARY_BRANCH_ID,
         &format!("g2-b03g-{phase}"),
     )?;
     commit_semantic_bridge_action(
@@ -10089,7 +10210,7 @@ fn build_semantic_bridge_world_pack(
         WorldRule::public("route:loc-mirror:loc-commons", "mirror to commons route"),
         WorldRule::public("route:loc-commons:loc-mirror", "commons to mirror route"),
     ];
-    for actor in B03G_ACTORS {
+    for actor in CANARY_ACTORS {
         rules.push(WorldRule::public(
             format!("entity:actor:{actor}"),
             format!("materialized actor {actor}"),
@@ -10126,8 +10247,8 @@ fn build_semantic_bridge_world_pack(
             formal_constraint: None,
         });
     }
-    let pack = WorldPackSnapshot::new(B03G_WORLD_ID, B03G_PACK_REVISION, rules)?;
-    let research_pack = ResearchWorldPack::from_pack(pack.clone(), B03G_ACTORS, B03G_LOCATIONS);
+    let pack = WorldPackSnapshot::new(CANARY_WORLD_ID, CANARY_PACK_REVISION, rules)?;
+    let research_pack = ResearchWorldPack::from_pack(pack.clone(), CANARY_ACTORS, CANARY_LOCATIONS);
     research_pack.validate()?;
     Ok((research_pack, pack))
 }
@@ -10148,7 +10269,7 @@ fn seed_semantic_bridge_runtime(
     let action_text = serde_json::to_string(&intent).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let queued = runtime.submit_text(AuthContext::Npc("npc-a".into()), &action_text)?;
     let mut changes = Vec::new();
-    for location in B03G_LOCATIONS {
+    for location in CANARY_LOCATIONS {
         let local_ref = format!("${}", location.replace('-', "_"));
         changes.push(json!({
             "op_key": format!("g2-b03g-seed-entity-{location}"),
@@ -10160,7 +10281,7 @@ fn seed_semantic_bridge_runtime(
             "profile_text": format!("independent location {location}"),
         }));
     }
-    for actor in B03G_ACTORS {
+    for actor in CANARY_ACTORS {
         let local_ref = format!("${}", actor.replace('-', "_"));
         changes.push(json!({
             "op_key": format!("g2-b03g-seed-entity-{actor}"),
@@ -10225,7 +10346,7 @@ fn commit_semantic_bridge_action(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03G_MODEL_ID,
+        CANARY_MODEL_ID,
         &pending.request_bytes,
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
@@ -10247,14 +10368,14 @@ fn commit_semantic_bridge_action(
     let content = serde_json::to_vec(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let raw = serde_json::to_vec(&json!({
         "id": format!("offline-{label}"),
-        "model": B03G_MODEL_ID,
+        "model": CANARY_MODEL_ID,
         "choices": [{"message": {"role": "assistant", "content": String::from_utf8_lossy(&content)}, "finish_reason": "stop"}],
     }))
     .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let result = ProviderResult::mock_with_raw_body(
         &pending.call_id,
         &request.request_digest,
-        B03G_MODEL_ID,
+        CANARY_MODEL_ID,
         raw,
         content,
         ProviderUsage::default(),
@@ -10303,7 +10424,7 @@ fn build_semantic_bridge_candidate(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03G_MODEL_ID,
+        CANARY_MODEL_ID,
         &pending.request_bytes,
     )?;
     let attempt = bind_runtime_attempt(
@@ -10346,7 +10467,7 @@ fn build_semantic_bridge_candidate(
             approval_id: approval_id.into(),
             stage: "A3".into(),
             implementation_manifest_digest: crate::implementation_manifest::source_lineage_digest(),
-            study_manifest_digest: digest_bytes(B03G_PACK_REVISION.as_bytes()),
+            study_manifest_digest: digest_bytes(CANARY_PACK_REVISION.as_bytes()),
             provider_profile_digest: profile.digest()?,
             allowed_roles: vec![ResearchRole::ActorIntent],
             allowed_material_digests: vec![pack.digest.clone()],
@@ -10398,8 +10519,8 @@ fn semantic_bridge_provider_profile() -> Result<ProviderProfile> {
         version: crate::research_domain::PROVIDER_PROTOCOL_VERSION.into(),
         provider_alias: "workbuddy2api-local-research".into(),
         endpoint_url: "http://127.0.0.1:7863/v1/chat/completions".into(),
-        allowed_model_ids: vec![B03G_MODEL_ID.into()],
-        requested_model: B03G_MODEL_ID.into(),
+        allowed_model_ids: vec![CANARY_MODEL_ID.into()],
+        requested_model: CANARY_MODEL_ID.into(),
         credential_env_name: "RESEARCH_PILOT_CREDENTIAL".into(),
         capabilities: vec!["json".into()],
         sampling: json!({"temperature": 0}),
@@ -10429,8 +10550,8 @@ fn semantic_bridge_receipt_source(
         .find(|event| event.event_id == receipt.source_event_ref)
         .ok_or_else(|| Error::new("G2_B03G_STOP_RECEIPT_REQUIRED"))?;
     ResearchSource::new_private(
-        B03G_WORLD_ID,
-        B03G_BRANCH_ID,
+        CANARY_WORLD_ID,
+        CANARY_BRANCH_ID,
         format!("open-scoped:{owner}:retrieval:{}", receipt.receipt_id).as_str(),
         "scoped_retrieval",
         owner,
@@ -10458,7 +10579,11 @@ fn semantic_bridge_receipt_source(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn c3_receipt_source(runtime: &OpenRuntime, owner: &str, marker: &str) -> Result<ResearchSource> {
+fn belief_correction_receipt_source(
+    runtime: &OpenRuntime,
+    owner: &str,
+    marker: &str,
+) -> Result<ResearchSource> {
     let projection = runtime.projection()?;
     let projection_digest = projection.semantic_digest()?;
     let receipt = projection
@@ -11547,7 +11672,7 @@ fn run_frozen_call_fault_matrix(
         let prepared = case_dir.join("prepared");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         copy_frozen_call_phase_files(c1_prepare, &prepared)?;
-        let mut identity = read_g2_identity(&prepared.join("candidate_identity.json"))?;
+        let mut identity = read_admission_identity(&prepared.join("candidate_identity.json"))?;
         identity.source_digest =
             "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into();
         fs::write(
@@ -11585,7 +11710,7 @@ fn run_frozen_call_fault_matrix(
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
         copy_sqlite(&c0_execute.join("ledger.sqlite"), &ledger_path)?;
-        let mut identity = read_g2_identity(&c0_execute.join("frozen_identity.json"))?;
+        let mut identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
         identity.nonce = "g2-b03e-old-nonce-reuse".into();
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
@@ -11619,7 +11744,7 @@ fn run_frozen_call_fault_matrix(
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
         copy_sqlite(&c1_execute.join("ledger.sqlite"), &ledger_path)?;
-        let identity = read_g2_identity(&c1_execute.join("frozen_identity.json"))?;
+        let identity = read_admission_identity(&c1_execute.join("frozen_identity.json"))?;
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
@@ -11651,7 +11776,7 @@ fn run_frozen_call_fault_matrix(
         let case_dir = faults.join("unknown_send_never_retries");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
-        let identity = read_g2_identity(&c0_execute.join("frozen_identity.json"))?;
+        let identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&identity)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
@@ -11688,7 +11813,7 @@ fn run_frozen_call_fault_matrix(
         let case_dir = faults.join("crash_fence_reopen");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
-        let identity = read_g2_identity(&c0_execute.join("frozen_identity.json"))?;
+        let identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
         let ledger = G2AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&identity)?;
         ledger.reserve_once(&identity, 1)?;
@@ -11741,7 +11866,7 @@ fn run_frozen_call_fault_matrix(
         let case_dir = faults.join("world_committed_ledger_not_committed");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
-        let identity = read_g2_identity(&c1_execute.join("frozen_identity.json"))?;
+        let identity = read_admission_identity(&c1_execute.join("frozen_identity.json"))?;
         copy_sqlite(&c0_execute.join("ledger.sqlite"), &ledger_path)?;
         let frozen_ledger = G2AdmissionLedger::open(&ledger_path)?;
         frozen_ledger.freeze_approval(&identity)?;
@@ -11855,7 +11980,7 @@ fn copy_frozen_call_phase_files(source: &Path, destination: &Path) -> Result<()>
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn read_g2_identity(path: &Path) -> Result<G2AdmissionIdentity> {
+fn read_admission_identity(path: &Path) -> Result<G2AdmissionIdentity> {
     serde_json::from_slice(&fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?)
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
@@ -14445,7 +14570,7 @@ fn actor_decision_request_with_product_state(
         let concrete_task = if base_task["decision_kind"] == "time_sensitive_route_choice" {
             base_task
         } else {
-            c5r_concrete_decision_task(&base_task, &visible_sources)?
+            concrete_mind_ablation_concrete_decision_task(&base_task, &visible_sources)?
         };
         context.insert("decision_task".into(), concrete_task);
     }
@@ -15585,23 +15710,23 @@ fn digest_bytes(bytes: &[u8]) -> String {
 #[cfg(feature = "g2-admission-offline")]
 pub const G2_B03J_LEDGER_ID: &str = "G2-B03J-C0-STABLE-LEDGER";
 #[cfg(feature = "g2-admission-offline")]
-const G2_B03J_DEFAULT_BATCH_ID: &str = "G2-B03J-C0-20261124";
+const STABLE_LEDGER_DEFAULT_BATCH_ID: &str = "G2-B03J-C0-20261124";
 #[cfg(feature = "g2-admission-offline")]
-const G2_B03J_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03J-C0";
+const STABLE_LEDGER_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03J-C0";
 #[cfg(feature = "g2-admission-offline")]
-const G2_B03J_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
+const STABLE_LEDGER_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
 #[cfg(feature = "g2-admission-offline")]
-const G2_B03J_LIVE_APPROVAL_SCHEMA: &str = "g2.b03j.live-approval/1";
+const STABLE_LEDGER_LIVE_APPROVAL_SCHEMA: &str = "g2.b03j.live-approval/1";
 #[cfg(feature = "g2-admission-offline")]
-const G2_B03J_SPY_APPROVAL_SCHEMA: &str = "g2.b03j.spy-approval/1";
+const STABLE_LEDGER_SPY_APPROVAL_SCHEMA: &str = "g2.b03j.spy-approval/1";
 #[cfg(feature = "g2-admission-offline")]
-const B03K_KNOWN_REQUEST_MODEL_ALIAS: &str = "cn:deepseek-v4.1-flash";
+const CAPTURE_KNOWN_REQUEST_MODEL_ALIAS: &str = "cn:deepseek-v4.1-flash";
 #[cfg(feature = "g2-admission-offline")]
-const B03K_KNOWN_RESPONSE_MODEL_ALIAS: &str = "deepseek-v4.1-flash";
+const CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS: &str = "deepseek-v4.1-flash";
 #[cfg(feature = "g2-admission-offline")]
-const B03K_NEXT_REQUEST_MODEL_ALIAS: &str = "cn:hy4flash-free";
+const CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS: &str = "cn:hy4flash-free";
 #[cfg(feature = "g2-admission-offline")]
-const B03K_NEXT_RESPONSE_MODEL_ALIAS: &str = "hy4-flash-free";
+const CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS: &str = "hy4-flash-free";
 
 #[cfg(feature = "g2-admission-offline")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -15894,7 +16019,7 @@ fn stable_ledger_profile_from_catalog(catalog_observation: &Value) -> Result<Pro
     let model = catalog_observation
         .get("model_identity")
         .and_then(Value::as_str)
-        .unwrap_or(B03G_MODEL_ID);
+        .unwrap_or(CANARY_MODEL_ID);
     stable_ledger_provider_profile(endpoint, model)
 }
 
@@ -15925,7 +16050,7 @@ fn stable_ledger_pending_approval(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn build_b03j_candidate(
+fn build_stable_ledger_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     pack: &WorldPackSnapshot,
@@ -16016,7 +16141,7 @@ fn build_b03j_candidate(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn prepare_b03j_candidate(
+fn prepare_stable_ledger_candidate(
     output: &Path,
     batch_id: &str,
     approval_id: &str,
@@ -16037,7 +16162,7 @@ fn prepare_b03j_candidate(
         &output.join("research.sqlite"),
         &output.join("research_before_candidate.sqlite"),
     )?;
-    let candidate = build_b03j_candidate(
+    let candidate = build_stable_ledger_candidate(
         &mut runtime,
         &mut host,
         &pack,
@@ -16049,8 +16174,8 @@ fn prepare_b03j_candidate(
     )?;
     let source_oracle =
         semantic_bridge_source_oracle(&candidate.pending.request_bytes, &candidate.request.body)?;
-    if source_oracle["world_id"] != B03G_WORLD_ID
-        || source_oracle["branch_id"] != B03G_BRANCH_ID
+    if source_oracle["world_id"] != CANARY_WORLD_ID
+        || source_oracle["branch_id"] != CANARY_BRANCH_ID
         || source_oracle["npc_count"] != 5
         || source_oracle["location_count"] != 3
         || source_oracle["contains_rumor_b"] != true
@@ -16166,7 +16291,7 @@ fn prepare_b03j_candidate(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_external_path(
+fn stable_ledger_external_path(
     output: &Path,
     path: &Path,
     required_code: &'static str,
@@ -16186,7 +16311,7 @@ fn b03j_external_path(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn validate_b03j_route_approval(
+fn validate_stable_ledger_route_approval(
     approval: &G2B03jRouteApproval,
     route_mode: &str,
     now: u64,
@@ -16194,9 +16319,9 @@ fn validate_b03j_route_approval(
     let is_live = route_mode == "LIVE";
     let is_spy = route_mode == "SPY" || route_mode == "DRY_RUN";
     let expected_schema = if is_live {
-        G2_B03J_LIVE_APPROVAL_SCHEMA
+        STABLE_LEDGER_LIVE_APPROVAL_SCHEMA
     } else {
-        G2_B03J_SPY_APPROVAL_SCHEMA
+        STABLE_LEDGER_SPY_APPROVAL_SCHEMA
     };
     let expected_scope = if is_live {
         "G2_C0_LIVE_ONLY"
@@ -16225,7 +16350,7 @@ fn validate_b03j_route_approval(
         || approval
             .approved_response_model_alias
             .as_deref()
-            .is_some_and(|alias| alias != B03K_KNOWN_RESPONSE_MODEL_ALIAS)
+            .is_some_and(|alias| alias != CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS)
         || approval.ledger_id != G2_B03J_LEDGER_ID
         || !valid_external_approval_sha256(&approval.ledger_path_sha256)
         || approval.binding.slot != "C0"
@@ -16286,7 +16411,7 @@ fn validate_b03j_route_approval(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_binding_matches(
+fn stable_ledger_binding_matches(
     approval: &G2B03jRouteApproval,
     candidate: &G2B03gPreparedCall,
 ) -> Result<()> {
@@ -16324,7 +16449,7 @@ fn b03j_binding_matches(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_registration_matches(
+fn stable_ledger_registration_matches(
     output: &Path,
     registration_path: &Path,
     approval_bytes: &[u8],
@@ -16334,7 +16459,7 @@ fn b03j_registration_matches(
     source_manifest_sha256: &str,
     ledger_path: &Path,
 ) -> Result<()> {
-    let (registration_bytes, _) = b03j_external_path(
+    let (registration_bytes, _) = stable_ledger_external_path(
         output,
         registration_path,
         "G2_B03J_STOP_EXTERNAL_REGISTRATION_REQUIRED",
@@ -16370,7 +16495,7 @@ fn b03j_registration_matches(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_stop(
+fn stable_ledger_stop(
     output: &Path,
     route_mode: &str,
     code: &'static str,
@@ -16404,7 +16529,7 @@ fn b03j_stop(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn ensure_b03j_output(path: &Path) -> Result<()> {
+fn ensure_stable_ledger_output(path: &Path) -> Result<()> {
     if path.exists() {
         let has_unexpected_entry = fs::read_dir(path)
             .map_err(|_| Error::new("STORAGE_ERROR"))?
@@ -16418,7 +16543,7 @@ fn ensure_b03j_output(path: &Path) -> Result<()> {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-fn b03j_write_local_preflight(
+fn write_stable_ledger_local_preflight(
     output: &Path,
     executable_sha256: &str,
     source_manifest_sha256: &str,
@@ -16476,7 +16601,7 @@ fn measure_local_preflight(
         .get("model_id")
         .or_else(|| config.get("model_identity"))
         .and_then(Value::as_str)
-        .unwrap_or(B03G_MODEL_ID);
+        .unwrap_or(CANARY_MODEL_ID);
     let port = listen
         .rsplit_once(':')
         .and_then(|(_, value)| value.trim_end_matches('/').parse::<u16>().ok())
@@ -16613,12 +16738,12 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     ledger_path: &Path,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
-    ensure_b03j_output(&output)?;
+    ensure_stable_ledger_output(&output)?;
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let normalized_route = match parse_stable_ledger_route_mode(route_mode) {
         Some(value) => value,
         None => {
-            return b03j_stop(
+            return stable_ledger_stop(
                 &output,
                 "INVALID",
                 "G2_B03J_STOP_ROUTE_INVALID",
@@ -16628,7 +16753,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             );
         }
     };
-    b03j_write_local_preflight(
+    write_stable_ledger_local_preflight(
         &output,
         executable_sha256,
         source_manifest_sha256,
@@ -16656,7 +16781,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     let mut approval_bytes = None;
     let mut approval = None;
     if let Some(path) = approval_file {
-        match b03j_external_path(
+        match stable_ledger_external_path(
             &output,
             path,
             if normalized_route == "LIVE" {
@@ -16671,7 +16796,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             }
             Err(error) => {
                 let code = error.code();
-                let _ = b03j_stop(
+                let _ = stable_ledger_stop(
                     &output,
                     normalized_route,
                     code,
@@ -16686,30 +16811,30 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     let candidate_external = approval.as_ref().filter(|value| {
         value.approval.provider_profile_digest == profile.digest().unwrap_or_default()
     });
-    let mut prepared = match prepare_b03j_candidate(
+    let mut prepared = match prepare_stable_ledger_candidate(
         &output,
-        G2_B03J_DEFAULT_BATCH_ID,
+        STABLE_LEDGER_DEFAULT_BATCH_ID,
         approval
             .as_ref()
             .map(|value| value.binding.approval_id.as_str())
-            .unwrap_or(G2_B03J_DEFAULT_APPROVAL_ID),
-        G2_B03J_DEFAULT_NONCE,
+            .unwrap_or(STABLE_LEDGER_DEFAULT_APPROVAL_ID),
+        STABLE_LEDGER_DEFAULT_NONCE,
         candidate_external.map(|value| &value.approval),
         source_manifest_sha256,
         profile.clone(),
     ) {
         Ok(prepared) => prepared,
-        Err(_error) if candidate_external.is_some() => prepare_b03j_candidate(
+        Err(_error) if candidate_external.is_some() => prepare_stable_ledger_candidate(
             &output,
-            G2_B03J_DEFAULT_BATCH_ID,
-            G2_B03J_DEFAULT_APPROVAL_ID,
-            G2_B03J_DEFAULT_NONCE,
+            STABLE_LEDGER_DEFAULT_BATCH_ID,
+            STABLE_LEDGER_DEFAULT_APPROVAL_ID,
+            STABLE_LEDGER_DEFAULT_NONCE,
             None,
             source_manifest_sha256,
             profile.clone(),
         )?,
         Err(error) => {
-            let _ = b03j_stop(
+            let _ = stable_ledger_stop(
                 &output,
                 normalized_route,
                 error.code(),
@@ -16725,7 +16850,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
         .as_secs();
     if normalized_route == "LIVE" && approval_file.is_none() {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             "G2_B03J_STOP_LIVE_APPROVAL_REQUIRED",
@@ -16735,7 +16860,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         );
     }
     if approval.is_none() {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             if normalized_route == "LIVE" {
@@ -16750,8 +16875,8 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     }
     let approval = approval.expect("checked above");
     let approval_bytes = approval_bytes.expect("checked above");
-    if let Err(error) = validate_b03j_route_approval(&approval, normalized_route, now) {
-        return b03j_stop(
+    if let Err(error) = validate_stable_ledger_route_approval(&approval, normalized_route, now) {
+        return stable_ledger_stop(
             &output,
             normalized_route,
             error.code(),
@@ -16762,7 +16887,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     }
     if approval.ledger_id != G2_B03J_LEDGER_ID || approval.ledger_path_sha256 != ledger_path_sha256
     {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             "G2_B03J_STOP_BINDING_MISMATCH",
@@ -16775,7 +16900,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         let registration_result = trusted_registration_file
             .ok_or_else(|| Error::new("G2_B03J_STOP_EXTERNAL_REGISTRATION_REQUIRED"))
             .and_then(|path| {
-                b03j_registration_matches(
+                stable_ledger_registration_matches(
                     &output,
                     path,
                     &approval_bytes,
@@ -16787,7 +16912,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
                 )
             });
         if let Err(error) = registration_result {
-            return b03j_stop(
+            return stable_ledger_stop(
                 &output,
                 normalized_route,
                 error.code(),
@@ -16800,7 +16925,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     if executable_sha256 != approval.executable_sha256
         || source_manifest_sha256 != approval.source_manifest_sha256
     {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             "G2_B03J_STOP_BINDING_MISMATCH",
@@ -16816,7 +16941,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         &prepared.candidate.profile.endpoint_url,
         &approval.catalog_model_id,
     ) {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             error.code(),
@@ -16825,8 +16950,8 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             true,
         );
     }
-    if let Err(error) = b03j_binding_matches(&approval, &prepared.candidate) {
-        return b03j_stop(
+    if let Err(error) = stable_ledger_binding_matches(&approval, &prepared.candidate) {
+        return stable_ledger_stop(
             &output,
             normalized_route,
             error.code(),
@@ -16886,7 +17011,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         return Ok(decision);
     }
     if !live_post_requested {
-        return b03j_stop(
+        return stable_ledger_stop(
             &output,
             normalized_route,
             "G2_B03J_STOP_LIVE_POST_NOT_REQUESTED",
@@ -16898,7 +17023,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     let provider_config = match provider_config {
         Some(path) => path,
         None => {
-            return b03j_stop(
+            return stable_ledger_stop(
                 &output,
                 normalized_route,
                 "G2_B03J_STOP_PROVIDER_CONFIG_REQUIRED",
@@ -16918,7 +17043,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         ledger_path,
         &output.join("stable_ledger_before_entry.sqlite"),
     )?;
-    let result = execute_g2_b03j_http_entry(
+    let result = execute_stable_ledger_http_entry(
         &ledger,
         &mut prepared.runtime,
         &mut prepared.host,
@@ -16935,7 +17060,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
 }
 
 #[cfg(feature = "g2-admission-offline")]
-struct B03jFileResponseCaptureSink {
+struct StableLedgerFileResponseCaptureSink {
     output: PathBuf,
     capture_written: bool,
     classifications: Vec<&'static str>,
@@ -16943,7 +17068,7 @@ struct B03jFileResponseCaptureSink {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl B03jFileResponseCaptureSink {
+impl StableLedgerFileResponseCaptureSink {
     fn new(output: &Path) -> Self {
         Self {
             output: output.to_path_buf(),
@@ -16972,7 +17097,7 @@ impl B03jFileResponseCaptureSink {
 }
 
 #[cfg(feature = "g2-admission-offline")]
-impl ResponseCaptureSink for B03jFileResponseCaptureSink {
+impl ResponseCaptureSink for StableLedgerFileResponseCaptureSink {
     fn capture_response_body(&mut self, capture: &TransportResponseCapture) -> Result<()> {
         self.last_capture = Some(capture.clone());
         fs::write(self.output.join("provider_response.raw"), &capture.raw_body)
@@ -17015,7 +17140,7 @@ impl ResponseCaptureSink for B03jFileResponseCaptureSink {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03k_source_summary(sources: &Value) -> Result<Value> {
+fn captured_source_summary(sources: &Value) -> Result<Value> {
     let entries = sources
         .as_array()
         .ok_or_else(|| Error::new("G2_B03K_STOP_SOURCE_SUMMARY_INVALID"))?
@@ -17055,14 +17180,14 @@ fn b03k_source_summary(sources: &Value) -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03k_identity_summary(identity: &G2AdmissionIdentity) -> Result<Value> {
+fn captured_identity_summary(identity: &G2AdmissionIdentity) -> Result<Value> {
     serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03k_capture_into_research_store(
+fn capture_response_into_research_store(
     host: &mut ResearchHost,
-    sink: &B03jFileResponseCaptureSink,
+    sink: &StableLedgerFileResponseCaptureSink,
 ) -> Result<()> {
     let Some(capture) = sink.last_capture() else {
         return Ok(());
@@ -17075,7 +17200,7 @@ fn b03k_capture_into_research_store(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03k_label_variant_config(
+fn capture_label_variant_config(
     config_path: &Path,
     requested_model: &str,
     approved_response_model_alias: Option<&str>,
@@ -17095,8 +17220,8 @@ fn b03k_label_variant_config(
         return Ok(false);
     }
     let expected_alias = match requested_model {
-        B03K_KNOWN_REQUEST_MODEL_ALIAS => Some(B03K_KNOWN_RESPONSE_MODEL_ALIAS),
-        B03K_NEXT_REQUEST_MODEL_ALIAS => Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+        CAPTURE_KNOWN_REQUEST_MODEL_ALIAS => Some(CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS),
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS => Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
         _ => None,
     };
     if expected_alias.is_none()
@@ -17110,7 +17235,7 @@ fn b03k_label_variant_config(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn b03k_write_semantic_failure(
+fn write_captured_semantic_failure(
     output: &Path,
     candidate: &G2B03gPreparedCall,
     error: &Error,
@@ -17137,7 +17262,7 @@ fn b03k_write_semantic_failure(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn process_g2_b03k_captured_result(
+fn process_captured_admission_result(
     ledger: &G2AdmissionLedger,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -17156,7 +17281,7 @@ fn process_g2_b03k_captured_result(
         Ok(normalization) => normalization,
         Err(error) => {
             let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-            let _ = b03k_write_semantic_failure(
+            let _ = write_captured_semantic_failure(
                 output,
                 candidate,
                 &error,
@@ -17180,7 +17305,7 @@ fn process_g2_b03k_captured_result(
         Ok(outcome) => outcome,
         Err(error) => {
             let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-            let _ = b03k_write_semantic_failure(
+            let _ = write_captured_semantic_failure(
                 output,
                 candidate,
                 &error,
@@ -17191,12 +17316,12 @@ fn process_g2_b03k_captured_result(
         }
     };
     if semantic_kind != "act" {
-        let identity_summary = b03k_identity_summary(&candidate.identity)?;
-        let source_summary = match b03k_source_summary(&candidate.candidate_sources) {
+        let identity_summary = captured_identity_summary(&candidate.identity)?;
+        let source_summary = match captured_source_summary(&candidate.candidate_sources) {
             Ok(summary) => summary,
             Err(error) => {
                 let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-                let _ = b03k_write_semantic_failure(
+                let _ = write_captured_semantic_failure(
                     output,
                     candidate,
                     &error,
@@ -17214,7 +17339,7 @@ fn process_g2_b03k_captured_result(
             Ok(record) => record,
             Err(error) => {
                 let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-                let _ = b03k_write_semantic_failure(
+                let _ = write_captured_semantic_failure(
                     output,
                     candidate,
                     &error,
@@ -17226,7 +17351,7 @@ fn process_g2_b03k_captured_result(
         };
         if let Err(error) = ledger.commit_no_world_effect(&candidate.identity, &response_digest) {
             let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-            let _ = b03k_write_semantic_failure(
+            let _ = write_captured_semantic_failure(
                 output,
                 candidate,
                 &error,
@@ -17336,7 +17461,7 @@ fn process_g2_b03k_captured_result(
     })();
     if let Err(error) = &result {
         let _ = ledger.mark_outcome_unknown(&candidate.identity, None);
-        let _ = b03k_write_semantic_failure(
+        let _ = write_captured_semantic_failure(
             output,
             candidate,
             error,
@@ -17348,7 +17473,7 @@ fn process_g2_b03k_captured_result(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn execute_g2_b03j_http_entry(
+fn execute_stable_ledger_http_entry(
     ledger: &G2AdmissionLedger,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -17367,7 +17492,7 @@ fn execute_g2_b03j_http_entry(
     if credential.is_empty() {
         return Err(Error::new("G2_B03J_STOP_CREDENTIAL_UNAVAILABLE"));
     }
-    let allow_label_variant = b03k_label_variant_config(
+    let allow_label_variant = capture_label_variant_config(
         provider_config,
         &candidate.profile.requested_model,
         approved_response_model_alias,
@@ -17383,7 +17508,7 @@ fn execute_g2_b03j_http_entry(
     } else {
         HttpModelTransport::new_with_credential(candidate.profile.clone(), credential)
     };
-    let mut sink = B03jFileResponseCaptureSink::new(output);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(output);
     let result = match invoke_g2_admitted_with_response_capture(
         ledger,
         &candidate.attempt,
@@ -17396,7 +17521,7 @@ fn execute_g2_b03j_http_entry(
     ) {
         Ok(result) => result,
         Err(error) => {
-            let research_capture_error = b03k_capture_into_research_store(host, &sink)
+            let research_capture_error = capture_response_into_research_store(host, &sink)
                 .err()
                 .map(|capture_error| capture_error.code());
             let _ = sink.write_summary();
@@ -17419,12 +17544,12 @@ fn execute_g2_b03j_http_entry(
         }
     };
     sink.write_summary()?;
-    b03k_capture_into_research_store(host, &sink)?;
-    process_g2_b03k_captured_result(ledger, runtime, host, &candidate, result, output)
+    capture_response_into_research_store(host, &sink)?;
+    process_captured_admission_result(ledger, runtime, host, &candidate, result, output)
 }
 
 #[cfg(all(feature = "g2-admission-offline", not(feature = "r1-research-pilot")))]
-fn execute_g2_b03j_http_entry(
+fn execute_stable_ledger_http_entry(
     _ledger: &G2AdmissionLedger,
     _runtime: &mut OpenRuntime,
     _host: &mut ResearchHost,
@@ -17437,19 +17562,19 @@ fn execute_g2_b03j_http_entry(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C5_ACTOR: &str = "npc-b";
+const MIND_ABLATION_ACTOR: &str = "npc-b";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C5_CHECKPOINT_ID: &str = "G2_C5S_C4D_READ_ONLY_FORK";
+const MIND_ABLATION_CHECKPOINT_ID: &str = "G2_C5S_C4D_READ_ONLY_FORK";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C5_REVIEW_REF: &str = "SOL_C5R_VERDICT_C5S_TO_LUNA_2026";
+const MIND_ABLATION_REVIEW_REF: &str = "SOL_C5R_VERDICT_C5S_TO_LUNA_2026";
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C5_RESPONSE_ALIAS: &str = B03K_NEXT_RESPONSE_MODEL_ALIAS;
+const MIND_ABLATION_RESPONSE_ALIAS: &str = CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const C5_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
+const MIND_ABLATION_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[derive(Debug, Clone, Copy)]
-struct C5Condition {
+struct MindAblationCondition {
     label: &'static str,
     world_label: &'static str,
     mind_on: bool,
@@ -17462,9 +17587,9 @@ struct C5Condition {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_conditions() -> [C5Condition; 4] {
+fn mind_ablation_conditions() -> [MindAblationCondition; 4] {
     [
-        C5Condition {
+        MindAblationCondition {
             label: "archive_mind_on",
             world_label: "archive",
             mind_on: true,
@@ -17475,7 +17600,7 @@ fn c5_conditions() -> [C5Condition; 4] {
             approval_id: "USER-AUTHORIZED-G2-C5S-ARCHIVE-MIND-ON-20261126",
             nonce: "c5s-archive-mind-on-20261126-nonce-000000000001",
         },
-        C5Condition {
+        MindAblationCondition {
             label: "archive_mind_off",
             world_label: "archive",
             mind_on: false,
@@ -17486,7 +17611,7 @@ fn c5_conditions() -> [C5Condition; 4] {
             approval_id: "USER-AUTHORIZED-G2-C5S-ARCHIVE-MIND-OFF-20261126",
             nonce: "c5s-archive-mind-off-20261126-nonce-000000000002",
         },
-        C5Condition {
+        MindAblationCondition {
             label: "mirror_mind_on",
             world_label: "mirror",
             mind_on: true,
@@ -17497,7 +17622,7 @@ fn c5_conditions() -> [C5Condition; 4] {
             approval_id: "USER-AUTHORIZED-G2-C5S-MIRROR-MIND-ON-20261126",
             nonce: "c5s-mirror-mind-on-20261126-nonce-000000000003",
         },
-        C5Condition {
+        MindAblationCondition {
             label: "mirror_mind_off",
             world_label: "mirror",
             mind_on: false,
@@ -17512,7 +17637,10 @@ fn c5_conditions() -> [C5Condition; 4] {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_neutral_behavior_task_gate(system_contract: &str, decision_task: &Value) -> Result<Value> {
+fn mind_ablation_neutral_behavior_task_gate(
+    system_contract: &str,
+    decision_task: &Value,
+) -> Result<Value> {
     let combined = format!("{system_contract}\n{}", decision_task);
     let lower = combined.to_ascii_lowercase();
     if !lower.contains("modeldecisionwirev2")
@@ -17546,7 +17674,10 @@ fn c5_neutral_behavior_task_gate(system_contract: &str, decision_task: &Value) -
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5r_concrete_decision_task(base_task: &Value, visible_sources: &Value) -> Result<Value> {
+fn concrete_mind_ablation_concrete_decision_task(
+    base_task: &Value,
+    visible_sources: &Value,
+) -> Result<Value> {
     let mut task = base_task
         .as_object()
         .cloned()
@@ -17560,7 +17691,7 @@ fn c5r_concrete_decision_task(base_task: &Value, visible_sources: &Value) -> Res
     let current_position = task
         .get("current_position")
         .and_then(Value::as_str)
-        .filter(|position| B03G_LOCATIONS.contains(position))
+        .filter(|position| CANARY_LOCATIONS.contains(position))
         .ok_or_else(|| Error::new("G2_C5R_CURRENT_POSITION_REQUIRED"))?;
     let sources = visible_sources
         .as_array()
@@ -17580,7 +17711,7 @@ fn c5r_concrete_decision_task(base_task: &Value, visible_sources: &Value) -> Res
         let Some(destination) = local_id.strip_prefix(&route_prefix) else {
             continue;
         };
-        if B03G_LOCATIONS.contains(&destination) {
+        if CANARY_LOCATIONS.contains(&destination) {
             destinations.insert(destination.to_owned());
         }
     }
@@ -17653,7 +17784,7 @@ fn c5r_concrete_decision_task(base_task: &Value, visible_sources: &Value) -> Res
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5r_concrete_decision_task_gate(task: &Value) -> Result<Value> {
+fn concrete_mind_ablation_concrete_decision_task_gate(task: &Value) -> Result<Value> {
     let alternatives = task
         .get("legal_alternatives")
         .and_then(Value::as_array)
@@ -17696,7 +17827,7 @@ fn c5r_concrete_decision_task_gate(task: &Value) -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_source_partition_summary(sources: &Value) -> Result<Value> {
+fn mind_ablation_source_partition_summary(sources: &Value) -> Result<Value> {
     let entries = sources
         .as_array()
         .ok_or_else(|| Error::new("G2_C5_SOURCE_PARTITION_INVALID"))?
@@ -17737,7 +17868,7 @@ fn c5_source_partition_summary(sources: &Value) -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_action_oracle_label(kind: &str, authority_status: &str) -> &'static str {
+fn mind_ablation_action_oracle_label(kind: &str, authority_status: &str) -> &'static str {
     match (kind, authority_status) {
         ("act", "accepted") => "accepted",
         ("act", "rejected") => "rejected",
@@ -17747,8 +17878,8 @@ fn c5_action_oracle_label(kind: &str, authority_status: &str) -> &'static str {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5r_mind_source_use_label(
-    condition: C5Condition,
+fn concrete_mind_ablation_mind_source_use_label(
+    condition: MindAblationCondition,
     action_intent: Option<&ActionIntent>,
     parent_mind_content: &str,
     decision_task: &Value,
@@ -17812,7 +17943,7 @@ fn c5r_mind_source_use_label(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_campaign_stop_reason(result: &Value) -> Option<&'static str> {
+fn mind_ablation_campaign_stop_reason(result: &Value) -> Option<&'static str> {
     let status = result
         .get("status")
         .and_then(Value::as_str)
@@ -17833,8 +17964,8 @@ fn c5_campaign_stop_reason(result: &Value) -> Option<&'static str> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct C5PreparedCell {
-    condition: C5Condition,
+struct MindAblationPreparedCell {
+    condition: MindAblationCondition,
     root: PathBuf,
     runtime: OpenRuntime,
     host: ResearchHost,
@@ -17857,7 +17988,7 @@ struct C5PreparedCell {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Value)> {
+fn mind_ablation_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Value)> {
     let connection = Connection::open_with_flags(parent_open, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("G2_C5_PARENT_OPEN_REQUIRED"))?;
     let projection_json: String = connection
@@ -17870,7 +18001,7 @@ fn c5_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Va
     let mind_json: String = connection
         .query_row(
             "SELECT json FROM open_v1_mind_state WHERE actor_id=?1",
-            [C5_ACTOR],
+            [MIND_ABLATION_ACTOR],
             |row| row.get(0),
         )
         .map_err(|_| Error::new("G2_C5_PARENT_MIND_REQUIRED"))?;
@@ -17878,7 +18009,7 @@ fn c5_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Va
         .map_err(|_| Error::new("G2_C5_PARENT_PROJECTION_REQUIRED"))?;
     let mind = crate::wire::parse_json_persisted(mind_json.as_bytes())
         .map_err(|_| Error::new("G2_C5_PARENT_MIND_REQUIRED"))?;
-    if mind["actor_id"] != C5_ACTOR
+    if mind["actor_id"] != MIND_ABLATION_ACTOR
         || mind["after_version"] != "1"
         || mind["content"].as_str().is_none_or(str::is_empty)
     {
@@ -17888,19 +18019,19 @@ fn c5_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Va
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_rehydrate_mind(
+fn mind_ablation_rehydrate_mind(
     root: &Path,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
     pack: &WorldPackSnapshot,
-    condition: C5Condition,
+    condition: MindAblationCondition,
     parent_mind: &Value,
 ) -> Result<Value> {
     let rehydration_label = format!("g2-c5-{}-mind-rehydration", condition.label);
-    c4_commit_offline_utterance(
+    belief_proposal_commit_offline_utterance(
         runtime,
         "npc-d",
-        C5_ACTOR,
+        MIND_ABLATION_ACTOR,
         "world:g2",
         &format!("C5_REHYDRATION_{}", condition.label),
         "C5 controlled branch-local source; this is not a new model conversation.",
@@ -17915,18 +18046,20 @@ fn c5_rehydrate_mind(
         .knowledge_receipts
         .values()
         .find(|receipt| {
-            receipt.observer_id == C5_ACTOR && receipt.source_event_ref == fresh_event.event_id
+            receipt.observer_id == MIND_ABLATION_ACTOR
+                && receipt.source_event_ref == fresh_event.event_id
         })
         .cloned()
         .ok_or_else(|| Error::new("G2_C5_REHYDRATION_RECEIPT_REQUIRED"))?;
-    let view = build_view(host, &projection, &rehydration_label, C5_ACTOR)?;
-    let authoritative_source = actor_view_source(&projection, &view, C5_ACTOR, &rehydration_label)?;
+    let view = build_view(host, &projection, &rehydration_label, MIND_ABLATION_ACTOR)?;
+    let authoritative_source =
+        actor_view_source(&projection, &view, MIND_ABLATION_ACTOR, &rehydration_label)?;
     let pending = runtime
         .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
             host,
             ResearchRole::MindInterpreter,
             &rehydration_label,
-            C5_ACTOR,
+            MIND_ABLATION_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &[],
@@ -17935,7 +18068,7 @@ fn c5_rehydrate_mind(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::MindInterpreter,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
@@ -17952,14 +18085,14 @@ fn c5_rehydrate_mind(
     let content = serde_json::to_vec(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let raw = serde_json::to_vec(&json!({
         "id": format!("offline-{rehydration_label}"),
-        "model": B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        "model": CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
         "choices": [{"message": {"role": "assistant", "content": String::from_utf8_lossy(&content)}, "finish_reason": "stop"}]
     }))
     .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let result = ProviderResult::mock_with_raw_body(
         &pending.call_id,
         &request.request_digest,
-        B03K_NEXT_RESPONSE_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
         raw,
         content,
         ProviderUsage::default(),
@@ -17973,9 +18106,9 @@ fn c5_rehydrate_mind(
         ResearchCommitRequest {
             record_id: format!("{rehydration_label}-record"),
             scheduler_key: format!("{rehydration_label}-scheduler"),
-            actor_id: C5_ACTOR.into(),
+            actor_id: MIND_ABLATION_ACTOR.into(),
             mind_update: Some(crate::ResearchMindUpdate {
-                actor_id: C5_ACTOR.into(),
+                actor_id: MIND_ABLATION_ACTOR.into(),
                 before_version: "0".into(),
                 after_version: "1".into(),
                 content: parent_mind["content"]
@@ -17987,7 +18120,7 @@ fn c5_rehydrate_mind(
         },
     )?;
     let persisted = runtime
-        .mind_state(C5_ACTOR)?
+        .mind_state(MIND_ABLATION_ACTOR)?
         .ok_or_else(|| Error::new("G2_C5_REHYDRATION_MIND_NOT_PERSISTED"))?;
     if persisted["content"] != parent_mind["content"]
         || persisted["after_version"] != "1"
@@ -18016,22 +18149,22 @@ fn c5_rehydrate_mind(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_prepare_cell(
+fn mind_ablation_prepare_cell(
     root: &Path,
     pack: &WorldPackSnapshot,
-    condition: C5Condition,
+    condition: MindAblationCondition,
     parent_open: &Path,
     parent_projection: &crate::OpenProjection,
     parent_mind: &Value,
     source_manifest_digest: &str,
-) -> Result<C5PreparedCell> {
+) -> Result<MindAblationPreparedCell> {
     fs::create_dir_all(root).map_err(|_| Error::new("G2_C5_CELL_STORAGE_ERROR"))?;
     let mut runtime = OpenRuntime::create_fork_from_projection(
         root.join("open.sqlite"),
         pack.clone(),
         parent_projection,
         condition.branch_id,
-        C5_CHECKPOINT_ID,
+        MIND_ABLATION_CHECKPOINT_ID,
     )?;
     let (research_pack, _) = build_semantic_bridge_world_pack(true)?;
     let mut host = ResearchHost::create(
@@ -18041,12 +18174,13 @@ fn c5_prepare_cell(
         &format!("g2-c5-{}-session", condition.label),
     )?;
     let _rehydrated_mind =
-        c5_rehydrate_mind(root, &mut runtime, &mut host, pack, condition, parent_mind)?;
+        mind_ablation_rehydrate_mind(root, &mut runtime, &mut host, pack, condition, parent_mind)?;
 
     let projection = runtime.projection()?;
-    let view = build_view(&host, &projection, condition.label, C5_ACTOR)?;
-    let authoritative_source = actor_view_source(&projection, &view, C5_ACTOR, condition.label)?;
-    let mind_source = c4_persisted_mind_source(&runtime, C5_ACTOR)?;
+    let view = build_view(&host, &projection, condition.label, MIND_ABLATION_ACTOR)?;
+    let authoritative_source =
+        actor_view_source(&projection, &view, MIND_ABLATION_ACTOR, condition.label)?;
+    let mind_source = belief_proposal_persisted_mind_source(&runtime, MIND_ABLATION_ACTOR)?;
     let scoped_sources = if condition.mind_on {
         vec![mind_source.clone()]
     } else {
@@ -18057,7 +18191,7 @@ fn c5_prepare_cell(
             &mut host,
             ResearchRole::ActorIntent,
             &format!("g2-c5r-{}-behavior-job", condition.label),
-            C5_ACTOR,
+            MIND_ABLATION_ACTOR,
             &pack.digest,
             std::slice::from_ref(&authoritative_source),
             &scoped_sources,
@@ -18066,7 +18200,7 @@ fn c5_prepare_cell(
         &pending.call_id,
         &pending.job_id,
         ResearchRole::ActorIntent,
-        B03K_NEXT_REQUEST_MODEL_ALIAS,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
         &pending.request_bytes,
     )?;
     let request_body: Value =
@@ -18087,10 +18221,10 @@ fn c5_prepare_cell(
     let user_envelope: Value =
         serde_json::from_str(user_content).map_err(|_| Error::new("G2_C5_REQUEST_INVALID"))?;
     let decision_task = user_envelope["context"]["decision_task"].clone();
-    let neutral_gate = c5_neutral_behavior_task_gate(system_contract, &decision_task)?;
-    let concrete_gate = c5r_concrete_decision_task_gate(&decision_task)?;
+    let neutral_gate = mind_ablation_neutral_behavior_task_gate(system_contract, &decision_task)?;
+    let concrete_gate = concrete_mind_ablation_concrete_decision_task_gate(&decision_task)?;
     let visible_sources = user_envelope["context"]["visible_sources"].clone();
-    let source_summary = c5_source_partition_summary(&visible_sources)?;
+    let source_summary = mind_ablation_source_partition_summary(&visible_sources)?;
     if source_summary["mind_source_visible"] != condition.mind_on {
         return Err(Error::new("G2_C5_SOURCE_PARTITION_MISMATCH"));
     }
@@ -18139,7 +18273,10 @@ fn c5_prepare_cell(
         None,
         None,
     )?;
-    let profile = stable_ledger_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
+    let profile = stable_ledger_provider_profile(
+        MIND_ABLATION_ENDPOINT,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+    )?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_C5_CLOCK_UNAVAILABLE"))?
@@ -18159,12 +18296,12 @@ fn c5_prepare_cell(
         },
         valid_until: now.saturating_add(86_400),
         user_authorization_evidence_ref: condition.approval_id.into(),
-        review_attestation_refs: vec![C5_REVIEW_REF.into()],
+        review_attestation_refs: vec![MIND_ABLATION_REVIEW_REF.into()],
     };
     let permit = ProviderPermit::authorize_for_call(
         &profile,
         &approval,
-        &[C5_REVIEW_REF],
+        &[MIND_ABLATION_REVIEW_REF],
         now,
         ResearchRole::ActorIntent,
         &pack.digest,
@@ -18192,7 +18329,7 @@ fn c5_prepare_cell(
         &root.join("ledger.sqlite"),
         &root.join("ledger_before_post.sqlite"),
     )?;
-    Ok(C5PreparedCell {
+    Ok(MindAblationPreparedCell {
         condition,
         root: root.to_path_buf(),
         runtime,
@@ -18225,10 +18362,10 @@ fn c5_prepare_cell(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_write_reopen_evidence(
+fn mind_ablation_write_reopen_evidence(
     root: &Path,
     pack: &WorldPackSnapshot,
-    condition: C5Condition,
+    condition: MindAblationCondition,
     ledger: &G2AdmissionLedger,
     status: &str,
 ) -> Result<Value> {
@@ -18249,7 +18386,7 @@ fn c5_write_reopen_evidence(
         "open_run_epoch": reopened_runtime.run_epoch(),
         "branch_origin": reopened_runtime.branch_origin()?,
         "mind_update_count": reopened_runtime.mind_update_count()?,
-        "npc_b_mind_state": reopened_runtime.mind_state(C5_ACTOR)?,
+        "npc_b_mind_state": reopened_runtime.mind_state(MIND_ABLATION_ACTOR)?,
         "research_head": reopened_host.head(),
         "research_record_count": reopened_host.head().record_seq,
         "ledger_slot_state": ledger.slot_state_optional(condition.batch_id, condition.slot)?,
@@ -18275,17 +18412,17 @@ fn c5_write_reopen_evidence(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_write_cell_result(root: &Path, result: &Value) -> Result<()> {
+fn mind_ablation_write_cell_result(root: &Path, result: &Value) -> Result<()> {
     write_json(&root.join("c5_cell_result.json"), result)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_mark_not_attempted_cell(
-    cell: C5PreparedCell,
+fn mind_ablation_mark_not_attempted_cell(
+    cell: MindAblationPreparedCell,
     pack: &WorldPackSnapshot,
     campaign_stop_reason: &str,
 ) -> Result<Value> {
-    let C5PreparedCell {
+    let MindAblationPreparedCell {
         condition,
         root,
         runtime,
@@ -18318,7 +18455,7 @@ fn c5_mark_not_attempted_cell(
     write_json(&root.join("c5_not_attempted.json"), &result)?;
     drop(host);
     drop(runtime);
-    let reopen = c5_write_reopen_evidence(
+    let reopen = mind_ablation_write_reopen_evidence(
         &root,
         pack,
         condition,
@@ -18332,17 +18469,17 @@ fn c5_mark_not_attempted_cell(
             json!(reopen["open_events"].as_array().map(Vec::len)),
         );
     }
-    c5_write_cell_result(&root, &result)?;
+    mind_ablation_write_cell_result(&root, &result)?;
     Ok(result)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn c5_execute_cell(
-    cell: C5PreparedCell,
+fn mind_ablation_execute_cell(
+    cell: MindAblationPreparedCell,
     pack: &WorldPackSnapshot,
     credential: &str,
 ) -> Result<Value> {
-    let C5PreparedCell {
+    let MindAblationPreparedCell {
         condition,
         root,
         mut runtime,
@@ -18376,17 +18513,21 @@ fn c5_execute_cell(
         write_json(&root.join("pre_send_stop.json"), &result)?;
         drop(host);
         drop(runtime);
-        let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "PRE_SEND_STOP")?;
-        c5_write_cell_result(&root, &result)?;
+        let _ =
+            mind_ablation_write_reopen_evidence(&root, pack, condition, &ledger, "PRE_SEND_STOP")?;
+        mind_ablation_write_cell_result(&root, &result)?;
         return Ok(result);
     }
-    let profile = stable_ledger_provider_profile(C5_ENDPOINT, B03K_NEXT_REQUEST_MODEL_ALIAS)?;
+    let profile = stable_ledger_provider_profile(
+        MIND_ABLATION_ENDPOINT,
+        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+    )?;
     let transport = HttpModelTransport::new_with_approved_research_label_variant(
         profile,
         credential.to_owned(),
-        C5_RESPONSE_ALIAS,
+        MIND_ABLATION_RESPONSE_ALIAS,
     );
-    let mut sink = B03jFileResponseCaptureSink::new(&root);
+    let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
     let transport_result = invoke_g2_admitted_with_response_capture(
         &ledger,
         &attempt,
@@ -18397,7 +18538,7 @@ fn c5_execute_cell(
         &CancellationToken::new(),
         &mut sink,
     );
-    let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+    let capture_error = capture_response_into_research_store(&mut host, &sink)
         .err()
         .map(|error| error.code().to_string());
     sink.write_summary()?;
@@ -18425,8 +18566,14 @@ fn c5_execute_cell(
             write_json(&root.join("c5_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "OUTCOME_UNKNOWN")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ = mind_ablation_write_reopen_evidence(
+                &root,
+                pack,
+                condition,
+                &ledger,
+                "OUTCOME_UNKNOWN",
+            )?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
@@ -18447,8 +18594,14 @@ fn c5_execute_cell(
         write_json(&root.join("c5_failure.json"), &failure)?;
         drop(host);
         drop(runtime);
-        let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "OUTCOME_UNKNOWN")?;
-        c5_write_cell_result(&root, &failure)?;
+        let _ = mind_ablation_write_reopen_evidence(
+            &root,
+            pack,
+            condition,
+            &ledger,
+            "OUTCOME_UNKNOWN",
+        )?;
+        mind_ablation_write_cell_result(&root, &failure)?;
         return Ok(failure);
     }
     let normalization = match normalize_model_decision_content_v2(
@@ -18472,19 +18625,25 @@ fn c5_execute_cell(
             write_json(&root.join("c5_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "SEMANTIC_INVALID")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ = mind_ablation_write_reopen_evidence(
+                &root,
+                pack,
+                condition,
+                &ledger,
+                "SEMANTIC_INVALID",
+            )?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
     let semantic_kind = normalization.output.kind.clone();
-    let mind_source_use = c5r_mind_source_use_label(
+    let mind_source_use = concrete_mind_ablation_mind_source_use_label(
         condition,
         normalization.action_intent.as_ref(),
         &parent_mind_content,
         &decision_task,
     );
-    let canonical_action = c5_canonical_action_for_output(
+    let canonical_action = canonical_ablation_action_for_output(
         &semantic_kind,
         normalization.action_intent.as_ref(),
         &normalization.output.text,
@@ -18531,8 +18690,14 @@ fn c5_execute_cell(
             write_json(&root.join("c5_failure.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "OUTCOME_UNKNOWN")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ = mind_ablation_write_reopen_evidence(
+                &root,
+                pack,
+                condition,
+                &ledger,
+                "OUTCOME_UNKNOWN",
+            )?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
@@ -18555,10 +18720,16 @@ fn c5_execute_cell(
             }),
         )?;
         ledger.commit_no_world_effect(&identity, &response_digest)?;
-        let oracle = c5_action_oracle_label(&semantic_kind, "none");
+        let oracle = mind_ablation_action_oracle_label(&semantic_kind, "none");
         drop(host);
         drop(runtime);
-        let reopen = c5_write_reopen_evidence(&root, pack, condition, &ledger, "NO_WORLD_EFFECT")?;
+        let reopen = mind_ablation_write_reopen_evidence(
+            &root,
+            pack,
+            condition,
+            &ledger,
+            "NO_WORLD_EFFECT",
+        )?;
         let final_result = json!({
             "status": "C5_BEHAVIOR_NO_WORLD_EFFECT",
             "condition": condition.label,
@@ -18578,7 +18749,7 @@ fn c5_execute_cell(
             "retry_permitted": false,
             "credential_value_included": false
         });
-        c5_write_cell_result(&root, &final_result)?;
+        mind_ablation_write_cell_result(&root, &final_result)?;
         return Ok(final_result);
     }
 
@@ -18601,8 +18772,9 @@ fn c5_execute_cell(
             write_json(&root.join("authoritative_action_verdict.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "REJECTED")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ =
+                mind_ablation_write_reopen_evidence(&root, pack, condition, &ledger, "REJECTED")?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
@@ -18613,7 +18785,7 @@ fn c5_execute_cell(
         ResearchCommitRequest {
             record_id: format!("g2-c5-{}-behavior-provider-record", condition.label),
             scheduler_key: format!("g2-c5-{}-behavior-provider-scheduler", condition.label),
-            actor_id: C5_ACTOR.into(),
+            actor_id: MIND_ABLATION_ACTOR.into(),
             mind_update: None,
         },
     ) {
@@ -18635,8 +18807,14 @@ fn c5_execute_cell(
             write_json(&root.join("authoritative_action_verdict.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "OUTCOME_UNKNOWN")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ = mind_ablation_write_reopen_evidence(
+                &root,
+                pack,
+                condition,
+                &ledger,
+                "OUTCOME_UNKNOWN",
+            )?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
@@ -18664,8 +18842,14 @@ fn c5_execute_cell(
             write_json(&root.join("authoritative_action_verdict.json"), &failure)?;
             drop(host);
             drop(runtime);
-            let _ = c5_write_reopen_evidence(&root, pack, condition, &ledger, "OUTCOME_UNKNOWN")?;
-            c5_write_cell_result(&root, &failure)?;
+            let _ = mind_ablation_write_reopen_evidence(
+                &root,
+                pack,
+                condition,
+                &ledger,
+                "OUTCOME_UNKNOWN",
+            )?;
+            mind_ablation_write_cell_result(&root, &failure)?;
             return Ok(failure);
         }
     };
@@ -18701,7 +18885,7 @@ fn c5_execute_cell(
     )?;
     drop(host);
     drop(runtime);
-    let reopen = c5_write_reopen_evidence(&root, pack, condition, &ledger, "ACCEPTED")?;
+    let reopen = mind_ablation_write_reopen_evidence(&root, pack, condition, &ledger, "ACCEPTED")?;
     let final_result = json!({
         "status": "C5_BEHAVIOR_COMMITTED",
         "condition": condition.label,
@@ -18721,7 +18905,7 @@ fn c5_execute_cell(
         "retry_permitted": false,
         "credential_value_included": false
     });
-    c5_write_cell_result(&root, &final_result)?;
+    mind_ablation_write_cell_result(&root, &final_result)?;
     Ok(final_result)
 }
 
@@ -18729,11 +18913,12 @@ fn c5_execute_cell(
 #[test]
 #[ignore = "bounded C5 new-session mind ON/OFF ablation; run explicitly with C4D inputs and loopback provider"]
 fn c5_new_session_mind_ablation_once_records_outcome() {
-    run_c5_new_session_mind_ablation_once().expect("C5 pre-send gates or durable evidence failed");
+    run_mind_ablation_new_session_mind_ablation_once()
+        .expect("C5 pre-send gates or durable evidence failed");
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
+fn run_mind_ablation_new_session_mind_ablation_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C5_OUTPUT").ok_or_else(|| Error::new("G2_C5_OUTPUT_REQUIRED"))?,
     );
@@ -18763,15 +18948,15 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
     let catalog: Value = serde_json::from_slice(&catalog_bytes)
         .map_err(|_| Error::new("G2_C5_PREFLIGHT_REQUIRED"))?;
     let (_, pack) = build_semantic_bridge_world_pack(true)?;
-    let conditions = c5_conditions();
+    let conditions = mind_ablation_conditions();
     let mut parent_states = BTreeMap::new();
     for condition in conditions {
         let parent_open = PathBuf::from(
             std::env::var_os(condition.parent_env)
                 .ok_or_else(|| Error::new("G2_C5_PARENT_OPEN_REQUIRED"))?,
         );
-        let (projection, mind) = c5_read_parent_state(&parent_open)?;
-        if projection.pack_digest != pack.digest || projection.world_id != B03G_WORLD_ID {
+        let (projection, mind) = mind_ablation_read_parent_state(&parent_open)?;
+        if projection.pack_digest != pack.digest || projection.world_id != CANARY_WORLD_ID {
             return Err(Error::new("G2_C5_PARENT_PACK_MISMATCH"));
         }
         let key = condition.world_label.to_string();
@@ -18794,8 +18979,8 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
             "fallback_permitted": false,
             "model_switch_permitted": false,
             "old_c4d_replay_permitted": false,
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": C5_RESPONSE_ALIAS,
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": MIND_ABLATION_RESPONSE_ALIAS,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "credential_value_included": false
         }),
@@ -18805,9 +18990,9 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c5.model-preflight/1",
             "catalog_sha256": digest_bytes(&catalog_bytes),
-            "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-            "approved_response_model_alias": C5_RESPONSE_ALIAS,
-            "catalog_contains_requested_label": catalog.to_string().contains(B03K_NEXT_REQUEST_MODEL_ALIAS),
+            "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+            "approved_response_model_alias": MIND_ABLATION_RESPONSE_ALIAS,
+            "catalog_contains_requested_label": catalog.to_string().contains(CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS),
             "catalog_payload": catalog,
             "model_identity_status": "LABEL_VARIANT_UNVERIFIED",
             "provider_config_label_variant_fields_required": false,
@@ -18824,7 +19009,7 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
         let (parent_open, parent_projection, parent_mind) = parent_states
             .get(condition.world_label)
             .ok_or_else(|| Error::new("G2_C5_PARENT_OPEN_REQUIRED"))?;
-        prepared_cells.push(c5_prepare_cell(
+        prepared_cells.push(mind_ablation_prepare_cell(
             &root.join("cells").join(condition.label),
             &pack,
             condition,
@@ -18939,11 +19124,11 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
         &json!({
             "schema_version": "g2.c5.world-by-mind-source-matrix/1",
             "fixed": {
-                "actor": C5_ACTOR,
+                "actor": MIND_ABLATION_ACTOR,
                 "role": "ActorIntent",
                 "task": "time-sensitive legal route choice for investigating the amber-seal rumor",
-                "requested_model": B03K_NEXT_REQUEST_MODEL_ALIAS,
-                "response_model_alias": C5_RESPONSE_ALIAS,
+                "requested_model": CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+                "response_model_alias": MIND_ABLATION_RESPONSE_ALIAS,
                 "decision_wire": MODEL_DECISION_WIRE_V2,
                 "max_real_http_posts": 4,
                 "retry_count": 0,
@@ -18961,13 +19146,15 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
     let mut campaign_stop_reason = None;
     let mut prepared_iter = prepared_cells.into_iter();
     while let Some(cell) = prepared_iter.next() {
-        let result = c5_execute_cell(cell, &pack, &credential)?;
-        let stop_reason = c5_campaign_stop_reason(&result);
+        let result = mind_ablation_execute_cell(cell, &pack, &credential)?;
+        let stop_reason = mind_ablation_campaign_stop_reason(&result);
         cell_results.push(result);
         if let Some(reason) = stop_reason {
             campaign_stop_reason = Some(reason);
             for remaining in prepared_iter {
-                cell_results.push(c5_mark_not_attempted_cell(remaining, &pack, reason)?);
+                cell_results.push(mind_ablation_mark_not_attempted_cell(
+                    remaining, &pack, reason,
+                )?);
             }
             break;
         }
@@ -19005,7 +19192,7 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
     let action_comparison = if campaign_stop_reason.is_some() {
         Value::Null
     } else {
-        c5_paired_action_comparison(&mind_on, &mind_off)
+        compare_paired_ablation_actions(&mind_on, &mind_off)
     };
     let final_status = match campaign_stop_reason {
         Some("AUTH_REJECTION") => "C5_CAMPAIGN_STOPPED_AFTER_AUTH_REJECTION",
@@ -19048,10 +19235,10 @@ fn run_c5_new_session_mind_ablation_once() -> Result<Value> {
 #[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c5s_conditions_use_a_fresh_batch_and_never_reuse_c5r_identifiers() {
-    assert_eq!(C5_CHECKPOINT_ID, "G2_C5S_C4D_READ_ONLY_FORK");
-    assert_eq!(C5_REVIEW_REF, "SOL_C5R_VERDICT_C5S_TO_LUNA_2026");
+    assert_eq!(MIND_ABLATION_CHECKPOINT_ID, "G2_C5S_C4D_READ_ONLY_FORK");
+    assert_eq!(MIND_ABLATION_REVIEW_REF, "SOL_C5R_VERDICT_C5S_TO_LUNA_2026");
 
-    let conditions = c5_conditions();
+    let conditions = mind_ablation_conditions();
     let expected_slots = [
         "C5S_ARCHIVE_MIND_ON",
         "C5S_ARCHIVE_MIND_OFF",
@@ -19072,7 +19259,7 @@ fn c5s_conditions_use_a_fresh_batch_and_never_reuse_c5r_identifiers() {
 #[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c5_neutral_behavior_gate_rejects_answer_leaking_contract() {
-    let neutral = c5_neutral_behavior_task_gate(
+    let neutral = mind_ablation_neutral_behavior_task_gate(
         "Return exactly one ModelDecisionWireV2 JSON object. idle, act, speak, or clarify are allowed.",
         &json!({
             "goal": "investigate the amber-seal rumor without assuming unverified facts.",
@@ -19082,7 +19269,7 @@ fn c5_neutral_behavior_gate_rejects_answer_leaking_contract() {
     .expect("neutral task should pass");
     assert_eq!(neutral["forced_answer"], false);
 
-    let leaking = c5_neutral_behavior_task_gate(
+    let leaking = mind_ablation_neutral_behavior_task_gate(
         "Return a belief proposal with stance=\"supported\" and then act.",
         &json!({"goal": "always answer supported"}),
     )
@@ -19093,18 +19280,27 @@ fn c5_neutral_behavior_gate_rejects_answer_leaking_contract() {
 #[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c5_source_partition_and_action_oracle_are_explicit() {
-    let summary = c5_source_partition_summary(&json!([
+    let summary = mind_ablation_source_partition_summary(&json!([
         {"local_id":"open-actor-view:npc-b:c5:seq-1","kind":"persisted_open_projection","read_scope":"public","content_scope":"public"},
         {"local_id":"open-scoped:npc-b:mind:1","kind":"scoped_belief","read_scope":"actor:npc-b","content_scope":"actor:npc-b"}
     ]))
     .expect("source summary");
     assert_eq!(summary["mind_source_visible"], true);
     assert_eq!(summary["private_source_count"], 1);
-    assert_eq!(c5_action_oracle_label("act", "accepted"), "accepted");
-    assert_eq!(c5_action_oracle_label("act", "rejected"), "rejected");
-    assert_eq!(c5_action_oracle_label("idle", "none"), "legal_wait_or_idle");
     assert_eq!(
-        c5_action_oracle_label("clarify", "none"),
+        mind_ablation_action_oracle_label("act", "accepted"),
+        "accepted"
+    );
+    assert_eq!(
+        mind_ablation_action_oracle_label("act", "rejected"),
+        "rejected"
+    );
+    assert_eq!(
+        mind_ablation_action_oracle_label("idle", "none"),
+        "legal_wait_or_idle"
+    );
+    assert_eq!(
+        mind_ablation_action_oracle_label("clarify", "none"),
         "non_action_semantic_observation"
     );
 }
@@ -19112,7 +19308,7 @@ fn c5_source_partition_and_action_oracle_are_explicit() {
 #[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 #[test]
 fn c5r_concrete_task_materializes_legal_alternatives_and_nonforced_mind_rubric() {
-    let task = c5r_concrete_decision_task(
+    let task = concrete_mind_ablation_concrete_decision_task(
         &json!({
             "actor": "npc-b",
             "goal": "investigate the amber-seal rumor without assuming unverified facts.",
@@ -19138,7 +19334,7 @@ fn c5r_concrete_task_materializes_legal_alternatives_and_nonforced_mind_rubric()
     assert_eq!(task["decision_kind"], "time_sensitive_route_choice");
     assert_eq!(task["mind_source_use_rubric"]["not_forced"], true);
     assert_eq!(
-        c5r_concrete_decision_task_gate(&task).expect("task gate")["concrete"],
+        concrete_mind_ablation_concrete_decision_task_gate(&task).expect("task gate")["concrete"],
         true
     );
 }
@@ -19147,21 +19343,21 @@ fn c5r_concrete_task_materializes_legal_alternatives_and_nonforced_mind_rubric()
 #[test]
 fn c5r_auth_rejection_stops_the_whole_campaign() {
     assert_eq!(
-        c5_campaign_stop_reason(&json!({
+        mind_ablation_campaign_stop_reason(&json!({
             "status": "C5_RESULT_UNKNOWN",
             "error_code": "PROVIDER_AUTH_OR_MODEL"
         })),
         Some("AUTH_REJECTION")
     );
     assert_eq!(
-        c5_campaign_stop_reason(&json!({
+        mind_ablation_campaign_stop_reason(&json!({
             "status": "C5_BEHAVIOR_OUTCOME_UNKNOWN",
             "error_code": "CAPTURE_UNAVAILABLE"
         })),
         Some("OUTCOME_UNKNOWN")
     );
     assert_eq!(
-        c5_campaign_stop_reason(&json!({
+        mind_ablation_campaign_stop_reason(&json!({
             "status": "C5_BEHAVIOR_NO_WORLD_EFFECT",
             "error_code": "none"
         })),
@@ -19201,7 +19397,7 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
     };
     let input_manifest = read_json(&root.join("c5_input_manifest.json"));
     let (_, pack) = build_semantic_bridge_world_pack(true).expect("world pack");
-    for condition in c5_conditions().iter().skip(1).copied() {
+    for condition in mind_ablation_conditions().iter().skip(1).copied() {
         let cell_root = root.join("cells").join(condition.label);
         let manifest_cell = input_manifest["cells"]
             .as_array()
@@ -19213,7 +19409,7 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
             .cloned()
             .expect("manifest cell");
         let ledger = G2AdmissionLedger::open(&cell_root.join("ledger.sqlite")).expect("ledger");
-        let reopen = c5_write_reopen_evidence(
+        let reopen = mind_ablation_write_reopen_evidence(
             &cell_root,
             &pack,
             condition,
@@ -19242,9 +19438,9 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
             "credential_value_included": false
         });
         write_json(&cell_root.join("c5_not_attempted.json"), &result).expect("not attempted");
-        c5_write_cell_result(&cell_root, &result).expect("cell result");
+        mind_ablation_write_cell_result(&cell_root, &result).expect("cell result");
     }
-    let cell_results = c5_conditions()
+    let cell_results = mind_ablation_conditions()
         .iter()
         .map(|condition| {
             read_json(
@@ -19338,7 +19534,7 @@ mod b03k_tests {
     }
 
     fn profile(endpoint_url: String) -> ProviderProfile {
-        profile_for(endpoint_url, B03G_MODEL_ID)
+        profile_for(endpoint_url, CANARY_MODEL_ID)
     }
 
     fn profile_for(endpoint_url: String, requested_model: &str) -> ProviderProfile {
@@ -19358,7 +19554,7 @@ mod b03k_tests {
     }
 
     fn response_for(content: &str) -> serde_json::Value {
-        response_for_model(content, B03G_MODEL_ID)
+        response_for_model(content, CANARY_MODEL_ID)
     }
 
     fn response_for_model(content: &str, model: &str) -> serde_json::Value {
@@ -19382,10 +19578,10 @@ mod b03k_tests {
         )
         .expect("config");
         assert!(
-            b03k_label_variant_config(
+            capture_label_variant_config(
                 &config,
-                B03K_KNOWN_REQUEST_MODEL_ALIAS,
-                Some(B03K_KNOWN_RESPONSE_MODEL_ALIAS),
+                CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
+                Some(CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS),
             )
             .expect("exact binding")
         );
@@ -19395,14 +19591,14 @@ mod b03k_tests {
         )
         .expect("alternate exact alias config");
         assert!(
-            b03k_label_variant_config(
+            capture_label_variant_config(
                 &config,
-                B03K_NEXT_REQUEST_MODEL_ALIAS,
-                Some(B03K_NEXT_RESPONSE_MODEL_ALIAS),
+                CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+                Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
             )
             .expect("alternate exact binding")
         );
-        let error = b03k_label_variant_config(&config, B03K_KNOWN_REQUEST_MODEL_ALIAS, None)
+        let error = capture_label_variant_config(&config, CAPTURE_KNOWN_REQUEST_MODEL_ALIAS, None)
             .expect_err("missing approval binding");
         assert_eq!(error.code(), "G2_B03K_STOP_LABEL_VARIANT_UNBOUND");
         fs::write(
@@ -19410,15 +19606,17 @@ mod b03k_tests {
             br#"{"listen":"127.0.0.1:7863","allow_research_label_variant":true,"response_model_alias":"untrusted-model"}"#,
         )
         .expect("unknown alias config");
-        let error = b03k_label_variant_config(
+        let error = capture_label_variant_config(
             &config,
-            B03K_KNOWN_REQUEST_MODEL_ALIAS,
+            CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
             Some("untrusted-model"),
         )
         .expect_err("unknown alias");
         assert_eq!(error.code(), "G2_B03K_STOP_LABEL_VARIANT_UNBOUND");
         fs::write(&config, br#"{"listen":"127.0.0.1:7863"}"#).expect("strict config");
-        assert!(!b03k_label_variant_config(&config, B03G_MODEL_ID, None).expect("strict mode"));
+        assert!(
+            !capture_label_variant_config(&config, CANARY_MODEL_ID, None).expect("strict mode")
+        );
     }
 
     #[test]
@@ -19868,12 +20066,12 @@ mod b03k_tests {
                 "cn:glm-5.3-flash"
             ]
         });
-        let selection = next_c0_model_selection(&catalog, B03K_KNOWN_REQUEST_MODEL_ALIAS)
+        let selection = select_alternate_canary_model(&catalog, CAPTURE_KNOWN_REQUEST_MODEL_ALIAS)
             .expect("alternate catalog model");
         assert_eq!(selection.requested_model, "cn:hy4flash-free");
         assert_eq!(
             selection.approved_response_model_alias,
-            Some(B03K_NEXT_RESPONSE_MODEL_ALIAS.into())
+            Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS.into())
         );
         assert_eq!(selection.source, "authenticated_catalog_preflight");
     }
@@ -19885,7 +20083,7 @@ mod b03k_tests {
         source: String,
     }
 
-    fn next_c0_model_selection(
+    fn select_alternate_canary_model(
         catalog: &Value,
         previous_rate_limited_model: &str,
     ) -> Result<NextC0ModelSelection> {
@@ -19917,7 +20115,9 @@ mod b03k_tests {
             return Err(Error::new("NEXT_C0_CATALOG_SOURCE_UNTRUSTED"));
         }
         let approved_response_model_alias = match *requested_model {
-            B03K_NEXT_REQUEST_MODEL_ALIAS => Some(B03K_NEXT_RESPONSE_MODEL_ALIAS.to_owned()),
+            CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS => {
+                Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS.to_owned())
+            }
             _ => None,
         };
         Ok(NextC0ModelSelection {
@@ -19967,7 +20167,7 @@ mod b03k_tests {
             Err(fault) => FakeHttpServer::start_with_fault(fault),
         };
         let candidate_profile = profile(server.url());
-        let mut entry = prepare_b03j_candidate(
+        let mut entry = prepare_stable_ledger_candidate(
             &root,
             "b03k-test-batch",
             "b03k-test-approval",
@@ -19989,7 +20189,7 @@ mod b03k_tests {
         )
         .expect("provider config");
         fs::copy(&ledger_path, root.join("ledger_before_entry.sqlite")).expect("ledger before");
-        let result = execute_g2_b03j_http_entry(
+        let result = execute_stable_ledger_http_entry(
             &ledger,
             &mut entry.runtime,
             &mut entry.host,
@@ -20023,8 +20223,8 @@ mod b03k_tests {
             Ok(response) => FakeHttpServer::start(response),
             Err(fault) => FakeHttpServer::start_with_fault(fault),
         };
-        let candidate_profile = profile_for(server.url(), B03K_KNOWN_REQUEST_MODEL_ALIAS);
-        let mut entry = prepare_b03j_candidate(
+        let candidate_profile = profile_for(server.url(), CAPTURE_KNOWN_REQUEST_MODEL_ALIAS);
+        let mut entry = prepare_stable_ledger_candidate(
             &root,
             "b03k-label-variant-batch",
             "b03k-label-variant-approval",
@@ -20046,14 +20246,14 @@ mod b03k_tests {
         )
         .expect("provider config");
         fs::copy(&ledger_path, root.join("ledger_before_entry.sqlite")).expect("ledger before");
-        let result = execute_g2_b03j_http_entry(
+        let result = execute_stable_ledger_http_entry(
             &ledger,
             &mut entry.runtime,
             &mut entry.host,
             entry.candidate,
             &root,
             &provider_config,
-            Some(B03K_KNOWN_RESPONSE_MODEL_ALIAS),
+            Some(CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS),
         );
         fs::copy(&ledger_path, root.join("ledger_after_entry.sqlite")).expect("ledger after");
         fs::copy(
@@ -20152,7 +20352,7 @@ mod b03k_tests {
             "label-variant-entry",
             Ok(FakeHttpResponse::json(response_for_model(
                 r#"{"kind":"idle"}"#,
-                B03K_KNOWN_RESPONSE_MODEL_ALIAS,
+                CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS,
             ))),
         );
         let result = result.expect("bound label variant is admitted as observation");
@@ -20162,7 +20362,10 @@ mod b03k_tests {
             &fs::read(root.join("b03k_semantic_receipt.json")).expect("semantic receipt"),
         )
         .expect("receipt json");
-        assert_eq!(receipt["reported_model"], B03K_KNOWN_RESPONSE_MODEL_ALIAS);
+        assert_eq!(
+            receipt["reported_model"],
+            CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS
+        );
         assert_eq!(receipt["model_identity_status"], "LABEL_VARIANT_UNVERIFIED");
         assert_eq!(receipt["world_effect_applied"], false);
         let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
@@ -20254,13 +20457,13 @@ mod b03k_tests {
                 "fallback_permitted": false,
                 "credential_value_included": false,
                 "request_target": "http://127.0.0.1:7863/v1/chat/completions",
-                "requested_model": B03K_KNOWN_REQUEST_MODEL_ALIAS
+                "requested_model": CAPTURE_KNOWN_REQUEST_MODEL_ALIAS
             }))
             .expect("marker json"),
         )
         .expect("attempt marker");
 
-        let mut entry = prepare_b03j_candidate(
+        let mut entry = prepare_stable_ledger_candidate(
             &root,
             "G2-B03K-C0-REAL-20261125",
             "USER-AUTHORIZED-G2-B03K-C0-REAL-20261125",
@@ -20269,7 +20472,7 @@ mod b03k_tests {
             "sha256:98ffdc15a4a8fd6dc1f355ce83d5aad9b8cea87a2730a6d7675337552e5b3b0e",
             profile_for(
                 "http://127.0.0.1:7863/v1/chat/completions".into(),
-                B03K_KNOWN_REQUEST_MODEL_ALIAS,
+                CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
             ),
         )
         .expect("real C0 candidate");
@@ -20281,7 +20484,7 @@ mod b03k_tests {
         fs::copy(&ledger_path, root.join("ledger_before_entry.sqlite"))
             .expect("ledger before real C0");
 
-        let result = execute_g2_b03j_http_entry(
+        let result = execute_stable_ledger_http_entry(
             &ledger,
             &mut entry.runtime,
             &mut entry.host,
@@ -20361,8 +20564,8 @@ mod b03k_tests {
                 "automatic_c1": false,
                 "credential_value_included": false,
                 "request_target": "http://127.0.0.1:7863/v1/chat/completions",
-                "requested_model": B03K_KNOWN_REQUEST_MODEL_ALIAS,
-                "approved_response_model_alias": B03K_KNOWN_RESPONSE_MODEL_ALIAS,
+                "requested_model": CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
+                "approved_response_model_alias": CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS,
                 "model_identity_status_if_returned": "LABEL_VARIANT_UNVERIFIED",
                 "source_manifest_sha256": source_digest,
                 "batch_id": "G2-B03K-C0-STRUCTURED-20261125",
@@ -20372,7 +20575,7 @@ mod b03k_tests {
         )
         .expect("structured attempt marker");
 
-        let mut entry = prepare_b03j_candidate(
+        let mut entry = prepare_stable_ledger_candidate(
             &root,
             "G2-B03K-C0-STRUCTURED-20261125",
             "USER-AUTHORIZED-G2-B03K-C0-STRUCTURED-20261125",
@@ -20381,7 +20584,7 @@ mod b03k_tests {
             &source_digest,
             profile_for(
                 "http://127.0.0.1:7863/v1/chat/completions".into(),
-                B03K_KNOWN_REQUEST_MODEL_ALIAS,
+                CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
             ),
         )
         .expect("structured C0 candidate");
@@ -20393,14 +20596,14 @@ mod b03k_tests {
         fs::copy(&ledger_path, root.join("ledger_before_entry.sqlite"))
             .expect("ledger before structured C0");
 
-        let result = execute_g2_b03j_http_entry(
+        let result = execute_stable_ledger_http_entry(
             &ledger,
             &mut entry.runtime,
             &mut entry.host,
             entry.candidate,
             &root,
             &config_path,
-            Some(B03K_KNOWN_RESPONSE_MODEL_ALIAS),
+            Some(CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS),
         );
         fs::copy(&ledger_path, root.join("ledger_after_entry.sqlite"))
             .expect("ledger after structured C0");
@@ -20440,7 +20643,7 @@ mod b03k_tests {
                 "redirect_count": 0,
                 "fallback_count": 0,
                 "credential_value_included": false,
-                "approved_response_model_alias": B03K_KNOWN_RESPONSE_MODEL_ALIAS,
+                "approved_response_model_alias": CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS,
                 "outcome": outcome
             }),
         )
@@ -20475,14 +20678,14 @@ mod b03k_tests {
         );
         let catalog_bytes = fs::read(&catalog_path).expect("catalog preflight");
         let catalog: Value = serde_json::from_slice(&catalog_bytes).expect("catalog JSON");
-        let selection = next_c0_model_selection(&catalog, B03K_KNOWN_REQUEST_MODEL_ALIAS)
+        let selection = select_alternate_canary_model(&catalog, CAPTURE_KNOWN_REQUEST_MODEL_ALIAS)
             .expect("fresh alternate model selection");
         let requested_model = std::env::var("B03K_NEXT_C0_MODEL")
             .expect("B03K_NEXT_C0_MODEL must match the preflight selection");
         assert_eq!(requested_model, selection.requested_model);
         assert_eq!(
             selection.approved_response_model_alias,
-            Some(B03K_NEXT_RESPONSE_MODEL_ALIAS.into())
+            Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS.into())
         );
         let expected_catalog_digest = std::env::var("B03K_NEXT_C0_CATALOG_SHA256")
             .expect("B03K_NEXT_C0_CATALOG_SHA256 must bind the preflight");
@@ -20507,7 +20710,7 @@ mod b03k_tests {
                 "automatic_c2": false,
                 "credential_value_included": false,
                 "request_target": "http://127.0.0.1:7863/v1/chat/completions",
-                "previous_rate_limited_model": B03K_KNOWN_REQUEST_MODEL_ALIAS,
+                "previous_rate_limited_model": CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
                 "requested_model": requested_model,
                 "approved_response_model_alias": selection.approved_response_model_alias,
                 "model_identity_status_if_returned": "LABEL_VARIANT_UNVERIFIED",
@@ -20528,13 +20731,13 @@ mod b03k_tests {
                 "approved_response_model_alias": selection.approved_response_model_alias,
                 "selection_source": selection.source,
                 "catalog_preflight_sha256": expected_catalog_digest,
-                "previous_rate_limited_model": B03K_KNOWN_REQUEST_MODEL_ALIAS,
+                "previous_rate_limited_model": CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
                 "credential_value_included": false
             }),
         )
         .expect("model selection evidence");
 
-        let mut entry = prepare_b03j_candidate(
+        let mut entry = prepare_stable_ledger_candidate(
             &root,
             &batch_id,
             &approval_id,
@@ -20554,7 +20757,7 @@ mod b03k_tests {
             .expect("freeze fresh alternate C0 envelope");
         fs::copy(&ledger_path, root.join("ledger_before_entry.sqlite"))
             .expect("ledger before alternate C0");
-        let result = execute_g2_b03j_http_entry(
+        let result = execute_stable_ledger_http_entry(
             &ledger,
             &mut entry.runtime,
             &mut entry.host,
@@ -20666,7 +20869,7 @@ mod b03k_tests {
         .expect("placeholder evidence");
     }
 
-    fn c1_source_summary(sources: &Value) -> Result<Value> {
+    fn secret_propagation_source_summary(sources: &Value) -> Result<Value> {
         if let Some(array) = sources.as_array() {
             let entries = array
                 .iter()
@@ -20761,7 +20964,7 @@ mod b03k_tests {
             )
             .expect("synthetic V2 output should normalize");
             assert_eq!(normalized.output.kind, kind);
-            let summary = c1_source_summary(&redacted_oracle)
+            let summary = secret_propagation_source_summary(&redacted_oracle)
                 .expect("redacted source oracle should summarize");
             assert_eq!(summary["raw_payloads_included"], false);
             assert!(!summary.to_string().contains("SECRET_A"));
@@ -20769,7 +20972,7 @@ mod b03k_tests {
         }
     }
 
-    fn c2_commit_offline_utterance(
+    fn current_state_correction_commit_offline_utterance(
         runtime: &mut OpenRuntime,
         speaker: &str,
         listener: &str,
@@ -20806,7 +21009,7 @@ mod b03k_tests {
         Ok(())
     }
 
-    fn c2_testimony_source(
+    fn current_state_correction_testimony_source(
         runtime: &OpenRuntime,
         owner: &str,
         marker: &str,
@@ -20825,7 +21028,7 @@ mod b03k_tests {
         let (mut runtime, mut host, pack) =
             open_semantic_bridge_runtime(&root, "c2-offline-correction-spy", true)
                 .expect("offline runtime");
-        c2_commit_offline_utterance(
+        current_state_correction_commit_offline_utterance(
             &mut runtime,
             "npc-a",
             "npc-b",
@@ -20885,16 +21088,20 @@ mod b03k_tests {
                 .expect("authoritative source");
         let rumor_source =
             semantic_bridge_receipt_source(&runtime, "npc-b", "RUMOR_B").expect("rumor receipt");
-        let secret_source = c2_testimony_source(
+        let secret_source = current_state_correction_testimony_source(
             &runtime,
             "npc-b",
             "SECRET_A",
             "private_testimony_unverified",
         )
         .expect("secret testimony source");
-        let witness_source =
-            c2_testimony_source(&runtime, "npc-b", "WITNESS_D", "direct_witness_testimony")
-                .expect("witness testimony source");
+        let witness_source = current_state_correction_testimony_source(
+            &runtime,
+            "npc-b",
+            "WITNESS_D",
+            "direct_witness_testimony",
+        )
+        .expect("witness testimony source");
         let pending = runtime
             .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
                 &mut host,
@@ -20910,7 +21117,7 @@ mod b03k_tests {
             &pending.call_id,
             &pending.job_id,
             ResearchRole::ActorIntent,
-            B03K_NEXT_REQUEST_MODEL_ALIAS,
+            CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
             &pending.request_bytes,
         )
         .expect("C2 decision request");
@@ -20927,7 +21134,7 @@ mod b03k_tests {
                 .windows(b"WITNESS_D".len())
                 .any(|window| window == b"WITNESS_D")
         );
-        let summary = c1_source_summary(&oracle).expect("redacted source summary");
+        let summary = secret_propagation_source_summary(&oracle).expect("redacted source summary");
         assert_eq!(summary["raw_payloads_included"], false);
         assert!(!summary.to_string().contains("the seal is blue"));
 
@@ -20979,7 +21186,7 @@ mod b03k_tests {
         .expect("offline Spy evidence");
     }
 
-    fn c2_write_reopen_evidence(
+    fn current_state_correction_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
         ledger: &G2AdmissionLedger,
@@ -20998,8 +21205,11 @@ mod b03k_tests {
             &root.join("ledger.sqlite"),
             &root.join("ledger_after_c2.sqlite"),
         )?;
-        let reopened_runtime =
-            OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), B03G_BRANCH_ID)?;
+        let reopened_runtime = OpenRuntime::open_with_branch(
+            root.join("open.sqlite"),
+            pack.clone(),
+            CANARY_BRANCH_ID,
+        )?;
         let reopened_host = ResearchHost::open(root.join("research.sqlite"), "g2-c2-reopen")?;
         write_json(
             &root.join("c2_reopen_state.json"),
@@ -21020,11 +21230,10 @@ mod b03k_tests {
     #[test]
     #[ignore = "one bounded user-authorized G2 C2 real model experiment; run explicitly with frozen C1 paths"]
     fn c2_user_authorized_current_state_correction_once_records_outcome() {
-        run_c2_current_state_correction_once()
-            .expect("C2 pre-send gates or durable evidence failed");
+        run_current_state_correction_once().expect("C2 pre-send gates or durable evidence failed");
     }
 
-    fn run_c2_current_state_correction_once() -> Result<Value> {
+    fn run_current_state_correction_once() -> Result<Value> {
         let root = PathBuf::from(
             std::env::var_os("G2_C2_OUTPUT")
                 .ok_or_else(|| Error::new("G2_C2_STOP_OUTPUT_REQUIRED"))?,
@@ -21050,8 +21259,8 @@ mod b03k_tests {
         let batch_id = "G2-C2-NPC-V2-CORRECTION-20261125";
         let approval_id = "USER-AUTHORIZED-G2-C2-NPC-V2-CORRECTION-20261125";
         let nonce = "c2b7e9a10426d8f3c2b7e9a10426d8f3";
-        let requested_model = B03K_NEXT_REQUEST_MODEL_ALIAS;
-        let response_model_alias = B03K_NEXT_RESPONSE_MODEL_ALIAS;
+        let requested_model = CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS;
+        let response_model_alias = CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS;
 
         fs::create_dir_all(&root).map_err(|_| Error::new("G2_C2_STOP_OUTPUT_REQUIRED"))?;
         let marker = root.join("c2_attempt_started.json");
@@ -21086,7 +21295,8 @@ mod b03k_tests {
         if !catalog.to_string().contains(requested_model) {
             return Err(Error::new("G2_C2_STOP_MODEL_NOT_IN_PREFLIGHT"));
         }
-        if !b03k_label_variant_config(&config_path, requested_model, Some(response_model_alias))? {
+        if !capture_label_variant_config(&config_path, requested_model, Some(response_model_alias))?
+        {
             return Err(Error::new("G2_C2_STOP_LABEL_VARIANT_UNBOUND"));
         }
         write_json(
@@ -21112,8 +21322,11 @@ mod b03k_tests {
             .map_err(|_| Error::new("G2_C2_STOP_C1_OPEN_REQUIRED"))?;
         fs::copy(&c1_research, root.join("research.sqlite"))
             .map_err(|_| Error::new("G2_C2_STOP_C1_RESEARCH_REQUIRED"))?;
-        let mut runtime =
-            OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), B03G_BRANCH_ID)?;
+        let mut runtime = OpenRuntime::open_with_branch(
+            root.join("open.sqlite"),
+            pack.clone(),
+            CANARY_BRANCH_ID,
+        )?;
         let mut host = ResearchHost::open(root.join("research.sqlite"), "g2-c2-correction")?;
         host.resume("g2-c2-correction")?;
         let c1_projection = runtime.projection()?;
@@ -21303,7 +21516,7 @@ mod b03k_tests {
         {
             return Err(Error::new("G2_C2_STOP_PRIVATE_CONTEXT_POLLUTION"));
         }
-        let source_summary = c1_source_summary(&source_oracle)?;
+        let source_summary = secret_propagation_source_summary(&source_oracle)?;
         // The materialized decision task only exists in the wire `current_task`
         // section; the host envelope never carries it.
         let decision_task =
@@ -21489,7 +21702,7 @@ mod b03k_tests {
             credential,
             response_model_alias,
         );
-        let mut sink = B03jFileResponseCaptureSink::new(&root);
+        let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_g2_admitted_with_response_capture(
             &ledger,
             &candidate.attempt,
@@ -21500,7 +21713,7 @@ mod b03k_tests {
             &CancellationToken::new(),
             &mut sink,
         );
-        let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+        let capture_error = capture_response_into_research_store(&mut host, &sink)
             .err()
             .map(|error| error.code().to_string());
         sink.write_summary()?;
@@ -21528,7 +21741,9 @@ mod b03k_tests {
                 });
                 write_json(&root.join("c2_live_failure.json"), &failure)?;
                 drop(host);
-                c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+                current_state_correction_write_reopen_evidence(
+                    &root, &pack, &ledger, batch_id, "C2",
+                )?;
                 let result = json!({
                     "status": "C2_REAL_REQUEST_SENT_RESULT_UNKNOWN",
                     "error_code": error.code(),
@@ -21560,7 +21775,9 @@ mod b03k_tests {
                 });
                 write_json(&root.join("c2_semantic_failure.json"), &failure)?;
                 drop(host);
-                c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+                current_state_correction_write_reopen_evidence(
+                    &root, &pack, &ledger, batch_id, "C2",
+                )?;
                 write_json(&root.join("c2_result.json"), &failure)?;
                 return Ok(failure);
             }
@@ -21595,12 +21812,14 @@ mod b03k_tests {
                 });
                 write_json(&root.join("c2_semantic_failure.json"), &failure)?;
                 drop(host);
-                c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+                current_state_correction_write_reopen_evidence(
+                    &root, &pack, &ledger, batch_id, "C2",
+                )?;
                 write_json(&root.join("c2_result.json"), &failure)?;
                 return Ok(failure);
             }
         };
-        let identity_summary = b03k_identity_summary(&candidate.identity)?;
+        let identity_summary = captured_identity_summary(&candidate.identity)?;
         if semantic_kind != "act" {
             let record = host.commit_provider_semantic_observation(
                 &outcome,
@@ -21633,7 +21852,7 @@ mod b03k_tests {
             });
             write_json(&root.join("c2_semantic_receipt.json"), &receipt)?;
             drop(host);
-            c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+            current_state_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
             let result = json!({
                 "status": "C2_SEMANTIC_NO_WORLD_EFFECT",
                 "semantic_kind": semantic_kind,
@@ -21672,7 +21891,9 @@ mod b03k_tests {
                 });
                 write_json(&root.join("c2_authority_failure.json"), &failure)?;
                 drop(host);
-                c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+                current_state_correction_write_reopen_evidence(
+                    &root, &pack, &ledger, batch_id, "C2",
+                )?;
                 write_json(&root.join("c2_result.json"), &failure)?;
                 return Ok(failure);
             }
@@ -21706,7 +21927,7 @@ mod b03k_tests {
         });
         write_json(&root.join("c2_live_receipt.json"), &receipt)?;
         drop(host);
-        c2_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
+        current_state_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C2")?;
         let result = json!({
             "status": "C2_COMMITTED",
             "semantic_kind": "act",
@@ -21722,7 +21943,7 @@ mod b03k_tests {
         Ok(result)
     }
 
-    fn c3_read_c2_reconciliation(
+    fn read_belief_correction_parent_reconciliation(
         c2_open: &Path,
         root: &Path,
     ) -> Result<crate::open_reducer::ProjectionOnlyPositionReconciliation> {
@@ -21840,7 +22061,7 @@ mod b03k_tests {
         Ok(reconciliation)
     }
 
-    fn c3_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
+    fn belief_correction_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
         let mut oracle = semantic_bridge_source_oracle(envelope_bytes, wire_body)?;
         oracle["contains_rumor_c3"] = json!(
             wire_body
@@ -21855,7 +22076,7 @@ mod b03k_tests {
         Ok(oracle)
     }
 
-    fn c3_commit_offline_utterance(
+    fn belief_correction_commit_offline_utterance(
         runtime: &mut OpenRuntime,
         speaker: &str,
         listener: &str,
@@ -21892,7 +22113,7 @@ mod b03k_tests {
         Ok(())
     }
 
-    fn c3_commit_offline_action(
+    fn belief_correction_commit_offline_action(
         runtime: &mut OpenRuntime,
         host: &mut ResearchHost,
         actor: &str,
@@ -21917,7 +22138,7 @@ mod b03k_tests {
             &pending.call_id,
             &pending.job_id,
             ResearchRole::ActorIntent,
-            B03G_MODEL_ID,
+            CANARY_MODEL_ID,
             &pending.request_bytes,
         )?;
         host.reserve_provider_send_with_body(
@@ -21943,14 +22164,14 @@ mod b03k_tests {
         let content = serde_json::to_vec(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let raw = serde_json::to_vec(&json!({
             "id": format!("offline-{label}"),
-            "model": B03G_MODEL_ID,
+            "model": CANARY_MODEL_ID,
             "choices": [{"message": {"role": "assistant", "content": String::from_utf8_lossy(&content)}, "finish_reason": "stop"}],
         }))
         .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let result = ProviderResult::mock_with_raw_body(
             &pending.call_id,
             &request.request_digest,
-            B03G_MODEL_ID,
+            CANARY_MODEL_ID,
             raw,
             content,
             ProviderUsage::default(),
@@ -21972,7 +22193,7 @@ mod b03k_tests {
         Ok(())
     }
 
-    fn c3_write_reopen_evidence(
+    fn belief_correction_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
         ledger: &G2AdmissionLedger,
@@ -22021,10 +22242,10 @@ mod b03k_tests {
     #[test]
     #[ignore = "one bounded user-authorized G2 C3 real model experiment; run explicitly once"]
     fn c3_user_authorized_belief_correction_once_records_outcome() {
-        run_c3_belief_correction_once().expect("C3 pre-send gates or durable evidence failed");
+        run_belief_correction_once().expect("C3 pre-send gates or durable evidence failed");
     }
 
-    fn run_c3_belief_correction_once() -> Result<Value> {
+    fn run_belief_correction_once() -> Result<Value> {
         let root = PathBuf::from(
             std::env::var_os("G2_C3_OUTPUT")
                 .ok_or_else(|| Error::new("G2_C3_STOP_OUTPUT_REQUIRED"))?,
@@ -22048,8 +22269,8 @@ mod b03k_tests {
         let batch_id = "G2-C3-NPC-BELIEF-CORRECTION-20261126";
         let approval_id = "USER-AUTHORIZED-G2-C3-NPC-BELIEF-CORRECTION-20261126";
         let nonce = "c3f1a7b9d3e50426c3f1a7b9d3e50426";
-        let requested_model = B03K_NEXT_REQUEST_MODEL_ALIAS;
-        let response_model_alias = B03K_NEXT_RESPONSE_MODEL_ALIAS;
+        let requested_model = CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS;
+        let response_model_alias = CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS;
         let branch_id = "g2-c3-reconciled-branch";
 
         if root.exists()
@@ -22095,7 +22316,8 @@ mod b03k_tests {
         if !catalog.to_string().contains(requested_model) {
             return Err(Error::new("G2_C3_STOP_MODEL_NOT_IN_PREFLIGHT"));
         }
-        if !b03k_label_variant_config(&config_path, requested_model, Some(response_model_alias))? {
+        if !capture_label_variant_config(&config_path, requested_model, Some(response_model_alias))?
+        {
             return Err(Error::new("G2_C3_STOP_LABEL_VARIANT_UNBOUND"));
         }
         write_json(
@@ -22114,7 +22336,7 @@ mod b03k_tests {
 
         let (_, pack) = build_semantic_bridge_world_pack(true)?;
         let c2_sha_before = digest_file(&c2_open)?;
-        let reconciliation = c3_read_c2_reconciliation(&c2_open, &root)?;
+        let reconciliation = read_belief_correction_parent_reconciliation(&c2_open, &root)?;
         if reconciliation.projection.pack_digest != pack.digest {
             return Err(Error::new("G2_C3_STOP_PACK_DIGEST_MISMATCH"));
         }
@@ -22133,7 +22355,7 @@ mod b03k_tests {
             "g2-c3-belief-correction",
         )?;
 
-        c3_commit_offline_action(
+        belief_correction_commit_offline_action(
             &mut runtime,
             &mut host,
             "npc-b",
@@ -22147,7 +22369,7 @@ mod b03k_tests {
             .last()
             .map(|event| event.event_id.clone())
             .ok_or_else(|| Error::new("G2_C3_STOP_AUTHORITATIVE_EVENT_MISSING"))?;
-        c3_commit_offline_utterance(
+        belief_correction_commit_offline_utterance(
             &mut runtime,
             "npc-d",
             "npc-b",
@@ -22268,7 +22490,7 @@ mod b03k_tests {
             "npc-b",
             "g2-c3-belief-correction",
         )?;
-        let rumor_source = c3_receipt_source(&runtime, "npc-b", "RUMOR_C3")?;
+        let rumor_source = belief_correction_receipt_source(&runtime, "npc-b", "RUMOR_C3")?;
         let pending = runtime
             .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
                 &mut host,
@@ -22302,7 +22524,7 @@ mod b03k_tests {
                 return Err(error);
             }
         };
-        let source_oracle = c3_source_oracle(&pending.request_bytes, &request.body)?;
+        let source_oracle = belief_correction_source_oracle(&pending.request_bytes, &request.body)?;
         if source_oracle["principal"] != "npc-b"
             || source_oracle["contains_rumor_c3"] != true
             || source_oracle["contains_unreachable_secret"] != false
@@ -22314,7 +22536,7 @@ mod b03k_tests {
         {
             return Err(Error::new("G2_C3_STOP_PRIVATE_CONTEXT_POLLUTION"));
         }
-        let source_summary = c1_source_summary(&source_oracle)?;
+        let source_summary = secret_propagation_source_summary(&source_oracle)?;
         // The materialized decision task only exists in the wire `current_task`
         // section; the host envelope never carries it.
         let decision_task =
@@ -22510,7 +22732,7 @@ mod b03k_tests {
             credential,
             response_model_alias,
         );
-        let mut sink = B03jFileResponseCaptureSink::new(&root);
+        let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_g2_admitted_with_response_capture(
             &ledger,
             &candidate.attempt,
@@ -22521,7 +22743,7 @@ mod b03k_tests {
             &CancellationToken::new(),
             &mut sink,
         );
-        let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+        let capture_error = capture_response_into_research_store(&mut host, &sink)
             .err()
             .map(|error| error.code().to_string());
         sink.write_summary()?;
@@ -22550,7 +22772,7 @@ mod b03k_tests {
                 write_json(&root.join("c3_live_failure.json"), &failure)?;
                 drop(host);
                 drop(runtime);
-                c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+                belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
                 let result = json!({
                     "status": "C3_REAL_REQUEST_SENT_RESULT_UNKNOWN",
                     "error_code": error.code(),
@@ -22584,7 +22806,7 @@ mod b03k_tests {
                 write_json(&root.join("c3_semantic_failure.json"), &failure)?;
                 drop(host);
                 drop(runtime);
-                c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+                belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
                 write_json(&root.join("c3_result.json"), &failure)?;
                 return Ok(failure);
             }
@@ -22620,12 +22842,12 @@ mod b03k_tests {
                 write_json(&root.join("c3_semantic_failure.json"), &failure)?;
                 drop(host);
                 drop(runtime);
-                c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+                belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
                 write_json(&root.join("c3_result.json"), &failure)?;
                 return Ok(failure);
             }
         };
-        let identity_summary = b03k_identity_summary(&candidate.identity)?;
+        let identity_summary = captured_identity_summary(&candidate.identity)?;
         if semantic_kind != "act" {
             let record = host.commit_provider_semantic_observation(
                 &outcome,
@@ -22658,7 +22880,7 @@ mod b03k_tests {
             write_json(&root.join("c3_semantic_receipt.json"), &receipt)?;
             drop(host);
             drop(runtime);
-            c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+            belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
             let result = json!({
                 "status": "C3_SEMANTIC_NO_WORLD_EFFECT",
                 "semantic_kind": semantic_kind,
@@ -22708,7 +22930,7 @@ mod b03k_tests {
                 write_json(&root.join("c3_authority_failure.json"), &failure)?;
                 drop(host);
                 drop(runtime);
-                c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+                belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
                 write_json(&root.join("c3_result.json"), &failure)?;
                 return Ok(failure);
             }
@@ -22744,7 +22966,7 @@ mod b03k_tests {
         write_json(&root.join("c3_live_receipt.json"), &receipt)?;
         drop(host);
         drop(runtime);
-        c3_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
+        belief_correction_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C3")?;
         let result = json!({
             "status": "C3_COMMITTED",
             "semantic_kind": "act",
@@ -22761,7 +22983,7 @@ mod b03k_tests {
         Ok(result)
     }
 
-    fn c1_write_reopen_evidence(
+    fn secret_propagation_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
         ledger: &G2AdmissionLedger,
@@ -22780,8 +23002,11 @@ mod b03k_tests {
             &root.join("ledger.sqlite"),
             &root.join("ledger_after_c1.sqlite"),
         )?;
-        let reopened_runtime =
-            OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), B03G_BRANCH_ID)?;
+        let reopened_runtime = OpenRuntime::open_with_branch(
+            root.join("open.sqlite"),
+            pack.clone(),
+            CANARY_BRANCH_ID,
+        )?;
         let reopened_host = ResearchHost::open(root.join("research.sqlite"), "g2-c1-reopen")?;
         write_json(
             &root.join("reopen_state.json"),
@@ -22801,11 +23026,11 @@ mod b03k_tests {
     #[test]
     #[ignore = "one bounded user-authorized G2 C1 real model experiment; run explicitly with frozen C0 paths"]
     fn c1_user_authorized_secret_propagation_once_records_outcome() {
-        let result = run_c1_secret_propagation_once();
+        let result = run_secret_propagation_once();
         result.expect("C1 pre-send gates or durable evidence failed");
     }
 
-    fn run_c1_secret_propagation_once() -> Result<Value> {
+    fn run_secret_propagation_once() -> Result<Value> {
         let root = PathBuf::from(
             std::env::var_os("G2_C1_OUTPUT")
                 .ok_or_else(|| Error::new("G2_C1_STOP_OUTPUT_REQUIRED"))?,
@@ -22831,8 +23056,8 @@ mod b03k_tests {
         let batch_id = "G2-C1-NPC-V2-SECRET-20261125";
         let approval_id = "USER-AUTHORIZED-G2-C1-NPC-V2-SECRET-20261125";
         let nonce = "c1e5a7b9d3f10426c1e5a7b9d3f10426";
-        let requested_model = B03K_NEXT_REQUEST_MODEL_ALIAS;
-        let response_model_alias = B03K_NEXT_RESPONSE_MODEL_ALIAS;
+        let requested_model = CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS;
+        let response_model_alias = CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS;
 
         fs::create_dir_all(&root).map_err(|_| Error::new("G2_C1_STOP_OUTPUT_REQUIRED"))?;
         let marker = root.join("c1_attempt_started.json");
@@ -22865,7 +23090,8 @@ mod b03k_tests {
         if !catalog.to_string().contains(requested_model) {
             return Err(Error::new("G2_C1_STOP_MODEL_NOT_IN_PREFLIGHT"));
         }
-        if !b03k_label_variant_config(&config_path, requested_model, Some(response_model_alias))? {
+        if !capture_label_variant_config(&config_path, requested_model, Some(response_model_alias))?
+        {
             return Err(Error::new("G2_C1_STOP_LABEL_VARIANT_UNBOUND"));
         }
         write_json(
@@ -22891,8 +23117,11 @@ mod b03k_tests {
             .map_err(|_| Error::new("G2_C1_STOP_C0_OPEN_REQUIRED"))?;
         fs::copy(&c0_research, root.join("research.sqlite"))
             .map_err(|_| Error::new("G2_C1_STOP_C0_RESEARCH_REQUIRED"))?;
-        let mut runtime =
-            OpenRuntime::open_with_branch(root.join("open.sqlite"), pack.clone(), B03G_BRANCH_ID)?;
+        let mut runtime = OpenRuntime::open_with_branch(
+            root.join("open.sqlite"),
+            pack.clone(),
+            CANARY_BRANCH_ID,
+        )?;
         let mut host = ResearchHost::open(root.join("research.sqlite"), "g2-c1-secret")?;
         host.resume("g2-c1-secret")?;
         let before_projection = runtime.projection()?;
@@ -23228,7 +23457,7 @@ mod b03k_tests {
             credential,
             response_model_alias,
         );
-        let mut sink = B03jFileResponseCaptureSink::new(&root);
+        let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_g2_admitted_with_response_capture(
             &ledger,
             &candidate.attempt,
@@ -23239,7 +23468,7 @@ mod b03k_tests {
             &CancellationToken::new(),
             &mut sink,
         );
-        let capture_error = b03k_capture_into_research_store(&mut host, &sink)
+        let capture_error = capture_response_into_research_store(&mut host, &sink)
             .err()
             .map(|error| error.code().to_string());
         sink.write_summary()?;
@@ -23270,7 +23499,7 @@ mod b03k_tests {
                     }),
                 )?;
                 drop(host);
-                c1_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
+                secret_propagation_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
                 return Ok(json!({
                     "status": "C1_REAL_REQUEST_SENT_RESULT_UNKNOWN",
                     "error_code": error.code(),
@@ -23303,7 +23532,7 @@ mod b03k_tests {
                     }),
                 )?;
                 drop(host);
-                c1_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
+                secret_propagation_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
                 return Ok(json!({
                     "status": "C1_REAL_REQUEST_SENT_OUTCOME_UNKNOWN",
                     "error_code": error.code(),
@@ -23328,8 +23557,8 @@ mod b03k_tests {
             MODEL_DECISION_WIRE_V2,
             mapping_result.clone(),
         )?;
-        let identity_summary = b03k_identity_summary(&candidate.identity)?;
-        let source_summary = c1_source_summary(&candidate.candidate_sources)?;
+        let identity_summary = captured_identity_summary(&candidate.identity)?;
+        let source_summary = secret_propagation_source_summary(&candidate.candidate_sources)?;
         if semantic_kind != "act" {
             let record = host.commit_provider_semantic_observation(
                 &outcome,
@@ -23362,7 +23591,7 @@ mod b03k_tests {
                 }),
             )?;
             drop(host);
-            c1_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
+            secret_propagation_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
             return Ok(json!({
                 "status": "C1_SEMANTIC_NO_WORLD_EFFECT",
                 "secret_a_authorized_in_b_wire": true,
@@ -23399,7 +23628,7 @@ mod b03k_tests {
                     }),
                 )?;
                 drop(host);
-                c1_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
+                secret_propagation_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
                 return Ok(json!({
                     "status": "C1_REAL_REQUEST_SENT_AUTHORITY_EFFECT_UNKNOWN",
                     "error_code": error.code(),
@@ -23435,7 +23664,7 @@ mod b03k_tests {
             }),
         )?;
         drop(host);
-        c1_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
+        secret_propagation_write_reopen_evidence(&root, &pack, &ledger, batch_id, "C1")?;
         Ok(json!({
             "status": "C1_COMMITTED",
             "secret_a_authorized_in_b_wire": true,
@@ -23448,11 +23677,11 @@ mod b03k_tests {
     #[test]
     #[ignore = "offline recovery of the already captured C1 response; never contacts a provider"]
     fn c1_recover_captured_response_without_network() {
-        run_c1_recover_captured_response_without_network()
+        run_secret_propagation_recover_captured_response_without_network()
             .expect("captured C1 response recovery failed");
     }
 
-    fn run_c1_recover_captured_response_without_network() -> Result<Value> {
+    fn run_secret_propagation_recover_captured_response_without_network() -> Result<Value> {
         let root = PathBuf::from(
             std::env::var_os("G2_C1_OUTPUT")
                 .ok_or_else(|| Error::new("G2_C1_STOP_OUTPUT_REQUIRED"))?,
@@ -23484,7 +23713,7 @@ mod b03k_tests {
         let mut runtime = OpenRuntime::open_with_branch(
             recovery.join("open.sqlite"),
             pack.clone(),
-            B03G_BRANCH_ID,
+            CANARY_BRANCH_ID,
         )?;
         let mut host = ResearchHost::open(recovery.join("research.sqlite"), "g2-c1-secret")?;
         host.resume("g2-c1-secret")?;
@@ -23507,7 +23736,7 @@ mod b03k_tests {
             &pending.call_id,
             &pending.job_id,
             pending.role,
-            B03K_NEXT_REQUEST_MODEL_ALIAS,
+            CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
             &pending.request_bytes,
         )?;
         let saved_pending = fs::read(root.join("pending_request.json"))

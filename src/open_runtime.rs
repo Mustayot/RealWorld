@@ -2393,7 +2393,7 @@ impl OpenRuntime {
     /// C4's MindInterpreter counterpart to the ActorIntent authority
     /// witness. It proves the no-world-fact Open event and the resulting head
     /// before the admission ledger is allowed to mark the proposal committed.
-    pub(crate) fn g2_mind_authority_commit_witness(
+    pub(crate) fn mind_admission_commit_witness(
         &self,
         submission: &OpenSubmission,
         ticket: &ProviderCommitTicket,

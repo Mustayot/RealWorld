@@ -252,8 +252,8 @@ Four integration cases:
   Integration requires rewriting the data model or a new product migration
   bridge, beyond minimal repair.
 - Implication: worlds created by `realworld_demo` cannot use this chain.
-  The chain works on wp3c worlds (full black-box
-  `tests/r1_managed_transfer_cli.rs` passed). This conclusion is limited to
+  The `r1_managed_transfer_cli` black-box tests exercised the chain on worlds
+  using the `wp3c.protocol/0.1` protocol. This conclusion is limited to
   product worlds, not all wp3c worlds.
 
 ## L-16 No real data for G4 long-term personality

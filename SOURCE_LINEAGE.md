@@ -40,12 +40,12 @@ Files covered: 88
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    300623  src/bin/research_experiment_cli.rs
+    304608  src/bin/research_experiment_cli.rs
      28559  src/bin/source_inventory.rs
     140321  src/bundle.rs
     298311  src/bundle_import.rs
       6344  src/bundle_import_unix_tests.rs
-     39511  src/controlled_intervention_fixture.rs
+     39562  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     106675  src/evidence_verifier.rs
        691  src/fault.rs
@@ -74,7 +74,7 @@ Files covered: 88
      26301  src/open_reducer.rs
      19970  src/open_registry.rs
       1788  src/open_research.rs
-    142212  src/open_runtime.rs
+    142209  src/open_runtime.rs
      11706  src/open_semantics.rs
     262263  src/open_storage.rs
      34321  src/open_study.rs
@@ -94,7 +94,7 @@ Files covered: 88
      14319  src/research_domain.rs
      97304  src/research_host.rs
       4954  src/research_mind.rs
-    955133  src/research_multinpc.rs
+    969406  src/research_multinpc.rs
      45428  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
@@ -107,7 +107,7 @@ Files covered: 88
      19907  src/study_materials.rs
     457627  src/study_runner.rs
      10866  src/summary.rs
-    217594  src/three_branch_study.rs
+    218311  src/three_branch_study.rs
      16069  src/trusted_single_send.rs
      18253  src/view.rs
      13744  src/wire.rs

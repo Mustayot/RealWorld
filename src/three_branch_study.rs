@@ -37,15 +37,15 @@ pub const G3_C1_SCHEMA_VERSION: &str = "g3.c1r4.offline-gate/1";
 pub const G3_C1_FIXTURE_ID: &str = "G3-C1R4-OFFLINE-COMMON-CHECKPOINT-20261127";
 pub const G3_C1_BATCH_ID: &str = "G3-C1R4-OFFLINE-BATCH-005";
 pub const G3_C1R2_APPROVED_MODEL: &str = "cn:hy4flash-free";
-const G3_C1_APPROVED_MODEL: &str = G3_C1R2_APPROVED_MODEL;
-const G3_C1_OFFLINE_MODEL: &str = "offline-g3-c1-spy";
-const G3_C1_MAX_COMPLETION_TOKENS: u64 = 8192;
+const THREE_BRANCH_APPROVED_MODEL: &str = G3_C1R2_APPROVED_MODEL;
+const THREE_BRANCH_OFFLINE_MODEL: &str = "offline-g3-c1-spy";
+const THREE_BRANCH_MAX_COMPLETION_TOKENS: u64 = 8192;
 pub const G3_C1R4_REAL_BATCH_ID: &str = "G3-C1R4-20261127-FRESH-BATCH-005";
-const G3_C1R4_REAL_MODEL: &str = G3_C1_APPROVED_MODEL;
-const G3_C1R4_REAL_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
-const G3_C1R4_REAL_SLOT_COUNT: u64 = 6;
-const G3_C1R4_REAL_RESPONSE_ALIAS: &str = "hy4-flash-free";
-const G3_C1R4_REAL_NONCE: &str = "g3-c1r4-20261127-independent-research-nonce-005";
+const FRESH_BATCH_MODEL: &str = THREE_BRANCH_APPROVED_MODEL;
+const FRESH_BATCH_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
+const FRESH_BATCH_SLOT_COUNT: u64 = 6;
+const FRESH_BATCH_RESPONSE_ALIAS: &str = "hy4-flash-free";
+const FRESH_BATCH_NONCE: &str = "g3-c1r4-20261127-independent-research-nonce-005";
 const SEED: u64 = 26_011_127;
 const CHECKPOINT_ID: &str = "G3-C1R-COMMON-CHECKPOINT-20261127";
 const KEY_ID: &str = "key-unique";
@@ -524,11 +524,14 @@ fn validate_shared_provider_body(bytes: &[u8], expected_model: &str) -> Result<V
     let object = body
         .as_object()
         .ok_or_else(|| Error::new("G3_C1_MODEL_BODY_INVALID"))?;
-    if !matches!(expected_model, G3_C1_APPROVED_MODEL | G3_C1_OFFLINE_MODEL)
-        || object.get("model").and_then(Value::as_str) != Some(expected_model)
+    if !matches!(
+        expected_model,
+        THREE_BRANCH_APPROVED_MODEL | THREE_BRANCH_OFFLINE_MODEL
+    ) || object.get("model").and_then(Value::as_str) != Some(expected_model)
         || object.get("stream").and_then(Value::as_bool) != Some(false)
         || object.get("temperature").and_then(Value::as_u64) != Some(0)
-        || object.get("max_tokens").and_then(Value::as_u64) != Some(G3_C1_MAX_COMPLETION_TOKENS)
+        || object.get("max_tokens").and_then(Value::as_u64)
+            != Some(THREE_BRANCH_MAX_COMPLETION_TOKENS)
     {
         return Err(Error::new("G3_C1_MODEL_BODY_PROFILE_MISMATCH"));
     }
@@ -571,7 +574,7 @@ fn build_shared_provider_body(model: &str, view: &Value, window: u8) -> Result<(
         ],
         "stream": false,
         "temperature": 0,
-        "max_tokens": G3_C1_MAX_COMPLETION_TOKENS
+        "max_tokens": THREE_BRANCH_MAX_COMPLETION_TOKENS
     }))?;
     let validated = validate_shared_provider_body(&body, model)?;
     if validated != task {
@@ -1536,23 +1539,23 @@ pub fn run_g3_c1_offline(output: impl AsRef<Path>) -> Result<Value> {
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 pub const G3_C1_REAL_BATCH_ID: &str = G3_C1R4_REAL_BATCH_ID;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const G3_C1_REAL_MODEL: &str = G3_C1R4_REAL_MODEL;
+const RELEASE_BATCH_MODEL: &str = FRESH_BATCH_MODEL;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const G3_C1_REAL_ENDPOINT: &str = G3_C1R4_REAL_ENDPOINT;
+const RELEASE_BATCH_ENDPOINT: &str = FRESH_BATCH_ENDPOINT;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const G3_C1_REAL_SLOT_COUNT: u64 = G3_C1R4_REAL_SLOT_COUNT;
+const RELEASE_BATCH_SLOT_COUNT: u64 = FRESH_BATCH_SLOT_COUNT;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-const G3_C1_REAL_RESPONSE_ALIAS: &str = G3_C1R4_REAL_RESPONSE_ALIAS;
+const RELEASE_BATCH_RESPONSE_ALIAS: &str = FRESH_BATCH_RESPONSE_ALIAS;
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct G3C1RealLedger {
+struct ThreeBranchSendLedger {
     path: PathBuf,
     batch_id: String,
     max_calls: u64,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-impl G3C1RealLedger {
+impl ThreeBranchSendLedger {
     fn open_new(path: &Path, batch_id: &str, max_calls: u64) -> Result<Self> {
         if path.exists() || max_calls == 0 {
             return Err(Error::new("G3_C1_LEDGER_ALREADY_EXISTS"));
@@ -1628,7 +1631,7 @@ impl G3C1RealLedger {
         Ok(connection)
     }
 
-    fn freeze(&self, prepared: &G3C1PreparedDecision, wave: u8) -> Result<()> {
+    fn freeze(&self, prepared: &ThreeBranchPreparedDecision, wave: u8) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -2025,7 +2028,7 @@ fn real_unix_seconds() -> Result<u64> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn canonical_g2_root() -> Result<PathBuf> {
+fn canonical_admission_root() -> Result<PathBuf> {
     let manifest_dir = fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
         .map_err(|_| Error::new("G3_C1R_CANONICAL_ROOT_INVALID"))?;
     let candidate = manifest_dir
@@ -2047,7 +2050,7 @@ fn canonical_g2_root() -> Result<PathBuf> {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn anchored_real_ledger_path() -> Result<PathBuf> {
-    let root = canonical_g2_root()?;
+    let root = canonical_admission_root()?;
     let state = root.join("state");
     if state.exists() {
         let canonical_state =
@@ -2067,7 +2070,7 @@ fn anchored_real_ledger_path() -> Result<PathBuf> {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn historical_ledger_path() -> Result<PathBuf> {
-    Ok(canonical_g2_root()?
+    Ok(canonical_admission_root()?
         .join(".work")
         .join("g3-c1-real-batch-20261126")
         .join("g3_c1_real_ledger.sqlite"))
@@ -2109,7 +2112,7 @@ fn write_historical_ledger_witness(root: &Path, phase: &str) -> Result<Value> {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn prior_c1r_ledger_witness(root: &Path) -> Result<Value> {
-    let prior_root = canonical_g2_root()?
+    let prior_root = canonical_admission_root()?
         .join(".work")
         .join("g3-c1r-real-batch-20261127");
     let files = [
@@ -2144,27 +2147,27 @@ fn prior_c1r_ledger_witness(root: &Path) -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn g3_c1r4_study_contract() -> Value {
+fn fresh_batch_study_contract() -> Value {
     json!({
         "study_id": "REALWORLD_R1_G3_C1R4",
         "batch_id": G3_C1_REAL_BATCH_ID,
-        "model": G3_C1_REAL_MODEL,
-        "endpoint": G3_C1_REAL_ENDPOINT,
-        "sampling": {"temperature": 0, "max_tokens": G3_C1_MAX_COMPLETION_TOKENS},
-        "max_real_posts": G3_C1_REAL_SLOT_COUNT,
+        "model": RELEASE_BATCH_MODEL,
+        "endpoint": RELEASE_BATCH_ENDPOINT,
+        "sampling": {"temperature": 0, "max_tokens": THREE_BRANCH_MAX_COMPLETION_TOKENS},
+        "max_real_posts": RELEASE_BATCH_SLOT_COUNT,
         "concurrency": 1,
         "retry": 0,
         "redirect": 0,
         "fallback": 0,
         "wave_order": ["HELP01", "BLOCK01", "CONTROL01", "HELP02", "BLOCK02", "CONTROL02"],
-        "response_alias": G3_C1_REAL_RESPONSE_ALIAS,
-        "research_nonce": G3_C1R4_REAL_NONCE,
+        "response_alias": RELEASE_BATCH_RESPONSE_ALIAS,
+        "research_nonce": FRESH_BATCH_NONCE,
         "identity_status": "UNVERIFIED_ALIAS_SEPARATE_FROM_REQUEST_MODEL"
     })
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn g3_c1r4_rubric() -> Value {
+fn fresh_batch_rubric() -> Value {
     json!({
         "decision_relevance": {"scale": [0, 1, 2, "N/A"], "host_validates": true},
         "precondition_compliance": {"scale": [0, 1, 2, "N/A"], "host_validates": true},
@@ -2255,7 +2258,7 @@ fn digest_directory(root: &Path, request_response_only: bool) -> Result<Value> {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn read_g3_c1r4_local_proof(path: &Path) -> Result<Value> {
+fn read_fresh_batch_local_proof(path: &Path) -> Result<Value> {
     let value: Value = serde_json::from_slice(&fs::read(path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_LOCAL_PROOF_INVALID"))?;
     if value["schema_version"] != "g3.c1r4.local-proof/1"
@@ -2283,17 +2286,17 @@ fn release_material_payload(
     let binary = file_digest(&binary_path)?;
     let offline_gate_digest = file_digest(offline_gate)?;
     let crosswalk_digest = file_digest(crosswalk)?;
-    let local_proof_value = read_g3_c1r4_local_proof(local_proof)?;
+    let local_proof_value = read_fresh_batch_local_proof(local_proof)?;
     let local_proof_digest = file_digest(local_proof)?;
     let fixture = digest_directory(offline_root, false)?;
     let offline_io = digest_directory(offline_root, true)?;
-    let study = g3_c1r4_study_contract();
-    let rubric = g3_c1r4_rubric();
+    let study = fresh_batch_study_contract();
+    let rubric = fresh_batch_rubric();
     Ok(json!({
         "batch_id": G3_C1_REAL_BATCH_ID,
-        "model": G3_C1_REAL_MODEL,
-        "endpoint": G3_C1_REAL_ENDPOINT,
-        "response_alias": G3_C1_REAL_RESPONSE_ALIAS,
+        "model": RELEASE_BATCH_MODEL,
+        "endpoint": RELEASE_BATCH_ENDPOINT,
+        "response_alias": RELEASE_BATCH_RESPONSE_ALIAS,
         "source": source,
         "binary": binary,
         "fixture": fixture,
@@ -2338,7 +2341,7 @@ pub fn write_g3_c1r4_release_envelope(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn verify_g3_c1r4_release_envelope(
+fn verify_fresh_batch_release_envelope(
     path: &Path,
     offline_gate: &Path,
     crosswalk: &Path,
@@ -2378,9 +2381,9 @@ fn verify_g3_c1r4_release_envelope(
         }
     }
     if payload["batch_id"] != G3_C1_REAL_BATCH_ID
-        || payload["model"] != G3_C1_REAL_MODEL
-        || payload["endpoint"] != G3_C1_REAL_ENDPOINT
-        || payload["response_alias"] != G3_C1_REAL_RESPONSE_ALIAS
+        || payload["model"] != RELEASE_BATCH_MODEL
+        || payload["endpoint"] != RELEASE_BATCH_ENDPOINT
+        || payload["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
     {
         return Err(Error::new("G3_C1R4_RELEASE_BINDING_MISMATCH"));
     }
@@ -2415,9 +2418,9 @@ pub fn write_g3_c1r4_release_pin(
         .get("payload")
         .ok_or_else(|| Error::new("G3_C1R4_RELEASE_ENVELOPE_INVALID"))?;
     if payload["batch_id"] != G3_C1_REAL_BATCH_ID
-        || payload["model"] != G3_C1_REAL_MODEL
-        || payload["endpoint"] != G3_C1_REAL_ENDPOINT
-        || payload["response_alias"] != G3_C1_REAL_RESPONSE_ALIAS
+        || payload["model"] != RELEASE_BATCH_MODEL
+        || payload["endpoint"] != RELEASE_BATCH_ENDPOINT
+        || payload["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
     {
         return Err(Error::new("G3_C1R4_RELEASE_BINDING_MISMATCH"));
     }
@@ -2431,9 +2434,9 @@ pub fn write_g3_c1r4_release_pin(
         "release_envelope_sha256": file_sha256,
         "release_envelope_payload_sha256": payload_sha256,
         "batch_id": G3_C1_REAL_BATCH_ID,
-        "model": G3_C1_REAL_MODEL,
-        "endpoint": G3_C1_REAL_ENDPOINT,
-        "response_alias": G3_C1_REAL_RESPONSE_ALIAS,
+        "model": RELEASE_BATCH_MODEL,
+        "endpoint": RELEASE_BATCH_ENDPOINT,
+        "response_alias": RELEASE_BATCH_RESPONSE_ALIAS,
         "local_trust_boundary": "separate-local-expected-pin-not-cryptographic-signature"
     });
     write_json(pin_path, &pin)?;
@@ -2441,14 +2444,14 @@ pub fn write_g3_c1r4_release_pin(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn verify_g3_c1r4_release_pin(envelope_path: &Path, pin_path: &Path) -> Result<Value> {
+fn verify_fresh_batch_release_pin(envelope_path: &Path, pin_path: &Path) -> Result<Value> {
     let pin: Value = serde_json::from_slice(&fs::read(pin_path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_RELEASE_PIN_INVALID"))?;
     if pin["schema_version"] != "g3.c1r4.release-pin/1"
         || pin["batch_id"] != G3_C1_REAL_BATCH_ID
-        || pin["model"] != G3_C1_REAL_MODEL
-        || pin["endpoint"] != G3_C1_REAL_ENDPOINT
-        || pin["response_alias"] != G3_C1_REAL_RESPONSE_ALIAS
+        || pin["model"] != RELEASE_BATCH_MODEL
+        || pin["endpoint"] != RELEASE_BATCH_ENDPOINT
+        || pin["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
     {
         return Err(Error::new("G3_C1R4_RELEASE_PIN_INVALID"));
     }
@@ -2472,7 +2475,7 @@ fn verify_g3_c1r4_release_pin(envelope_path: &Path, pin_path: &Path) -> Result<V
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct G3C1FileCaptureSink {
+struct ThreeBranchFileCaptureSink {
     raw_path: PathBuf,
     receipt_path: PathBuf,
     classification_path: PathBuf,
@@ -2481,7 +2484,7 @@ struct G3C1FileCaptureSink {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-impl G3C1FileCaptureSink {
+impl ThreeBranchFileCaptureSink {
     fn new(provider_dir: &Path, slot: &str) -> Result<Self> {
         fs::create_dir_all(provider_dir).map_err(storage_error)?;
         Ok(Self {
@@ -2503,7 +2506,7 @@ impl G3C1FileCaptureSink {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-impl ResponseCaptureSink for G3C1FileCaptureSink {
+impl ResponseCaptureSink for ThreeBranchFileCaptureSink {
     fn transport_started(&mut self) -> Result<()> {
         self.transport_started = true;
         Ok(())
@@ -2547,7 +2550,7 @@ impl ResponseCaptureSink for G3C1FileCaptureSink {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct G3C1PreparedDecision {
+struct ThreeBranchPreparedDecision {
     branch: String,
     window: u8,
     slot: String,
@@ -2562,7 +2565,7 @@ struct G3C1PreparedDecision {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct G3C1RealBranch {
+struct ThreeBranchLiveBranch {
     branch: &'static str,
     path: PathBuf,
     runtime: Runtime,
@@ -2578,7 +2581,7 @@ fn real_slot(branch: &str, window: u8) -> String {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn real_profile(model: &str) -> ProviderProfile {
-    real_profile_with_endpoint(model, G3_C1_REAL_ENDPOINT, None)
+    real_profile_with_endpoint(model, RELEASE_BATCH_ENDPOINT, None)
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
@@ -2599,8 +2602,8 @@ fn real_profile_with_endpoint(
         limits: ProviderLimits {
             max_request_bytes: 262_144,
             max_response_bytes: 1_048_576,
-            max_completion_tokens: G3_C1_MAX_COMPLETION_TOKENS,
-            max_calls: G3_C1_REAL_SLOT_COUNT,
+            max_completion_tokens: THREE_BRANCH_MAX_COMPLETION_TOKENS,
+            max_calls: RELEASE_BATCH_SLOT_COUNT,
             max_cost_micros: None,
         },
         pricing_snapshot_ref: None,
@@ -2624,8 +2627,8 @@ fn real_approval(
         allowed_roles: vec![ResearchRole::ActorIntent],
         allowed_material_digests: vec![material_digest.into()],
         limits: crate::ApprovalLimits {
-            max_calls: G3_C1_REAL_SLOT_COUNT,
-            max_completion_tokens: G3_C1_MAX_COMPLETION_TOKENS,
+            max_calls: RELEASE_BATCH_SLOT_COUNT,
+            max_completion_tokens: THREE_BRANCH_MAX_COMPLETION_TOKENS,
         },
         valid_until: real_unix_seconds()?.saturating_add(600),
         user_authorization_evidence_ref: "sol-user-authorized-g3-c1r4-real-20261127".into(),
@@ -2638,8 +2641,8 @@ fn real_approval(
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn real_response_alias(model: &str) -> &str {
-    if model == G3_C1_REAL_MODEL {
-        G3_C1_REAL_RESPONSE_ALIAS
+    if model == RELEASE_BATCH_MODEL {
+        RELEASE_BATCH_RESPONSE_ALIAS
     } else {
         model
     }
@@ -2650,7 +2653,7 @@ fn real_model_contract() -> String {
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn create_real_branches(root: &Path) -> Result<Vec<G3C1RealBranch>> {
+fn create_real_branches(root: &Path) -> Result<Vec<ThreeBranchLiveBranch>> {
     fs::create_dir_all(root.join("branches")).map_err(storage_error)?;
     fs::create_dir_all(root.join("provider")).map_err(storage_error)?;
     fs::create_dir_all(root.join("manifests")).map_err(storage_error)?;
@@ -2780,7 +2783,7 @@ fn create_real_branches(root: &Path) -> Result<Vec<G3C1RealBranch>> {
             }
             _ => return Err(Error::new("INVALID_SCHEMA")),
         }
-        branches.push(G3C1RealBranch {
+        branches.push(ThreeBranchLiveBranch {
             branch,
             path,
             runtime,
@@ -2794,10 +2797,10 @@ fn create_real_branches(root: &Path) -> Result<Vec<G3C1RealBranch>> {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn prepare_real_decision(
-    branch: &G3C1RealBranch,
+    branch: &ThreeBranchLiveBranch,
     window: u8,
     model: &str,
-) -> Result<G3C1PreparedDecision> {
+) -> Result<ThreeBranchPreparedDecision> {
     let view = actor_view(&branch.runtime)?;
     let job_id = format!("g3-c1r4-{}-window-{window:02}", branch.branch);
     let (task, body) = build_shared_provider_body(model, &view, window)?;
@@ -2811,7 +2814,7 @@ fn prepare_real_decision(
     )?;
     let status = branch.runtime.status()?;
     let state = branch.runtime.debug_state(&AuthContext::Administrator)?;
-    Ok(G3C1PreparedDecision {
+    Ok(ThreeBranchPreparedDecision {
         branch: branch.branch.into(),
         window,
         slot,
@@ -2828,8 +2831,8 @@ fn prepare_real_decision(
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn validate_real_preconditions(
-    branch: &G3C1RealBranch,
-    prepared: &G3C1PreparedDecision,
+    branch: &ThreeBranchLiveBranch,
+    prepared: &ThreeBranchPreparedDecision,
 ) -> Result<()> {
     let status = branch.runtime.status()?;
     let state = branch.runtime.debug_state(&AuthContext::Administrator)?;
@@ -2846,14 +2849,14 @@ fn validate_real_preconditions(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-struct G3C1SendError {
+struct ThreeBranchSendError {
     error: Error,
     capture: Option<TransportResponseCapture>,
     transport_started: bool,
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-impl From<Error> for G3C1SendError {
+impl From<Error> for ThreeBranchSendError {
     fn from(error: Error) -> Self {
         Self {
             error,
@@ -2865,7 +2868,7 @@ impl From<Error> for G3C1SendError {
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn authorize_real_request(
-    prepared: &G3C1PreparedDecision,
+    prepared: &ThreeBranchPreparedDecision,
     profile: &ProviderProfile,
     approval: &LiveApproval,
     material_digest: &str,
@@ -2892,18 +2895,20 @@ fn authorize_real_request(
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn send_real_decision(
-    prepared: &G3C1PreparedDecision,
+    prepared: &ThreeBranchPreparedDecision,
     transport: &HttpModelTransport,
     permit: &ProviderPermit,
     context: &ProviderInvocationContext,
     provider_dir: &Path,
-) -> std::result::Result<(ProviderResult, Option<ProviderResponseDiagnostics>, bool), G3C1SendError>
-{
+) -> std::result::Result<
+    (ProviderResult, Option<ProviderResponseDiagnostics>, bool),
+    ThreeBranchSendError,
+> {
     let reservation = ProviderSendReservation::new(
         &prepared.request.request_id,
         &prepared.request.request_digest,
     );
-    let mut sink = G3C1FileCaptureSink::new(provider_dir, &prepared.slot)?;
+    let mut sink = ThreeBranchFileCaptureSink::new(provider_dir, &prepared.slot)?;
     let result = transport.invoke_with_response_capture(
         permit,
         &prepared.request,
@@ -2918,7 +2923,7 @@ fn send_real_decision(
             transport.last_diagnostics(),
             sink.transport_started(),
         )),
-        Err(error) => Err(G3C1SendError {
+        Err(error) => Err(ThreeBranchSendError {
             error,
             capture: sink.last_capture(),
             transport_started: sink.transport_started(),
@@ -2930,9 +2935,9 @@ fn send_real_decision(
 fn execute_real_decision(
     root: &Path,
     wave: u8,
-    branch: &mut G3C1RealBranch,
-    prepared: G3C1PreparedDecision,
-    ledger: &G3C1RealLedger,
+    branch: &mut ThreeBranchLiveBranch,
+    prepared: ThreeBranchPreparedDecision,
+    ledger: &ThreeBranchSendLedger,
     transport: &HttpModelTransport,
     profile: &ProviderProfile,
     approval: &LiveApproval,
@@ -3146,8 +3151,8 @@ fn execute_real_decision(
 fn write_real_wave_freeze(
     root: &Path,
     wave: u8,
-    prepared: &[G3C1PreparedDecision],
-    ledger: &G3C1RealLedger,
+    prepared: &[ThreeBranchPreparedDecision],
+    ledger: &ThreeBranchSendLedger,
 ) -> Result<()> {
     let frozen_dir = root.join("frozen_requests");
     fs::create_dir_all(&frozen_dir).map_err(storage_error)?;
@@ -3198,7 +3203,7 @@ fn write_real_wave_freeze(
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 fn real_stop_manifest(
     root: &Path,
-    ledger: Option<&G3C1RealLedger>,
+    ledger: Option<&ThreeBranchSendLedger>,
     stop_code: &str,
     reason: &str,
     provider_preflight: &Value,
@@ -3241,7 +3246,7 @@ fn real_stop_manifest(
 }
 
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn finish_real_branch_evidence(root: &Path, branch: &mut G3C1RealBranch) -> Result<Value> {
+fn finish_real_branch_evidence(root: &Path, branch: &mut ThreeBranchLiveBranch) -> Result<Value> {
     let negative = negative_read_measurement(&branch.runtime)?;
     let final_state = branch.runtime.debug_state(&AuthContext::Administrator)?;
     let events = branch.runtime.event_log(&AuthContext::ResearcherReadOnly)?;
@@ -3350,7 +3355,7 @@ pub fn run_g3_c1_real(
     let release_envelope = release_envelope.as_ref();
     let release_pin = release_pin.as_ref();
     let local_proof = local_proof.as_ref();
-    if model != G3_C1_REAL_MODEL {
+    if model != RELEASE_BATCH_MODEL {
         return Err(Error::new("G3_C1R_MODEL_AUTHORIZATION_MISMATCH"));
     }
     let offline_manifest: Value =
@@ -3365,7 +3370,7 @@ pub fn run_g3_c1_real(
         && offline_manifest["decision_windows_per_branch"] == 2
         && offline_manifest["protocol_cases_pass"] == true
         && crosswalk_value["gate_status"] == "CONDITIONAL_LOCAL_GATES_PASS";
-    if let Err(error) = verify_g3_c1r4_release_pin(release_envelope, release_pin) {
+    if let Err(error) = verify_fresh_batch_release_pin(release_envelope, release_pin) {
         return real_stop_manifest(
             &root,
             None,
@@ -3379,7 +3384,7 @@ pub fn run_g3_c1_real(
             0,
         );
     }
-    let release = match verify_g3_c1r4_release_envelope(
+    let release = match verify_fresh_batch_release_envelope(
         release_envelope,
         offline_gate,
         crosswalk,
@@ -3441,7 +3446,7 @@ pub fn run_g3_c1_real(
             );
         }
     };
-    let model = G3_C1_REAL_MODEL;
+    let model = RELEASE_BATCH_MODEL;
     let profile = real_profile(model);
     let material_digest = release["payload"]["fixture"]["digest"]
         .as_str()
@@ -3456,7 +3461,7 @@ pub fn run_g3_c1_real(
         "schema_version": "g3.c1.real-preflight/1",
         "status": if local_gate_ok { "READY_FOR_G3_C1_REAL_BATCH" } else { "STOP_NO_POST" },
         "batch_id": G3_C1_REAL_BATCH_ID,
-        "max_real_posts": G3_C1_REAL_SLOT_COUNT,
+        "max_real_posts": RELEASE_BATCH_SLOT_COUNT,
         "wave_order": ["HELP01", "BLOCK01", "CONTROL01", "HELP02", "BLOCK02", "CONTROL02"],
         "concurrency": 1,
         "retry": 0,
@@ -3465,8 +3470,8 @@ pub fn run_g3_c1_real(
         "model_switch": false,
         "model": model,
         "approved_response_model_alias": real_response_alias(model),
-        "research_nonce": G3_C1R4_REAL_NONCE,
-        "provider_endpoint": G3_C1_REAL_ENDPOINT,
+        "research_nonce": FRESH_BATCH_NONCE,
+        "provider_endpoint": RELEASE_BATCH_ENDPOINT,
         "provider_profile": profile,
         "approval": approval,
         "approval_expiry_unix_seconds": approval.valid_until,
@@ -3556,10 +3561,10 @@ pub fn run_g3_c1_real(
             );
         }
     };
-    let ledger = G3C1RealLedger::open_new(
+    let ledger = ThreeBranchSendLedger::open_new(
         &anchored_ledger_path,
         G3_C1_REAL_BATCH_ID,
-        G3_C1_REAL_SLOT_COUNT,
+        RELEASE_BATCH_SLOT_COUNT,
     )?;
     write_json(
         &root.join("historical_ledger_witness.json"),
@@ -3731,7 +3736,7 @@ pub fn run_g3_c1_real(
         "status": "G3_C1R_REAL_BATCH_DONE",
         "batch_id": G3_C1_REAL_BATCH_ID,
         "actual_post_count": ledger_after["actual_post_count"],
-        "real_post_limit": G3_C1_REAL_SLOT_COUNT,
+        "real_post_limit": RELEASE_BATCH_SLOT_COUNT,
         "slots": ledger_after["slots"],
         "branches": branch_results,
         "reopen": reopen_results,
@@ -4131,15 +4136,15 @@ mod tests {
     }
 
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-    enum C1R4LoopbackReply {
+    enum ThreeBranchLoopbackReply {
         Http { status: u16, body: Vec<u8> },
         Disconnect,
     }
 
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-    fn run_c1r4_loopback_error_case(
+    fn run_three_branch_loopback_error_case(
         case_name: &str,
-        reply: C1R4LoopbackReply,
+        reply: ThreeBranchLoopbackReply,
         expected_slot_state: &str,
         expected_batch_state: &str,
     ) -> Value {
@@ -4155,13 +4160,16 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("root");
         let mut branches = create_real_branches(&root).expect("branches");
-        let prepared = prepare_real_decision(&branches[0], 1, G3_C1R4_REAL_MODEL)
+        let prepared = prepare_real_decision(&branches[0], 1, FRESH_BATCH_MODEL)
             .expect("prepared frozen body");
         let expected_request_body = prepared.request.body.clone();
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
-        let ledger =
-            G3C1RealLedger::open_new(&ledger_path, G3_C1R4_REAL_BATCH_ID, G3_C1R4_REAL_SLOT_COUNT)
-                .expect("ledger");
+        let ledger = ThreeBranchSendLedger::open_new(
+            &ledger_path,
+            G3_C1R4_REAL_BATCH_ID,
+            FRESH_BATCH_SLOT_COUNT,
+        )
+        .expect("ledger");
         ledger.freeze(&prepared, 1).expect("freeze");
         write_real_wave_freeze(&root, 1, std::slice::from_ref(&prepared), &ledger)
             .expect("freeze evidence");
@@ -4208,8 +4216,8 @@ mod tests {
             }
             *captured_for_server.lock().expect("capture lock") = request;
             match reply {
-                C1R4LoopbackReply::Disconnect => {}
-                C1R4LoopbackReply::Http { status, body } => {
+                ThreeBranchLoopbackReply::Disconnect => {}
+                ThreeBranchLoopbackReply::Http { status, body } => {
                     let reason = match status {
                         200 => "OK",
                         401 => "Unauthorized",
@@ -4226,14 +4234,14 @@ mod tests {
             Ok(())
         });
 
-        let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
+        let profile = real_profile_with_endpoint(FRESH_BATCH_MODEL, &endpoint, None);
         let material_digest = digest_bytes(format!("c1r4-{case_name}-material").as_bytes());
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
         let transport = HttpModelTransport::new_with_approved_research_label_variant(
             profile.clone(),
             format!("synthetic-c1r4-{case_name}-credential"),
-            G3_C1R4_REAL_RESPONSE_ALIAS,
+            FRESH_BATCH_RESPONSE_ALIAS,
         );
         let error = execute_real_decision(
             &root,
@@ -4387,12 +4395,12 @@ mod tests {
                 "perceived_items": {"key-unique":{"owner_id":"hall","quantity":"1"}}
             }
         });
-        let (_task, body) =
-            build_shared_provider_body(G3_C1_APPROVED_MODEL, &view, 1).expect("approved body");
+        let (_task, body) = build_shared_provider_body(THREE_BRANCH_APPROVED_MODEL, &view, 1)
+            .expect("approved body");
         let body_value: Value = serde_json::from_slice(&body).expect("body json");
-        assert_eq!(body_value["model"], G3_C1_APPROVED_MODEL);
+        assert_eq!(body_value["model"], THREE_BRANCH_APPROVED_MODEL);
         assert_eq!(body_value["temperature"], 0);
-        assert_eq!(body_value["max_tokens"], G3_C1_MAX_COMPLETION_TOKENS);
+        assert_eq!(body_value["max_tokens"], THREE_BRANCH_MAX_COMPLETION_TOKENS);
         assert_eq!(
             build_shared_provider_body("cn:deepseek-v4.1-flash", &view, 1)
                 .expect_err("model substitution must fail")
@@ -4436,16 +4444,16 @@ mod tests {
     #[test]
     fn c1r3_real_profile_never_uses_test_nonce_for_authentication() {
         assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
-        assert_eq!(G3_C1R4_REAL_MODEL, G3_C1_APPROVED_MODEL);
-        assert!(real_profile(G3_C1R4_REAL_MODEL).test_permit_nonce.is_none());
+        assert_eq!(FRESH_BATCH_MODEL, THREE_BRANCH_APPROVED_MODEL);
+        assert!(real_profile(FRESH_BATCH_MODEL).test_permit_nonce.is_none());
     }
 
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
     #[test]
     fn c1r4_fresh_batch_contract_is_exactly_one_8192_token_batch() {
         assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
-        assert_eq!(G3_C1_MAX_COMPLETION_TOKENS, 8192);
-        let profile = real_profile(G3_C1R4_REAL_MODEL);
+        assert_eq!(THREE_BRANCH_MAX_COMPLETION_TOKENS, 8192);
+        let profile = real_profile(FRESH_BATCH_MODEL);
         assert_eq!(profile.provider_alias, "workbuddy2api-local-g3-c1r4");
         assert_eq!(profile.limits.max_completion_tokens, 8192);
         let approval = real_approval(
@@ -4456,7 +4464,7 @@ mod tests {
         .expect("approval");
         assert_eq!(approval.limits.max_completion_tokens, 8192);
         let (_task, body_bytes) = build_shared_provider_body(
-            G3_C1R4_REAL_MODEL,
+            FRESH_BATCH_MODEL,
             &json!({
                 "Actor": {
                     "identity": {"actor_id":"npc-b","location_id":"hall"},
@@ -4484,13 +4492,16 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("root");
         let mut branches = create_real_branches(&root).expect("branches");
-        let prepared = prepare_real_decision(&branches[0], 1, G3_C1R4_REAL_MODEL)
+        let prepared = prepare_real_decision(&branches[0], 1, FRESH_BATCH_MODEL)
             .expect("prepared frozen body");
         let expected_request_body = prepared.request.body.clone();
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
-        let ledger =
-            G3C1RealLedger::open_new(&ledger_path, G3_C1R4_REAL_BATCH_ID, G3_C1R4_REAL_SLOT_COUNT)
-                .expect("ledger");
+        let ledger = ThreeBranchSendLedger::open_new(
+            &ledger_path,
+            G3_C1R4_REAL_BATCH_ID,
+            FRESH_BATCH_SLOT_COUNT,
+        )
+        .expect("ledger");
         ledger.freeze(&prepared, 1).expect("freeze");
         write_real_wave_freeze(&root, 1, std::slice::from_ref(&prepared), &ledger)
             .expect("freeze evidence");
@@ -4509,7 +4520,7 @@ mod tests {
         .to_string();
         let response = json!({
             "id": "c1r4-local-response-1",
-            "model": G3_C1R4_REAL_RESPONSE_ALIAS,
+            "model": FRESH_BATCH_RESPONSE_ALIAS,
             "choices": [{
                 "message": {"role":"assistant","content":content},
                 "finish_reason": "stop"
@@ -4558,14 +4569,14 @@ mod tests {
             Ok(())
         });
 
-        let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
+        let profile = real_profile_with_endpoint(FRESH_BATCH_MODEL, &endpoint, None);
         let material_digest = digest_bytes(b"c1r4-local-synthetic-fixture");
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
         let transport = HttpModelTransport::new_with_approved_research_label_variant(
             profile.clone(),
             "synthetic-c1r4-credential".into(),
-            G3_C1R4_REAL_RESPONSE_ALIAS,
+            FRESH_BATCH_RESPONSE_ALIAS,
         );
         let result = execute_real_decision(
             &root,
@@ -4658,12 +4669,15 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("root");
         let mut branches = create_real_branches(&root).expect("branches");
-        let prepared = prepare_real_decision(&branches[0], 1, G3_C1R4_REAL_MODEL)
+        let prepared = prepare_real_decision(&branches[0], 1, FRESH_BATCH_MODEL)
             .expect("prepared frozen body");
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
-        let ledger =
-            G3C1RealLedger::open_new(&ledger_path, G3_C1R4_REAL_BATCH_ID, G3_C1R4_REAL_SLOT_COUNT)
-                .expect("ledger");
+        let ledger = ThreeBranchSendLedger::open_new(
+            &ledger_path,
+            G3_C1R4_REAL_BATCH_ID,
+            FRESH_BATCH_SLOT_COUNT,
+        )
+        .expect("ledger");
         ledger.freeze(&prepared, 1).expect("freeze");
         write_real_wave_freeze(&root, 1, std::slice::from_ref(&prepared), &ledger)
             .expect("freeze evidence");
@@ -4677,7 +4691,7 @@ mod tests {
         let captured_for_server = Arc::clone(&captured);
         let response = json!({
             "id": "c1r4-idle-response-1",
-            "model": G3_C1R4_REAL_RESPONSE_ALIAS,
+            "model": FRESH_BATCH_RESPONSE_ALIAS,
             "choices": [{
                 "message": {"role":"assistant","content":"{\"kind\":\"idle\"}"},
                 "finish_reason": "stop"
@@ -4709,14 +4723,14 @@ mod tests {
             Ok(())
         });
 
-        let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
+        let profile = real_profile_with_endpoint(FRESH_BATCH_MODEL, &endpoint, None);
         let material_digest = digest_bytes(b"c1r4-idle-synthetic-fixture");
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
         let transport = HttpModelTransport::new_with_approved_research_label_variant(
             profile.clone(),
             "synthetic-c1r4-idle-credential".into(),
-            G3_C1R4_REAL_RESPONSE_ALIAS,
+            FRESH_BATCH_RESPONSE_ALIAS,
         );
         let before_head = prepared.pre_head_seq;
         let result = execute_real_decision(
@@ -4782,7 +4796,7 @@ mod tests {
         let cases = vec![
             (
                 "empty_length_200",
-                C1R4LoopbackReply::Http {
+                ThreeBranchLoopbackReply::Http {
                     status: 200,
                     body: empty_length,
                 },
@@ -4791,7 +4805,7 @@ mod tests {
             ),
             (
                 "unauthorized_401",
-                C1R4LoopbackReply::Http {
+                ThreeBranchLoopbackReply::Http {
                     status: 401,
                     body: br#"{"error":"invalid_api_key"}"#.to_vec(),
                 },
@@ -4800,7 +4814,7 @@ mod tests {
             ),
             (
                 "malformed_outer",
-                C1R4LoopbackReply::Http {
+                ThreeBranchLoopbackReply::Http {
                     status: 200,
                     body: b"{not-json".to_vec(),
                 },
@@ -4809,11 +4823,11 @@ mod tests {
             ),
             (
                 "invalid_model_decision_v2",
-                C1R4LoopbackReply::Http {
+                ThreeBranchLoopbackReply::Http {
                     status: 200,
                     body: json!({
                         "id": "invalid-v2",
-                        "model": G3_C1R4_REAL_RESPONSE_ALIAS,
+                        "model": FRESH_BATCH_RESPONSE_ALIAS,
                         "choices": [{"message":{"role":"assistant","content":String::from_utf8(invalid_v2).expect("utf8")},"finish_reason":"stop"}],
                         "usage": {"prompt_tokens":1,"completion_tokens":1}
                     })
@@ -4825,7 +4839,7 @@ mod tests {
             ),
             (
                 "dropped_connection",
-                C1R4LoopbackReply::Disconnect,
+                ThreeBranchLoopbackReply::Disconnect,
                 "OUTCOME_UNKNOWN",
                 "STOPPED_UNKNOWN",
             ),
@@ -4834,7 +4848,7 @@ mod tests {
         for (case_name, reply, slot_state, batch_state) in cases {
             let started = std::time::Instant::now();
             eprintln!("G3 loopback {case_name}: start");
-            evidence.push(run_c1r4_loopback_error_case(
+            evidence.push(run_three_branch_loopback_error_case(
                 case_name,
                 reply,
                 slot_state,
@@ -4874,13 +4888,13 @@ mod tests {
             ));
             fs::create_dir_all(&root).expect("root");
             let mut branches = create_real_branches(&root).expect("branches");
-            let prepared = prepare_real_decision(&branches[0], 1, G3_C1R4_REAL_MODEL)
+            let prepared = prepare_real_decision(&branches[0], 1, FRESH_BATCH_MODEL)
                 .expect("prepared frozen body");
             let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
-            let ledger = G3C1RealLedger::open_new(
+            let ledger = ThreeBranchSendLedger::open_new(
                 &ledger_path,
                 G3_C1R4_REAL_BATCH_ID,
-                G3_C1R4_REAL_SLOT_COUNT,
+                FRESH_BATCH_SLOT_COUNT,
             )
             .expect("ledger");
             ledger.freeze(&prepared, 1).expect("freeze");
@@ -4906,7 +4920,7 @@ mod tests {
             // backstop well above the slowest observed attempt, so the observer
             // is never the reason a healthy run fails.
             let observer = bounded_loopback::Observer::start(listener, Duration::from_secs(120));
-            let profile = real_profile_with_endpoint(G3_C1R4_REAL_MODEL, &endpoint, None);
+            let profile = real_profile_with_endpoint(FRESH_BATCH_MODEL, &endpoint, None);
             let approved_material = digest_bytes(b"approved-material");
             let approval = real_approval(&profile, &approved_material, &digest_bytes(b"study"))
                 .expect("approval");
@@ -4925,7 +4939,7 @@ mod tests {
             let transport = HttpModelTransport::new_with_approved_research_label_variant(
                 profile.clone(),
                 format!("synthetic-c1r4-{case_name}-credential"),
-                G3_C1R4_REAL_RESPONSE_ALIAS,
+                FRESH_BATCH_RESPONSE_ALIAS,
             );
             let wrong_material = digest_bytes(b"different-material");
             let execution_material = if case_name == "invalid_permit" {
@@ -5016,23 +5030,25 @@ mod tests {
         ));
         fs::create_dir_all(&root).expect("root");
         let mut branches = create_real_branches(&root).expect("branches");
-        let prepared =
-            prepare_real_decision(&branches[0], 1, G3_C1R4_REAL_MODEL).expect("prepared");
+        let prepared = prepare_real_decision(&branches[0], 1, FRESH_BATCH_MODEL).expect("prepared");
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
-        let ledger =
-            G3C1RealLedger::open_new(&ledger_path, G3_C1R4_REAL_BATCH_ID, G3_C1R4_REAL_SLOT_COUNT)
-                .expect("ledger");
+        let ledger = ThreeBranchSendLedger::open_new(
+            &ledger_path,
+            G3_C1R4_REAL_BATCH_ID,
+            FRESH_BATCH_SLOT_COUNT,
+        )
+        .expect("ledger");
         ledger.freeze(&prepared, 1).expect("freeze");
         write_real_wave_freeze(&root, 1, std::slice::from_ref(&prepared), &ledger)
             .expect("freeze evidence");
-        let profile = real_profile(G3_C1R4_REAL_MODEL);
+        let profile = real_profile(FRESH_BATCH_MODEL);
         let approved_material = digest_bytes(b"approved-material");
         let approval =
             real_approval(&profile, &approved_material, &digest_bytes(b"study")).expect("approval");
         let transport = HttpModelTransport::new_with_approved_research_label_variant(
             profile.clone(),
             "synthetic-c1r4-credential".into(),
-            G3_C1R4_REAL_RESPONSE_ALIAS,
+            FRESH_BATCH_RESPONSE_ALIAS,
         );
         let error = execute_real_decision(
             &root,
@@ -5057,14 +5073,14 @@ mod tests {
     }
 
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-    fn test_ledger_with_slot(label: &str) -> (G3C1RealLedger, PathBuf) {
+    fn test_ledger_with_slot(label: &str) -> (ThreeBranchSendLedger, PathBuf) {
         let path = std::env::temp_dir().join(format!(
             "g3-c1r2-ledger-{}-{}-{}.sqlite",
             label,
             std::process::id(),
             real_unix_seconds().expect("clock")
         ));
-        let ledger = G3C1RealLedger::open_new(&path, "test-batch", 1).expect("ledger");
+        let ledger = ThreeBranchSendLedger::open_new(&path, "test-batch", 1).expect("ledger");
         let connection = ledger.connection().expect("schema");
         connection
             .execute(
@@ -5113,7 +5129,7 @@ mod tests {
         let result = ProviderResult::mock_with_raw_body(
             "call-raw-content",
             "sha256:req",
-            G3_C1R4_REAL_MODEL,
+            FRESH_BATCH_MODEL,
             raw.to_vec(),
             content.to_vec(),
             crate::ProviderUsage::default(),
@@ -5323,9 +5339,9 @@ mod tests {
         let pin_path = root.join("release.pin.json");
         let payload = json!({
             "batch_id": G3_C1R4_REAL_BATCH_ID,
-            "model": G3_C1R4_REAL_MODEL,
-            "endpoint": G3_C1R4_REAL_ENDPOINT,
-            "response_alias": G3_C1R4_REAL_RESPONSE_ALIAS
+            "model": FRESH_BATCH_MODEL,
+            "endpoint": FRESH_BATCH_ENDPOINT,
+            "response_alias": FRESH_BATCH_RESPONSE_ALIAS
         });
         write_json(
             &envelope_path,
@@ -5337,12 +5353,12 @@ mod tests {
         )
         .expect("envelope");
         write_g3_c1r4_release_pin(&envelope_path, &pin_path).expect("pin");
-        verify_g3_c1r4_release_pin(&envelope_path, &pin_path).expect("valid pin");
+        verify_fresh_batch_release_pin(&envelope_path, &pin_path).expect("valid pin");
         let edited_payload = json!({
             "batch_id": G3_C1R4_REAL_BATCH_ID,
-            "model": G3_C1R4_REAL_MODEL,
-            "endpoint": G3_C1R4_REAL_ENDPOINT,
-            "response_alias": G3_C1R4_REAL_RESPONSE_ALIAS,
+            "model": FRESH_BATCH_MODEL,
+            "endpoint": FRESH_BATCH_ENDPOINT,
+            "response_alias": FRESH_BATCH_RESPONSE_ALIAS,
             "edited": true
         });
         write_json(
@@ -5355,7 +5371,7 @@ mod tests {
         )
         .expect("edited envelope");
         assert_eq!(
-            verify_g3_c1r4_release_pin(&envelope_path, &pin_path)
+            verify_fresh_batch_release_pin(&envelope_path, &pin_path)
                 .expect_err("edited self-recomputed envelope must fail")
                 .code(),
             "G3_C1R4_RELEASE_PIN_FILE_MISMATCH"

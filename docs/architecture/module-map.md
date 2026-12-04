@@ -18,7 +18,7 @@ See the [coding style](../development/coding-style.md).
 Product          src/product_*.rs            Player session, world content, authorized views, ordered wire
 Open semantics   src/open_*.rs               Proposal format, admission, reduction, storage, observation, branching
 Research host    src/research_*.rs, study_*  Role-based calls, record chain, scheduling, G4 study flow
-Authorization    src/provider*.rs, g2_*.rs, g3_*.rs, trusted_single_send.rs
+Authorization    src/provider*.rs, three_branch_study.rs, trusted_single_send.rs
 Migration        src/authority_*.rs, bundle*.rs, open_registry.rs, open_migration.rs
 Legacy core      src/runtime.rs, storage.rs, domain.rs, action.rs, scheduler.rs, mind.rs,
                  observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, autonomy_requests.rs, world_administration.rs
@@ -96,7 +96,7 @@ legacy `Runtime` path, which must not be removed.
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime.rs` | WP1–WP3 world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
+| `src/runtime.rs` | Deterministic world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
 | `src/storage.rs` | Legacy schema (`meta`/`events`/`projection`/`control`/`registry_*`) and write transactions |
 | `src/domain.rs` | Domain types and `WorldState` |
 | `src/action.rs` | Actions, intentions, steps and replanning |
@@ -116,12 +116,12 @@ main binary and `src/bin/` contains 14 others.
 | `realworld_demo.exe` | `src/bin/realworld_demo.rs` | Product player CLI: `init` / `play` / `replay` | None |
 | `player_cli.exe` | `src/bin/player_cli.rs` | Early player-view CLI (`Runtime` + authorized query) | None |
 | `research_cli.exe` | `src/bin/research_cli.rs` | Early read-only researcher CLI | None |
-| `crash_probe.exe` | `src/bin/crash_probe.rs` | WP1 crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
+| `crash_probe.exe` | `src/bin/crash_probe.rs` | World history crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
 | `wp4ab_crash_probe.exe` | `src/bin/open_execution_crash_probe.rs` | Open semantics fault-point probe | None |
 | `wp4ab_mock.exe` | `src/bin/mock_experiment_cli.rs` | Mock completion experiments and trajectory packs | None |
 | `wp4ab_research.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
 | `wp4ab_g2_admission.exe` | `src/bin/offline_admission_runner.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
-| `g3_c0_offline.exe` | `src/bin/controlled_intervention_cli.rs` | G3-C0 offline gate evidence generation | None |
+| `g3_c0_offline.exe` | `src/bin/controlled_intervention_cli.rs` | Controlled-intervention fixture generation | None |
 | `r1_managed_transfer.exe` | `src/bin/managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
 | `wp5b0_bundle_guard.exe` | `src/bin/bundle_format_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
 | `wp5b1a_source_inventory.exe` | `src/bin/source_inventory.rs` | Source/database inventory and digest | None |
@@ -151,6 +151,17 @@ and explicit source paths so exact test filters still work. The repository
 checker excludes frozen fixtures, not active research source paths. The
 private autonomy and administration modules have semantic names; their
 existing public root re-exports are unchanged.
+
+### Compatibility names and registered identities
+
+| Retained names | Reader or binding |
+| --- | --- |
+| Cargo selectors listed in the explicit target tables, including `wp4ab_research`, `r1_managed_transfer` and `wp5b4b_runtime_authority` | Operator commands, Cargo subprocess executable variables, CI and runner selectors. Each selector has one implementation or test target. |
+| `g2_admission`, `g2_live_admission`, `g3_c0_offline` and `g3_c1_offline` | Existing Rust imports. The G3 diagnostic job also selects the exact registered fault-matrix case against its pinned historical overlay. |
+| `WP*_*_VERSION`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
+| G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
+| Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
+| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
 
 ## 10. Self-verification and documentation artifacts
 
