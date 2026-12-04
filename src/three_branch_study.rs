@@ -5328,6 +5328,74 @@ mod tests {
 
     #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
     #[test]
+    fn prior_release_source_manifest_cannot_authorize_current_sources() {
+        let root = std::env::temp_dir().join(format!(
+            "three-branch-stale-source-{}-{}",
+            std::process::id(),
+            real_unix_seconds().expect("clock")
+        ));
+        let offline_dir = root.join("offline");
+        fs::create_dir_all(&offline_dir).expect("offline directory");
+        let offline_gate = offline_dir.join("offline_gate.json");
+        let crosswalk = root.join("crosswalk.json");
+        let local_proof = root.join("synthetic-local-proof.json");
+        let envelope_path = root.join("release.json");
+        let pin_path = root.join("release.pin.json");
+        for path in [&offline_gate, &crosswalk] {
+            write_json(path, &json!({})).expect("synthetic release input");
+        }
+        write_json(
+            &local_proof,
+            &json!({
+                "schema_version": "g3.c1r4.local-proof/1",
+                "status": "PASS",
+                "all_commands_pass": true,
+                "socket_evidence": {
+                    "bearer_header_asserted": true,
+                    "test_nonce_header_absent": true
+                }
+            }),
+        )
+        .expect("synthetic local proof");
+
+        let mut envelope =
+            write_g3_c1r4_release_envelope(&envelope_path, &offline_gate, &crosswalk, &local_proof)
+                .expect("current release envelope");
+        verify_fresh_batch_release_envelope(
+            &envelope_path,
+            &offline_gate,
+            &crosswalk,
+            &local_proof,
+        )
+        .expect("current release material matches");
+
+        // A prior envelope can be correctly hashed and match its separate
+        // pin while identifying a different source tree.
+        let source = &mut envelope["payload"]["source"];
+        let manifest = &mut source["manifest"];
+        manifest["source_tree"]["digest"] = json!(digest_bytes(b"previous source tree"));
+        let source_digest = digest_value(manifest).expect("prior source manifest digest");
+        source["digest"] = json!(source_digest);
+        envelope["envelope_sha256"] =
+            json!(digest_value(&envelope["payload"]).expect("prior payload digest"));
+        write_json(&envelope_path, &envelope).expect("prior release envelope");
+        write_g3_c1r4_release_pin(&envelope_path, &pin_path).expect("prior pin");
+        verify_fresh_batch_release_pin(&envelope_path, &pin_path)
+            .expect("pin matches prior release");
+
+        let error = verify_fresh_batch_release_envelope(
+            &envelope_path,
+            &offline_gate,
+            &crosswalk,
+            &local_proof,
+        )
+        .expect_err("prior source identity must fail the material check");
+        assert_eq!(error.code(), "G3_C1R4_RELEASE_MATERIAL_MISMATCH");
+        fs::remove_dir_all(root).expect("remove synthetic release inputs");
+    }
+
+    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[test]
     fn recomputed_release_envelope_cannot_bypass_separate_file_pin() {
         let root = std::env::temp_dir().join(format!(
             "g3-c1r4-release-pin-{}-{}",

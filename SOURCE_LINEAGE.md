@@ -107,7 +107,7 @@ Files covered: 88
      19907  src/study_materials.rs
     457627  src/study_runner.rs
      10866  src/summary.rs
-    218311  src/three_branch_study.rs
+    221318  src/three_branch_study.rs
      16069  src/trusted_single_send.rs
      18253  src/view.rs
      13744  src/wire.rs

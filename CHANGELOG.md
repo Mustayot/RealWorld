@@ -39,6 +39,8 @@ a semantic package version plus a separate research snapshot name.
 
 ## [0.1.0-research] - 2026-12-01
 
+Source paths and measurements in this entry refer to the tagged snapshot.
+
 First public research snapshot, tagged `v0.1.0-research` at `5cdc19e`.
 The Cargo package version is `0.1.0`; the annotated tag exists, but no GitHub
 Release was listed when checked on 2026-12-02. This is not a product release or

@@ -265,4 +265,23 @@ fn g2_b03h_negative_bindings_stop_without_ledger_mutation() {
         assert_eq!(gate["durable_send_attempted"], false);
         assert!(!output.join("shadow_ledger.sqlite").exists());
     }
+
+    let approval_path = root.join("previous-source-version.json");
+    write_json(&approval_path, &approval);
+    let output = root.join("source-version-drift");
+    assert_code(
+        run_g2_b03h_c0_dry_run(
+            &output,
+            &approval_path,
+            EXE_SHA,
+            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            local_listener(),
+            local_catalog(),
+        ),
+        "G2_B03H_STOP_BINDING_MISMATCH",
+    );
+    let gate = json_value(&output.join("b03h_gate_decision.json"));
+    assert_eq!(gate["transport_calls"], 0);
+    assert_eq!(gate["durable_send_attempted"], false);
+    assert!(!output.join("shadow_ledger.sqlite").exists());
 }
