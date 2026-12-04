@@ -1,6 +1,7 @@
 """Exercise the built Demo without credentials or live configuration."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,16 +22,17 @@ def main():
     with tempfile.TemporaryDirectory(prefix="realworld-offline-smoke-") as directory:
         session = Path(directory) / "session"
 
-        def run(command, input_text=None):
+        def run(command, input_text=None, *, target=session, expect_success=True):
             result = subprocess.run(
-                [str(executable), command, "--session", str(session)],
+                [str(executable), command, "--session", str(target)],
                 input=input_text, encoding="utf-8", errors="strict",
                 capture_output=True, timeout=120, check=False,
             )
             print(result.stdout)
             if result.stderr:
                 print(result.stderr, file=sys.stderr)
-            require(result.returncode == 0, f"{command} exited {result.returncode}")
+            require((result.returncode == 0) == expect_success,
+                    f"{command} exited {result.returncode}, expected success={expect_success}")
             return result.stdout
 
         initialized = json.loads(run("init"))
@@ -58,6 +60,30 @@ def main():
         replay = json.loads(run("replay"))
         require(replay["mode"] == "REPLAY" and replay["live_posts"] == 0, "non-offline replay")
         require(replay["replayed_seq"] >= status["open_seq"] > 0, "replay lost committed history")
+        # Replay must not silently initialize a lost history. Use disposable
+        # copies so both commands encounter the original missing/empty state.
+        for command in ("replay", "play"):
+            for empty in (False, True):
+                broken = Path(directory) / f"{command}-{'empty' if empty else 'missing'}"
+                shutil.copytree(session, broken, ignore=shutil.ignore_patterns("open.sqlite*"))
+                database = broken / "open.sqlite"
+                if empty:
+                    database.touch()
+                run(command, "/status\n/quit\n" if command == "play" else None,
+                    target=broken, expect_success=False)
+                if empty:
+                    require(database.read_bytes() == b"", f"{command} initialized an empty file")
+                else:
+                    require(not database.exists(), f"{command} created a lost history")
+
+        child = Path(directory) / "fork"
+        run("play", f"/resume\n/fork {child}\n/quit\n")
+        fork_replay = json.loads(run("replay", target=child))
+        require(fork_replay["branch_id"] != replay["branch_id"], "fork reused parent branch")
+        require(fork_replay["replayed_seq"] == replay["replayed_seq"], "fork lost common head")
+        require(fork_replay["live_posts"] == 0, "fork replay used the provider")
+        require(fork_replay["player_view"]["location_receipt"] is not None,
+                "fork replay lost the inherited player location receipt")
         print("Offline Demo smoke test passed.")
 
 
