@@ -40,7 +40,7 @@ Files covered: 88
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    304763  src/bin/research_experiment_cli.rs
+    304794  src/bin/research_experiment_cli.rs
      28559  src/bin/source_inventory.rs
     140321  src/bundle.rs
     298311  src/bundle_import.rs
@@ -55,7 +55,7 @@ Files covered: 88
      10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
-    128280  src/mock_runtime.rs
+    128287  src/mock_runtime.rs
      11787  src/observation.rs
       6644  src/open_context.rs
      29652  src/open_context_envelope.rs
@@ -105,7 +105,7 @@ Files covered: 88
     105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs
-    457627  src/study_runner.rs
+    457704  src/study_runner.rs
      10866  src/summary.rs
     221318  src/three_branch_study.rs
      16069  src/trusted_single_send.rs

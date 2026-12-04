@@ -882,7 +882,7 @@ fn prepare_treatment_context(
     let treatment_records = treatment_child.records()?;
     let authority_seed = if condition == "B" {
         Some(
-            rehydrate_b_authority(&treatment_records, &treatment_branch_id)?
+            rehydrate_treatment_authority(&treatment_records, &treatment_branch_id)?
                 .ok_or_else(|| Error::new("CORRUPT_STATE"))?,
         )
     } else {
@@ -4216,7 +4216,7 @@ fn run_mock_measurement_v9(
         let event_ref = format!("{}@{}", event.event_id, branch_id);
         let receipt_ref = format!("{}@{}", storage_receipt_id, branch_id);
         let knowledge_outcome = if condition == "B" && slot == "missed-window" {
-            Some(scenario_evaluator.observe_b_knowledge(
+            Some(scenario_evaluator.observe_breach_receipt(
                 step_actor_id,
                 receipt.observer_id == "npc-a",
                 &receipt_ref,
@@ -4765,7 +4765,7 @@ fn run_mock_measurement_v9(
         &branch_id,
     )?;
     let authoritative_b_timeline = if condition == "B" {
-        let state = rehydrate_b_authority(&reopened_records, &branch_id)?
+        let state = rehydrate_treatment_authority(&reopened_records, &branch_id)?
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         treatment_timeline_evidence(&state, true)
     } else {
@@ -5368,7 +5368,7 @@ fn qualify_persisted_neutral_opportunities(
     })
 }
 
-fn rehydrate_b_authority(
+fn rehydrate_treatment_authority(
     records: &[crate::ResearchRecord],
     branch_id: &str,
 ) -> Result<Option<TreatmentAuthorityState>> {
@@ -5978,7 +5978,7 @@ impl MockScenarioEvaluator {
                 self.state.breach_status = "none".into();
                 Ok("delivery_window_closed_after_delivery")
             }
-            _ => self.observe_non_b_action(condition, slot, actor_id, action, sim_time_ms),
+            _ => self.observe_comparison_action(condition, slot, actor_id, action, sim_time_ms),
         }
     }
 
@@ -6027,7 +6027,7 @@ impl MockScenarioEvaluator {
         )
     }
 
-    fn observe_non_b_action(
+    fn observe_comparison_action(
         &mut self,
         condition: &str,
         slot: &str,
@@ -6384,7 +6384,7 @@ impl MockScenarioEvaluator {
         Ok("minor_delay_delivered")
     }
 
-    fn observe_b_knowledge(
+    fn observe_breach_receipt(
         &mut self,
         actor_id: &str,
         focus_observed: bool,
@@ -10068,14 +10068,14 @@ mod v9_scenario_contract_tests {
             digest: "sha256:record".into(),
         };
         assert!(
-            rehydrate_b_authority(&[record.clone()], "branch-b")
+            rehydrate_treatment_authority(&[record.clone()], "branch-b")
                 .expect("valid persisted state")
                 .is_some()
         );
         record.accepted_payload["authoritative_b_state"]["version"] =
             serde_json::Value::String("tampered".into());
         assert_eq!(
-            rehydrate_b_authority(&[record], "branch-b")
+            rehydrate_treatment_authority(&[record], "branch-b")
                 .expect_err("tampered state must be rejected")
                 .code(),
             "CORRUPT_STATE"
@@ -10254,7 +10254,7 @@ mod v9_scenario_contract_tests {
         let mut evaluator = MockScenarioEvaluator::new("npc-b");
         assert!(
             evaluator
-                .observe_b_knowledge("scheduler-1", true, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", true, "receipt@branch-b")
                 .is_err()
         );
         evaluator
@@ -10269,7 +10269,7 @@ mod v9_scenario_contract_tests {
             .expect("promise");
         assert!(
             evaluator
-                .observe_b_knowledge("scheduler-1", true, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", true, "receipt@branch-b")
                 .is_err()
         );
         evaluator
@@ -10283,7 +10283,7 @@ mod v9_scenario_contract_tests {
             .expect("window");
         assert!(
             evaluator
-                .observe_b_knowledge("scheduler-1", true, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", true, "receipt@branch-b")
                 .is_err()
         );
         evaluator
@@ -10310,12 +10310,12 @@ mod v9_scenario_contract_tests {
             .expect("missed window");
         assert!(
             evaluator
-                .observe_b_knowledge("scheduler-1", false, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", false, "receipt@branch-b")
                 .is_err()
         );
         assert_eq!(
             evaluator
-                .observe_b_knowledge("scheduler-1", true, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", true, "receipt@branch-b")
                 .expect("known breach"),
             "breach_known"
         );
@@ -10351,12 +10351,12 @@ mod v9_scenario_contract_tests {
             .expect("missed window");
         assert!(
             missed
-                .observe_b_knowledge("scheduler-1", false, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", false, "receipt@branch-b")
                 .is_err()
         );
         assert_eq!(
             missed
-                .observe_b_knowledge("scheduler-1", true, "receipt@branch-b")
+                .observe_breach_receipt("scheduler-1", true, "receipt@branch-b")
                 .expect("known breach"),
             "breach_known"
         );

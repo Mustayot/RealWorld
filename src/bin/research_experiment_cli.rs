@@ -66,7 +66,8 @@ use realworld::three_branch_study::{
 };
 #[cfg(feature = "test-authority")]
 use realworld::trusted_single_send::{
-    LockStudyBoundMaterialIdentity, OwnerAuthority, OwnerCapabilityPayload, SignedOwnerCapability,
+    OwnerAuthority, OwnerCapabilityPayload,
+    S1BoundMaterialIdentity as LockStudyBoundMaterialIdentity, SignedOwnerCapability,
 };
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, Error, ModelTransport, OpenRuntime,

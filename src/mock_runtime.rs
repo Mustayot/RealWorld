@@ -266,7 +266,7 @@ fn dependency_reaches(scenario: &MockScenario, start_id: &str, target_id: &str) 
     false
 }
 
-fn validate_c_threat_relations(scenario: &MockScenario) -> Result<()> {
+fn validate_threat_consequences(scenario: &MockScenario) -> Result<()> {
     let mut consequence_targets = BTreeSet::new();
     for threat in &scenario.tasks {
         let MockEffect::VisibleThreat {
@@ -1713,7 +1713,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP2C_PROTOCOL_VERSION.into();
         state.versions.observation_version = crate::WP2C_OBSERVATION_VERSION.into();
@@ -1766,7 +1766,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3_REDUCER_VERSION.into();
@@ -1821,7 +1821,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3A2_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3A2_REDUCER_VERSION.into();
@@ -1876,7 +1876,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3A3_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3A3_REDUCER_VERSION.into();
@@ -1945,7 +1945,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3B_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3B_REDUCER_VERSION.into();
@@ -2014,7 +2014,7 @@ impl Runtime {
         scenario: MockScenario,
     ) -> Result<Self> {
         validate_scenario(&scenario)?;
-        validate_c_threat_relations(&scenario)?;
+        validate_threat_consequences(&scenario)?;
         let mut state = crate::genesis::state(seed);
         state.versions.schema_version = crate::WP3C_PROTOCOL_VERSION.into();
         state.versions.reducer_version = crate::WP3C_REDUCER_VERSION.into();

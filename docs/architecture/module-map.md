@@ -18,7 +18,8 @@ See the [coding style](../development/coding-style.md).
 Product          src/product_*.rs            Player session, world content, authorized views, ordered wire
 Open semantics   src/open_*.rs               Proposal format, admission, reduction, storage, observation, branching
 Research host    src/research_*.rs, study_*  Role-based calls, record chain, scheduling, G4 study flow
-Authorization    src/provider*.rs, src/trusted_single_send.rs
+Authorization    src/provider*.rs, src/trusted_single_send.rs,
+                 src/controlled_intervention_fixture.rs, src/three_branch_study.rs
 Migration        src/authority_*.rs, bundle*.rs, open_registry.rs, open_migration.rs
 Legacy core      src/runtime.rs, storage.rs, domain.rs, action.rs, scheduler.rs, mind.rs,
                  observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, autonomy_requests.rs, world_administration.rs
@@ -158,7 +159,7 @@ existing public root re-exports are unchanged.
 | --- | --- |
 | Cargo selectors listed in the explicit target tables, including `wp4ab_research`, `r1_managed_transfer` and `wp5b4b_runtime_authority` | Operator commands, Cargo subprocess executable variables, CI and runner selectors. Each selector and target kind identifies one source. |
 | `g2_admission`, `g2_live_admission`, `g3_c0_offline` and `g3_c1_offline` | Existing Rust imports. The G3 diagnostic job also selects the exact registered fault-matrix case against its pinned historical overlay. |
-| `WP*_*_VERSION`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
+| `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
 | G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
 | Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
