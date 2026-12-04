@@ -202,7 +202,7 @@ pub const WP3C_SCHEDULER_VERSION: &str = "wp3c.scheduler/0.1";
 pub const WP2C_OBSERVATION_VERSION: &str = "wp2c.observation/0.1";
 pub const WP2_RETRIEVAL_VERSION: &str = "wp2.retrieval/0.2";
 
-pub(crate) fn is_wp3_protocol(version: &str) -> bool {
+pub(crate) fn supports_cancellation(version: &str) -> bool {
     matches!(
         version,
         WP3_PROTOCOL_VERSION
@@ -213,15 +213,17 @@ pub(crate) fn is_wp3_protocol(version: &str) -> bool {
     )
 }
 
-pub(crate) fn is_wp3_a2_protocol(version: &str) -> bool {
+// The original workflow protocol predates frontier scheduling. Later versions
+// support workflows too, but must use their own reducer and scheduler IDs.
+pub(crate) fn is_workflow_version(version: &str) -> bool {
     version == WP3A2_PROTOCOL_VERSION
 }
 
-pub(crate) fn supports_wp3_a2(version: &str) -> bool {
-    is_wp3_a2_protocol(version) || is_wp3_a3_protocol(version)
+pub(crate) fn supports_workflows(version: &str) -> bool {
+    is_workflow_version(version) || supports_frontier(version)
 }
 
-pub(crate) fn is_wp3_a3_protocol(version: &str) -> bool {
+pub(crate) fn supports_frontier(version: &str) -> bool {
     matches!(
         version,
         WP3A3_PROTOCOL_VERSION | WP3B_PROTOCOL_VERSION | WP3C_PROTOCOL_VERSION

@@ -19,9 +19,9 @@ const LOCATIONS: [&str; 3] = ["hall", "reading_room", "archive"];
 const RESOURCES: [&str; 2] = ["key-unique", "letter-sealed"];
 const COMMUNICATION_CHANNELS: [&str; 3] = ["whisper", "speech", "direct_message"];
 pub(crate) const ZERO_TIME_LIMIT: u64 = 32;
-pub(crate) const A3_NO_PROGRESS_LIMIT: u64 = 32;
-pub(crate) const A3_MAX_EVENTS_PER_ADVANCE: u64 = 128;
-pub(crate) const A3_MAX_SIM_SPAN_MS: u64 = 3_600_000;
+pub(crate) const NO_PROGRESS_LIMIT: u64 = 32;
+pub(crate) const MAX_EVENTS_PER_ADVANCE: u64 = 128;
+pub(crate) const MAX_SIM_SPAN_MS: u64 = 3_600_000;
 
 fn valid_ascii_id(id: &str) -> bool {
     !id.is_empty()
@@ -394,7 +394,7 @@ fn mock_admission_candidate(state: &WorldState, task: &TaskRecord) -> Result<A3A
     }
     read_keys.sort();
     read_keys.dedup();
-    let read_snapshot = crate::runtime::a3_capture_snapshot(state, &read_keys)?;
+    let read_snapshot = crate::runtime::capture_snapshot(state, &read_keys)?;
     let mut write_keys = task.may_write_set.clone();
     for resource_id in &task.impact_envelope.resource_ids {
         write_keys.push(format!("item:{resource_id}"));
@@ -445,7 +445,7 @@ fn register_a3_mock_admissions(state: &mut WorldState) -> Result<()> {
         .collect();
     for task in tasks {
         let candidate = mock_admission_candidate(state, &task)?;
-        crate::runtime::a3_admit_candidate(state, candidate)?;
+        crate::runtime::admit_candidate(state, candidate)?;
     }
     Ok(())
 }
@@ -702,7 +702,7 @@ fn record_visible_observation(
     seq: u64,
 ) -> Result<Option<String>> {
     if !(state.versions.schema_version == crate::WP2C_PROTOCOL_VERSION
-        || crate::is_wp3_protocol(&state.versions.schema_version))
+        || crate::supports_cancellation(&state.versions.schema_version))
         || !player_can_observe(state, task)
     {
         return Ok(None);
@@ -921,11 +921,7 @@ fn candidate_ready(
     }
 }
 
-fn group_ready(
-    state: &WorldState,
-    control: &ControlState,
-    group: &A3ClosedGroup,
-) -> Result<bool> {
+fn group_ready(state: &WorldState, control: &ControlState, group: &A3ClosedGroup) -> Result<bool> {
     for candidate_id in &group.member_candidate_ids {
         let candidate = state
             .a3_admissions
@@ -1157,7 +1153,8 @@ fn settle_mock_candidate(
     effect_within_task(&task, &effect)?;
     let mut accepted = true;
     let mut reason = None;
-    if let Some((config_revision, config_digest)) = crate::runtime::c_config_binding(conn, state)? {
+    if let Some((config_revision, config_digest)) = crate::runtime::read_config_binding(conn, state)?
+    {
         let attempt = control
             .attempts
             .get(task_id)
@@ -1167,7 +1164,7 @@ fn settle_mock_candidate(
             reason = Some("STALE_CONFIG_REVISION");
         }
     }
-    if accepted && let Err(error) = crate::runtime::a3_read_snapshot_matches(state, candidate) {
+    if accepted && let Err(error) = crate::runtime::read_snapshot_matches(state, candidate) {
         accepted = false;
         reason = Some(error.code());
     }
@@ -1267,12 +1264,12 @@ fn tick_frontier(
     control: &mut ControlState,
     fault: Option<crate::FaultPoint>,
 ) -> Result<Option<TickOutcome>> {
-    if let Some(reason) = crate::runtime::a3_progress_budget_reason(state) {
+    if let Some(reason) = crate::runtime::progress_budget_reason(state) {
         pause_with_reason(control, reason)?;
         storage::write_control(conn, control)?;
         return Ok(Some(outcome("paused", Some(reason), None, None)));
     }
-    if scheduler::b_replan_required(state) {
+    if scheduler::replan_required(state) {
         return Ok(Some(outcome(
             "waiting",
             Some("B_REPLAN_REQUIRED"),
@@ -1307,7 +1304,7 @@ fn tick_frontier(
                 None,
             )));
         }
-        if group.sim_time_ms.saturating_sub(state.sim_time_ms) > A3_MAX_SIM_SPAN_MS {
+        if group.sim_time_ms.saturating_sub(state.sim_time_ms) > MAX_SIM_SPAN_MS {
             pause_with_reason(control, "STEP_BUDGET_LIMIT")?;
             storage::write_control(conn, control)?;
             return Ok(Some(outcome(
@@ -1351,7 +1348,7 @@ fn tick_frontier(
                 A3AdmissionOrigin::ActionStep | A3AdmissionOrigin::DeferredCompletion => {
                     let mut accepted = true;
                     let mut reason = None;
-                    if let Err(error) = crate::runtime::a3_read_snapshot_matches(state, &candidate)
+                    if let Err(error) = crate::runtime::read_snapshot_matches(state, &candidate)
                     {
                         accepted = false;
                         reason = Some(error.code());
@@ -2240,9 +2237,9 @@ impl Runtime {
         for task in tasks {
             let candidate = mock_admission_candidate(&state, &task)?;
             state.scheduled_tasks.insert(task.task_id.clone(), task);
-            crate::runtime::a3_admit_candidate(&mut state, candidate)?;
+            crate::runtime::admit_candidate(&mut state, candidate)?;
         }
-        let config_binding = crate::runtime::c_config_binding(&tx, &state)?;
+        let config_binding = crate::runtime::read_config_binding(&tx, &state)?;
         crate::runtime::rewrap_attempts_with_config(&state, &mut control, config_binding);
         let view_ref = crate::runtime::hash_value(&json!({
             "opportunity": opportunity_id,
@@ -2446,7 +2443,7 @@ impl Runtime {
                 }
             }
             let mut settled = false;
-            for _ in 0..crate::mock_runtime::A3_MAX_EVENTS_PER_ADVANCE {
+            for _ in 0..crate::mock_runtime::MAX_EVENTS_PER_ADVANCE {
                 let pending =
                     self.debug_state(&crate::AuthContext::Administrator)?["scheduled_tasks"]
                         .as_object()
@@ -2675,7 +2672,7 @@ impl Runtime {
         let tx = self.begin_write()?;
         let (state, mut control) = load_checked(&tx)?;
         check_binding(&control, binding)?;
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate) = state
                 .a3_admissions
                 .values()
@@ -2707,7 +2704,7 @@ impl Runtime {
             .get_mut(task_id)
             .ok_or_else(|| Error::new("PRECONDITION_FAILED"))?;
         if let Some((config_revision, config_digest)) =
-            crate::runtime::c_config_binding(&tx, &state)?
+            crate::runtime::read_config_binding(&tx, &state)?
             && (attempt.config_revision != config_revision
                 || attempt.config_digest != config_digest)
         {
@@ -2742,7 +2739,7 @@ impl Runtime {
         let tx = self.begin_write()?;
         let (state, mut control) = load_checked(&tx)?;
         check_binding(&control, binding)?;
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate) = state
                 .a3_admissions
                 .values()
@@ -2806,7 +2803,7 @@ impl Runtime {
             return Ok(outcome("paused", Some("ZERO_TIME_LIMIT"), None, None));
         }
 
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(frontier_tick) = tick_frontier(&tx, &mut state, &mut control, fault)?
         {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;

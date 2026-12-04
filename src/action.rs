@@ -390,7 +390,7 @@ fn scoped_key(kind: &str, state: &WorldState, actor_id: &str, request_id: &str) 
 }
 
 fn action_scope(state: &WorldState, actor_id: &str, operation: &str) -> String {
-    let protocol_prefix = if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    let protocol_prefix = if crate::supports_frontier(&state.versions.schema_version) {
         "wp3a3"
     } else {
         "wp3a2"
@@ -404,7 +404,7 @@ fn action_scope(state: &WorldState, actor_id: &str, operation: &str) -> String {
 }
 
 pub(crate) fn workflow_key(state: &WorldState, actor_id: &str, intent_id: &str) -> String {
-    let protocol_prefix = if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    let protocol_prefix = if crate::supports_frontier(&state.versions.schema_version) {
         "wp3a3"
     } else {
         "wp3a2"
@@ -478,8 +478,8 @@ impl ActionWorkflowRecord {
 }
 
 pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
-    if !crate::supports_wp3_a2(&state.versions.schema_version)
-        && !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    if !crate::supports_workflows(&state.versions.schema_version)
+        && !crate::supports_frontier(&state.versions.schema_version)
         && !state.action_workflows.is_empty()
     {
         return Err(Error::new("UNSUPPORTED_VERSION"));
@@ -518,7 +518,7 @@ pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
                 .pending_candidate_id
                 .as_ref()
                 .is_some_and(|candidate_id| {
-                    !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+                    !crate::supports_frontier(&state.versions.schema_version)
                         || !state
                             .a3_admissions
                             .get(candidate_id)
@@ -539,8 +539,8 @@ pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
     }
     for task in state.scheduled_tasks.values() {
         if let Some(intent_id) = &task.action_intent_id {
-            if !crate::supports_wp3_a2(&state.versions.schema_version)
-                && !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+            if !crate::supports_workflows(&state.versions.schema_version)
+                && !crate::supports_frontier(&state.versions.schema_version)
                 || task.action_step_id.is_none()
                 || !state
                     .action_workflows
@@ -749,7 +749,7 @@ fn register_a3_action_candidate(
         .map(|id| format!("item:{id}"))
         .chain(impact.entity_ids.iter().map(|id| format!("actor:{id}")))
         .collect();
-    runtime::a3_admit_candidate(
+    runtime::admit_candidate(
         state,
         A3AdmissionRecord {
             candidate_id: candidate_id.clone(),
@@ -797,7 +797,7 @@ fn register_a3_deferred_candidate(
     let mut read_set = task.read_set.clone();
     read_set.sort();
     read_set.dedup();
-    let read_snapshot = crate::runtime::a3_capture_snapshot(state, &read_set)?;
+    let read_snapshot = crate::runtime::capture_snapshot(state, &read_set)?;
     let candidate_id = format!(
         "a3-deferred-{}",
         &runtime::hash_value(&json!({
@@ -808,7 +808,7 @@ fn register_a3_deferred_candidate(
         }))?[..32]
     );
     let write_keys = task.may_write_set.clone();
-    runtime::a3_admit_candidate(
+    runtime::admit_candidate(
         state,
         A3AdmissionRecord {
             candidate_id: candidate_id.clone(),
@@ -1141,7 +1141,7 @@ fn schedule_deferred_step(
     workflow.read_set = state.scheduled_tasks[&task_id].read_set.clone();
     workflow.impact_envelope = state.scheduled_tasks[&task_id].impact_envelope.clone();
     workflow.pending_task_id = Some(task_id);
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    if crate::supports_frontier(&state.versions.schema_version)
         && matches!(step.action, Action::Move { .. })
     {
         let task_id = workflow
@@ -1281,7 +1281,7 @@ fn execute_next_step(
             .action_workflows
             .remove(workflow_id)
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        let result = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        let result = if crate::supports_frontier(&state.versions.schema_version)
             && action_requires_admission(&step.action)
         {
             let run_epoch = workflow.run_epoch;
@@ -1314,8 +1314,8 @@ fn parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<Str
 }
 
 fn require_action_workflows(state: &WorldState) -> Result<()> {
-    if crate::supports_wp3_a2(&state.versions.schema_version)
-        || crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    if crate::supports_workflows(&state.versions.schema_version)
+        || crate::supports_frontier(&state.versions.schema_version)
     {
         Ok(())
     } else {
@@ -1650,7 +1650,7 @@ impl Runtime {
             .and_then(next_ready_step)
             .cloned()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        let outcome = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        let outcome = if crate::supports_frontier(&state.versions.schema_version)
             && action_requires_admission(&first_step.action)
         {
             let mut workflow = state
@@ -1732,7 +1732,7 @@ impl Runtime {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             return Ok(result);
         }
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && workflow.pending_candidate_id.is_some()
         {
             let result = workflow.result();
@@ -1908,7 +1908,7 @@ impl Runtime {
             state.scheduled_tasks.remove(task_id);
             state.inflight_actions.remove(task_id);
         }
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate_id) = pending_candidate_id.as_deref()
             && let Some(candidate) = state.a3_admissions.get_mut(candidate_id)
         {

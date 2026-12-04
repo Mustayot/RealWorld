@@ -257,15 +257,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS registry_operations_branch_key
 pub(crate) fn create_schema(conn: &Connection, schema_version: &str) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    if crate::is_wp3_protocol(schema_version) {
+    if crate::supports_cancellation(schema_version) {
         conn.execute_batch(CANCELLED_TASK_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
-    if crate::supports_wp3_a2(schema_version) {
+    if crate::supports_workflows(schema_version) {
         conn.execute_batch(ACTION_WORKFLOW_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
-    if crate::is_wp3_a3_protocol(schema_version) {
+    if crate::supports_frontier(schema_version) {
         conn.execute_batch(FRONTIER_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
     }
@@ -976,13 +976,13 @@ pub(crate) fn write_action_workflows(conn: &Connection, state: &WorldState) -> R
 pub(crate) fn write_mirrors(conn: &Connection, state: &WorldState) -> Result<()> {
     write_receipts(conn, state)?;
     write_tasks(conn, state)?;
-    if crate::is_wp3_protocol(&state.versions.schema_version) {
+    if crate::supports_cancellation(&state.versions.schema_version) {
         write_cancelled_tasks(conn, state)?;
     }
-    if crate::supports_wp3_a2(&state.versions.schema_version) {
+    if crate::supports_workflows(&state.versions.schema_version) {
         write_action_workflows(conn, state)?;
     }
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    if crate::supports_frontier(&state.versions.schema_version) {
         write_a3_mirrors(conn, state)?;
     }
     write_idempotency(conn, state)?;
@@ -1015,7 +1015,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
     tasks.sort_by(|a, b| a.0.cmp(&b.0));
     check_mirror(conn, "tasks", &tasks)?;
 
-    if crate::is_wp3_protocol(&state.versions.schema_version) {
+    if crate::supports_cancellation(&state.versions.schema_version) {
         let mut cancelled_tasks: Vec<(String, String)> = Vec::new();
         for (id, rec) in &state.cancelled_tasks {
             let json = serde_json::to_string(rec).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
@@ -1025,7 +1025,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
         check_mirror(conn, "cancelled_tasks", &cancelled_tasks)?;
     }
 
-    if crate::supports_wp3_a2(&state.versions.schema_version) {
+    if crate::supports_workflows(&state.versions.schema_version) {
         let mut workflows = Vec::new();
         for (id, workflow) in &state.action_workflows {
             let json =
@@ -1036,7 +1036,7 @@ pub(crate) fn validate_mirrors(conn: &Connection, state: &WorldState) -> Result<
         check_mirror(conn, "action_workflows", &workflows)?;
     }
 
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    if crate::supports_frontier(&state.versions.schema_version) {
         validate_a3_mirrors(conn, state)?;
     }
 

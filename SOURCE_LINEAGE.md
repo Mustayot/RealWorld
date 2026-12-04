@@ -24,7 +24,7 @@ SHA-256 over:
 Files covered: 88
 
 ```text
-     70214  src/action.rs
+     70203  src/action.rs
      14498  src/authority_fence.rs
     137671  src/authority_registry.rs
       1070  src/autonomy_requests.rs
@@ -54,11 +54,11 @@ Files covered: 88
     217553  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6078  src/implementation_manifest.rs
-     11825  src/lib.rs
+     11989  src/lib.rs
      10430  src/main.rs
      22194  src/mind.rs
       1335  src/mock.rs
-    125299  src/mock_runtime.rs
+    125265  src/mock_runtime.rs
      11787  src/observation.rs
       6644  src/open_context.rs
      29652  src/open_context_envelope.rs
@@ -100,9 +100,9 @@ Files covered: 88
       8417  src/research_scheduler.rs
     108557  src/research_store.rs
      21901  src/retrieval.rs
-    214283  src/runtime.rs
-     20062  src/scheduler.rs
-     44613  src/storage.rs
+    214467  src/runtime.rs
+     20064  src/scheduler.rs
+     44637  src/storage.rs
     105494  src/study_analysis.rs
       1204  src/study_gate.rs
      19907  src/study_materials.rs

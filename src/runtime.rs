@@ -267,7 +267,7 @@ fn ids_overlap(left: &[String], right: &[String]) -> bool {
     left.iter().any(|id| right.iter().any(|other| id == other))
 }
 
-pub(crate) fn a3_envelopes_conflict(left: &ImpactEnvelope, right: &ImpactEnvelope) -> bool {
+pub(crate) fn envelopes_conflict(left: &ImpactEnvelope, right: &ImpactEnvelope) -> bool {
     left.global_unknown
         || right.global_unknown
         || ids_overlap(&left.entity_ids, &right.entity_ids)
@@ -276,7 +276,7 @@ pub(crate) fn a3_envelopes_conflict(left: &ImpactEnvelope, right: &ImpactEnvelop
         || ids_overlap(&left.recipient_ids, &right.recipient_ids)
 }
 
-pub(crate) fn a3_snapshot_value(state: &WorldState, key: &str) -> Result<String> {
+pub(crate) fn snapshot_value(state: &WorldState, key: &str) -> Result<String> {
     if let Some(actor_id) = key
         .strip_prefix("actor:")
         .and_then(|value| value.strip_suffix(".location_id"))
@@ -344,15 +344,15 @@ pub(crate) fn a3_snapshot_value(state: &WorldState, key: &str) -> Result<String>
     Err(Error::new("INCOMPLETE_READ_SET"))
 }
 
-pub(crate) fn a3_capture_snapshot(state: &WorldState, keys: &[String]) -> Result<A3ReadSnapshot> {
+pub(crate) fn capture_snapshot(state: &WorldState, keys: &[String]) -> Result<A3ReadSnapshot> {
     let mut values = BTreeMap::new();
     for key in keys {
-        values.insert(key.clone(), a3_snapshot_value(state, key)?);
+        values.insert(key.clone(), snapshot_value(state, key)?);
     }
     Ok(A3ReadSnapshot { values })
 }
 
-pub(crate) fn a3_read_snapshot_matches(
+pub(crate) fn read_snapshot_matches(
     state: &WorldState,
     candidate: &A3AdmissionRecord,
 ) -> Result<()> {
@@ -365,7 +365,7 @@ pub(crate) fn a3_read_snapshot_matches(
         return Err(Error::new("INCOMPLETE_READ_SET"));
     }
     for key in &candidate.read_keys {
-        let actual = a3_snapshot_value(state, key)?;
+        let actual = snapshot_value(state, key)?;
         if candidate.read_snapshot.values.get(key) != Some(&actual) {
             return Err(Error::new("STALE_READ_SET"));
         }
@@ -373,18 +373,18 @@ pub(crate) fn a3_read_snapshot_matches(
     Ok(())
 }
 
-pub(crate) fn a3_candidate_conflict(left: &A3AdmissionRecord, right: &A3AdmissionRecord) -> bool {
-    a3_envelopes_conflict(&left.impact_envelope, &right.impact_envelope)
+pub(crate) fn candidates_conflict(left: &A3AdmissionRecord, right: &A3AdmissionRecord) -> bool {
+    envelopes_conflict(&left.impact_envelope, &right.impact_envelope)
         || ids_overlap(&left.read_keys, &right.write_keys)
         || ids_overlap(&right.read_keys, &left.write_keys)
         || ids_overlap(&left.write_keys, &right.write_keys)
         || left.task_id.is_some() && right.task_id.is_some() && left.task_id == right.task_id
 }
 
-pub(crate) fn a3_progress_budget_reason(state: &WorldState) -> Option<&'static str> {
+pub(crate) fn progress_budget_reason(state: &WorldState) -> Option<&'static str> {
     let budget = state.a3_progress_budget.as_ref()?;
     if state.rng_state.zero_time_steps >= crate::mock_runtime::ZERO_TIME_LIMIT
-        || budget.consecutive_zero_time_or_no_progress >= crate::mock_runtime::A3_NO_PROGRESS_LIMIT
+        || budget.consecutive_zero_time_or_no_progress >= crate::mock_runtime::NO_PROGRESS_LIMIT
     {
         return Some(
             if state.rng_state.zero_time_steps >= crate::mock_runtime::ZERO_TIME_LIMIT {
@@ -394,7 +394,7 @@ pub(crate) fn a3_progress_budget_reason(state: &WorldState) -> Option<&'static s
             },
         );
     }
-    if budget.dispatch_opportunities_in_step >= crate::mock_runtime::A3_MAX_EVENTS_PER_ADVANCE {
+    if budget.dispatch_opportunities_in_step >= crate::mock_runtime::MAX_EVENTS_PER_ADVANCE {
         return Some("STEP_BUDGET_LIMIT");
     }
     None
@@ -443,11 +443,11 @@ pub(crate) fn record_a3_progress(
     Ok(())
 }
 
-pub(crate) fn a3_admit_candidate(
+pub(crate) fn admit_candidate(
     state: &mut WorldState,
     mut candidate: A3AdmissionRecord,
 ) -> Result<()> {
-    if !crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    if !crate::supports_frontier(&state.versions.schema_version) {
         return Err(Error::new("UNSUPPORTED_VERSION"));
     }
     if candidate.candidate_id.is_empty()
@@ -474,7 +474,7 @@ pub(crate) fn a3_admit_candidate(
             state
                 .a3_admissions
                 .get(member_id)
-                .is_some_and(|member| a3_candidate_conflict(member, &candidate))
+                .is_some_and(|member| candidates_conflict(member, &candidate))
         })
     }) {
         return Err(Error::new("FRONTIER_CLOSED"));
@@ -570,7 +570,7 @@ fn read_config(conn: &Connection, state: &WorldState) -> Result<crate::ConfigRev
     }
 }
 
-pub(crate) fn c_config_binding(
+pub(crate) fn read_config_binding(
     conn: &Connection,
     state: &WorldState,
 ) -> Result<Option<(u64, String)>> {
@@ -1288,50 +1288,50 @@ fn validate_published_retry(
     Ok(())
 }
 fn versions_valid(v: &Versions) -> bool {
-    let is_wp3 = crate::is_wp3_protocol(&v.schema_version);
-    let is_wp3_a2 = crate::is_wp3_a2_protocol(&v.schema_version);
-    let is_wp3_a3 = crate::is_wp3_a3_protocol(&v.schema_version);
-    let is_wp3_b = v.schema_version == crate::WP3B_PROTOCOL_VERSION;
-    let is_wp3_c = v.schema_version == crate::WP3C_PROTOCOL_VERSION;
+    let has_cancellation = crate::supports_cancellation(&v.schema_version);
+    let workflow_version = crate::is_workflow_version(&v.schema_version);
+    let has_frontier = crate::supports_frontier(&v.schema_version);
+    let autonomy_version = v.schema_version == crate::WP3B_PROTOCOL_VERSION;
+    let admin_version = v.schema_version == crate::WP3C_PROTOCOL_VERSION;
     (v.schema_version == crate::LEGACY_PROTOCOL_VERSION
         || v.schema_version == crate::WP2_PROTOCOL_VERSION
         || v.schema_version == crate::WP2C_PROTOCOL_VERSION
-        || is_wp3)
+        || has_cancellation)
         && v.rule_version == "r1.rules/0.1"
-        && (is_wp3_a2 && v.reducer_version == crate::WP3A2_REDUCER_VERSION
-            || is_wp3_a3
-                && ((is_wp3_b && v.reducer_version == crate::WP3B_REDUCER_VERSION)
-                    || (is_wp3_c && v.reducer_version == crate::WP3C_REDUCER_VERSION)
-                    || (!is_wp3_b
-                        && !is_wp3_c
+        && (workflow_version && v.reducer_version == crate::WP3A2_REDUCER_VERSION
+            || has_frontier
+                && ((autonomy_version && v.reducer_version == crate::WP3B_REDUCER_VERSION)
+                    || (admin_version && v.reducer_version == crate::WP3C_REDUCER_VERSION)
+                    || (!autonomy_version
+                        && !admin_version
                         && v.reducer_version == crate::WP3A3_REDUCER_VERSION))
             || v.schema_version == crate::WP3_PROTOCOL_VERSION
                 && v.reducer_version == crate::WP3_REDUCER_VERSION
-            || !is_wp3 && v.reducer_version == "r1.reducer/0.1")
-        && (is_wp3_a2 && v.scheduler_version == crate::WP3A2_SCHEDULER_VERSION
-            || is_wp3_a3
-                && ((is_wp3_b && v.scheduler_version == crate::WP3B_SCHEDULER_VERSION)
-                    || (is_wp3_c && v.scheduler_version == crate::WP3C_SCHEDULER_VERSION)
-                    || (!is_wp3_b
-                        && !is_wp3_c
+            || !has_cancellation && v.reducer_version == "r1.reducer/0.1")
+        && (workflow_version && v.scheduler_version == crate::WP3A2_SCHEDULER_VERSION
+            || has_frontier
+                && ((autonomy_version && v.scheduler_version == crate::WP3B_SCHEDULER_VERSION)
+                    || (admin_version && v.scheduler_version == crate::WP3C_SCHEDULER_VERSION)
+                    || (!autonomy_version
+                        && !admin_version
                         && v.scheduler_version == crate::WP3A3_SCHEDULER_VERSION))
             || v.schema_version == crate::WP3_PROTOCOL_VERSION
                 && v.scheduler_version == crate::WP3_SCHEDULER_VERSION
-            || !is_wp3 && v.scheduler_version == "r1.scheduler/0.1")
-        && ((is_wp3_a3 && v.tie_break_policy_version == crate::WP3A3_TIE_BREAK_VERSION)
-            || (!is_wp3_a3 && v.tie_break_policy_version == "r1.tie-break/0.1"))
+            || !has_cancellation && v.scheduler_version == "r1.scheduler/0.1")
+        && ((has_frontier && v.tie_break_policy_version == crate::WP3A3_TIE_BREAK_VERSION)
+            || (!has_frontier && v.tie_break_policy_version == "r1.tie-break/0.1"))
         && v.perception_version == "r1.perception/0.1"
-        && (((v.schema_version == crate::WP2C_PROTOCOL_VERSION || is_wp3)
+        && (((v.schema_version == crate::WP2C_PROTOCOL_VERSION || has_cancellation)
             && v.observation_version == crate::WP2C_OBSERVATION_VERSION)
             || (v.schema_version != crate::WP2C_PROTOCOL_VERSION
-                && !is_wp3
+                && !has_cancellation
                 && v.observation_version == "r1.observation/0.1"))
         && v.mind_update_version == "r1.mind/0.1"
         && ((v.schema_version == crate::LEGACY_PROTOCOL_VERSION
             && v.retrieval_version == "r1.retrieval/0.1")
             || (v.schema_version == crate::WP2_PROTOCOL_VERSION
                 && v.retrieval_version == crate::WP2_RETRIEVAL_VERSION)
-            || ((v.schema_version == crate::WP2C_PROTOCOL_VERSION || is_wp3)
+            || ((v.schema_version == crate::WP2C_PROTOCOL_VERSION || has_cancellation)
                 && v.retrieval_version == crate::WP2_RETRIEVAL_VERSION))
         && v.prng_version == "splitmix64/1"
 }
@@ -1371,7 +1371,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
         }
     }
     if s.versions.schema_version == crate::WP2C_PROTOCOL_VERSION
-        || crate::is_wp3_protocol(&s.versions.schema_version)
+        || crate::supports_cancellation(&s.versions.schema_version)
     {
         for (id, observation) in &s.observations {
             let point_kind =
@@ -1457,11 +1457,11 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
                 || barrier.status == "pending" && barrier.resolved_event_ref.is_some()
                 || barrier.public_cursor != observation.public_cursor
                 || barrier.public_cursor.is_empty()
-                || crate::is_wp3_protocol(&s.versions.schema_version)
+                || crate::supports_cancellation(&s.versions.schema_version)
                     && barrier.status == "resolved"
                     && barrier.resolution.as_deref() == Some("avoid")
                     && !s.cancelled_tasks.contains_key(&barrier.blocked_task_id)
-                || crate::is_wp3_protocol(&s.versions.schema_version)
+                || crate::supports_cancellation(&s.versions.schema_version)
                     && barrier.status == "resolved"
                     && barrier.resolution.as_deref() == Some("allow")
                     && s.cancelled_tasks.contains_key(&barrier.blocked_task_id)
@@ -1553,7 +1553,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
             );
         }
     }
-    if !crate::is_wp3_protocol(&s.versions.schema_version) && !s.cancelled_tasks.is_empty() {
+    if !crate::supports_cancellation(&s.versions.schema_version) && !s.cancelled_tasks.is_empty() {
         return Err(Error::new("UNSUPPORTED_VERSION"));
     }
     for (id, cancellation) in &s.cancelled_tasks {
@@ -1662,7 +1662,7 @@ pub(crate) fn validate_state(s: &WorldState) -> Result<()> {
     }
     crate::action::validate_workflow_state(s)?;
     crate::summary::validate_state_summaries(s)?;
-    if crate::is_wp3_a3_protocol(&s.versions.schema_version) {
+    if crate::supports_frontier(&s.versions.schema_version) {
         if s.a3_progress_budget.is_none()
             || s.a3_actor_fairness.len() != s.physical_state.actors.len()
             || s.a3_actor_fairness
@@ -1771,7 +1771,7 @@ pub(crate) fn replay_store(conn: &Connection) -> Result<(WorldState, String, u64
             }
         }
         if event.schema_version == crate::WP2C_PROTOCOL_VERSION
-            || crate::is_wp3_protocol(&event.schema_version)
+            || crate::supports_cancellation(&event.schema_version)
         {
             for observation in event.applied_effects.observations.values() {
                 if observation
@@ -1806,7 +1806,7 @@ pub(crate) fn replay_store(conn: &Connection) -> Result<(WorldState, String, u64
                     return Err(Error::new("CORRUPT_STATE"));
                 }
             }
-            if crate::is_wp3_protocol(&event.schema_version) {
+            if crate::supports_cancellation(&event.schema_version) {
                 for cancellation in event.applied_effects.cancelled_tasks.values() {
                     if cancellation.cancellation_event_ref != current_event_id
                         && !known.contains(&cancellation.cancellation_event_ref)
@@ -2096,13 +2096,13 @@ pub(crate) fn persist_event_with_rng(
     storage::write_receipts(conn, &state)?;
     fault_check(fault, FaultPoint::AfterReceipts)?;
     storage::write_tasks(conn, &state)?;
-    if crate::is_wp3_protocol(&state.versions.schema_version) {
+    if crate::supports_cancellation(&state.versions.schema_version) {
         storage::write_cancelled_tasks(conn, &state)?;
     }
-    if crate::supports_wp3_a2(&state.versions.schema_version) {
+    if crate::supports_workflows(&state.versions.schema_version) {
         storage::write_action_workflows(conn, &state)?;
     }
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    if crate::supports_frontier(&state.versions.schema_version) {
         storage::write_a3_mirrors(conn, &state)?;
     }
     fault_check(fault, FaultPoint::AfterTasks)?;
@@ -2414,7 +2414,7 @@ fn validate_cancellation_transition(
     event_type: &str,
     event_id: &str,
 ) -> Result<()> {
-    if !crate::is_wp3_protocol(&current.versions.schema_version) {
+    if !crate::supports_cancellation(&current.versions.schema_version) {
         return Ok(());
     }
     let new_cancellations: BTreeMap<String, CancelledTaskRecord> = current
@@ -2440,8 +2440,7 @@ fn validate_cancellation_transition(
             .get(task_id)
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
         if task.status != "pending"
-            || (task.task_kind != "mock_completion"
-                && !has_pending_mock_admission(previous, task))
+            || (task.task_kind != "mock_completion" && !has_pending_mock_admission(previous, task))
             || previous.inflight_actions.contains_key(task_id)
             || task.impact_envelope.global_unknown
             || task
@@ -2452,7 +2451,7 @@ fn validate_cancellation_transition(
         {
             return Err(Error::new("CORRUPT_STATE"));
         }
-        if crate::is_wp3_a3_protocol(&current.versions.schema_version)
+        if crate::supports_frontier(&current.versions.schema_version)
             && previous.a3_admissions.values().any(|candidate| {
                 candidate.task_id.as_deref() == Some(task_id.as_str())
                     && !matches!(candidate.status.as_str(), "settled" | "invalidated")
@@ -2536,7 +2535,7 @@ fn validate_cancellation_transition(
 }
 
 fn has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
-    crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    crate::supports_frontier(&state.versions.schema_version)
         && task.task_kind == "mock_decision"
         && state.a3_admissions.values().any(|candidate| {
             candidate.task_id.as_deref() == Some(task.task_id.as_str())
@@ -2545,7 +2544,7 @@ fn has_pending_mock_admission(state: &WorldState, task: &TaskRecord) -> bool {
 }
 
 fn has_settled_cancelled_rejection(state: &WorldState, task_id: &str) -> bool {
-    crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    crate::supports_frontier(&state.versions.schema_version)
         && state.a3_admissions.values().any(|candidate| {
             candidate.task_id.as_deref() == Some(task_id)
                 && candidate.status == "settled"
@@ -2591,8 +2590,7 @@ fn cancellation_closure(
                 continue;
             };
             if task.status != "pending"
-                || (task.task_kind != "mock_completion"
-                    && !has_pending_mock_admission(state, task))
+                || (task.task_kind != "mock_completion" && !has_pending_mock_admission(state, task))
                 || state.inflight_actions.contains_key(&task.task_id)
                 || task.impact_envelope.global_unknown
                 || state.response_barriers.values().any(|barrier| {
@@ -3452,7 +3450,7 @@ impl Runtime {
             return Err(Error::new("NOT_RUNNING"));
         }
         if c.run_state == "PAUSED" {
-            let config_binding = c_config_binding(&tx, &s)?;
+            let config_binding = read_config_binding(&tx, &s)?;
             rewrap_attempts_with_config(&s, &mut c, config_binding);
         }
         c.run_state = "RUNNING".into();
@@ -4479,7 +4477,7 @@ impl Runtime {
             return Ok(ack);
         }
         check_binding(&c, binding)?;
-        if crate::is_wp3_a3_protocol(&s.versions.schema_version) {
+        if crate::supports_frontier(&s.versions.schema_version) {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
         let source = s
@@ -4612,7 +4610,7 @@ impl Runtime {
             return Ok(ack);
         }
         check_binding(&c, binding)?;
-        if crate::is_wp3_a3_protocol(&s.versions.schema_version)
+        if crate::supports_frontier(&s.versions.schema_version)
             && let Some(candidate) = s
                 .a3_admissions
                 .values()
@@ -4718,7 +4716,7 @@ impl Runtime {
             .ok_or_else(|| Error::new("OVERFLOW"))?;
         let cancellation_event_ref = format!("event-{seq}");
         if choice == crate::BarrierChoice::Avoid {
-            if crate::is_wp3_protocol(&state.versions.schema_version) {
+            if crate::supports_cancellation(&state.versions.schema_version) {
                 let root = state
                     .scheduled_tasks
                     .get(&barrier.blocked_task_id)
@@ -4726,7 +4724,7 @@ impl Runtime {
                     .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
                 let closure = cancellation_closure(&state, &root, &cancellation_event_ref)?;
                 for cancellation in closure {
-                    if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+                    if crate::supports_frontier(&state.versions.schema_version) {
                         for candidate in state.a3_admissions.values_mut().filter(|candidate| {
                             candidate.task_id.as_deref() == Some(cancellation.task_id.as_str())
                         }) {
@@ -4763,7 +4761,7 @@ impl Runtime {
             barrier.resolved_event_ref = Some(cancellation_event_ref);
         }
         if choice == crate::BarrierChoice::Avoid
-            && crate::is_wp3_protocol(&state.versions.schema_version)
+            && crate::supports_cancellation(&state.versions.schema_version)
             && control.run_state == "RUNNING"
         {
             control.run_epoch = control
@@ -4785,7 +4783,7 @@ impl Runtime {
             Some(blocked_task_id),
         );
         notice(&mut state, seq, "player");
-        let is_wp3 = crate::is_wp3_protocol(&state.versions.schema_version);
+        let has_cancellation = crate::supports_cancellation(&state.versions.schema_version);
         let mut ack = persist_event(
             &tx,
             &mut control,
@@ -4796,7 +4794,7 @@ impl Runtime {
             fault,
         )?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-        if is_wp3 {
+        if has_cancellation {
             ack.task_id = Some(response_task_id);
         }
         Ok(ack)
@@ -4946,14 +4944,14 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        if !crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+        if !crate::supports_frontier(&state.versions.schema_version) {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
         check_binding(&control, binding)?;
         if sim_time_ms < state.sim_time_ms {
             return Err(Error::new("PRECONDITION_FAILED"));
         }
-        if let Some(reason) = a3_progress_budget_reason(&state) {
+        if let Some(reason) = progress_budget_reason(&state) {
             crate::mock_runtime::pause_with_reason(&mut control, reason)?;
             storage::write_control(&tx, &control)?;
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -5023,7 +5021,7 @@ impl Runtime {
                                         .is_some_and(|task| task.dependency_ids.contains(task_id))
                                 })
                             });
-                        a3_candidate_conflict(current, other) || dependency_related
+                        candidates_conflict(current, other) || dependency_related
                     })
                     .cloned()
                     .collect();
