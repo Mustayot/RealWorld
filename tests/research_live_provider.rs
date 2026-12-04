@@ -102,7 +102,7 @@ fn request() -> ModelRequest {
     .expect("request")
 }
 
-fn c1r4_approved_request() -> ModelRequest {
+fn approved_capture_request() -> ModelRequest {
     ModelRequest::new(
         "c1r4-request-1",
         "c1r4-job-1",
@@ -113,7 +113,7 @@ fn c1r4_approved_request() -> ModelRequest {
     .expect("approved request")
 }
 
-fn c1r4_approved_profile(endpoint: String) -> ProviderProfile {
+fn approved_capture_profile(endpoint: String) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
         provider_alias: "workbuddy2api-local-g3-c1r4-test".into(),
@@ -141,8 +141,8 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
     ];
     for (fault, expected_code, expect_capture) in cases {
         let server = FakeHttpServer::start_with_fault(fault);
-        let profile = c1r4_approved_profile(server.url());
-        let request = c1r4_approved_request();
+        let profile = approved_capture_profile(server.url());
+        let request = approved_capture_request();
         let permit = ProviderPermit::authorize_for_call(
             &profile,
             &approval(&profile),

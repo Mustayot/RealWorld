@@ -3,7 +3,7 @@
 use crate::{
     AuthContext, Binding, Error, Result, Runtime,
     domain::{
-        A3AdmissionOrigin, A3AdmissionRecord, A3ReadSnapshot, ActorRecord, FactRecord,
+        ActorRecord, AdmissionOrigin, AdmissionReadSnapshot, FactRecord, FrontierAdmissionRecord,
         ImpactEnvelope, InflightActionRecord, TaskRecord, WorldState,
     },
     runtime::{
@@ -390,7 +390,7 @@ fn scoped_key(kind: &str, state: &WorldState, actor_id: &str, request_id: &str) 
 }
 
 fn action_scope(state: &WorldState, actor_id: &str, operation: &str) -> String {
-    let protocol_prefix = if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    let protocol_prefix = if crate::supports_frontier(&state.versions.schema_version) {
         "wp3a3"
     } else {
         "wp3a2"
@@ -404,7 +404,7 @@ fn action_scope(state: &WorldState, actor_id: &str, operation: &str) -> String {
 }
 
 pub(crate) fn workflow_key(state: &WorldState, actor_id: &str, intent_id: &str) -> String {
-    let protocol_prefix = if crate::is_wp3_a3_protocol(&state.versions.schema_version) {
+    let protocol_prefix = if crate::supports_frontier(&state.versions.schema_version) {
         "wp3a3"
     } else {
         "wp3a2"
@@ -478,8 +478,8 @@ impl ActionWorkflowRecord {
 }
 
 pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
-    if !crate::supports_wp3_a2(&state.versions.schema_version)
-        && !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    if !crate::supports_workflows(&state.versions.schema_version)
+        && !crate::supports_frontier(&state.versions.schema_version)
         && !state.action_workflows.is_empty()
     {
         return Err(Error::new("UNSUPPORTED_VERSION"));
@@ -518,9 +518,9 @@ pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
                 .pending_candidate_id
                 .as_ref()
                 .is_some_and(|candidate_id| {
-                    !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+                    !crate::supports_frontier(&state.versions.schema_version)
                         || !state
-                            .a3_admissions
+                            .frontier_admissions
                             .get(candidate_id)
                             .is_some_and(|candidate| {
                                 candidate.owner_id == workflow.owner_id
@@ -539,8 +539,8 @@ pub(crate) fn validate_workflow_state(state: &WorldState) -> Result<()> {
     }
     for task in state.scheduled_tasks.values() {
         if let Some(intent_id) = &task.action_intent_id {
-            if !crate::supports_wp3_a2(&state.versions.schema_version)
-                && !crate::is_wp3_a3_protocol(&state.versions.schema_version)
+            if !crate::supports_workflows(&state.versions.schema_version)
+                && !crate::supports_frontier(&state.versions.schema_version)
                 || task.action_step_id.is_none()
                 || !state
                     .action_workflows
@@ -630,16 +630,16 @@ fn action_envelope(
     ))
 }
 
-fn a3_action_requires_admission(action: &Action) -> bool {
+fn action_requires_admission(action: &Action) -> bool {
     matches!(action, Action::Transfer { .. } | Action::Interact { .. })
 }
 
-fn a3_action_snapshot(
+fn action_read_snapshot(
     state: &WorldState,
     actor_id: &str,
     action: &Action,
     read_set: &mut Vec<String>,
-) -> Result<A3ReadSnapshot> {
+) -> Result<AdmissionReadSnapshot> {
     if let Action::Transfer {
         item_id,
         to_actor_id,
@@ -718,11 +718,11 @@ fn a3_action_snapshot(
         };
         values.insert(key.clone(), value);
     }
-    Ok(A3ReadSnapshot { values })
+    Ok(AdmissionReadSnapshot { values })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn register_a3_action_candidate(
+fn register_action_candidate(
     state: &mut WorldState,
     workflow_id: &str,
     workflow: &mut ActionWorkflowRecord,
@@ -733,7 +733,7 @@ fn register_a3_action_candidate(
     event_id: &str,
 ) -> Result<StepOutcome> {
     let (mut read_set, impact) = action_envelope(state, actor_id, &step.action)?;
-    let read_snapshot = a3_action_snapshot(state, actor_id, &step.action, &mut read_set)?;
+    let read_snapshot = action_read_snapshot(state, actor_id, &step.action, &mut read_set)?;
     let candidate_id = format!(
         "a3-action-{}",
         &hash_value(&json!({
@@ -749,12 +749,12 @@ fn register_a3_action_candidate(
         .map(|id| format!("item:{id}"))
         .chain(impact.entity_ids.iter().map(|id| format!("actor:{id}")))
         .collect();
-    runtime::a3_admit_candidate(
+    runtime::admit_candidate(
         state,
-        A3AdmissionRecord {
+        FrontierAdmissionRecord {
             candidate_id: candidate_id.clone(),
             owner_id: actor_id.to_string(),
-            origin: A3AdmissionOrigin::ActionStep,
+            origin: AdmissionOrigin::ActionStep,
             effect_time_ms: impact.earliest_effect_time_ms,
             causal_layer: 2,
             read_keys: read_set.clone(),
@@ -781,7 +781,7 @@ fn register_a3_action_candidate(
     Ok(StepOutcome::Pending)
 }
 
-fn register_a3_deferred_candidate(
+fn register_deferred_candidate(
     state: &mut WorldState,
     workflow_id: &str,
     workflow: &mut ActionWorkflowRecord,
@@ -797,7 +797,7 @@ fn register_a3_deferred_candidate(
     let mut read_set = task.read_set.clone();
     read_set.sort();
     read_set.dedup();
-    let read_snapshot = crate::runtime::a3_capture_snapshot(state, &read_set)?;
+    let read_snapshot = crate::runtime::capture_snapshot(state, &read_set)?;
     let candidate_id = format!(
         "a3-deferred-{}",
         &runtime::hash_value(&json!({
@@ -808,12 +808,12 @@ fn register_a3_deferred_candidate(
         }))?[..32]
     );
     let write_keys = task.may_write_set.clone();
-    runtime::a3_admit_candidate(
+    runtime::admit_candidate(
         state,
-        A3AdmissionRecord {
+        FrontierAdmissionRecord {
             candidate_id: candidate_id.clone(),
             owner_id: actor_id.into(),
-            origin: A3AdmissionOrigin::DeferredCompletion,
+            origin: AdmissionOrigin::DeferredCompletion,
             effect_time_ms: task.earliest_effect_time_ms,
             causal_layer: 2,
             read_keys: read_set,
@@ -1141,7 +1141,7 @@ fn schedule_deferred_step(
     workflow.read_set = state.scheduled_tasks[&task_id].read_set.clone();
     workflow.impact_envelope = state.scheduled_tasks[&task_id].impact_envelope.clone();
     workflow.pending_task_id = Some(task_id);
-    if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+    if crate::supports_frontier(&state.versions.schema_version)
         && matches!(step.action, Action::Move { .. })
     {
         let task_id = workflow
@@ -1149,7 +1149,7 @@ fn schedule_deferred_step(
             .as_deref()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?
             .to_string();
-        register_a3_deferred_candidate(
+        register_deferred_candidate(
             state,
             &workflow_key(state, actor_id, &workflow.intent_id),
             workflow,
@@ -1281,12 +1281,12 @@ fn execute_next_step(
             .action_workflows
             .remove(workflow_id)
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        let result = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && a3_action_requires_admission(&step.action)
+        let result = if crate::supports_frontier(&state.versions.schema_version)
+            && action_requires_admission(&step.action)
         {
             let run_epoch = workflow.run_epoch;
             let writer_generation = workflow.writer_generation;
-            register_a3_action_candidate(
+            register_action_candidate(
                 state,
                 workflow_id,
                 &mut workflow,
@@ -1313,9 +1313,9 @@ fn parent_ids(conn: &rusqlite::Connection, state: &WorldState) -> Result<Vec<Str
         .unwrap_or_else(|| vec![state.world_identity.genesis_event_id.clone()]))
 }
 
-fn a2_only(state: &WorldState) -> Result<()> {
-    if crate::supports_wp3_a2(&state.versions.schema_version)
-        || crate::is_wp3_a3_protocol(&state.versions.schema_version)
+fn require_action_workflows(state: &WorldState) -> Result<()> {
+    if crate::supports_workflows(&state.versions.schema_version)
+        || crate::supports_frontier(&state.versions.schema_version)
     {
         Ok(())
     } else {
@@ -1394,7 +1394,7 @@ pub(crate) fn reject_deferred_task(
     Ok(())
 }
 
-pub(crate) fn settle_a3_action_candidate(
+pub(crate) fn settle_action_candidate(
     state: &mut WorldState,
     candidate_id: &str,
     accepted: bool,
@@ -1403,7 +1403,7 @@ pub(crate) fn settle_a3_action_candidate(
     seq: u64,
 ) -> Result<&'static str> {
     let candidate = state
-        .a3_admissions
+        .frontier_admissions
         .get(candidate_id)
         .cloned()
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
@@ -1493,7 +1493,7 @@ pub(crate) fn settle_a3_action_candidate(
         event_id,
     );
     let admission = state
-        .a3_admissions
+        .frontier_admissions
         .get_mut(candidate_id)
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
     admission.status = "settled".into();
@@ -1558,7 +1558,7 @@ impl Runtime {
         let actor_id = actor_of(auth)?;
         let tx = self.begin_write()?;
         let (state, control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         if statement.text.is_empty() || statement.text.len() > MAX_TEXT_LEN {
             return Err(Error::new("INVALID_SCHEMA"));
@@ -1585,7 +1585,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let scope = action_scope(&state, &actor_id, "ActionIntent");
         let legacy_scope = "world-r1-baseline:branch-baseline:ActionIntent";
@@ -1650,14 +1650,14 @@ impl Runtime {
             .and_then(next_ready_step)
             .cloned()
             .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-        let outcome = if crate::is_wp3_a3_protocol(&state.versions.schema_version)
-            && a3_action_requires_admission(&first_step.action)
+        let outcome = if crate::supports_frontier(&state.versions.schema_version)
+            && action_requires_admission(&first_step.action)
         {
             let mut workflow = state
                 .action_workflows
                 .remove(&workflow_id)
                 .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
-            let result = register_a3_action_candidate(
+            let result = register_action_candidate(
                 &mut state,
                 &workflow_id,
                 &mut workflow,
@@ -1706,7 +1706,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let workflow_id = find_workflow_key(&state, &actor_id, intent_id).or_else(|| {
             any_workflow_key(&state, intent_id).and_then(|key| {
@@ -1732,7 +1732,7 @@ impl Runtime {
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             return Ok(result);
         }
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && workflow.pending_candidate_id.is_some()
         {
             let result = workflow.result();
@@ -1863,7 +1863,7 @@ impl Runtime {
         let fault = self.fault;
         let tx = self.begin_write()?;
         let (mut state, mut control) = load_checked(&tx)?;
-        a2_only(&state)?;
+        require_action_workflows(&state)?;
         check_binding(&control, binding)?;
         let workflow_id = find_workflow_key(&state, &actor_id, intent_id).or_else(|| {
             any_workflow_key(&state, intent_id).and_then(|key| {
@@ -1908,9 +1908,9 @@ impl Runtime {
             state.scheduled_tasks.remove(task_id);
             state.inflight_actions.remove(task_id);
         }
-        if crate::is_wp3_a3_protocol(&state.versions.schema_version)
+        if crate::supports_frontier(&state.versions.schema_version)
             && let Some(candidate_id) = pending_candidate_id.as_deref()
-            && let Some(candidate) = state.a3_admissions.get_mut(candidate_id)
+            && let Some(candidate) = state.frontier_admissions.get_mut(candidate_id)
         {
             candidate.status = "cancelled".into();
             candidate.result_reason = Some("USER_INTERRUPTED".into());

@@ -89,10 +89,10 @@ const INPUTS: &[(&str, &[u8])] = &[
         )),
     ),
     (
-        "src/bin/wp4ab_research.rs",
+        "src/bin/research_experiment_cli.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/bin/wp4ab_research.rs"
+            "/src/bin/research_experiment_cli.rs"
         )),
     ),
 ];

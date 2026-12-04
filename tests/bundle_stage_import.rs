@@ -387,7 +387,7 @@ fn rewrite_config_object(bundle_dir: &Path, mutate: impl FnOnce(&mut Value)) {
 ///
 /// The bundle manifest always spells member paths with `/` separators, and the
 /// format forbids `\` (see `validate_descriptor_path` in
-/// `src/bin/wp5b0_bundle_guard.rs`). `Path::join` keeps separators that are
+/// `src/bin/bundle_format_guard.rs`). `Path::join` keeps separators that are
 /// already inside the pushed component, so joining the manifest spelling
 /// directly is the portable resolution; rewriting `/` to the local separator
 /// instead produced a literal backslash file name on Unix and every helper

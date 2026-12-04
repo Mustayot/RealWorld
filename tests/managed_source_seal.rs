@@ -65,7 +65,7 @@ fn wait_for_file(path: &Path) {
 }
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
-fn spawn_s11_child(
+fn spawn_seal_fault_child(
     fixture: &Fixture,
     candidate: &Path,
     gate: &str,
@@ -481,7 +481,7 @@ fn inventory_text(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     lines.join("\n").into_bytes()
 }
 
-fn write_s01_evidence_snapshot(
+fn write_seal_evidence_snapshot(
     fixture: &Fixture,
     candidate: &Path,
     candidate_before: &BTreeMap<String, Vec<u8>>,
@@ -780,7 +780,7 @@ fn s01_valid_candidate_seals_source_durably() {
     assert_eq!(world_before, world_after);
     assert_eq!(external_before, external_after);
     assert_eq!(candidate_before, snapshot_files(&candidate));
-    write_s01_evidence_snapshot(
+    write_seal_evidence_snapshot(
         &fixture,
         &candidate,
         &candidate_before,
@@ -1434,7 +1434,7 @@ fn s11_precommit_failure_then_durable_retry_has_one_seal() {
         let precommit_ready = fixture.root.join("s11-precommit-ready");
         let precommit_result = fixture.root.join("s11-precommit-result");
         let precommit_release = fixture.root.join("s11-precommit-release");
-        let precommit_child = spawn_s11_child(
+        let precommit_child = spawn_seal_fault_child(
             &fixture,
             &candidate,
             "PRE_REGISTRY_COMMIT",
@@ -1466,7 +1466,7 @@ fn s11_precommit_failure_then_durable_retry_has_one_seal() {
         let postcommit_ready = fixture.root.join("s11-postcommit-ready");
         let postcommit_result = fixture.root.join("s11-postcommit-result");
         let postcommit_release = fixture.root.join("s11-postcommit-release");
-        let postcommit_child = spawn_s11_child(
+        let postcommit_child = spawn_seal_fault_child(
             &fixture,
             &candidate,
             "POST_REGISTRY_COMMIT_PRE_REPLY",
@@ -1573,7 +1573,7 @@ fn s12_competing_registry_transition_wins_or_final_seal_is_rejected() {
         let pre_ready = competitor_wins.root.join("s12-pre-ready");
         let pre_result = competitor_wins.root.join("s12-pre-result");
         let pre_release = competitor_wins.root.join("s12-pre-release");
-        let pre_child = spawn_s11_child(
+        let pre_child = spawn_seal_fault_child(
             &competitor_wins,
             &competitor_candidate,
             "PRE_REGISTRY_COMMIT",
@@ -1662,7 +1662,7 @@ fn s12_competing_registry_transition_wins_or_final_seal_is_rejected() {
         let post_ready = final_wins.root.join("s12-post-ready");
         let post_result = final_wins.root.join("s12-post-result");
         let post_release = final_wins.root.join("s12-post-release");
-        let post_child = spawn_s11_child(
+        let post_child = spawn_seal_fault_child(
             &final_wins,
             &final_candidate,
             "PRE_REGISTRY_COMMIT",

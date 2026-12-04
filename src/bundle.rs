@@ -2088,22 +2088,22 @@ fn validate_state_references(
         .flat_map(|(key, workflow)| [key.clone(), workflow.intent_id.clone()])
         .collect::<BTreeSet<_>>();
     let candidate_ids = state
-        .a3_admissions
+        .frontier_admissions
         .iter()
         .flat_map(|(key, admission)| [key.clone(), admission.candidate_id.clone()])
         .collect::<BTreeSet<_>>();
     let frontier_ids = state
-        .a3_frontier_groups
+        .frontier_groups
         .iter()
         .flat_map(|(key, group)| [key.clone(), group.group_id.clone()])
         .collect::<BTreeSet<_>>();
     let opportunity_ids = state
-        .b_opportunities
+        .decision_opportunities
         .iter()
         .flat_map(|(key, opportunity)| [key.clone(), opportunity.opportunity_id.clone()])
         .collect::<BTreeSet<_>>();
     let plan_ids = state
-        .b_goal_plans
+        .goal_plans
         .iter()
         .flat_map(|(key, plan)| [key.clone(), plan.plan_id.clone()])
         .collect::<BTreeSet<_>>();
@@ -2284,7 +2284,7 @@ fn validate_state_references(
             }
         }
     }
-    for admission in state.a3_admissions.values() {
+    for admission in state.frontier_admissions.values() {
         if let Some(task_id) = admission.task_id.as_ref() {
             require_ref(&task_ids, task_id)?;
         }
@@ -2301,7 +2301,7 @@ fn validate_state_references(
             require_ref(event_ids, event_id)?;
         }
     }
-    for group in state.a3_frontier_groups.values() {
+    for group in state.frontier_groups.values() {
         let mut members = BTreeSet::new();
         for candidate_id in &group.member_candidate_ids {
             if !members.insert(candidate_id.clone()) {
@@ -2316,16 +2316,16 @@ fn validate_state_references(
             require_ref(event_ids, event_id)?;
         }
     }
-    for fairness in state.a3_actor_fairness.values() {
+    for fairness in state.actor_fairness.values() {
         require_ref(&actor_ids, &fairness.actor_id)?;
     }
-    for progress in state.b_goal_progress.values() {
+    for progress in state.goal_progress.values() {
         require_ref(&goal_ids, &progress.goal_id)?;
         for event_id in &progress.evidence_event_ids {
             require_ref(event_ids, event_id)?;
         }
     }
-    for opportunity in state.b_opportunities.values() {
+    for opportunity in state.decision_opportunities.values() {
         require_ref(&goal_ids, &opportunity.goal_id)?;
         for trigger in &opportunity.trigger_refs {
             require_any_ref(event_ids, &receipt_ids, trigger)?;
@@ -2334,7 +2334,7 @@ fn validate_state_references(
             require_ref(event_ids, &opportunity.created_event_ref)?;
         }
     }
-    for plan in state.b_goal_plans.values() {
+    for plan in state.goal_plans.values() {
         require_ref(&goal_ids, &plan.goal_id)?;
         require_ref(&opportunity_ids, &plan.source_opportunity)?;
         if let Some(event_id) = plan.failure_event_ref.as_ref() {
@@ -2347,7 +2347,7 @@ fn validate_state_references(
             require_any_ref(&task_ids, &action_step_ids, step_id)?;
         }
     }
-    for audit in state.b_replan_audits.values() {
+    for audit in state.replan_audits.values() {
         require_ref(&plan_ids, &audit.old_plan_id)?;
         require_any_ref(event_ids, &receipt_ids, &audit.trigger_ref)?;
         for receipt_id in &audit.observed_by_actor_receipt_ids {
@@ -2360,7 +2360,7 @@ fn validate_state_references(
             require_ref(&plan_ids, plan_id)?;
         }
     }
-    for origin in state.b_fork_origins.values() {
+    for origin in state.experiment_fork_origins.values() {
         require_ref(checkpoint_ids, &origin.checkpoint_id)?;
         if origin.source_world != state.world_identity.world_id
             || origin.source_branch != state.world_identity.branch_id
@@ -3790,12 +3790,12 @@ fn validate_mirror_bytes(
         ),
         ("outbox", serialized_map(&state.outbox_obligations)?),
         ("action_workflows", serialized_map(&state.action_workflows)?),
+        ("frontier_groups", serialized_map(&state.frontier_groups)?),
         (
-            "frontier_groups",
-            serialized_map(&state.a3_frontier_groups)?,
+            "action_candidates",
+            serialized_map(&state.frontier_admissions)?,
         ),
-        ("action_candidates", serialized_map(&state.a3_admissions)?),
-        ("actor_fairness", serialized_map(&state.a3_actor_fairness)?),
+        ("actor_fairness", serialized_map(&state.actor_fairness)?),
     ]);
     for (table, expected_rows) in expected {
         let actual = rows
@@ -3850,9 +3850,12 @@ mod tests {
         let registry = crate::storage::external_registry_path(&source).expect("registry path");
         let _ = std::fs::remove_file(&source);
         let _ = std::fs::remove_file(&registry);
-        let runtime =
-            crate::Runtime::create_wp3_c_scenario(&source, 0, crate::MockScenario::default())
-                .expect("create root");
+        let runtime = crate::Runtime::create_administration_scenario(
+            &source,
+            0,
+            crate::MockScenario::default(),
+        )
+        .expect("create root");
         drop(runtime);
         let before = hash_file(&source).expect("source digest");
         let snapshot = collect_source(&ExportOptions {

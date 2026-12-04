@@ -4,8 +4,13 @@ A flat inventory of crate modules, binaries and test targets, grouped by
 layer and responsibility. Use this when you know what to change but not
 where it lives. See [overview.md](overview.md) for the conceptual flow.
 
-`src/` contains 87 Rust files, all included in the compile-time source
+`src/` contains 88 Rust files, all included in the compile-time source
 lineage fingerprint (`build.rs`; inventory in `SOURCE_LINEAGE.md`).
+
+Source file names describe responsibilities. Cargo executable and integration
+test selectors with historical labels remain explicit compatibility names in
+`Cargo.toml`; they do not identify a second implementation or test harness.
+See the [coding style](../development/coding-style.md).
 
 ## 1. Layers
 
@@ -13,10 +18,11 @@ lineage fingerprint (`build.rs`; inventory in `SOURCE_LINEAGE.md`).
 Product          src/product_*.rs            Player session, world content, authorized views, ordered wire
 Open semantics   src/open_*.rs               Proposal format, admission, reduction, storage, observation, branching
 Research host    src/research_*.rs, study_*  Role-based calls, record chain, scheduling, G4 study flow
-Authorization    src/provider*.rs, g2_*.rs, g3_*.rs, trusted_single_send.rs
+Authorization    src/provider*.rs, src/trusted_single_send.rs,
+                 src/controlled_intervention_fixture.rs, src/three_branch_study.rs
 Migration        src/authority_*.rs, bundle*.rs, open_registry.rs, open_migration.rs
 Legacy core      src/runtime.rs, storage.rs, domain.rs, action.rs, scheduler.rs, mind.rs,
-                 observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, wp3_*.rs
+                 observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, autonomy_requests.rs, world_administration.rs
 Self-verification build.rs, src/implementation_manifest.rs, src/evidence_verifier.rs
 ```
 
@@ -73,9 +79,9 @@ legacy `Runtime` path, which must not be removed.
 | `src/provider.rs` | `ProviderProfile`, `LiveApproval`, `ProviderPermit`, `ModelRequest`, `ProviderSendReservation` |
 | `src/provider_http.rs` | Sole HTTP transport implementation (`live-model`); controlled constructors and diagnostics |
 | `src/provider_fake.rs` | Fake transport for tests |
-| `src/g2_admission.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
-| `src/g2_live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
-| `src/g3_c0_offline.rs` / `g3_c1_offline.rs` | G3 offline gate and live batch ledger |
+| `src/provider_admission_ledger.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
+| `src/provider_live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
+| `src/controlled_intervention_fixture.rs` / `src/three_branch_study.rs` | G3 controlled-intervention fixture and three-branch study (offline gate and live batch ledger) |
 | `src/trusted_single_send.rs` | Owner authorization and capability payload for single send |
 
 ## 6. Migration layer
@@ -91,14 +97,14 @@ legacy `Runtime` path, which must not be removed.
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime.rs` | WP1–WP3 world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
+| `src/runtime.rs` | Deterministic world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
 | `src/storage.rs` | Legacy schema (`meta`/`events`/`projection`/`control`/`registry_*`) and write transactions |
 | `src/domain.rs` | Domain types and `WorldState` |
 | `src/action.rs` | Actions, intentions, steps and replanning |
 | `src/scheduler.rs` | Legacy deterministic scheduling and pause fence |
 | `src/mind.rs` / `observation.rs` / `view.rs` / `summary.rs` / `retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
 | `src/wire.rs` / `src/mock.rs` / `mock_runtime.rs` | Strict JSON and mock runtime |
-| `src/genesis.rs` / `fault.rs` / `wp3_b.rs` / `wp3_c.rs` | Genesis record, fault injection points, WP3 compatibility types |
+| `src/genesis.rs` / `fault.rs` / `autonomy_requests.rs` / `world_administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
 
 ## 8. Executables (15)
 
@@ -111,23 +117,23 @@ main binary and `src/bin/` contains 14 others.
 | `realworld_demo.exe` | `src/bin/realworld_demo.rs` | Product player CLI: `init` / `play` / `replay` | None |
 | `player_cli.exe` | `src/bin/player_cli.rs` | Early player-view CLI (`Runtime` + authorized query) | None |
 | `research_cli.exe` | `src/bin/research_cli.rs` | Early read-only researcher CLI | None |
-| `crash_probe.exe` | `src/bin/crash_probe.rs` | WP1 crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
-| `wp4ab_crash_probe.exe` | `src/bin/wp4ab_crash_probe.rs` | Open semantics fault-point probe | None |
-| `wp4ab_mock.exe` | `src/bin/wp4ab_mock.rs` | Mock completion experiments and trajectory packs | None |
-| `wp4ab_research.exe` | `src/bin/wp4ab_research.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
-| `wp4ab_g2_admission.exe` | `src/bin/wp4ab_g2_admission.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
-| `g3_c0_offline.exe` | `src/bin/g3_c0_offline.rs` | G3-C0 offline gate evidence generation | None |
-| `r1_managed_transfer.exe` | `src/bin/r1_managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
-| `wp5b0_bundle_guard.exe` | `src/bin/wp5b0_bundle_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
-| `wp5b1a_source_inventory.exe` | `src/bin/wp5b1a_source_inventory.rs` | Source/database inventory and digest | None |
-| `wp5b2a_export.exe` | `src/bin/wp5b2a_export.rs` | Export bundle from existing database | None |
-| `wp5b2b_stage_import.exe` | `src/bin/wp5b2b_stage_import.rs` | Destination staged import | None |
+| `crash_probe.exe` | `src/bin/crash_probe.rs` | World history crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
+| `wp4ab_crash_probe.exe` | `src/bin/open_execution_crash_probe.rs` | Open semantics fault-point probe | None |
+| `wp4ab_mock.exe` | `src/bin/mock_experiment_cli.rs` | Mock completion experiments and trajectory packs | None |
+| `wp4ab_research.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
+| `wp4ab_g2_admission.exe` | `src/bin/offline_admission_runner.rs` | G2 admission runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
+| `g3_c0_offline.exe` | `src/bin/controlled_intervention_cli.rs` | Controlled-intervention fixture generation | None |
+| `r1_managed_transfer.exe` | `src/bin/managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
+| `wp5b0_bundle_guard.exe` | `src/bin/bundle_format_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
+| `wp5b1a_source_inventory.exe` | `src/bin/source_inventory.rs` | Source/database inventory and digest | None |
+| `wp5b2a_export.exe` | `src/bin/bundle_export.rs` | Export bundle from existing database | None |
+| `wp5b2b_stage_import.exe` | `src/bin/bundle_stage_import.rs` | Destination staged import | None |
 
 ## 9. Test targets
 
-- 42 `tests/*.rs` integration test files.
+- 43 `tests/*.rs` integration test files.
 - Library `#[cfg(test)]` modules (`src/**`) and `research_pilot_tests` in
-  `src/bin/wp4ab_research.rs`.
+  `src/bin/research_experiment_cli.rs`.
 - Fixtures: `tests/fixtures/wp5b0/**` (277 files, 53 directories, including
   25 frozen cases in `oracle/EXPECTED_CASES.csv`),
   `fixtures/FROZEN_MATERIALS/**`, and synthetic G2 approvals and proposals in
@@ -135,12 +141,36 @@ main binary and `src/bin/` contains 14 others.
 - See [build and test](../development/build-and-test.md) for feature gating
   and individual targets.
 
+The explicit target tables in `Cargo.toml` map historical executable and test
+selectors to their semantic source files. There is one source per target; no
+compatibility harness runs a second copy. G2/G3 source paths are semantic too.
+Use `provider_admission_ledger`, `provider_live_admission`,
+`controlled_intervention_fixture` and `three_branch_study` for active module
+imports. Historical public paths remain aliases; the three library modules
+with registered unit-test identities retain their original declaration names
+and explicit source paths so exact test filters still work. The repository
+checker excludes frozen fixtures, not active research source paths. The
+private autonomy and administration modules have semantic names; their
+existing public root re-exports are unchanged.
+
+### Compatibility names and registered identities
+
+| Retained names | Reader or binding |
+| --- | --- |
+| Cargo selectors listed in the explicit target tables, including `wp4ab_research`, `r1_managed_transfer` and `wp5b4b_runtime_authority` | Operator commands, Cargo subprocess executable variables, CI and runner selectors. Each selector and target kind identifies one source. |
+| `g2_admission`, `g2_live_admission`, `g3_c0_offline` and `g3_c1_offline` | Existing Rust imports. The G3 diagnostic job also selects the exact registered fault-matrix case against its pinned historical overlay. |
+| `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
+| G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
+| Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
+| Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
+| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
+
 ## 10. Self-verification and documentation artifacts
 
 | File | Purpose |
 | --- | --- |
 | `build.rs` | Compile-time source lineage fingerprint, writes `$OUT_DIR/source_lineage.rs` (domain prefix `realworld-source-lineage/1`) |
-| `src/implementation_manifest.rs` | Exposes `source_lineage_digest()` and `source_lineage_file_count()` |
+| `src/implementation_manifest.rs` | Candidate implementation digest and compile-time source-lineage accessors |
 | `src/evidence_verifier.rs` | Evidence-package verifier |
 | `SOURCE_LINEAGE.md` | Human-readable fingerprint inventory (not read by code) |
 | `scripts/gen_source_lineage.ps1` | Recomputes and rewrites the inventory with the same algorithm |

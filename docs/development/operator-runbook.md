@@ -23,7 +23,7 @@ The eight `research_pilot_tests::*` cases in `--bin wp4ab_research` are **not**
 ignored.  They run from the packaged synthetic material set at
 `fixtures/FROZEN_MATERIALS/` plus `fixtures/g1_wl_a_semantic_fixture_proposal.json`,
 which is the intended contract of `materials()`
-(`src/bin/wp4ab_research.rs:7029-7044`): the packaged default is used unless the
+(`src/bin/research_experiment_cli.rs:7029-7044`): the packaged default is used unless the
 operator points `G123_FROZEN_MATERIAL_ROOT` at an externally reviewed copy, and
 the loader verifies every pinned digest either way.
 
@@ -127,7 +127,7 @@ The offline vertical slice reads the ordered model-context/2 wire. It rebuilds t
 
     wp4ab_research run-g1-multinpc-vertical-slice --output <new-directory>
 
-The two ignored operator cases in `tests/g2_offline_semantic_bridge.rs` read
+The two ignored operator cases in `tests/authorized_context_semantic_bridge.rs` read
 ordered model-context/2 sections. The G1 position audit uses the operator's
 original EXP04 database read-only. Restore local archive asset A156380 and verify
 SHA-256 6f77f42b5784988872cd079c391ff09b55aadc03bee4e59eb1935fe8de3aefbf.

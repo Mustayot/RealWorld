@@ -112,8 +112,8 @@ session data uses the path specified by --session.
 | 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `wp4ab_live_provider` |
 | 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `wp5b4b_runtime_authority` (13), `wp5b4c1_managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
 | `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
-| `src/bin/wp4ab_g2_admission.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
-| `src/bin/wp4ab_research.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
+| `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
+| `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
 | Live branch in `src/product_demo.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
 
 ### 4.2 Targets requiring external materials or authorization
@@ -230,6 +230,25 @@ content-difference rejection and digest consistency.
   introduces no build-time dependency and does not rewrite `Cargo.lock`.
 - Runtime artifacts (`*.sqlite`, transcripts, logs, `local-run/`) are
   excluded from version control by `.gitignore`.
+
+## Source names and implementation identity
+
+The explicit Cargo target paths preserve existing executable and integration
+test selectors despite semantic source filenames. Continue using the documented
+`--bin` and `--test` names; see [the module map](../architecture/module-map.md).
+The original G2/G3 library module declarations and case names are retained
+where exact historical `--lib` filters depend on them. The G3 incident
+workflow overlays its pinned pre-refactor fixture on historical candidates;
+its historical source path and test filter deliberately remain unchanged.
+A filename change is an implementation identity change even if its bytes are
+identical. The compile-time source-lineage digest, candidate implementation
+manifest, mock experiment source manifest, B03H source-version manifest and G3
+C1R4 release-source manifest bind
+actual paths and bytes. Their existing algorithms and version domains remain
+unchanged. Approvals, permits and release pins for prior fingerprints must not
+be treated as approvals for a new build. Use the existing fail-closed checks;
+do not edit frozen approvals, regenerate historical evidence or authorize
+a real send as part of a rename.
 
 ## Automated quality checks
 

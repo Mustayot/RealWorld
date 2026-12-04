@@ -8,6 +8,13 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Name active Rust source and regression files by responsibility while retaining
+  existing executable and test selectors, public API and research provenance.
+  Source-path changes produce new implementation and source-lineage fingerprints;
+  historical approvals remain bound to their original implementations.
+  G2/G3 source paths also use responsibility names; historical selectors and
+  registered library case identities remain usable. Internal scheduler,
+  admission, administration and schema helpers use domain names.
 - Run Windows offline regressions with per-test timeouts and JUnit reports.
   The required release build and offline Demo smoke run in parallel.
 - Schedule the 39 registry stage-binding mutation cases independently.
@@ -31,6 +38,8 @@ a semantic package version plus a separate research snapshot name.
 - Fixed BOM-prefixed CLI command parsing and added targeted pause/reopen regression coverage (L-07); this does not certify every writer-epoch scenario.
 
 ## [0.1.0-research] - 2026-12-01
+
+Source paths and measurements in this entry refer to the tagged snapshot.
 
 First public research snapshot, tagged `v0.1.0-research` at `5cdc19e`.
 The Cargo package version is `0.1.0`; the annotated tag exists, but no GitHub

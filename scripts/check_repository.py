@@ -182,6 +182,27 @@ def check_docs(root, tracked):
     return errors, len(documents), external
 
 
+# Recognize delivery prefixes used in this tree. Check only whole path components.
+DELIVERY_PATH_PREFIX = re.compile(
+    r"^(?:(?:wp|g|r|exp)[0-9]+[a-z0-9]*|a[1-3]|b0[0-9][a-z]?|c[0-5][abcdkrs]?|v[0-9]+_b[0-9]+)(?:[_-]|$)",
+    re.I,
+)
+
+
+def check_engineering_paths(tracked):
+    """Check active Rust paths only, never identifiers or evidence contents."""
+    errors = []
+    for path in sorted(tracked):
+        if not path.startswith(("src/", "tests/")) or not path.endswith(".rs"):
+            continue
+        if path.startswith("tests/fixtures/"):
+            continue
+        parts = path[:-3].split("/")[1:]
+        if any(DELIVERY_PATH_PREFIX.match(part) for part in parts):
+            errors.append(f"{path}: opaque delivery label in active Rust path; use a responsibility name")
+    return errors
+
+
 def valid_subject(subject):
     if re.fullmatch(r'Revert "[^\n]+"', subject):
         return True  # Git-generated revert; merge commits excluded by git log.
@@ -200,6 +221,7 @@ def main():
     try:
         tracked = set(git(args.root, "ls-files", "-z").decode("utf-8").rstrip("\0").split("\0")) - {""}
         errors, count, external = check_docs(args.root, tracked)
+        errors.extend(check_engineering_paths(tracked))
         print(f"Checked {count} tracked Markdown files; {len(external)} unique external URLs (not fetched).")
         for url in sorted(external):
             print(f"External URL (manual verification): {url}")

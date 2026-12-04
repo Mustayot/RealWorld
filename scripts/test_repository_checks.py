@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_repository import check_docs, valid_subject
+from check_repository import check_docs, check_engineering_paths, valid_subject
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -64,6 +64,41 @@ class RepositoryChecks(unittest.TestCase):
             errors, _, _ = check_docs(root, set(documents))
             self.assertTrue(any("Han characters in canonical document prose" in error
                                 for error in errors))
+
+    def test_engineering_paths(self):
+        accepted = {
+            "src/autonomy_requests.rs",
+            "src/bin/bundle_export.rs",
+            "tests/managed_writer_ingress.rs",
+            "tests/fixtures/wp5b0/oracle.rs",
+            "fixtures/G123/scenario.rs",
+            "research/WP4/experiment.rs",
+            "src/provider_admission_ledger.rs",
+            "src/three_branch_study.rs",
+            "tests/admission_canary_preparation.rs",
+            "docs/wp5b0.md",
+            "src/cancellation.rs",
+            "src/s3_storage.rs",
+        }
+        self.assertEqual(check_engineering_paths(accepted), [])
+        rejected = {
+            "src/wp9.rs",
+            "src/g2_admission.rs",
+            "src/g3_c1_offline.rs",
+            "tests/g2_canary_admission.rs",
+            "src/bin/WP5b2a_export.rs",
+            "tests/g2_b99_regression.rs",
+            "tests/r1_new.rs",
+            "src/exp02/worker.rs",
+            "src/a3_frontier.rs",
+            "src/c5s_mind_study.rs",
+            "tests/b03j_ledger.rs",
+            "tests/v9_b04_analysis.rs",
+        }
+        errors = check_engineering_paths(accepted | rejected)
+        self.assertEqual(len(errors), len(rejected))
+        for path in rejected:
+            self.assertTrue(any(error.startswith(path + ":") for error in errors))
 
     def test_commit_subjects(self):
         for subject in ("docs: clarify the build matrix", "feat(api)!: change the contract", 'Revert "old change"'):

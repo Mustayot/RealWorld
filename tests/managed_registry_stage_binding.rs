@@ -1662,7 +1662,7 @@ macro_rules! matrix_cases {
 /// Replays one iteration of the former s05 typed-grant-field loop: a fixture is
 /// prepared, exactly one grant identity or digest field is tampered with, and the
 /// bind must fail closed without adding a destination operation.
-fn s05_case(field: &str) {
+fn grant_binding_tamper_case(field: &str) {
     let label = format!("s05-{field}");
     let (fixture, mut grant, target, prepare_operation_id) = prepared_fixture(&label);
     match field {
@@ -1699,7 +1699,7 @@ fn s05_case(field: &str) {
 }
 
 matrix_cases! {
-    s05_case {
+    grant_binding_tamper_case {
         s05_transfer_id_tamper_fails_closed => "transfer_id",
         s05_source_instance_id_tamper_fails_closed => "source_instance_id",
         s05_destination_instance_id_tamper_fails_closed => "destination_instance_id",
@@ -2371,7 +2371,7 @@ fn s09_prepared_stage_file_set_and_sidecars_are_strict() {
 /// bind succeeds, exactly one durable payload field is overwritten with a
 /// non-matching value, and the staged verification must reject it without
 /// changing the destination registry bytes.
-fn s10_case(field: &str) {
+fn staged_material_tamper_case(field: &str) {
     let label = format!("s10-{field}");
     let (fixture, grant, target, prepare_operation_id) = prepared_fixture(&label);
     bind(
@@ -2410,7 +2410,7 @@ fn s10_case(field: &str) {
 }
 
 matrix_cases! {
-    s10_case {
+    staged_material_tamper_case {
         s10_schema_tamper_fails_closed => "schema",
         s10_stage_operation_id_tamper_fails_closed => "stage_operation_id",
         s10_prepare_operation_id_tamper_fails_closed => "prepare_operation_id",

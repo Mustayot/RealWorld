@@ -67,6 +67,11 @@ and narrow.
   tables and explicit code-fence languages. Root README HTML headings and
   declaration structure are exceptions; generated, legal and fixture documents
   do not require the ordinary template.
+- Name active Markdown files by their subject in kebab-case. Standard root
+  names, paired README translations, generated indexes and stable research or
+  evidence identifiers are deliberate exceptions. Distinguish historical
+  commands from current executable instructions; update current links and
+  paths when moving implementation files without rewriting historical facts.
 - Use inline code for paths, commands, versions and symbols; use YYYY-MM-DD for
   dates. Distinguish Cargo package versions, research snapshot names, Git tags
   and GitHub Releases.
