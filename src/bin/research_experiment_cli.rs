@@ -735,7 +735,7 @@ fn b03h_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
         "Cargo.lock",
         "src/lib.rs",
         "src/research_multinpc.rs",
-        "src/bin/wp4ab_research.rs",
+        "src/bin/research_experiment_cli.rs",
         "src/g2_admission.rs",
         "src/g2_live_admission.rs",
     ];

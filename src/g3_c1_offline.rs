@@ -2182,7 +2182,7 @@ fn release_source_digest() -> Result<Value> {
         "Cargo.toml",
         "Cargo.lock",
         "src/g3_c1_offline.rs",
-        "src/bin/wp4ab_research.rs",
+        "src/bin/research_experiment_cli.rs",
         "tests/g3_c1_offline.rs",
     ];
     let mut cargo_files = Vec::new();

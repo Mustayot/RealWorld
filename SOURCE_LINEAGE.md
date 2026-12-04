@@ -40,7 +40,7 @@ Files covered: 88
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    300482  src/bin/research_experiment_cli.rs
+    300491  src/bin/research_experiment_cli.rs
      28321  src/bin/source_inventory.rs
     140267  src/bundle.rs
     298311  src/bundle_import.rs
@@ -51,7 +51,7 @@ Files covered: 88
      41974  src/g2_admission.rs
      13514  src/g2_live_admission.rs
      39502  src/g3_c0_offline.rs
-    217544  src/g3_c1_offline.rs
+    217553  src/g3_c1_offline.rs
      10850  src/genesis.rs
       6078  src/implementation_manifest.rs
      11825  src/lib.rs
