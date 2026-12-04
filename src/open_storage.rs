@@ -17,7 +17,7 @@ use crate::open_trusted::{
 };
 use crate::open_wire::{OpenChange, OpenObject, OpenObjectKind};
 use crate::{Action, ActionIntent, Error, Result};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,6 +143,14 @@ pub struct OpenStore {
     action_world: ActionWorldSemantics,
 }
 
+/// Committed replay inputs obtained from one read-only SQLite transaction.
+pub(crate) struct OpenReplaySnapshot {
+    pub(crate) projection: OpenProjection,
+    pub(crate) events: Vec<OpenAcceptedEvent>,
+    pub(crate) initial_projection: OpenProjection,
+    pub(crate) branch_origin: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct TrustedDispatchRecord {
     pub seal: TrustedDispatchSetSeal,
@@ -189,7 +197,7 @@ impl OpenStore {
     ) -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|_| Error::new("STORAGE_ERROR"))?;
         pack.verify()?;
-        Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false)
+        Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false, false)
     }
 
     pub fn create(
@@ -204,9 +212,52 @@ impl OpenStore {
         let target_path = path.as_ref().to_path_buf();
         let conn = Connection::open(&target_path).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let mut store =
-            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false)?;
+            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, false, false)?;
         store.target_path = Some(target_path);
         Ok(store)
+    }
+
+    /// Open a product writer without permission to create or initialize a database.
+    pub(crate) fn open_existing(
+        path: impl AsRef<Path>,
+        pack: &crate::WorldPackSnapshot,
+        branch_id: &str,
+    ) -> Result<Self> {
+        if branch_id.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        pack.verify()?;
+        let target_path = path.as_ref().to_path_buf();
+        let conn = Connection::open_with_flags(&target_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let mut store = Self::initialize(
+            conn,
+            &pack.world_id,
+            branch_id,
+            &pack.digest,
+            pack,
+            false,
+            true,
+        )?;
+        store.target_path = Some(target_path);
+        Ok(store)
+    }
+
+    /// Observe an existing history without initialization, migration, or recovery.
+    pub(crate) fn read_replay_snapshot(
+        path: impl AsRef<Path>,
+        pack: &crate::WorldPackSnapshot,
+        branch_id: &str,
+    ) -> Result<OpenReplaySnapshot> {
+        pack.verify()?;
+        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let snapshot = read_replay_snapshot_from_conn(&tx, pack, branch_id)?;
+        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        Ok(snapshot)
     }
 
     pub fn create_with_registry(
@@ -225,7 +276,7 @@ impl OpenStore {
         let fence = registry.acquire_writer_fence(writer_lease_id, &target_path, &pack.digest)?;
         let conn = Connection::open(&target_path).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let mut store =
-            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, true)?;
+            Self::initialize(conn, &pack.world_id, branch_id, &pack.digest, pack, true, false)?;
         store.registry_path = Some(registry_path.as_ref().to_path_buf());
         store.writer_lease_id = Some(writer_lease_id.into());
         store.target_path = Some(target_path);
@@ -247,11 +298,17 @@ impl OpenStore {
         pack_digest: &str,
         pack: &crate::WorldPackSnapshot,
         allow_registry_managed: bool,
+        existing_only: bool,
     ) -> Result<Self> {
         // Existing targets must pass the registry gate before any schema, column,
         // or metadata-default write can occur. A new empty connection has no
         // open_v1_meta table yet and is allowed to initialize below.
         preflight_registry_access(&conn, allow_registry_managed)?;
+        if existing_only {
+            // Check initialization on the same non-creating connection before
+            // any schema maintenance; an empty file is not a valid save.
+            verify_schema_version(&conn)?;
+        }
         conn.execute_batch(OPEN_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
         ensure_pending_candidate_column(&conn)?;
@@ -269,45 +326,12 @@ impl OpenStore {
                 return Err(Error::new("UNSUPPORTED_VERSION"));
             }
             ensure_control_meta(&conn, allow_registry_managed)?;
-            let stored_world = meta_value(&conn, "world_id")?;
-            let stored_branch = meta_value(&conn, "branch_id")?;
-            let stored_pack = meta_value(&conn, "pack_digest")?;
-            if stored_world != world_id || stored_branch != branch_id || stored_pack != pack_digest
-            {
-                return Err(Error::new("INVALID_REFERENCE"));
-            }
-            let initial_json = meta_value(&conn, "initial_projection")?;
-            let initial_value = crate::wire::parse_json_persisted(initial_json.as_bytes())?;
-            let mut initial_projection: OpenProjection =
-                serde_json::from_value(initial_value).map_err(|_| Error::new("CORRUPT_STATE"))?;
+            verify_existing_identity(&conn, world_id, branch_id, pack_digest)?;
+            let mut initial_projection = read_initial_projection(&conn)?;
             ensure_lineage_meta(&conn, &initial_projection)?;
-            initial_projection.seq = crate::parse_counter(&meta_value(&conn, "lineage_head_seq")?)?;
-            initial_projection.head_digest = meta_value(&conn, "lineage_head_digest")?;
-            let projection = read_projection(&conn)?;
-            let state_digest: String = conn
-                .query_row(
-                    "SELECT state_digest FROM open_v1_projections WHERE id=0",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|_| Error::new("CORRUPT_STATE"))?;
-            if projection.semantic_digest()? != state_digest {
-                return Err(Error::new("CORRUPT_STATE"));
-            }
-            let anchor = LegacyAnchor {
-                world_id: initial_projection.world_id.clone(),
-                branch_id: initial_projection.branch_id.clone(),
-                head_seq: initial_projection.seq,
-                head_digest: initial_projection.head_digest.clone(),
-                schema_version: meta_value(&conn, "lineage_schema_version")?,
-                reducer_version: meta_value(&conn, "lineage_reducer_version")?,
-                initial_projection: initial_projection.clone(),
-            };
-            let mut projection_with_pending = projection.clone();
-            attach_pending_jobs(&conn, &mut projection_with_pending)?;
-            if replay_from_conn(&conn, &anchor)? != projection_with_pending {
-                return Err(Error::new("CORRUPT_STATE"));
-            }
+            let anchor = read_lineage_anchor(&conn, initial_projection, false)?;
+            initial_projection = anchor.initial_projection.clone();
+            verify_replayed_projection(&conn, &anchor)?;
             let run_epoch = crate::parse_counter(&meta_value(&conn, "run_epoch")?)?;
             let writer_generation = crate::parse_counter(&meta_value(&conn, "writer_generation")?)?;
             let paused = parse_bool_meta(&meta_value(&conn, "paused")?)?;
@@ -331,6 +355,9 @@ impl OpenStore {
                 pending_trusted_mock_scenario: false,
                 action_world: action_world_semantics(pack),
             });
+        }
+        if existing_only {
+            return Err(Error::new("CORRUPT_STATE"));
         }
         let projection = OpenProjection::new(world_id, branch_id, pack_digest);
         let json = serde_json::to_string(&projection).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
@@ -505,20 +532,7 @@ impl OpenStore {
     }
 
     pub(crate) fn branch_origin(&self) -> Result<Option<serde_json::Value>> {
-        let json: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT value FROM open_v1_meta WHERE key='branch_origin'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        json.map(|value| {
-            crate::wire::parse_json_persisted(value.as_bytes())
-                .map_err(|_| Error::new("CORRUPT_STATE"))
-        })
-        .transpose()
+        read_branch_origin(&self.conn)
     }
 
     pub fn allocate_job_id(&mut self) -> Result<String> {
@@ -574,20 +588,7 @@ impl OpenStore {
     }
 
     pub fn events(&self) -> Result<Vec<OpenAcceptedEvent>> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT json FROM open_v1_events ORDER BY CAST(seq AS INTEGER)")
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut result = Vec::new();
-        for row in rows {
-            let json = row.map_err(|_| Error::new("STORAGE_ERROR"))?;
-            let value = crate::wire::parse_json_persisted(json.as_bytes())?;
-            result.push(serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))?);
-        }
-        Ok(result)
+        read_events(&self.conn)
     }
 
     pub fn receipt_count(&self) -> Result<u64> {
@@ -3695,6 +3696,154 @@ impl<'a> OpenCommitter<'a> {
     }
 }
 
+fn verify_schema_version(conn: &Connection) -> Result<()> {
+    if meta_value(conn, "schema_version")? != crate::open_wire::OPEN_SCHEMA_VERSION {
+        return Err(Error::new("UNSUPPORTED_VERSION"));
+    }
+    Ok(())
+}
+
+fn verify_existing_identity(
+    conn: &Connection,
+    world_id: &str,
+    branch_id: &str,
+    pack_digest: &str,
+) -> Result<()> {
+    if meta_value(conn, "world_id")? != world_id
+        || meta_value(conn, "branch_id")? != branch_id
+        || meta_value(conn, "pack_digest")? != pack_digest
+    {
+        return Err(Error::new("INVALID_REFERENCE"));
+    }
+    Ok(())
+}
+
+fn read_initial_projection(conn: &Connection) -> Result<OpenProjection> {
+    let json = meta_value(conn, "initial_projection")?;
+    let value = crate::wire::parse_json_persisted(json.as_bytes())?;
+    serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))
+}
+
+fn optional_meta_value(conn: &Connection, key: &str) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT value FROM open_v1_meta WHERE key=?1",
+        [key],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|_| Error::new("CORRUPT_STATE"))
+}
+
+fn read_lineage_anchor(
+    conn: &Connection,
+    mut initial: OpenProjection,
+    legacy_genesis: bool,
+) -> Result<LegacyAnchor> {
+    // Only an unbranched genesis may use the defaults already supplied by
+    // ensure_lineage_meta. A fork must have its persisted lineage.
+    let read = |key: &str, default: String| -> Result<String> {
+        if legacy_genesis {
+            Ok(optional_meta_value(conn, key)?.unwrap_or(default))
+        } else {
+            meta_value(conn, key)
+        }
+    };
+    initial.seq = crate::parse_counter(&read("lineage_head_seq", initial.seq.to_string())?)?;
+    initial.head_digest = read("lineage_head_digest", initial.head_digest.clone())?;
+    Ok(LegacyAnchor {
+        world_id: initial.world_id.clone(),
+        branch_id: initial.branch_id.clone(),
+        head_seq: initial.seq,
+        head_digest: initial.head_digest.clone(),
+        schema_version: read(
+            "lineage_schema_version",
+            crate::open_wire::OPEN_SCHEMA_VERSION.to_string(),
+        )?,
+        reducer_version: read("lineage_reducer_version", OPEN_REDUCER_VERSION.to_string())?,
+        initial_projection: initial,
+    })
+}
+
+/// Verify the persisted projection independently of deterministic replay.
+/// Both writer reopen and the read-only observer use this same comparison.
+fn verify_replayed_projection(
+    conn: &Connection,
+    anchor: &LegacyAnchor,
+) -> Result<OpenProjection> {
+    let mut projection = read_projection(conn)?;
+    let state_digest: String = conn
+        .query_row(
+            "SELECT state_digest FROM open_v1_projections WHERE id=0",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| Error::new("CORRUPT_STATE"))?;
+    if projection.semantic_digest()? != state_digest {
+        return Err(Error::new("CORRUPT_STATE"));
+    }
+    attach_pending_jobs(conn, &mut projection)?;
+    let replayed = replay_from_conn(conn, anchor)?;
+    if replayed != projection {
+        return Err(Error::new("CORRUPT_STATE"));
+    }
+    Ok(replayed)
+}
+
+fn read_replay_snapshot_from_conn(
+    conn: &Connection,
+    pack: &crate::WorldPackSnapshot,
+    branch_id: &str,
+) -> Result<OpenReplaySnapshot> {
+    preflight_registry_access(conn, false)?;
+    verify_schema_version(conn)?;
+    verify_existing_identity(conn, &pack.world_id, branch_id, &pack.digest)?;
+    let initial = read_initial_projection(conn)?;
+    if initial.world_id != pack.world_id
+        || initial.branch_id != branch_id
+        || initial.pack_digest != pack.digest
+    {
+        return Err(Error::new("INVALID_REFERENCE"));
+    }
+    let branch_origin = read_branch_origin(conn)?;
+    let legacy_genesis =
+        branch_origin.is_none() && initial.seq == 0 && initial.head_digest == "genesis";
+    let anchor = read_lineage_anchor(conn, initial, legacy_genesis)?;
+    if anchor.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION
+        || anchor.reducer_version != OPEN_REDUCER_VERSION
+    {
+        return Err(Error::new("UNSUPPORTED_VERSION"));
+    }
+    crate::parse_counter(&meta_value(conn, "run_epoch")?)?;
+    crate::parse_counter(&meta_value(conn, "writer_generation")?)?;
+    // ensure_control_meta historically supplies paused=0 when absent.
+    parse_bool_meta(&optional_meta_value(conn, "paused")?.unwrap_or_else(|| "0".into()))?;
+    parse_bool_meta(&meta_value(conn, "registry_managed")?)?;
+    read_job_high_water(conn)?;
+    let projection = verify_replayed_projection(conn, &anchor)?;
+    Ok(OpenReplaySnapshot {
+        projection,
+        events: read_events(conn)?,
+        initial_projection: anchor.initial_projection,
+        branch_origin,
+    })
+}
+
+fn read_branch_origin(conn: &Connection) -> Result<Option<serde_json::Value>> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT value FROM open_v1_meta WHERE key='branch_origin'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    json.map(|value| {
+        crate::wire::parse_json_persisted(value.as_bytes())
+            .map_err(|_| Error::new("CORRUPT_STATE"))
+    })
+    .transpose()
+}
+
 fn meta_value(conn: &Connection, key: &str) -> Result<String> {
     conn.query_row(
         "SELECT value FROM open_v1_meta WHERE key=?1",
@@ -3949,7 +4098,7 @@ fn records(conn: &Connection, table: &str) -> Result<Vec<String>> {
         .collect()
 }
 
-fn replay_from_conn(conn: &Connection, anchor: &LegacyAnchor) -> Result<OpenProjection> {
+fn read_events(conn: &Connection) -> Result<Vec<OpenAcceptedEvent>> {
     let mut statement = conn
         .prepare("SELECT json FROM open_v1_events ORDER BY CAST(seq AS INTEGER)")
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -3962,6 +4111,11 @@ fn replay_from_conn(conn: &Connection, anchor: &LegacyAnchor) -> Result<OpenProj
         let value = crate::wire::parse_json_persisted(json.as_bytes())?;
         events.push(serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))?);
     }
+    Ok(events)
+}
+
+fn replay_from_conn(conn: &Connection, anchor: &LegacyAnchor) -> Result<OpenProjection> {
+    let events = read_events(conn)?;
     let mut projection = DeterministicOpenReplay.replay_from(anchor, &events)?;
     attach_pending_jobs(conn, &mut projection)?;
     Ok(projection)
@@ -3983,7 +4137,7 @@ fn attach_pending_jobs(conn: &Connection, projection: &mut OpenProjection) -> Re
     Ok(())
 }
 
-fn ensure_job_high_water(conn: &Connection) -> Result<()> {
+fn read_job_high_water(conn: &Connection) -> Result<u64> {
     let existing: Option<String> = conn
         .query_row(
             "SELECT value FROM open_v1_meta WHERE key='job_high_water'",
@@ -4016,6 +4170,11 @@ fn ensure_job_high_water(conn: &Connection) -> Result<()> {
             }
         }
     }
+    Ok(high_water)
+}
+
+fn ensure_job_high_water(conn: &Connection) -> Result<()> {
+    let high_water = read_job_high_water(conn)?;
     conn.execute(
         "INSERT OR REPLACE INTO open_v1_meta(key,value) VALUES ('job_high_water',?1)",
         params![high_water.to_string()],
@@ -5162,6 +5321,60 @@ fn identifiers_for(change: &OpenChange, seq: u64) -> BTreeMap<String, String> {
         OpenChange::ActorActivate { .. } | OpenChange::ActionWait { .. } => {}
     }
     map
+}
+
+#[cfg(test)]
+mod read_only_replay_tests {
+    use super::*;
+    use crate::product_demo::{ProductSession, init_session, replay_session};
+    use crate::product_world::{PRODUCT_WORLD_ID, ProductWorldFixture};
+
+    #[test]
+    fn replay_snapshot_stays_at_one_head_when_writer_commits() {
+        let root = std::env::temp_dir().join(format!(
+            "realworld-replay-snapshot-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        init_session(&root).unwrap();
+        let path = root.join("open.sqlite");
+        let setup = Connection::open(&path).unwrap();
+        let mode: String = setup
+            .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+        drop(setup);
+        let mut writer = ProductSession::open(&root, None).unwrap();
+        let before = replay_session(&root).unwrap();
+        let branch = before["branch_id"].as_str().unwrap();
+        let fixture = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID).unwrap();
+        let mut reader = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+        assert!(
+            reader
+                .execute("DELETE FROM open_v1_meta", [])
+                .is_err()
+        );
+        let tx = reader.transaction().unwrap();
+        // The first SELECT pins the WAL snapshot. Advance the real product
+        // writer before reading the remaining replay inputs.
+        verify_schema_version(&tx).unwrap();
+        writer.handle_line("/wait");
+        let after = replay_session(&root).unwrap();
+        assert!(after["replayed_seq"].as_u64() > before["replayed_seq"].as_u64());
+        let snapshot =
+            read_replay_snapshot_from_conn(&tx, fixture.open_pack(), branch).unwrap();
+        assert_eq!(snapshot.projection.seq, before["replayed_seq"].as_u64().unwrap());
+        let view = crate::product_view::read_replayed_player(&snapshot, &fixture).unwrap();
+        assert_eq!(serde_json::to_value(view).unwrap(), before["player_view"]);
+        tx.commit().unwrap();
+        drop(reader);
+        drop(writer);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
