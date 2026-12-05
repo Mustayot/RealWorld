@@ -38,8 +38,8 @@ legacy `Runtime` path, which must not be removed.
 | `src/product_demo.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
 | `src/product_actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product_demo/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
-| `src/product_demo/player_input.rs` | Classifies a player utterance as a typed action, clarification or bounded model plan. Compares requested steps with recorded execution. |
-| `src/product_world.rs` | Synthetic world content: 5 NPCs, 3 locations, connections, seed events, `PRODUCT_UNSUPPORTED` list |
+| `src/product_demo/player_input.rs` | Classifies a player utterance against the selected fixture's input vocabulary as a typed action, clarification or bounded model plan. Compares requested steps with recorded execution. |
+| `src/product_world.rs` | Synthetic world definitions: public names, per-world input-only aliases and typed shortcuts, connections, seed events, `PRODUCT_UNSUPPORTED` list |
 | `src/product_view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
 | `src/product_mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
 | `src/product_wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |

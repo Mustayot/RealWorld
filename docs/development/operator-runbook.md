@@ -197,3 +197,10 @@ reconstructs byte-for-byte. The changed provider-body paths are `messages`
 request digest or exact pending-request checks to make this recovery pass; use
 a serializer compatible with the archived provider request before attempting
 recovery again.
+
+For offline product sessions, `/look` displays the selected world's public location
+names. Enter a displayed reachable name (for example `去阅览室` in the archive or
+`去风口马厩` in the inn). Unknown or foreign destinations clarify using the active
+world's public locations; clarification does not authorize movement. Archive-only
+investigation and transfer shortcuts are not available in the inn. The authority
+still determines reachability and execution.

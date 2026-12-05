@@ -1,6 +1,7 @@
 //! Bounded interpretation of free-form player input and comparison of the
 //! requested steps with the authority's recorded execution.
 
+use crate::product_world::ProductWorldFixture;
 use crate::{Action, ActionIntent, ActionStep, Error, Result};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -13,19 +14,19 @@ pub(super) enum PlayerInput {
         intent: ActionIntent,
     },
     Clarify {
-        prompt: &'static str,
+        prompt: String,
     },
     Model(PlayerIntentEnvelope),
 }
 
-pub(super) fn classify(text: &str) -> Result<PlayerInput> {
-    let plan = parse_bounded_player_intent(text)?;
+pub(super) fn classify(fixture: &ProductWorldFixture, text: &str) -> Result<PlayerInput> {
+    let plan = parse_bounded_player_intent(fixture, text)?;
     if plan.steps.len() > 1 || !plan.conditions.is_empty() {
         return Ok(PlayerInput::Model(plan));
     }
     // Only the original utterance can take the direct path. Normalization
     // may recognize an action inside an otherwise model-interpreted request.
-    Ok(match recognize_input(text) {
+    Ok(match recognize_input(fixture, text) {
         RecognizedInput::Action { label, action } => PlayerInput::Action {
             label,
             intent: player_action_intent(text.trim(), label, action)?,
@@ -38,7 +39,7 @@ pub(super) fn classify(text: &str) -> Result<PlayerInput> {
 enum RecognizedInput {
     NaturalLanguage,
     Action { label: &'static str, action: Action },
-    Clarify { prompt: &'static str },
+    Clarify { prompt: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +60,10 @@ pub(super) struct PlayerIntentEnvelope {
     action_intent: Option<ActionIntent>,
 }
 
-fn parse_bounded_player_intent(input: &str) -> Result<PlayerIntentEnvelope> {
+fn parse_bounded_player_intent(
+    fixture: &ProductWorldFixture,
+    input: &str,
+) -> Result<PlayerIntentEnvelope> {
     if input.is_empty() || input.len() > 4096 {
         return Err(Error::new("LIMIT_REACHED"));
     }
@@ -81,7 +85,7 @@ fn parse_bounded_player_intent(input: &str) -> Result<PlayerIntentEnvelope> {
         }
         let clause = normalize_player_clause(raw_clause);
         let action_clause = conditional_action_clause(&clause).unwrap_or_else(|| clause.clone());
-        let action = match recognize_input(&action_clause) {
+        let action = match recognize_input(fixture, &action_clause) {
             RecognizedInput::Action { action, .. } => {
                 action.validate()?;
                 Some(action)
@@ -267,20 +271,23 @@ fn bounded_player_goal(input: &str) -> Option<String> {
     (!goal.is_empty()).then(|| goal.to_owned())
 }
 
-fn recognize_input(input: &str) -> RecognizedInput {
+fn recognize_input(fixture: &ProductWorldFixture, input: &str) -> RecognizedInput {
     let input = input.trim();
     if input.is_empty() {
         return RecognizedInput::Clarify {
-            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。",
+            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。".into(),
         };
     }
 
     if let Some(rest) =
         strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
     {
-        let Some(destination_id) = canonical_location_id(rest) else {
+        let Some(destination_id) = fixture.resolve_location(
+            rest.trim()
+                .trim_matches(|character: char| matches!(character, '。' | '！' | '!' | '？' | '?')),
+        ) else {
             return RecognizedInput::Clarify {
-                prompt: "请指定门厅、阅览室或档案室。",
+                prompt: fixture.location_guidance(),
             };
         };
         return RecognizedInput::Action {
@@ -302,9 +309,9 @@ fn recognize_input(input: &str) -> RecognizedInput {
     if let Some(rest) =
         strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
     {
-        let Some((target_id, affordance_id)) = canonical_investigation_target(rest) else {
+        let Some((target_id, affordance_id)) = fixture.investigation_shortcut(rest.trim()) else {
             return RecognizedInput::Clarify {
-                prompt: "请指定随身纸条、档案柜或封存档案。",
+                prompt: "请明确当前世界中要调查的对象。".into(),
             };
         };
         return RecognizedInput::Action {
@@ -317,56 +324,30 @@ fn recognize_input(input: &str) -> RecognizedInput {
         };
     }
 
-    if input.contains("打开档案柜")
-        || input.contains("打开柜子")
-        || input.contains("解锁档案柜")
-        || input.contains("用钥匙打开")
-        || input.contains("unlock cabinet")
-    {
+    if let Some((target_id, affordance_id)) = fixture.unlock_shortcut(input) {
         return RecognizedInput::Action {
             label: "INTERACT",
             action: Action::Interact {
-                target_id: "archive-cabinet".into(),
-                affordance_id: "use_lawful_key_on_established_lock".into(),
+                target_id: target_id.into(),
+                affordance_id: affordance_id.into(),
                 arguments: BTreeMap::new(),
             },
         };
     }
 
     if let Some((item_text, recipient_text)) = input.split_once("交给") {
-        let item_id = if item_text.contains("钥匙") {
-            Some("archive-key")
-        } else if item_text.contains("纸条") {
-            Some("note-paper")
-        } else {
-            None
+        return match fixture.transfer_shortcut(item_text, recipient_text) {
+            Some((item_id, recipient_id)) => RecognizedInput::Action {
+                label: "TRANSFER",
+                action: Action::Transfer {
+                    item_id: item_id.into(),
+                    to_actor_id: recipient_id.into(),
+                },
+            },
+            None => RecognizedInput::Clarify {
+                prompt: "请明确要交接的物品和接收者。".into(),
+            },
         };
-        let recipient_id = if recipient_text.contains("林岑") || recipient_text.contains("npc-a")
-        {
-            Some("npc-a")
-        } else if recipient_text.contains("顾衡") || recipient_text.contains("npc-b") {
-            Some("npc-b")
-        } else if recipient_text.contains("唐沐") || recipient_text.contains("npc-c") {
-            Some("npc-c")
-        } else {
-            None
-        };
-        match (item_id, recipient_id) {
-            (Some(item_id), Some(recipient_id)) => {
-                return RecognizedInput::Action {
-                    label: "TRANSFER",
-                    action: Action::Transfer {
-                        item_id: item_id.into(),
-                        to_actor_id: recipient_id.into(),
-                    },
-                };
-            }
-            _ => {
-                return RecognizedInput::Clarify {
-                    prompt: "请明确要交接的物品和接收者。",
-                };
-            }
-        }
     }
 
     RecognizedInput::NaturalLanguage
@@ -376,38 +357,6 @@ fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
     prefixes
         .iter()
         .find_map(|prefix| input.strip_prefix(prefix))
-}
-
-fn canonical_location_id(target: &str) -> Option<&'static str> {
-    let target = target
-        .trim()
-        .trim_matches(|character: char| matches!(character, '。' | '！' | '!' | '？' | '?'));
-    match target {
-        "门厅" | "入口" | "大厅" | "loc-commons" | "commons" => Some("loc-commons"),
-        "阅览室" | "镜厅" | "loc-mirror" | "mirror" => Some("loc-mirror"),
-        "档案室" | "档案库" | "loc-archive" | "archive" => Some("loc-archive"),
-        "雪口" | "山口" | "雪岭" | "loc-snowpass" | "snowpass" => Some("loc-snowpass"),
-        "旅店" | "山间旅店" | "客栈" | "loc-inn" | "inn" => Some("loc-inn"),
-        "马厩" | "牲口棚" | "loc-stable" | "stable" => Some("loc-stable"),
-        _ => None,
-    }
-}
-
-fn canonical_investigation_target(target: &str) -> Option<(&'static str, &'static str)> {
-    let target = target.trim();
-    if target.contains("纸条") || target.contains("note-paper") || target.contains("note") {
-        Some(("note-paper", "inspect_note"))
-    } else if target.contains("档案柜") || target.contains("柜子") || target.contains("cabinet")
-    {
-        Some(("archive-cabinet", "inspect"))
-    } else if target.contains("封存档案")
-        || target.contains("sealed-record")
-        || target.contains("record")
-    {
-        Some(("sealed-record", "inspect"))
-    } else {
-        None
-    }
 }
 
 fn parse_duration_ms(text: &str) -> Option<u64> {
@@ -569,7 +518,8 @@ mod tests {
 
     #[test]
     fn direct_input_uses_original_text_and_preserves_action_identity() {
-        let PlayerInput::Action { label, intent } = classify("go mirror").unwrap() else {
+        let fixture = ProductWorldFixture::new().unwrap();
+        let PlayerInput::Action { label, intent } = classify(&fixture, "go mirror").unwrap() else {
             panic!("expected a direct move");
         };
         assert_eq!(label, "MOVE");
@@ -582,11 +532,11 @@ mod tests {
             "product-player-step-282324267c7f3112f3a92d2c6777d5db"
         );
         assert!(matches!(
-            classify("go nowhere").unwrap(),
+            classify(&fixture, "go nowhere").unwrap(),
             PlayerInput::Clarify { .. }
         ));
 
-        let PlayerInput::Model(plan) = classify("请去门厅").unwrap() else {
+        let PlayerInput::Model(plan) = classify(&fixture, "请去门厅").unwrap() else {
             panic!("normalizing a plan clause must not enable direct execution");
         };
         assert_eq!(plan.original_text(), "请去门厅");
@@ -595,7 +545,8 @@ mod tests {
 
     #[test]
     fn compound_plan_keeps_conditional_steps_when_reporting_partial_execution() {
-        let PlayerInput::Model(plan) = classify("查看纸条，然后如果看见门就去门厅").unwrap()
+        let fixture = ProductWorldFixture::new().unwrap();
+        let PlayerInput::Model(plan) = classify(&fixture, "查看纸条，然后如果看见门就去门厅").unwrap()
         else {
             panic!("expected the whole request to go to the model");
         };
@@ -619,12 +570,120 @@ mod tests {
     }
 
     #[test]
+    fn location_vocabulary_is_selected_by_fixture() {
+        let archive = ProductWorldFixture::new().unwrap();
+        let inn = ProductWorldFixture::for_world_id(crate::product_world::MOUNTAIN_INN_WORLD_ID)
+            .unwrap();
+        let archive_cases: &[(&str, &[&str])] = &[
+            ("loc-commons", &["门厅", "入口", "大厅", "loc-commons", "commons"]),
+            ("loc-mirror", &["阅览室", "镜厅", "loc-mirror", "mirror"]),
+            ("loc-archive", &["档案室", "档案库", "loc-archive", "archive"]),
+        ];
+        let inn_cases: &[(&str, &[&str])] = &[
+            (
+                "loc-snowpass",
+                &["霜脊山口", "雪口", "山口", "雪岭", "loc-snowpass", "snowpass"],
+            ),
+            (
+                "loc-inn",
+                &["回声岭旅店", "旅店", "山间旅店", "客栈", "loc-inn", "inn"],
+            ),
+            ("loc-stable", &["风口马厩", "马厩", "牲口棚", "loc-stable", "stable"]),
+        ];
+        for (fixture, foreign, cases) in [
+            (&archive, &inn, archive_cases),
+            (&inn, &archive, inn_cases),
+        ] {
+            let mut aliases = std::collections::BTreeSet::new();
+            for (expected, names) in cases {
+                for name in *names {
+                    assert!(aliases.insert(*name));
+                    let input = format!("go {name}");
+                    let PlayerInput::Action { label, intent } = classify(fixture, &input).unwrap()
+                    else {
+                        panic!("expected move for {name}");
+                    };
+                    assert_eq!(label, "MOVE");
+                    assert!(matches!(
+                        &intent.steps[0].action,
+                        Action::Move { destination_id } if destination_id == *expected
+                    ));
+                    let PlayerInput::Clarify { prompt } = classify(foreign, &input).unwrap()
+                    else {
+                        panic!("foreign location {name} must clarify");
+                    };
+                    for id in foreign.location_ids() {
+                        assert!(prompt.contains(foreign.location_name(id).unwrap()));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn archive_shortcuts_do_not_cross_worlds() {
+        let archive = ProductWorldFixture::new().unwrap();
+        let inn = ProductWorldFixture::for_world_id(crate::product_world::MOUNTAIN_INN_WORLD_ID)
+            .unwrap();
+        for (input, target, affordance) in [
+            ("查看纸条", "note-paper", "inspect_note"),
+            ("inspect cabinet", "archive-cabinet", "inspect"),
+            ("调查封存档案", "sealed-record", "inspect"),
+            (
+                "打开档案柜",
+                "archive-cabinet",
+                "use_lawful_key_on_established_lock",
+            ),
+        ] {
+            let PlayerInput::Action { intent, .. } = classify(&archive, input).unwrap() else {
+                panic!("expected archive shortcut");
+            };
+            assert!(matches!(
+                &intent.steps[0].action,
+                Action::Interact { target_id, affordance_id, .. }
+                    if target_id == target && affordance_id == affordance
+            ));
+            assert!(!matches!(
+                classify(&inn, input).unwrap(),
+                PlayerInput::Action { .. }
+            ));
+        }
+        for (input, item, recipient) in [
+            ("钥匙交给林岑", "archive-key", "npc-a"),
+            ("纸条交给顾衡", "note-paper", "npc-b"),
+            ("纸条交给npc-c", "note-paper", "npc-c"),
+        ] {
+            let PlayerInput::Action { intent, .. } = classify(&archive, input).unwrap() else {
+                panic!("expected archive transfer");
+            };
+            assert!(matches!(
+                &intent.steps[0].action,
+                Action::Transfer { item_id, to_actor_id }
+                    if item_id == item && to_actor_id == recipient
+            ));
+            assert!(matches!(
+                classify(&inn, input).unwrap(),
+                PlayerInput::Clarify { .. }
+            ));
+        }
+        for input in ["检查炉煤袋", "纸条交给裴照", "废矿铜钥交给林岑"] {
+            for fixture in [&archive, &inn] {
+                assert!(matches!(
+                    classify(fixture, input).unwrap(),
+                    PlayerInput::Clarify { .. }
+                ));
+            }
+        }
+    }
+
+    #[test]
     fn input_limit_counts_utf8_bytes_before_dispatch() {
+        let fixture = ProductWorldFixture::new().unwrap();
         for text in [String::new(), "é".repeat(2049)] {
-            assert!(matches!(classify(&text), Err(error) if error.code() == "LIMIT_REACHED"));
+            assert!(matches!(classify(&fixture, &text), Err(error) if error.code() == "LIMIT_REACHED"));
         }
         assert!(matches!(
-            classify(&"é".repeat(2048)).unwrap(),
+            classify(&fixture, &"é".repeat(2048)).unwrap(),
             PlayerInput::Model(_)
         ));
     }

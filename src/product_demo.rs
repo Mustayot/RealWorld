@@ -708,7 +708,7 @@ impl ProductSession {
         let rendered = serde_json::to_string_pretty(&output)
             .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
         let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
-        (render_console_output(input, &output), error)
+        (render_console_output(&self.fixture, input, &output), error)
     }
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
@@ -864,7 +864,7 @@ impl ProductSession {
 
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
-        match player_input::classify(text)? {
+        match player_input::classify(&self.fixture, text)? {
             PlayerInput::Action { label, intent } => self.player_typed_action(text, label, intent),
             PlayerInput::Clarify { prompt } => Ok(json!({
                 "mode": self.mode.label(),
@@ -1879,17 +1879,18 @@ fn product_player_identity(session_id: &str) -> String {
     )
 }
 
-fn render_console_output(input: &str, output: &Value) -> String {
+fn render_console_output(fixture: &ProductWorldFixture, input: &str, output: &Value) -> String {
     if let Some(error) = output.get("error").and_then(Value::as_str) {
         return format!("错误：{error}");
     }
     if input == "/look" {
         return render_player_view(
+            fixture,
             output.get("view").unwrap_or(&Value::Null),
             output["mode"].as_str(),
         );
     }
-    if input == "/wait" {
+    if matches!(input, "/wait" | "<background>") {
         let mode = output["mode"].as_str().unwrap_or("UNKNOWN");
         let round = output["round"].as_u64().unwrap_or(0);
         let actors = output["actors_stepped"].as_u64().unwrap_or(0);
@@ -1898,10 +1899,11 @@ fn render_console_output(input: &str, output: &Value) -> String {
         )];
         if let Some(outcomes) = output["actor_outcomes"].as_array() {
             for outcome in outcomes {
-                lines.push(render_actor_outcome(outcome));
+                lines.push(render_actor_outcome(fixture, outcome));
             }
         }
         lines.push(render_player_position(
+            fixture,
             output.get("player_view").unwrap_or(&Value::Null),
         ));
         lines.push(format!(
@@ -1918,7 +1920,7 @@ fn render_console_output(input: &str, output: &Value) -> String {
                 items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(actor_label)
+                    .map(|id| actor_label(fixture, id))
                     .collect::<Vec<_>>()
                     .join("、")
             })
@@ -1932,7 +1934,7 @@ fn render_console_output(input: &str, output: &Value) -> String {
     if output.get("player_action").and_then(Value::as_str) == Some("MODEL_PROPOSED") {
         let decision = output.get("decision").unwrap_or(&Value::Null);
         let action = match decision["kind"].as_str() {
-            Some("act") => render_action(&decision["action"]),
+            Some("act") => render_action(fixture, &decision["action"]),
             Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("idle") => "等待".into(),
@@ -1988,13 +1990,13 @@ fn render_console_output(input: &str, output: &Value) -> String {
     serde_json::to_string_pretty(output).unwrap_or_else(|_| "输出序列化失败".into())
 }
 
-fn render_player_view(view: &Value, mode: Option<&str>) -> String {
+fn render_player_view(fixture: &ProductWorldFixture, view: &Value, mode: Option<&str>) -> String {
     let mut lines = vec![format!(
         "[{}] 你在 {}；可去：{}",
         mode.unwrap_or("PRODUCT"),
         view["location_id"]
             .as_str()
-            .map(location_label)
+            .map(|id| location_label(fixture, id))
             .unwrap_or_else(|| "未知位置".into()),
         view["reachable_location_ids"]
             .as_array()
@@ -2002,7 +2004,7 @@ fn render_player_view(view: &Value, mode: Option<&str>) -> String {
                 let labels = items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(location_label)
+                    .map(|id| location_label(fixture, id))
                     .collect::<Vec<_>>();
                 if labels.is_empty() {
                     "无".into()
@@ -2016,7 +2018,7 @@ fn render_player_view(view: &Value, mode: Option<&str>) -> String {
         for message in messages {
             lines.push(format!(
                 "{}：{}",
-                actor_label(message["speaker_id"].as_str().unwrap_or("unknown")),
+                actor_label(fixture, message["speaker_id"].as_str().unwrap_or("unknown")),
                 message["text"].as_str().unwrap_or("（空）")
             ));
         }
@@ -2036,21 +2038,21 @@ fn render_player_view(view: &Value, mode: Option<&str>) -> String {
     lines.join("\n")
 }
 
-fn render_player_position(view: &Value) -> String {
+fn render_player_position(fixture: &ProductWorldFixture, view: &Value) -> String {
     format!(
         "玩家当前：{}",
         view["location_id"]
             .as_str()
-            .map(location_label)
+            .map(|id| location_label(fixture, id))
             .unwrap_or_else(|| "未知位置".into())
     )
 }
 
-fn render_actor_outcome(outcome: &Value) -> String {
-    let actor = actor_label(outcome["actor_id"].as_str().unwrap_or("unknown"));
+fn render_actor_outcome(fixture: &ProductWorldFixture, outcome: &Value) -> String {
+    let actor = actor_label(fixture, outcome["actor_id"].as_str().unwrap_or("unknown"));
     let decision = &outcome["decision"];
     let action = match decision["kind"].as_str() {
-        Some("act") => render_action(&decision["action"]),
+        Some("act") => render_action(fixture, &decision["action"]),
         Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
         Some("clarify") => format!("请求澄清：“{}”", decision["text"].as_str().unwrap_or("")),
         Some("idle") => "等待".into(),
@@ -2072,13 +2074,13 @@ fn render_actor_outcome(outcome: &Value) -> String {
     format!("- {actor}：{action}；裁决 {status}/{execution}；事件 {event}")
 }
 
-fn render_action(action: &Value) -> String {
+fn render_action(fixture: &ProductWorldFixture, action: &Value) -> String {
     match action["kind"].as_str() {
         Some("MOVE") => format!(
             "移动到 {}",
             action["destination_id"]
                 .as_str()
-                .map(location_label)
+                .map(|id| location_label(fixture, id))
                 .unwrap_or_else(|| "未知地点".into())
         ),
         Some("COMMUNICATE") => {
@@ -2088,7 +2090,7 @@ fn render_action(action: &Value) -> String {
                     items
                         .iter()
                         .filter_map(Value::as_str)
-                        .map(actor_label)
+                        .map(|id| actor_label(fixture, id))
                         .collect::<Vec<_>>()
                         .join("、")
                 })
@@ -2106,7 +2108,7 @@ fn render_action(action: &Value) -> String {
         Some("TRANSFER") => format!(
             "将 {} 交给 {}",
             action["item_id"].as_str().unwrap_or("未知物品"),
-            actor_label(action["to_actor_id"].as_str().unwrap_or("unknown"))
+            actor_label(fixture, action["to_actor_id"].as_str().unwrap_or("unknown"))
         ),
         Some("WAIT") => format!("等待 {} ms", action["duration_ms"].as_u64().unwrap_or(0)),
         Some("CLARIFY") => format!("请求补充：{}", action["missing_fields"]),
@@ -2138,33 +2140,15 @@ fn format_status(output: &Value) -> String {
     )
 }
 
-fn actor_label(id: &str) -> String {
-    match id {
-        "player" => "你".into(),
-        "npc-a" => "林岑".into(),
-        "npc-b" => "顾衡".into(),
-        "npc-c" => "唐沐".into(),
-        "npc-d" => "许澄".into(),
-        "npc-e" => "周遥".into(),
-        "keeper-yan" => "裴照".into(),
-        "guide-rong" => "桑岚".into(),
-        "herbalist-luo" => "闻秋".into(),
-        "courier-shi" => "陆峤".into(),
-        "miner-han" => "陶砚".into(),
-        other => other.into(),
+fn actor_label(fixture: &ProductWorldFixture, id: &str) -> String {
+    if id == "player" {
+        return "你".into();
     }
+    fixture.actor_name(id).unwrap_or(id).into()
 }
 
-fn location_label(id: &str) -> String {
-    match id {
-        "loc-commons" => "门厅".into(),
-        "loc-mirror" => "阅览室".into(),
-        "loc-archive" => "档案室".into(),
-        "loc-snowpass" => "霜脊山口".into(),
-        "loc-inn" => "回声岭旅店".into(),
-        "loc-stable" => "风口马厩".into(),
-        other => other.into(),
-    }
+fn location_label(fixture: &ProductWorldFixture, id: &str) -> String {
+    fixture.location_name(id).unwrap_or(id).into()
 }
 
 pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -2328,7 +2312,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                 && !session.runtime.is_paused()?
                             {
                                 let output = match session.wait_round() {
-                                    Ok(value) => render_console_output("<background>", &value),
+                                    Ok(value) => render_console_output(
+                                         &session.fixture,
+                                         "<background>",
+                                         &value,
+                                     ),
                                     Err(error) => format!("世界自动运行错误：{}", error.code()),
                                 };
                                 append_transcript(
@@ -2667,6 +2655,54 @@ mod tests {
         init_session(&root).expect("initialize product session");
         let session = ProductSession::open(&root, None).expect("open product session");
         (root, session)
+    }
+
+    #[test]
+    fn selected_world_names_follow_offline_session_and_reopen() {
+        for (world, start, destination, foreign, actor, name) in [
+            (PRODUCT_WORLD_ID, "门厅", "阅览室", "回声岭旅店", "npc-a", "林岑"),
+            (
+                crate::product_world::MOUNTAIN_INN_WORLD_ID,
+                "回声岭旅店",
+                "风口马厩",
+                "门厅",
+                "keeper-yan",
+                "裴照",
+            ),
+        ] {
+            let root = std::env::temp_dir().join(format!(
+                "realworld-world-names-{world}-{}-{}",
+                std::process::id(),
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            ));
+            init_session_for_world(&root, world).unwrap();
+            let mut session = ProductSession::open(&root, None).unwrap();
+            let look = session.handle_line("/look");
+            assert!(look.contains(start) && look.contains(destination));
+            let before = session.runtime.projection().unwrap().seq;
+            let clarification = session.dispatch(&format!("去{foreign}")).unwrap();
+            assert_eq!(clarification["player_action"], "CLARIFY");
+            assert!(clarification["prompt"].as_str().unwrap().contains(start));
+            assert_eq!(session.runtime.projection().unwrap().seq, before);
+            let action = session.dispatch(&format!("去{destination}")).unwrap();
+            assert_eq!(action["player_action"], "MOVE");
+            assert!(session.handle_line("/look").contains(&format!("你在 {destination}")));
+            let background = json!({
+                "actor_outcomes": [{"actor_id": actor, "decision": {"kind": "idle"}}],
+                "player_view": session.look().unwrap()["view"],
+            });
+            for command in ["/wait", "<background>"] {
+                let rendered = render_console_output(&session.fixture, command, &background);
+                assert!(rendered.contains(name) && rendered.contains(destination));
+            }
+            let expected = session.look().unwrap()["view"].clone();
+            drop(session);
+            assert_eq!(replay_session(&root).unwrap()["player_view"], expected);
+            let mut reopened = ProductSession::open(&root, None).unwrap();
+            assert!(reopened.handle_line("/look").contains(destination));
+            drop(reopened);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
