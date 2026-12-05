@@ -764,7 +764,9 @@ fn reconstruct_verified_pilot_blocks(
         return Err(Error::new("UNVERIFIED_EVIDENCE"));
     }
     let rows = decode_rating_rows(inputs).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let first = rows.first().ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
+    let first = rows
+        .first()
+        .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
     if rows.iter().any(|row| {
         row.study_id != study_id
             || row.rubric_digest != first.rubric_digest
