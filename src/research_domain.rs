@@ -423,7 +423,7 @@ pub struct BranchRef {
     pub origin_digest: String,
 }
 
-fn digest_bytes(bytes: &[u8]) -> String {
+pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
     format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 

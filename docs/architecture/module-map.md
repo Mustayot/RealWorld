@@ -36,11 +36,34 @@ legacy `Runtime` path, which must not be removed.
 | File | Responsibility |
 | --- | --- |
 | `src/product_demo.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `pause` / `resume` / `quit` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
+| `src/product_actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product_demo/player_input.rs` | Classifies a player utterance as a typed action, clarification or bounded model plan. Compares requested steps with recorded execution. |
 | `src/product_world.rs` | Synthetic world content: 5 NPCs, 3 locations, connections, seed events, `PRODUCT_UNSUPPORTED` list |
 | `src/product_view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
 | `src/product_mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
 | `src/product_wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |
+
+### Actor execution dependencies
+
+Before this split both player and NPC execution imported the actor-step
+executor and shared response/request machinery from `research_multinpc`.
+The research vertical slice was also implemented in that module.
+
+```text
+Before: player / NPC round -> research_multinpc -> ResearchHost / OpenRuntime
+        research vertical slice -> research_multinpc
+After:  player / NPC round -> product_actor_step -> actor_request / actor_response
+        research vertical slice -> research_multinpc -> actor_request / actor_response
+        actor_request -> product_wire (ordered messages)
+        actor_response / product_actor_step -> ResearchHost / OpenRuntime
+```
+
+`ProductSession` still selects actors, durable slots and authorized audiences.
+Product rejection reporting and experience persistence live in
+`product_actor_step`; the historical `research_multinpc::product_actor_step_tests`
+exercise accepted and rejected proposals and post-limit steps. The runbook
+retains its public compatibility re-exports and its own experiment entry point.
+The shared modules do not depend on the runbook or the product executor.
 
 ## 3. Open semantics layer
 
@@ -70,7 +93,9 @@ legacy `Runtime` path, which must not be removed.
 | `src/research_domain.rs` | `ResearchRecord`, `ResearchHead`, `ProviderCommitTicket`, roles and output types |
 | `src/research_mind.rs` / `research_context.rs` | Actor mind and context assembly |
 | `src/research_scheduler.rs` | Deterministic research-side scheduling |
-| `src/research_multinpc.rs` | Multi-NPC experiments and all runbook entry points (largest module) |
+| `src/actor_request.rs` | Actor decision contract and shared request preparation, including authorized research decision-task materialization |
+| `src/actor_response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
+| `src/research_multinpc.rs` | Multi-NPC experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
 | `src/research_pilot.rs` | Bounded live batches (compiled with `r1-research-pilot`) |
 | `src/study_runner.rs` / `study_analysis.rs` / `study_gate.rs` / `study_materials.rs` | G4 study flow: materials, execution, analysis, gates |
 

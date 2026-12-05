@@ -1,0 +1,416 @@
+//! Shared actor decision decoding and captured-response transitions.
+
+use crate::open_wire::OpenProposalDraft;
+use crate::research_domain::RESEARCH_PROTOCOL_VERSION;
+use crate::{
+    Action, ActionIntent, ActionStep, Error, OpenRuntime, OpenSubmission, PendingCall,
+    ProviderResult, ResearchCommitRequest, ResearchHost, ResearchRole, Result, RoleOutput,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub const MODEL_DECISION_WIRE_V1: &str = "G1_MODEL_DECISION_V1";
+pub const MODEL_DECISION_WIRE_V2: &str = "G1_MODEL_DECISION_V2";
+const MODEL_DECISION_DECODER_VERSION: &str = "research-model-decision-wire-v1/1";
+pub(crate) const MODEL_DECISION_DECODER_VERSION_V2: &str = "research-model-decision-wire-v2/1";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum ModelDecisionAction {
+    MOVE {
+        destination_id: String,
+    },
+    TRANSFER {
+        item_id: String,
+        to_actor_id: String,
+    },
+    COMMUNICATE {
+        recipient_ids: Vec<String>,
+        channel: String,
+        speech_text: String,
+    },
+    WAIT {
+        duration_ms: u64,
+    },
+    INTERACT {
+        target_id: String,
+        affordance_id: String,
+        #[serde(default)]
+        arguments: BTreeMap<String, String>,
+    },
+    CLARIFY {
+        missing_fields: Vec<String>,
+    },
+}
+
+impl ModelDecisionAction {
+    pub(crate) fn into_action(&self) -> Action {
+        match self {
+            Self::MOVE { destination_id } => Action::Move {
+                destination_id: destination_id.clone(),
+            },
+            Self::TRANSFER {
+                item_id,
+                to_actor_id,
+            } => Action::Transfer {
+                item_id: item_id.clone(),
+                to_actor_id: to_actor_id.clone(),
+            },
+            Self::COMMUNICATE {
+                recipient_ids,
+                channel,
+                speech_text,
+            } => Action::Communicate {
+                recipient_ids: recipient_ids.clone(),
+                channel: channel.clone(),
+                speech_text: speech_text.clone(),
+            },
+            Self::WAIT { duration_ms } => Action::Wait {
+                duration_ms: *duration_ms,
+            },
+            Self::INTERACT {
+                target_id,
+                affordance_id,
+                arguments,
+            } => Action::Interact {
+                target_id: target_id.clone(),
+                affordance_id: affordance_id.clone(),
+                arguments: arguments.clone(),
+            },
+            Self::CLARIFY { missing_fields } => Action::Clarify {
+                missing_fields: missing_fields.clone(),
+            },
+        }
+    }
+
+    fn kind_name(&self) -> &'static str {
+        match self {
+            Self::MOVE { .. } => "MOVE",
+            Self::TRANSFER { .. } => "TRANSFER",
+            Self::COMMUNICATE { .. } => "COMMUNICATE",
+            Self::WAIT { .. } => "WAIT",
+            Self::INTERACT { .. } => "INTERACT",
+            Self::CLARIFY { .. } => "CLARIFY",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDecisionWireV1 {
+    pub version: String,
+    pub job_id: String,
+    pub kind: String,
+    pub action: Option<ModelDecisionAction>,
+    pub text: String,
+    pub requested_listener_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelDecisionNormalization {
+    pub output: RoleOutput,
+    pub action_intent: Option<ActionIntent>,
+    pub semantic_kind: String,
+    pub open_proposal: Option<OpenProposalDraft>,
+    pub mapping_result: Value,
+}
+
+impl ModelDecisionWireV1 {
+    pub fn normalize(
+        &self,
+        role: ResearchRole,
+        expected_job_id: &str,
+    ) -> Result<ModelDecisionNormalization> {
+        if self.version != MODEL_DECISION_WIRE_V1
+            || self.job_id != expected_job_id
+            || self.text.len() > 4096
+            || self.requested_listener_ids.len() > 32
+            || !matches!(self.kind.as_str(), "idle" | "act" | "speak" | "clarify")
+            || !self.requested_listener_ids.is_empty()
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let (action_intent, normalized_text, action_kind) = match self.kind.as_str() {
+            "act" => {
+                let wire_action = self
+                    .action
+                    .as_ref()
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+                let action_kind = wire_action.kind_name();
+                let intent_id = format!("{expected_job_id}-intent");
+                let step_id = format!("{expected_job_id}-step-0");
+                let intent = ActionIntent::with_id(
+                    intent_id.clone(),
+                    vec![ActionStep {
+                        step_id: step_id.clone(),
+                        depends_on: Vec::new(),
+                        action: wire_action.into_action(),
+                    }],
+                )?;
+                let text =
+                    serde_json::to_string(&intent).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+                (
+                    Some(intent),
+                    text,
+                    Some(json!({
+                        "wire_action_kind": action_kind,
+                        "generated_intent_id": intent_id,
+                        "generated_step_id": step_id,
+                    })),
+                )
+            }
+            _ if self.action.is_none() => (None, self.text.clone(), None),
+            _ => return Err(Error::new("INVALID_SCHEMA")),
+        };
+        let output = RoleOutput {
+            version: RESEARCH_PROTOCOL_VERSION.into(),
+            job_id: expected_job_id.into(),
+            kind: self.kind.clone(),
+            text: normalized_text,
+            requested_listener_ids: Vec::new(),
+        };
+        output.validate(role, expected_job_id)?;
+        if let Some(intent) = &action_intent {
+            intent.validate()?;
+        }
+        Ok(ModelDecisionNormalization {
+            output,
+            action_intent,
+            semantic_kind: self.kind.clone(),
+            open_proposal: None,
+            mapping_result: json!({
+                "result": "normalized",
+                "decoder_version": MODEL_DECISION_DECODER_VERSION,
+                "wire_schema": MODEL_DECISION_WIRE_V1,
+                "kind": self.kind,
+                "semantic_kind": self.kind,
+                "technical_ids_generated": action_kind,
+            }),
+        })
+    }
+}
+
+pub fn normalize_model_decision_content(
+    content: &[u8],
+    role: ResearchRole,
+    expected_job_id: &str,
+) -> Result<ModelDecisionNormalization> {
+    let decision: ModelDecisionWireV1 =
+        serde_json::from_slice(content).map_err(|_| Error::new("INVALID_SCHEMA"))?;
+    decision.normalize(role, expected_job_id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDecisionWireV2 {
+    pub kind: String,
+    #[serde(default)]
+    pub action: Option<ModelDecisionAction>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub open_proposal: Option<OpenProposalDraft>,
+}
+
+impl ModelDecisionWireV2 {
+    pub fn normalize(
+        &self,
+        role: ResearchRole,
+        expected_job_id: &str,
+    ) -> Result<ModelDecisionNormalization> {
+        if self.kind.is_empty()
+            || self.text.as_ref().is_some_and(|text| text.len() > 4096)
+            || (self.kind != "open_proposal" && self.open_proposal.is_some())
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let (
+            semantic_kind,
+            output_kind,
+            action_intent,
+            normalized_text,
+            action_kind,
+            open_proposal,
+        ) = match self.kind.as_str() {
+            "act" => {
+                if self.text.is_some() {
+                    return Err(Error::new("INVALID_SCHEMA"));
+                }
+                let wire_action = self
+                    .action
+                    .as_ref()
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+                let action_kind = wire_action.kind_name();
+                let intent_id = format!("{expected_job_id}-intent");
+                let step_id = format!("{expected_job_id}-step-0");
+                let intent = ActionIntent::with_id(
+                    intent_id.clone(),
+                    vec![ActionStep {
+                        step_id: step_id.clone(),
+                        depends_on: Vec::new(),
+                        action: wire_action.into_action(),
+                    }],
+                )?;
+                let text =
+                    serde_json::to_string(&intent).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+                (
+                    "act",
+                    "act",
+                    Some(intent),
+                    text,
+                    Some(json!({
+                        "semantic_action_kind": action_kind,
+                        "host_generated_intent_id": intent_id,
+                        "host_generated_step_id": step_id,
+                    })),
+                    None,
+                )
+            }
+            "idle" => {
+                if self.action.is_some() || self.text.is_some() {
+                    return Err(Error::new("INVALID_SCHEMA"));
+                }
+                ("idle", "idle", None, "idle".into(), None, None)
+            }
+            "speak" | "clarify" => {
+                if self.action.is_some() {
+                    return Err(Error::new("INVALID_SCHEMA"));
+                }
+                let text = self
+                    .text
+                    .clone()
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+                (
+                    self.kind.as_str(),
+                    self.kind.as_str(),
+                    None,
+                    text,
+                    None,
+                    None,
+                )
+            }
+            "open_proposal" => {
+                if self.action.is_some() || self.text.is_some() {
+                    return Err(Error::new("INVALID_SCHEMA"));
+                }
+                let proposal = self
+                    .open_proposal
+                    .clone()
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+                proposal.validate()?;
+                let proposal_digest = proposal.digest()?;
+                (
+                    "open_proposal",
+                    "act",
+                    None,
+                    format!("open_proposal:{proposal_digest}"),
+                    Some(json!({
+                        "semantic_kind": "open_proposal",
+                        "proposal_digest": proposal_digest,
+                    })),
+                    Some(proposal),
+                )
+            }
+            _ => return Err(Error::new("INVALID_SCHEMA")),
+        };
+        let output = RoleOutput {
+            version: RESEARCH_PROTOCOL_VERSION.into(),
+            job_id: expected_job_id.into(),
+            kind: output_kind.into(),
+            text: normalized_text,
+            requested_listener_ids: Vec::new(),
+        };
+        output.validate(role, expected_job_id)?;
+        if let Some(intent) = &action_intent {
+            intent.validate()?;
+        }
+        Ok(ModelDecisionNormalization {
+            output,
+            action_intent,
+            semantic_kind: semantic_kind.into(),
+            open_proposal: open_proposal.clone(),
+            mapping_result: json!({
+                "result": "normalized",
+                "decoder_version": MODEL_DECISION_DECODER_VERSION_V2,
+                "wire_schema": MODEL_DECISION_WIRE_V2,
+                "model_kind": self.kind,
+                "semantic_kind": semantic_kind,
+                "technical_fields_sealed_by_host": true,
+                "host_generated": action_kind,
+                "open_proposal": open_proposal,
+            }),
+        })
+    }
+}
+
+pub fn normalize_model_decision_content_v2(
+    content: &[u8],
+    role: ResearchRole,
+    expected_job_id: &str,
+) -> Result<ModelDecisionNormalization> {
+    let decision: ModelDecisionWireV2 =
+        serde_json::from_slice(content).map_err(|_| Error::new("INVALID_SCHEMA"))?;
+    decision.normalize(role, expected_job_id)
+}
+
+#[derive(Debug, Clone)]
+pub struct MultinpcProviderExchange {
+    pub result: ProviderResult,
+    pub decision_basis: Value,
+    pub provider_mode: String,
+    pub model_label_status: String,
+    pub external_request: bool,
+    pub real_model_call: bool,
+    pub diagnostics: Option<Value>,
+}
+
+// The inner error is a recorded provider protocol failure. The historical
+// runner turns it into a stop report while the product propagates the code.
+pub(crate) fn normalize_captured_actor_response(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    result: &ProviderResult,
+) -> Result<Result<ModelDecisionNormalization>> {
+    let normalized = normalize_model_decision_content_v2(
+        &result.content_bytes,
+        ResearchRole::ActorIntent,
+        &pending.job_id,
+    );
+    if let Err(error) = &normalized {
+        host.record_protocol_invalid_response(
+            &pending.call_id,
+            &pending.request_digest,
+            result,
+            error.code(),
+        )?;
+    }
+    Ok(normalized)
+}
+
+pub(crate) fn accept_normalized_actor_response(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    result: ProviderResult,
+    normalization: &ModelDecisionNormalization,
+) -> Result<crate::RoleOutcome> {
+    host.accept_derived_role_output(
+        &pending.call_id,
+        &pending.request_digest,
+        result,
+        normalization.output.clone(),
+        MODEL_DECISION_DECODER_VERSION_V2,
+        MODEL_DECISION_WIRE_V2,
+        normalization.mapping_result.clone(),
+    )
+}
+
+pub(crate) fn commit_actor_provider_action(
+    runtime: &mut OpenRuntime,
+    host: &mut ResearchHost,
+    outcome: &crate::RoleOutcome,
+    research: ResearchCommitRequest,
+) -> Result<OpenSubmission> {
+    let ticket = host.prepare_provider_commit(outcome)?;
+    runtime.commit_provider_role_outcome(host, &ticket, outcome, research)
+}

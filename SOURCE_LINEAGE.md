@@ -21,10 +21,12 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 90
+Files covered: 93
 
 ```text
      70288  src/action.rs
+     22806  src/actor_request.rs
+     14269  src/actor_response.rs
      14498  src/authority_fence.rs
     137694  src/authority_registry.rs
       1070  src/autonomy_requests.rs
@@ -51,7 +53,7 @@ Files covered: 90
        691  src/fault.rs
      10866  src/genesis.rs
       6124  src/implementation_manifest.rs
-     12640  src/lib.rs
+     12703  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
       1335  src/mock.rs
@@ -81,7 +83,8 @@ Files covered: 90
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
-    136867  src/product_demo.rs
+     24774  src/product_actor_step.rs
+    136895  src/product_demo.rs
      21618  src/product_demo/player_input.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
@@ -93,10 +96,10 @@ Files covered: 90
      82847  src/provider_http.rs
      13572  src/provider_live_admission.rs
      16732  src/research_context.rs
-     14342  src/research_domain.rs
+     14353  src/research_domain.rs
      97384  src/research_host.rs
       4954  src/research_mind.rs
-    969844  src/research_multinpc.rs
+    913108  src/research_multinpc.rs
      45451  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108580  src/research_store.rs
