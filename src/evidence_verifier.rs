@@ -157,12 +157,61 @@ pub fn verify_directory_with_external_anchor_and_package_binding(
     package_sha256: Option<&str>,
     trust_source: Option<&str>,
 ) -> Result<()> {
+    verify_analysis_inputs(root, anchor_path, package_sha256, trust_source).map(|_| ())
+}
+
+/// A bounded snapshot of the analysis inputs, bound to the manifest checked
+/// by the independent verifier. Construction is private to this module.
+pub(crate) struct VerifiedAnalysisInputs {
+    manifest: EvidenceManifest,
+    manifest_digest: String,
+    ratings: Vec<Vec<u8>>,
+    approvals: Vec<Vec<u8>>,
+}
+
+impl VerifiedAnalysisInputs {
+    pub(crate) fn manifest_digest(&self) -> &str {
+        &self.manifest_digest
+    }
+
+    pub(crate) fn evidence_digest(&self) -> &str {
+        &self.manifest.stats_input_digest
+    }
+
+    pub(crate) fn is_mock(&self) -> bool {
+        self.manifest.conclusion == "MOCK_REHEARSAL_ONLY"
+    }
+
+    pub(crate) fn ratings(&self) -> &[Vec<u8>] {
+        &self.ratings
+    }
+
+    pub(crate) fn approvals(&self) -> &[Vec<u8>] {
+        &self.approvals
+    }
+}
+
+pub(crate) fn verify_analysis_inputs(
+    root: &Path,
+    anchor_path: &Path,
+    package_sha256: Option<&str>,
+    trust_source: Option<&str>,
+) -> Result<VerifiedAnalysisInputs> {
+    verify_bound_inputs(root, anchor_path, package_sha256, trust_source).map(|(inputs, _)| inputs)
+}
+
+fn verify_bound_inputs(
+    root: &Path,
+    anchor_path: &Path,
+    package_sha256: Option<&str>,
+    trust_source: Option<&str>,
+) -> Result<(VerifiedAnalysisInputs, Option<ExternalEvidenceAnchor>)> {
     let manifest_path = root.join("evidence_manifest.json");
     let bytes = fs::read(&manifest_path).map_err(|_| Error::new("MISSING_RESOURCE"))?;
     let value = crate::parse_json_strict(&bytes)?;
     let manifest: EvidenceManifest =
         serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_EVIDENCE"))?;
-    verify_manifest_anchor(
+    let anchor = verify_manifest_anchor(
         root,
         anchor_path,
         &bytes,
@@ -237,7 +286,7 @@ pub fn verify_directory_with_external_anchor_and_package_binding(
     }
     let mut has_mock_rehearsal = false;
     let mut sqlite_files = BTreeMap::new();
-    for (relative, _) in &actual {
+    for relative in actual.keys() {
         if relative.ends_with(".db") || relative.ends_with(".sqlite") {
             sqlite_files.insert(relative.clone(), ());
         }
@@ -245,6 +294,9 @@ pub fn verify_directory_with_external_anchor_and_package_binding(
         if let Ok(bytes) = fs::read(&path)
             && let Ok(value) = crate::parse_json_strict(&bytes)
         {
+            if actual.get(relative) != Some(&digest_bytes(&bytes)) {
+                return Err(Error::new("EVIDENCE_HASH_MISMATCH"));
+            }
             if let Some(category) = category_for_path(relative) {
                 validate_semantic_payload(category, &value)?;
             }
@@ -297,7 +349,40 @@ pub fn verify_directory_with_external_anchor_and_package_binding(
     {
         return Err(Error::new("COMMAND_EXIT_INVALID"));
     }
-    Ok(())
+    let inputs = capture_analysis_inputs(root, manifest, digest_bytes(&bytes))?;
+    Ok((inputs, anchor))
+}
+
+fn read_bound_file(root: &Path, manifest: &EvidenceManifest, relative: &str) -> Result<Vec<u8>> {
+    let bytes = fs::read(root.join(relative)).map_err(|_| Error::new("MISSING_RESOURCE"))?;
+    if manifest.files.get(relative) != Some(&digest_bytes(&bytes)) {
+        return Err(Error::new("EVIDENCE_HASH_MISMATCH"));
+    }
+    Ok(bytes)
+}
+
+fn capture_analysis_inputs(
+    root: &Path,
+    manifest: EvidenceManifest,
+    manifest_digest: String,
+) -> Result<VerifiedAnalysisInputs> {
+    let capture = |category: &str| -> Result<Vec<Vec<u8>>> {
+        manifest
+            .category_files
+            .get(category)
+            .into_iter()
+            .flatten()
+            .map(|relative| read_bound_file(root, &manifest, relative))
+            .collect()
+    };
+    let ratings = capture("rating")?;
+    let approvals = capture("approval")?;
+    Ok(VerifiedAnalysisInputs {
+        manifest,
+        manifest_digest,
+        ratings,
+        approvals,
+    })
 }
 
 fn build_command_evidence(
@@ -405,8 +490,8 @@ fn category_values(
         .ok_or_else(|| Error::new("EVIDENCE_GRAPH_INVALID"))?;
     let mut values = Vec::new();
     for relative in paths {
-        let bytes =
-            fs::read(root.join(relative)).map_err(|_| Error::new("EVIDENCE_GRAPH_INVALID"))?;
+        let bytes = read_bound_file(root, manifest, relative)
+            .map_err(|_| Error::new("EVIDENCE_GRAPH_INVALID"))?;
         let value =
             crate::parse_json_strict(&bytes).map_err(|_| Error::new("EVIDENCE_GRAPH_INVALID"))?;
         if let Some(array) = value.as_array() {
@@ -858,33 +943,71 @@ pub fn verify_directory_with_external_attestation(
     contract_digest: &str,
     trust_source: &str,
 ) -> Result<()> {
+    verify_external_analysis_inputs(
+        root,
+        anchor_path,
+        package_sha256,
+        Some((source_manifest_digest, contract_digest)),
+        trust_source,
+    )
+    .map(|_| ())
+}
+
+/// The stricter trust tier cannot be manufactured by a generic verification
+/// result or a caller-supplied status string.
+pub(crate) struct ExternallyVerifiedAnalysisInputs(VerifiedAnalysisInputs);
+
+impl ExternallyVerifiedAnalysisInputs {
+    pub(crate) fn inputs(&self) -> &VerifiedAnalysisInputs {
+        &self.0
+    }
+
+    pub(crate) fn into_inputs(self) -> VerifiedAnalysisInputs {
+        self.0
+    }
+}
+
+pub(crate) fn verify_external_analysis_inputs(
+    root: &Path,
+    anchor_path: &Path,
+    package_sha256: &str,
+    expected_bindings: Option<(&str, &str)>,
+    trust_source: &str,
+) -> Result<ExternallyVerifiedAnalysisInputs> {
     if !valid_external_attestation_source(trust_source)
-        || !is_sha256_digest(source_manifest_digest)
-        || !is_sha256_digest(contract_digest)
+        || expected_bindings.is_some_and(|(source, contract)| {
+            !is_sha256_digest(source) || !is_sha256_digest(contract)
+        })
         || !is_sha256_digest(package_sha256)
     {
         return Err(Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"));
     }
-    verify_directory_with_external_anchor_and_package_binding(
+    let (inputs, anchor) = verify_bound_inputs(
         root,
         anchor_path,
         Some(package_sha256),
         Some(trust_source),
     )?;
-    let anchor: ExternalEvidenceAnchor = serde_json::from_str(
-        &fs::read_to_string(anchor_path).map_err(|_| Error::new("EVIDENCE_ANCHOR_MISSING"))?,
-    )
-    .map_err(|_| Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"))?;
-    if anchor.source_manifest_digest.as_deref() != Some(source_manifest_digest)
-        || anchor.contract_digest.as_deref() != Some(contract_digest)
-        || anchor.evidence_manifest_digest.as_deref() != Some(anchor.manifest_digest.as_str())
+    let anchor = anchor.ok_or_else(|| Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"))?;
+    if expected_bindings.is_some_and(|(source, contract)| {
+        anchor.source_manifest_digest.as_deref() != Some(source)
+            || anchor.contract_digest.as_deref() != Some(contract)
+    }) || anchor.evidence_manifest_digest.as_deref() != Some(anchor.manifest_digest.as_str())
     {
         return Err(Error::new("EVIDENCE_ANCHOR_MISMATCH"));
     }
+    if !anchor
+        .source_manifest_digest
+        .as_deref()
+        .is_some_and(is_sha256_digest)
+        || !anchor.contract_digest.as_deref().is_some_and(is_sha256_digest)
+    {
+        return Err(Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"));
+    }
     verify_external_attestation_signature(&anchor)?;
     validate_strict_sqlite_evidence_contract(root, &anchor.manifest_digest)?;
-    validate_strict_evidence_graph(root, &anchor.manifest_digest)?;
-    Ok(())
+    validate_strict_evidence_graph(root, &inputs.manifest)?;
+    Ok(ExternallyVerifiedAnalysisInputs(inputs))
 }
 
 fn valid_external_attestation_source(source: &str) -> bool {
@@ -1716,14 +1839,10 @@ fn validate_strict_sqlite_evidence(root: &Path, _manifest_digest: &str) -> Resul
     Ok(())
 }
 
-fn validate_strict_evidence_graph(root: &Path, _manifest_digest: &str) -> Result<()> {
-    let manifest_bytes = fs::read(root.join("evidence_manifest.json"))
-        .map_err(|_| Error::new("EVIDENCE_GRAPH_INVALID"))?;
-    let manifest: EvidenceManifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|_| Error::new("EVIDENCE_GRAPH_INVALID"))?;
-    validate_evidence_graph(root, &manifest)?;
-    let ratings = category_values(root, &manifest, "rating")?;
-    let adjudications = optional_category_values(root, &manifest, "adjudication")?;
+fn validate_strict_evidence_graph(root: &Path, manifest: &EvidenceManifest) -> Result<()> {
+    validate_evidence_graph(root, manifest)?;
+    let ratings = category_values(root, manifest, "rating")?;
+    let adjudications = optional_category_values(root, manifest, "adjudication")?;
     let mut probes: BTreeMap<String, Vec<&serde_json::Value>> = BTreeMap::new();
     for rating in &ratings {
         probes
@@ -1814,10 +1933,10 @@ fn validate_strict_evidence_graph(root: &Path, _manifest_digest: &str) -> Result
             }
         }
     }
-    let requests = optional_category_values(root, &manifest, "request")?;
-    let responses = optional_category_values(root, &manifest, "response")?;
-    let events = category_values(root, &manifest, "event")?;
-    let traces = category_values(root, &manifest, "trace")?;
+    let requests = optional_category_values(root, manifest, "request")?;
+    let responses = optional_category_values(root, manifest, "response")?;
+    let events = category_values(root, manifest, "event")?;
+    let traces = category_values(root, manifest, "trace")?;
     for trace in traces {
         if !artifact_id_exists(
             &requests,
@@ -1889,7 +2008,7 @@ fn verify_manifest_anchor(
     conclusion: &str,
     expected_package_sha256: Option<&str>,
     expected_trust_source: Option<&str>,
-) -> Result<()> {
+) -> Result<Option<ExternalEvidenceAnchor>> {
     if is_within(root, anchor_path) {
         return Err(Error::new("EVIDENCE_ANCHOR_EXTERNAL_REQUIRED"));
     }
@@ -1903,7 +2022,7 @@ fn verify_manifest_anchor(
         {
             return Err(Error::new("EVIDENCE_ANCHOR_MISMATCH"));
         }
-        return Ok(());
+        return Ok(None);
     }
     let (Some(expected_package_sha256), Some(expected_trust_source)) =
         (expected_package_sha256, expected_trust_source)
@@ -1925,7 +2044,7 @@ fn verify_manifest_anchor(
     {
         return Err(Error::new("EVIDENCE_ANCHOR_MISMATCH"));
     }
-    Ok(())
+    Ok(Some(parsed))
 }
 
 fn is_within(root: &Path, candidate: &Path) -> bool {
@@ -2203,7 +2322,7 @@ mod v9_b05_tests {
         )
     }
 
-    fn manifest(_root: &Path) -> EvidenceManifest {
+    fn manifest(root: &Path) -> EvidenceManifest {
         let categories = [
             ("event", "event/events.json"),
             ("receipt", "receipt/receipts.json"),
@@ -2224,7 +2343,7 @@ mod v9_b05_tests {
         category_digests.insert("rating".into(), "rating-digest".into());
         EvidenceManifest {
             version: EVIDENCE_MANIFEST_VERSION.into(),
-            files: BTreeMap::new(),
+            files: collect_files(root).expect("fixture digests"),
             command_exit_codes: BTreeMap::new(),
             sqlite_digests: BTreeMap::new(),
             implementation_digest: String::new(),
@@ -2307,6 +2426,49 @@ mod v9_b05_tests {
         let root = std::env::temp_dir().join(format!("wp4ab-v9-b05-{label}-{nonce}"));
         fs::create_dir_all(&root).expect("root");
         root
+    }
+
+    #[test]
+    fn analysis_input_capture_is_digest_bound_and_survives_fixture_removal() {
+        let root = root("analysis-handoff");
+        let rating_path = "rating/ratings.json";
+        let approval_path = "approval/budget.json";
+        let rating_bytes = br#"[{"rating_id":"synthetic"}]"#;
+        let approval_bytes = br#"{"budget_cap":16}"#;
+        for (relative, bytes) in [
+            (rating_path, rating_bytes.as_slice()),
+            (approval_path, approval_bytes.as_slice()),
+        ] {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            fs::write(path, bytes).expect("fixture");
+        }
+        let mut manifest = manifest(&root);
+        manifest
+            .category_files
+            .insert("approval".into(), vec![approval_path.into()]);
+        manifest.stats_input_digest = "synthetic-evidence".into();
+        let inputs = capture_analysis_inputs(&root, manifest.clone(), "synthetic-manifest".into())
+            .expect("bound inputs");
+
+        for relative in [rating_path, approval_path] {
+            let path = root.join(relative);
+            let original = fs::read(&path).expect("original");
+            fs::write(&path, b"tampered").expect("tamper");
+            assert_eq!(
+                capture_analysis_inputs(&root, manifest.clone(), "synthetic-manifest".into())
+                    .err()
+                    .expect("digest mismatch")
+                    .code(),
+                "EVIDENCE_HASH_MISMATCH"
+            );
+            fs::write(path, original).expect("restore");
+        }
+        fs::remove_dir_all(&root).expect("remove fixture");
+        assert_eq!(inputs.manifest_digest(), "synthetic-manifest");
+        assert_eq!(inputs.evidence_digest(), "synthetic-evidence");
+        assert_eq!(inputs.ratings(), &[rating_bytes.to_vec()]);
+        assert_eq!(inputs.approvals(), &[approval_bytes.to_vec()]);
     }
 
     #[test]
