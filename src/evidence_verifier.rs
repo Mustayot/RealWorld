@@ -2472,6 +2472,118 @@ mod v9_b05_tests {
     }
 
     #[test]
+    fn bound_strict_inputs_reconstruct_blocks_and_budget_without_files() {
+        use crate::study_analysis::{MAIN_GO_METRICS, SECONDARY_GO_METRICS};
+
+        let root = root("strict-analysis-handoff");
+        write_fixture(
+            &root,
+            json!([{"event_id":"event-1","event_digest":"sha256:event","world_id":"world-1","branch_id":"branch-1","actor_id":"npc-a"}]),
+            "branch-1",
+            "human_import/v1",
+        );
+        let evidence_digest = digest_bytes(b"synthetic analysis evidence");
+        let mut ratings = Vec::new();
+        for (prefix, count, specs) in [
+            ("main", 4, MAIN_GO_METRICS.as_slice()),
+            ("secondary", 12, SECONDARY_GO_METRICS.as_slice()),
+        ] {
+            for index in 0..count {
+                let block = format!("{prefix}-{index:02}");
+                let probe = format!("probe-{block}");
+                let metrics = specs
+                    .iter()
+                    .map(|spec| (spec.id, "0.20"))
+                    .collect::<BTreeMap<_, _>>();
+                let refs = specs
+                    .iter()
+                    .map(|spec| (spec.id, probe.clone()))
+                    .collect::<BTreeMap<_, _>>();
+                let digests = specs
+                    .iter()
+                    .map(|spec| (spec.id, digest_bytes(probe.as_bytes())))
+                    .collect::<BTreeMap<_, _>>();
+                for rater in ["rater-1", "rater-2"] {
+                    ratings.push(json!({
+                        "rating_id": format!("{block}-{rater}"),
+                        "study_id": "study-1",
+                        "blind_packet_id": "packet-1",
+                        "probe_id": probe,
+                        "block_id": block,
+                        "trajectory_id": "trajectory-1",
+                        "rater_id": rater,
+                        "rater_kind": "human",
+                        "import_provenance": "human_import/v1",
+                        "rubric_digest": "sha256:rubric",
+                        "adjudication_ref_or_none": null,
+                        "timepoint": "D1",
+                        "score_or_none": "0.50",
+                        "go_metrics": metrics,
+                        "go_metric_source_refs": refs,
+                        "go_metric_source_digests": digests
+                    }));
+                }
+            }
+        }
+        let rating_path = root.join("rating/ratings.json");
+        fs::write(&rating_path, serde_json::to_vec(&ratings).expect("ratings")).expect("write");
+        let approval_path = root.join("approval/budget.json");
+        fs::create_dir_all(approval_path.parent().expect("parent")).expect("approval directory");
+        let budget = json!({"budget_cap": 100000, "evidence_digest": evidence_digest});
+        let cap_digest = digest_bytes(&crate::canonical_json(&budget).expect("budget payload"));
+        fs::write(
+            &approval_path,
+            serde_json::to_vec(&json!({
+                "mode": "HUMAN",
+                "budget_cap": 100000,
+                "budget_cap_digest": cap_digest
+            }))
+            .expect("approval"),
+        )
+        .expect("write approval");
+
+        let mut manifest = manifest(&root);
+        manifest
+            .category_files
+            .insert("approval".into(), vec!["approval/budget.json".into()]);
+        manifest.stats_input_digest = evidence_digest;
+        let manifest_digest =
+            digest_bytes(&crate::canonical_json(&manifest).expect("manifest payload"));
+        let trust = test_trust_store();
+        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[0x42; 32])
+            .expect("isolated test key");
+        let mut anchor = ExternalEvidenceAnchor {
+            version: EXTERNAL_ANCHOR_VERSION.into(),
+            manifest_path: "evidence_manifest.json".into(),
+            manifest_digest: manifest_digest.clone(),
+            package_sha256: digest_bytes(b"synthetic package"),
+            trust_source: trust.key_id.into(),
+            source_manifest_digest: Some(digest_bytes(b"synthetic source")),
+            contract_digest: Some(digest_bytes(b"synthetic contract")),
+            evidence_manifest_digest: Some(manifest_digest.clone()),
+            attestor_key_id: Some(trust.key_id.into()),
+            signature_hex: None,
+        };
+        anchor.signature_hex = Some(encode_hex(key.sign(&attestation_payload(&anchor)).as_ref()));
+        verify_with_test_trust_store(&anchor, &trust).expect("test signature");
+        assert!(verify_external_attestation_signature(&anchor).is_err());
+        validate_strict_evidence_graph(&root, &manifest).expect("strict graph");
+
+        // Exercise the handoff seam in isolation; independent SQLite and full
+        // package verification remain covered by their existing tests.
+        let inputs = capture_analysis_inputs(&root, manifest, manifest_digest)
+            .expect("bound analysis inputs");
+        let verified = ExternallyVerifiedAnalysisInputs(inputs);
+        let before = crate::study_analysis::test_bound_analysis_outputs(&verified);
+        fs::remove_dir_all(&root).expect("remove source fixture");
+        let after = crate::study_analysis::test_bound_analysis_outputs(&verified);
+        assert_eq!(before, after);
+        assert_eq!(after.0.len(), 4);
+        assert_eq!(after.1.len(), 12);
+        assert_eq!(after.2, Some(100000));
+    }
+
+    #[test]
     fn duplicate_event_ids_are_rejected_instead_of_collapsed_by_a_set() {
         let root = root("duplicate-event");
         write_fixture(
