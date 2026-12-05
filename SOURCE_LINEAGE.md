@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 89
+Files covered: 90
 
 ```text
      70288  src/action.rs
@@ -57,6 +57,7 @@ Files covered: 89
       1335  src/mock.rs
     128287  src/mock_runtime.rs
      11832  src/observation.rs
+    107074  src/open_action_evaluation.rs
       6690  src/open_context.rs
      29675  src/open_context_envelope.rs
       6336  src/open_domain.rs
@@ -76,7 +77,7 @@ Files covered: 89
       1788  src/open_research.rs
     143005  src/open_runtime.rs
      11706  src/open_semantics.rs
-    269887  src/open_storage.rs
+    173419  src/open_storage.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs

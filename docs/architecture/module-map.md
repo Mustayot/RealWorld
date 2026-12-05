@@ -51,6 +51,7 @@ legacy `Runtime` path, which must not be removed.
 | `src/open_reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
 | `src/open_domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
 | `src/open_storage.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
+| `src/open_action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
 | `src/open_runtime.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
 | `src/open_context.rs` / `open_context_envelope.rs` | Authorized context and host context envelope |
 | `src/open_observation.rs` / `open_narration.rs` | Observation barrier and narration gate |

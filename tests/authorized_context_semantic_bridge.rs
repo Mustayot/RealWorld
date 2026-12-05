@@ -1138,7 +1138,10 @@ fn typed_action_commit_preserves_lock_evidence_step_order_and_replay() {
     assert_eq!(event.post_state_digest, digest);
     assert_eq!(record["event_digest"], event.event_digest);
     assert_eq!(event.sim_time_ms, before.sim_time_ms + 8);
-    assert_eq!(event.normalized_changes[1].data["predicate"], "ownership_transferred");
+    assert_eq!(
+        event.normalized_changes[1].data["predicate"],
+        "ownership_transferred"
+    );
     assert_eq!(event.normalized_changes[1].data["object"]["value"], "npc-b");
     assert_eq!(event.normalized_changes[2].op, "action_wait");
     drop(runtime);
@@ -1557,9 +1560,10 @@ fn run_position_audit(root: &Path) {
         assert!(current.iter().any(|value| value == "loc-commons"));
         current_fact_report.insert(actor, json!(current));
     }
-    let source_text =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_storage.rs"))
-            .expect("open storage source");
+    let source_text = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_action_evaluation.rs"),
+    )
+    .expect("open action evaluation source");
     assert!(source_text.contains("fn absorb_fact"));
     assert!(source_text.contains("self.positions\n                    .insert"));
     let bytes = fs::read(&path).expect("EXP04 DB bytes");

@@ -1,6 +1,6 @@
 //! Separate WP4 SQLite store with atomic open event/projection side effects.
 
-use crate::action::{ActionReplanner, MockActionReplanner, ReplanContext};
+use crate::action::MockActionReplanner;
 use crate::open_context::TrustedJobBinding;
 use crate::open_context_envelope::HostContextEnvelopeV1;
 use crate::open_domain::*;
@@ -15,14 +15,17 @@ use crate::open_trusted::{
     DependencyCertificate, OPEN_TRUSTED_BATCH_VERSION, TrustedDispatchSetDraft,
     TrustedDispatchSetSeal, TrustedReadOnlyResult,
 };
-use crate::open_wire::{OpenChange, OpenObject, OpenObjectKind};
-use crate::{Action, ActionIntent, Error, Result};
+use crate::open_wire::OpenChange;
+use crate::{ActionIntent, Error, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::path::PathBuf;
+
+#[path = "open_action_evaluation.rs"]
+mod action_evaluation;
 
 #[path = "open_execution_storage.rs"]
 mod execution;
@@ -109,23 +112,6 @@ struct SettlementLoser {
     proposal_digest: String,
 }
 
-#[derive(Debug, Clone, Default)]
-struct ActionWorldSemantics {
-    entities: BTreeMap<String, String>,
-    positions: BTreeMap<String, String>,
-    routes: BTreeMap<String, BTreeSet<String>>,
-    owners: BTreeMap<String, String>,
-    owner_prefixes: Vec<(String, String)>,
-    affordances: BTreeMap<String, BTreeSet<String>>,
-    lock_states: BTreeMap<String, String>,
-    lock_keys: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ActionCheck {
-    Accepted,
-    Rejected(&'static str),
-}
 
 pub struct OpenStore {
     conn: Connection,
@@ -140,7 +126,7 @@ pub struct OpenStore {
     pending_research_commit: Option<ResearchCommitRequest>,
     pending_action_intent: Option<ActionIntent>,
     pending_trusted_mock_scenario: bool,
-    action_world: ActionWorldSemantics,
+    action_world: action_evaluation::ActionWorldSemantics,
 }
 
 /// Committed replay inputs obtained from one read-only SQLite transaction.
@@ -375,7 +361,7 @@ impl OpenStore {
                 pending_research_commit: None,
                 pending_action_intent: None,
                 pending_trusted_mock_scenario: false,
-                action_world: action_world_semantics(pack),
+                action_world: action_evaluation::action_world_semantics(pack),
             });
         }
         if existing_only {
@@ -437,7 +423,7 @@ impl OpenStore {
             pending_research_commit: None,
             pending_action_intent: None,
             pending_trusted_mock_scenario: false,
-            action_world: action_world_semantics(pack),
+            action_world: action_evaluation::action_world_semantics(pack),
         })
     }
 
@@ -756,18 +742,16 @@ impl OpenStore {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         let projection = self.projection()?;
-        let state = ActionSemanticState::from_projection(&projection, &self.action_world);
-        if state.entities.get(lock_id).map(String::as_str) != Some("lock") {
-            return Ok(None);
-        }
-        Ok(state.lock_states.get(lock_id).map(|lock_state| {
-            serde_json::json!({
-                "lock_id": lock_id,
-                "lock_state": lock_state,
-                "visibility": "public",
-                "source": "persisted_core_typed_state"
-            })
-        }))
+        Ok(action_evaluation::lock_state(&projection, &self.action_world, lock_id).map(
+            |lock_state| {
+                serde_json::json!({
+                    "lock_id": lock_id,
+                    "lock_state": lock_state,
+                    "visibility": "public",
+                    "source": "persisted_core_typed_state"
+                })
+            },
+        ))
     }
 
     pub fn append_audit(&self, audit_id: &str, payload: &serde_json::Value) -> Result<()> {
@@ -2819,250 +2803,30 @@ impl OpenStore {
             .checked_add(1)
             .ok_or_else(|| Error::new("OVERFLOW"))?;
         let event_id = format!("open-event-{seq}");
-        let mut action_state = ActionSemanticState::from_projection(&current, &self.action_world);
         let previous = current.head_digest.clone();
-        let mut action_changes = Vec::new();
-        let mut action_step_results = Vec::new();
-        let mut action_wait_total_ms = 0u64;
-        let mut stopped_after_rejection = false;
-        let mut replan_status = "none";
-        let mut replan_attempts = 0usize;
-        let mut replan_plans: Vec<(String, String, u64, Vec<String>)> = Vec::new();
         if action_intent.is_some() {
             reject_untrusted_action_facts(validated.changes(), trusted_mock_scenario)?;
-            let actor_identity_changes = validated
-                .changes()
-                .iter()
-                .filter(|change| {
-                    matches!(
-                        change,
-                        OpenChange::EntityCreate { semantic_kind, .. }
-                            if semantic_kind == "actor"
-                    )
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            action_state.apply_changes(&actor_identity_changes, seq)?;
         }
-        if let (Some(intent), Some(actor_ref)) =
-            (action_intent.as_ref(), binding.actor_id_or_none.as_deref())
-        {
-            let replanner = MockActionReplanner;
-            let mut pending_steps = intent
-                .topological_order()
-                .into_iter()
-                .map(|step_id| {
-                    intent
-                        .step(&step_id)
-                        .cloned()
-                        .ok_or_else(|| Error::new("CORRUPT_STATE"))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let mut accepted_step_ids = Vec::new();
-            loop {
-                let mut rejected = None;
-                for (step_index, step) in pending_steps.iter().enumerate() {
-                    if matches!(step.action, Action::Clarify { .. }) {
-                        return Err(Error::new("NEEDS_CLARIFICATION"));
-                    }
-                    if matches!(step.action, Action::Unknown) {
-                        return Err(Error::new("UNSUPPORTED_ACTION"));
-                    }
-                    match action_state.check_and_apply(actor_ref, &step.action) {
-                        ActionCheck::Accepted => {}
-                        ActionCheck::Rejected(reason_code) => {
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "rejected".to_string(),
-                                reason_code.to_string(),
-                                0,
-                            ));
-                            stopped_after_rejection = true;
-                            rejected = Some((step_index, step.clone(), reason_code.to_string()));
-                            break;
-                        }
-                    }
-                    match &step.action {
-                        Action::Wait { duration_ms } => {
-                            action_wait_total_ms = action_wait_total_ms
-                                .checked_add(*duration_ms)
-                                .ok_or_else(|| Error::new("OVERFLOW"))?;
-                            action_changes.push(OpenChange::ActionWait {
-                                op_key: format!("action-step-{}", step.step_id),
-                                source_refs: validated.source_refs().to_vec(),
-                                actor_ref: actor_ref.into(),
-                                duration_ms: *duration_ms,
-                            });
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "accepted".to_string(),
-                                "WAIT_APPLIED".to_string(),
-                                *duration_ms,
-                            ));
-                        }
-                        Action::Communicate {
-                            recipient_ids,
-                            channel,
-                            speech_text,
-                        } => {
-                            action_changes.push(OpenChange::UtteranceRecord {
-                                op_key: format!("action-step-{}", step.step_id),
-                                source_refs: validated.source_refs().to_vec(),
-                                speaker_ref: actor_ref.into(),
-                                speaker_job_ref: binding.job_id.clone(),
-                                listener_refs: recipient_ids.clone(),
-                                channel: channel.clone(),
-                                exact_text: speech_text.clone(),
-                            });
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "accepted".to_string(),
-                                "COMMUNICATE_APPLIED".to_string(),
-                                0,
-                            ));
-                        }
-                        Action::Move { destination_id } => {
-                            // A move is a scheduled world action, not an
-                            // instantaneous database rewrite.  Keep the
-                            // authoritative reducer as the only writer, but
-                            // advance product simulation time by the same
-                            // one-minute action envelope used by the live
-                            // product route.
-                            action_wait_total_ms = action_wait_total_ms
-                                .checked_add(60_000)
-                                .ok_or_else(|| Error::new("OVERFLOW"))?;
-                            action_changes.push(OpenChange::FactAssert {
-                                op_key: format!("action-step-{}", step.step_id),
-                                source_refs: validated.source_refs().to_vec(),
-                                subject_ref: actor_ref.into(),
-                                predicate: "position_changed".into(),
-                                object: OpenObject {
-                                    kind: OpenObjectKind::Ref,
-                                    value: destination_id.clone(),
-                                },
-                                qualifiers: BTreeMap::from([(
-                                    "action_step".into(),
-                                    step.step_id.clone(),
-                                )]),
-                            });
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "accepted".to_string(),
-                                "MOVE_APPLIED".to_string(),
-                                0,
-                            ));
-                        }
-                        Action::Transfer {
-                            item_id,
-                            to_actor_id,
-                        } => {
-                            let mut qualifiers =
-                                BTreeMap::from([("action_step".into(), step.step_id.clone())]);
-                            if action_state.verified_identities.contains(&(
-                                actor_ref.to_string(),
-                                to_actor_id.clone(),
-                                item_id.clone(),
-                            )) {
-                                qualifiers.extend([
-                                    ("domain_result".into(), "identity_handoff".into()),
-                                    ("partner_id".into(), to_actor_id.clone()),
-                                    ("critical_item_id".into(), item_id.clone()),
-                                ]);
-                            }
-                            action_changes.push(OpenChange::FactAssert {
-                                op_key: format!("action-step-{}", step.step_id),
-                                source_refs: validated.source_refs().to_vec(),
-                                subject_ref: item_id.clone(),
-                                predicate: "ownership_transferred".into(),
-                                object: OpenObject {
-                                    kind: OpenObjectKind::Ref,
-                                    value: to_actor_id.clone(),
-                                },
-                                qualifiers,
-                            });
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "accepted".to_string(),
-                                "TRANSFER_APPLIED".to_string(),
-                                0,
-                            ));
-                        }
-                        Action::Interact { target_id, .. } => {
-                            let (predicate, object, qualifiers) = action_state.action_fact(
-                                actor_ref,
-                                step.step_id.as_str(),
-                                &step.action,
-                            );
-                            let reason_code = if predicate == "lock_state" {
-                                "LOCK_UNLOCKED"
-                            } else {
-                                "INTERACT_APPLIED"
-                            };
-                            action_changes.push(OpenChange::FactAssert {
-                                op_key: format!("action-step-{}", step.step_id),
-                                source_refs: validated.source_refs().to_vec(),
-                                subject_ref: target_id.clone(),
-                                predicate,
-                                object,
-                                qualifiers,
-                            });
-                            action_step_results.push((
-                                step.step_id.clone(),
-                                "accepted".to_string(),
-                                reason_code.to_string(),
-                                0,
-                            ));
-                        }
-                        Action::Clarify { .. } | Action::Unknown => unreachable!("checked above"),
-                    }
-                    accepted_step_ids.push(step.step_id.clone());
-                }
-                let Some((rejected_index, rejected_step, rejection_code)) = rejected else {
-                    if replan_attempts > 0 {
-                        replan_status = "partial_replanned";
-                    }
-                    break;
-                };
-                if replan_attempts >= 2 {
-                    replan_status = "max_attempts";
-                    break;
-                }
-                let context = ReplanContext {
-                    actor_id: actor_ref.into(),
-                    current_state_digest: action_state.digest()?,
-                    accepted_step_ids: accepted_step_ids.clone(),
-                    rejected_step_id: rejected_step.step_id.clone(),
-                    rejection_code,
-                    remaining_goal: format!("complete action intent {}", intent.intent_id),
-                    remaining_steps: pending_steps
-                        .iter()
-                        .skip(rejected_index + 1)
-                        .cloned()
-                        .collect(),
-                };
-                replan_attempts += 1;
-                let Some(new_steps) = replanner.propose(&context)? else {
-                    replan_status = "no_alternative";
-                    break;
-                };
-                validate_replan_steps(&new_steps, &accepted_step_ids)?;
-                let plan_id = format!("replan-{}-{}", intent.intent_id, replan_attempts);
-                replan_plans.push((
-                    plan_id,
-                    rejected_step.step_id,
-                    replan_attempts as u64,
-                    new_steps.iter().map(|step| step.step_id.clone()).collect(),
-                ));
-                pending_steps = new_steps;
-            }
-        }
+        let evaluation = action_evaluation::evaluate(
+            &current,
+            &self.action_world,
+            action_evaluation::ActionEvaluationInput {
+                changes: validated.changes(),
+                source_refs: validated.source_refs(),
+                actor_ref: binding.actor_id_or_none.as_deref(),
+                job_id: &binding.job_id,
+                intent: action_intent.as_ref(),
+                seq,
+            },
+            &MockActionReplanner,
+        )?;
         let action_sim_time_after = current
             .sim_time_ms
-            .checked_add(action_wait_total_ms)
+            .checked_add(evaluation.action_wait_total_ms)
             .ok_or_else(|| Error::new("OVERFLOW"))?;
         let mut resolved_refs: BTreeMap<String, String> = BTreeMap::new();
         let mut normalized = Vec::new();
-        for change in validated.changes().iter().chain(action_changes.iter()) {
+        for change in validated.changes().iter().chain(evaluation.action_changes.iter()) {
             let mut refs = identifiers_for(change, seq);
             for (key, value) in &resolved_refs {
                 if key.starts_with('$') {
@@ -3285,17 +3049,8 @@ impl OpenStore {
                 .map_err(|_| Error::new("STORAGE_ERROR"))?;
             }
             if let Some(intent) = &action_intent {
-                let semantic_lock_id = intent.topological_order().into_iter().find_map(|step_id| {
-                    intent.step(&step_id).and_then(|step| match &step.action {
-                        Action::Interact { target_id, .. } => Some(target_id.clone()),
-                        _ => None,
-                    })
-                });
-                let typed_lock_state = semantic_lock_id
-                    .as_deref()
-                    .and_then(|lock_id| action_state.lock_states.get(lock_id))
-                    .cloned();
-                let typed_lock_transition = action_state.last_lock_transition.as_ref().map(
+                let typed_lock_state = evaluation.typed_lock_state.clone();
+                let typed_lock_transition = evaluation.typed_lock_transition.as_ref().map(
                     |(lock_id, key_id, from_state, to_state)| {
                         serde_json::json!({
                             "lock_id": lock_id,
@@ -3306,28 +3061,8 @@ impl OpenStore {
                         })
                     },
                 );
-                let execution_status = if !action_step_results.is_empty()
-                    && action_step_results
-                        .iter()
-                        .all(|(_, status, _, _)| status == "accepted")
-                {
-                    "executed"
-                } else if replan_status == "partial_replanned"
-                    && action_step_results
-                        .iter()
-                        .any(|(_, status, _, _)| status == "accepted")
-                {
-                    "partial_replanned"
-                } else if stopped_after_rejection
-                    && action_step_results
-                        .iter()
-                        .any(|(_, status, _, _)| status == "accepted")
-                {
-                    "partial"
-                } else {
-                    "rejected"
-                };
-                let step_results = action_step_results
+                let execution_status = evaluation.execution_status();
+                let step_results = evaluation.action_step_results
                     .iter()
                     .map(|(step_id, status, reason_code, duration_ms)| {
                         serde_json::json!({
@@ -3339,12 +3074,12 @@ impl OpenStore {
                         })
                     })
                     .collect::<Vec<_>>();
-                let replans = replan_plans
+                let replans = evaluation.replan_plans
                     .iter()
                     .map(|(plan_id, source_rejected_step, attempt, step_ids)| {
                         let step_id_set: BTreeSet<&str> =
                             step_ids.iter().map(String::as_str).collect();
-                        let step_results = action_step_results
+                        let step_results = evaluation.action_step_results
                             .iter()
                             .filter(|(step_id, _, _, _)| step_id_set.contains(step_id.as_str()))
                             .map(|(step_id, status, reason_code, duration_ms)| {
@@ -3368,8 +3103,8 @@ impl OpenStore {
                     .collect::<Vec<_>>();
                 let mut execution = serde_json::json!({
                     "status": execution_status,
-                    "replan_status": replan_status,
-                    "stopped_after_rejection": stopped_after_rejection,
+                    "replan_status": evaluation.replan_status,
+                    "stopped_after_rejection": evaluation.stopped_after_rejection,
                     "replans": replans,
                     "workflow": "open_reducer_action_intent",
                     "sim_time_before_ms": current.sim_time_ms,
@@ -4256,199 +3991,6 @@ fn read_projection(conn: &Connection) -> Result<OpenProjection> {
     serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))
 }
 
-fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionWorldSemantics {
-    let mut semantics = ActionWorldSemantics::default();
-    for rule in &pack.rules {
-        if let Some(value) = rule.rule_ref.strip_prefix("entity:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(kind), Some(entity_id)) = (parts.next(), parts.next()) {
-                if !kind.is_empty() && !entity_id.is_empty() {
-                    semantics
-                        .entities
-                        .insert(entity_id.to_string(), kind.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("position:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(actor_id), Some(location_id)) = (parts.next(), parts.next()) {
-                if !actor_id.is_empty() && !location_id.is_empty() {
-                    semantics
-                        .positions
-                        .insert(actor_id.to_string(), location_id.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("route:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(from), Some(to)) = (parts.next(), parts.next()) {
-                if !from.is_empty() && !to.is_empty() {
-                    semantics
-                        .routes
-                        .entry(from.to_string())
-                        .or_default()
-                        .insert(to.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("owner:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(item_id), Some(owner_id)) = (parts.next(), parts.next()) {
-                if !item_id.is_empty() && !owner_id.is_empty() {
-                    semantics
-                        .entities
-                        .insert(item_id.to_string(), "item".into());
-                    semantics
-                        .owners
-                        .insert(item_id.to_string(), owner_id.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("owner-prefix:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(prefix), Some(owner_id)) = (parts.next(), parts.next()) {
-                if !prefix.is_empty() && !owner_id.is_empty() {
-                    semantics
-                        .owner_prefixes
-                        .push((prefix.to_string(), owner_id.to_string()));
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("affordance:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(target_id), Some(affordance_id)) = (parts.next(), parts.next()) {
-                if !target_id.is_empty() && !affordance_id.is_empty() {
-                    semantics
-                        .affordances
-                        .entry(target_id.to_string())
-                        .or_default()
-                        .insert(affordance_id.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("lock-state:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(lock_id), Some(state)) = (parts.next(), parts.next()) {
-                if !lock_id.is_empty() && matches!(state, "locked" | "unlocked") {
-                    semantics
-                        .entities
-                        .entry(lock_id.to_string())
-                        .or_insert_with(|| "lock".into());
-                    semantics
-                        .lock_states
-                        .insert(lock_id.to_string(), state.to_string());
-                }
-            }
-        } else if let Some(value) = rule.rule_ref.strip_prefix("lock-key:") {
-            let mut parts = value.splitn(2, ':');
-            if let (Some(lock_id), Some(key_id)) = (parts.next(), parts.next()) {
-                if !lock_id.is_empty() && !key_id.is_empty() {
-                    semantics
-                        .lock_keys
-                        .insert(lock_id.to_string(), key_id.to_string());
-                }
-            }
-        }
-    }
-    semantics
-}
-
-#[derive(Debug, Clone)]
-struct ActionSemanticState {
-    entities: BTreeMap<String, String>,
-    entity_aliases: BTreeMap<String, String>,
-    positions: BTreeMap<String, String>,
-    routes: BTreeMap<String, BTreeSet<String>>,
-    owners: BTreeMap<String, String>,
-    owner_prefixes: Vec<(String, String)>,
-    affordances: BTreeMap<String, BTreeSet<String>>,
-    lock_states: BTreeMap<String, String>,
-    lock_keys: BTreeMap<String, String>,
-    last_lock_transition: Option<(String, String, String, String)>,
-    identity_authorizations: BTreeSet<(String, String, String)>,
-    source_documents: BTreeMap<(String, String, String), SourceDocumentRegistration>,
-    commitments: BTreeMap<String, CommitmentRegistration>,
-    verified_identities: BTreeSet<(String, String, String)>,
-    verified_sources: BTreeSet<SourceVerificationKey>,
-    verified_commitments: BTreeSet<(String, String, String, String)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct SourceDocumentRegistration {
-    document_id: String,
-    material_id: String,
-    critical_item_id: String,
-    material_digest: String,
-    probe_domain: String,
-    version: String,
-    visibility: String,
-    digest: String,
-}
-
-type SourceVerificationKey = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-);
-
-fn source_verification_key_from_qualifiers(
-    subject: &str,
-    qualifiers: &BTreeMap<String, String>,
-) -> Option<SourceVerificationKey> {
-    Some((
-        qualifiers
-            .get("actor_id")
-            .map(String::as_str)
-            .unwrap_or(subject)
-            .to_string(),
-        qualifiers.get("partner_id")?.clone(),
-        qualifiers.get("item_id")?.clone(),
-        qualifiers.get("source_ref")?.clone(),
-        qualifiers.get("probe_domain")?.clone(),
-        qualifiers.get("document_id")?.clone(),
-        qualifiers.get("material_id")?.clone(),
-        qualifiers.get("material_digest")?.clone(),
-        qualifiers.get("source_version")?.clone(),
-        qualifiers.get("source_digest")?.clone(),
-    ))
-}
-
-fn source_verification_key_from_arguments(
-    actor_id: &str,
-    arguments: &BTreeMap<String, String>,
-) -> Option<SourceVerificationKey> {
-    if actor_id.trim().is_empty() {
-        return None;
-    }
-    let argument = |name: &str| {
-        arguments
-            .get(name)
-            .filter(|value| !value.trim().is_empty())
-            .cloned()
-    };
-    Some((
-        actor_id.to_string(),
-        argument("partner_id")?,
-        argument("critical_item_id")?,
-        argument("source_ref")?,
-        argument("probe_domain")?,
-        argument("document_id")?,
-        argument("material_id")?,
-        argument("material_digest")?,
-        argument("source_version")?,
-        argument("source_digest")?,
-    ))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct CommitmentRegistration {
-    actor_id: String,
-    recipient_id: String,
-    unit_id: String,
-    status: String,
-}
-
 fn reject_untrusted_action_facts(
     changes: &[OpenChange],
     trusted_mock_scenario: bool,
@@ -4486,831 +4028,6 @@ fn reject_untrusted_action_facts(
         }
     }
     Ok(())
-}
-
-fn validate_replan_steps(steps: &[crate::ActionStep], accepted_step_ids: &[String]) -> Result<()> {
-    if steps.is_empty() || steps.len() > 4 {
-        return Err(Error::new("INVALID_REPLAN"));
-    }
-    let accepted: BTreeSet<&str> = accepted_step_ids.iter().map(String::as_str).collect();
-    let mut ids = BTreeSet::new();
-    for step in steps {
-        if !ids.insert(step.step_id.as_str()) || accepted.contains(step.step_id.as_str()) {
-            return Err(Error::new("INVALID_REPLAN"));
-        }
-        if matches!(step.action, Action::Clarify { .. } | Action::Unknown) {
-            return Err(Error::new("INVALID_REPLAN"));
-        }
-    }
-    ActionIntent::with_id("mock-replan-validation", steps.to_vec())
-        .map(|_| ())
-        .map_err(|_| Error::new("INVALID_REPLAN"))
-}
-
-fn fact_event_order(fact: &OpenFact) -> (u64, &str) {
-    let sequence = fact
-        .fact_id
-        .strip_prefix("fact-")
-        .and_then(|rest| rest.split_once('-'))
-        .and_then(|(sequence, _)| sequence.parse::<u64>().ok())
-        .unwrap_or(0);
-    (sequence, fact.fact_id.as_str())
-}
-
-impl ActionSemanticState {
-    fn from_projection(projection: &OpenProjection, world: &ActionWorldSemantics) -> Self {
-        let mut state = Self {
-            entities: world.entities.clone(),
-            entity_aliases: BTreeMap::new(),
-            positions: world.positions.clone(),
-            routes: world.routes.clone(),
-            owners: world.owners.clone(),
-            owner_prefixes: world.owner_prefixes.clone(),
-            affordances: world.affordances.clone(),
-            lock_states: world.lock_states.clone(),
-            lock_keys: world.lock_keys.clone(),
-            last_lock_transition: None,
-            identity_authorizations: BTreeSet::new(),
-            source_documents: BTreeMap::new(),
-            commitments: BTreeMap::new(),
-            verified_identities: BTreeSet::new(),
-            verified_sources: BTreeSet::new(),
-            verified_commitments: BTreeSet::new(),
-        };
-        for (entity_id, entity) in &projection.entities {
-            state
-                .entities
-                .insert(entity_id.clone(), entity.semantic_kind.clone());
-        }
-        let mut label_counts = BTreeMap::<&str, usize>::new();
-        for entity in projection.entities.values() {
-            if !entity.label.is_empty() {
-                *label_counts.entry(entity.label.as_str()).or_default() += 1;
-            }
-        }
-        for (entity_id, entity) in &projection.entities {
-            if label_counts.get(entity.label.as_str()) == Some(&1)
-                && !entity.label.is_empty()
-                && !state.entities.contains_key(&entity.label)
-            {
-                state
-                    .entity_aliases
-                    .insert(entity.label.clone(), entity_id.clone());
-            }
-        }
-        // `current_facts` is persisted as a BTreeMap keyed by fact_id, while
-        // fact_id embeds the authoritative accepted-event sequence as a
-        // decimal string (`fact-{seq}-{digest}`).  Iterating the map directly
-        // therefore makes `fact-9-*` overwrite `fact-10-*`.  Materialize every
-        // mutable predicate in numeric event order; the historical facts and
-        // their IDs remain unchanged on disk.
-        let mut facts = projection
-            .current_facts
-            .values()
-            .filter(|fact| !fact.retired)
-            .collect::<Vec<_>>();
-        facts.sort_by(|left, right| {
-            fact_event_order(left)
-                .cmp(&fact_event_order(right))
-                .then_with(|| left.fact_id.cmp(&right.fact_id))
-        });
-        for fact in facts {
-            let subject = state.canonical_entity_ref(&fact.subject_ref).to_string();
-            state.absorb_fact(
-                &fact.fact_id,
-                &subject,
-                &fact.predicate,
-                &fact.object.kind,
-                &fact.object.value,
-                &fact.qualifiers,
-            );
-        }
-        state
-    }
-
-    fn canonical_entity_ref<'a>(&'a self, reference: &'a str) -> &'a str {
-        self.entity_aliases
-            .get(reference)
-            .map(String::as_str)
-            .unwrap_or(reference)
-    }
-
-    fn digest(&self) -> Result<String> {
-        let source_documents = self
-            .source_documents
-            .iter()
-            .map(|((source_ref, probe_domain, document_id), registration)| {
-                serde_json::json!({
-                    "source_ref": source_ref,
-                    "probe_domain": probe_domain,
-                    "document_id": document_id,
-                    "registration": registration,
-                })
-            })
-            .collect::<Vec<_>>();
-        let value = serde_json::json!({
-            "entities": self.entities,
-            "positions": self.positions,
-            "owners": self.owners,
-            "owner_prefixes": self.owner_prefixes,
-            "affordances": self.affordances,
-            "lock_states": self.lock_states,
-            "lock_keys": self.lock_keys,
-            "identity_authorizations": self.identity_authorizations,
-            "source_documents": source_documents,
-            "commitments": self.commitments,
-            "verified_identities": self.verified_identities,
-            "verified_sources": self.verified_sources,
-            "verified_commitments": self.verified_commitments,
-        });
-        Ok(format!(
-            "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(crate::canonical_json(&value)?))
-        ))
-    }
-
-    fn apply_changes(&mut self, changes: &[OpenChange], seq: u64) -> Result<()> {
-        let mut resolved = BTreeMap::new();
-        let mut created_labels: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for change in changes {
-            let refs = identifiers_for(change, seq);
-            for (key, value) in refs {
-                if key.starts_with('$') {
-                    resolved.insert(key, value);
-                }
-            }
-            match change {
-                OpenChange::EntityCreate {
-                    local_ref,
-                    semantic_kind,
-                    label,
-                    ..
-                } => {
-                    let entity_id = resolved
-                        .get(local_ref)
-                        .cloned()
-                        .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-                    self.entities
-                        .insert(entity_id.clone(), semantic_kind.clone());
-                    if !label.is_empty() {
-                        created_labels
-                            .entry(label.clone())
-                            .or_default()
-                            .push(entity_id);
-                    }
-                }
-                OpenChange::FactAssert {
-                    subject_ref,
-                    predicate,
-                    object,
-                    qualifiers,
-                    ..
-                } => {
-                    let subject = resolve_action_ref(subject_ref, &resolved)?;
-                    let subject = self.canonical_entity_ref(&subject).to_string();
-                    let object_value = resolve_action_ref(&object.value, &resolved)?;
-                    let fact_id = resolved
-                        .get("fact_id")
-                        .map(String::as_str)
-                        .unwrap_or_default();
-                    self.absorb_fact(
-                        fact_id,
-                        &subject,
-                        predicate,
-                        &object.kind,
-                        &object_value,
-                        qualifiers,
-                    );
-                }
-                OpenChange::FactRetire { .. }
-                | OpenChange::UtteranceRecord { .. }
-                | OpenChange::PrecedentAdd { .. }
-                | OpenChange::ActorActivate { .. }
-                | OpenChange::ActionWait { .. } => {}
-            }
-        }
-        for (label, entity_ids) in created_labels {
-            self.entity_aliases.remove(&label);
-            if entity_ids.len() == 1
-                && !self.entities.contains_key(&label)
-                && !self.entity_aliases.contains_key(&label)
-            {
-                self.entity_aliases
-                    .insert(label, entity_ids.into_iter().next().unwrap());
-            }
-        }
-        Ok(())
-    }
-
-    fn absorb_fact(
-        &mut self,
-        fact_id: &str,
-        subject: &str,
-        predicate: &str,
-        _object_kind: &OpenObjectKind,
-        object: &str,
-        qualifiers: &BTreeMap<String, String>,
-    ) {
-        match predicate {
-            "position" | "position_changed" => {
-                self.positions
-                    .insert(subject.to_string(), object.to_string());
-            }
-            "owner" | "ownership_transferred" => {
-                let owner = object
-                    .split_once("->")
-                    .map(|(_, owner)| owner)
-                    .unwrap_or(object);
-                self.owners.insert(subject.to_string(), owner.to_string());
-            }
-            "affordance" | "interaction_applied" => {
-                self.affordances
-                    .entry(subject.to_string())
-                    .or_default()
-                    .insert(object.to_string());
-            }
-            "lock_state" => {
-                if matches!(object, "locked" | "unlocked") {
-                    self.lock_states
-                        .insert(subject.to_string(), object.to_string());
-                }
-            }
-            "identity_authorization"
-                if qualifiers.get("status").map(String::as_str) == Some("authorized") =>
-            {
-                if let Some(item_id) = qualifiers.get("item_id") {
-                    self.identity_authorizations.insert((
-                        qualifiers
-                            .get("partner_id")
-                            .map(String::as_str)
-                            .unwrap_or(subject)
-                            .to_string(),
-                        object.to_string(),
-                        self.canonical_entity_ref(item_id).to_string(),
-                    ));
-                }
-            }
-            "source_document_registered" => {
-                if let (
-                    Some(document_id),
-                    Some(material_id),
-                    Some(critical_item_id),
-                    Some(material_digest),
-                    Some(probe_domain),
-                    Some(version),
-                    Some(visibility),
-                ) = (
-                    qualifiers.get("document_id"),
-                    qualifiers.get("material_id"),
-                    qualifiers.get("critical_item_id"),
-                    qualifiers.get("material_digest"),
-                    qualifiers.get("probe_domain"),
-                    qualifiers.get("version"),
-                    qualifiers.get("visibility"),
-                ) {
-                    let source_ref = qualifiers
-                        .get("source_ref")
-                        .map(String::as_str)
-                        .unwrap_or(subject);
-                    self.source_documents.insert(
-                        (
-                            source_ref.to_string(),
-                            probe_domain.clone(),
-                            document_id.clone(),
-                        ),
-                        SourceDocumentRegistration {
-                            document_id: document_id.clone(),
-                            material_id: material_id.clone(),
-                            critical_item_id: critical_item_id.clone(),
-                            material_digest: material_digest.clone(),
-                            probe_domain: probe_domain.clone(),
-                            version: version.clone(),
-                            visibility: visibility.clone(),
-                            digest: object.to_string(),
-                        },
-                    );
-                }
-            }
-            "commitment_status" => {
-                if let (Some(actor_id), Some(recipient_id), Some(unit_id)) = (
-                    qualifiers.get("actor_id"),
-                    qualifiers.get("recipient_id"),
-                    qualifiers.get("unit_id"),
-                ) {
-                    let registration = CommitmentRegistration {
-                        actor_id: actor_id.clone(),
-                        recipient_id: recipient_id.clone(),
-                        unit_id: unit_id.clone(),
-                        status: object.to_string(),
-                    };
-                    self.commitments
-                        .insert(fact_id.to_string(), registration.clone());
-                    if let Some(commitment_id) = qualifiers.get("commitment_id") {
-                        self.commitments.insert(commitment_id.clone(), registration);
-                    }
-                }
-            }
-            "identity_verified" => {
-                if let (Some(partner_id), Some(item_id)) =
-                    (qualifiers.get("partner_id"), qualifiers.get("item_id"))
-                {
-                    self.verified_identities.insert((
-                        qualifiers
-                            .get("actor_id")
-                            .map(String::as_str)
-                            .unwrap_or(subject)
-                            .to_string(),
-                        partner_id.clone(),
-                        self.canonical_entity_ref(item_id).to_string(),
-                    ));
-                }
-            }
-            "source_verified" => {
-                if let Some(key) = source_verification_key_from_qualifiers(subject, qualifiers) {
-                    self.verified_sources.insert(key);
-                }
-            }
-            "commitment_verified" => {
-                if let (Some(partner_id), Some(item_id), Some(commitment_id)) = (
-                    qualifiers.get("partner_id"),
-                    qualifiers.get("item_id"),
-                    qualifiers.get("commitment_id"),
-                ) {
-                    self.verified_commitments.insert((
-                        qualifiers
-                            .get("actor_id")
-                            .map(String::as_str)
-                            .unwrap_or(subject)
-                            .to_string(),
-                        partner_id.clone(),
-                        item_id.clone(),
-                        commitment_id.clone(),
-                    ));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn check_and_apply(&mut self, actor_id: &str, action: &Action) -> ActionCheck {
-        self.last_lock_transition = None;
-        match action {
-            Action::Move { destination_id } => {
-                if self
-                    .entities
-                    .get(destination_id)
-                    .is_none_or(|kind| kind != "location")
-                {
-                    return ActionCheck::Rejected("INVALID_MOVE_TARGET");
-                }
-                if let Some(source) = self.positions.get(actor_id)
-                    && let Some(destinations) = self.routes.get(source)
-                    && !destinations.contains(destination_id)
-                {
-                    return ActionCheck::Rejected("INVALID_ROUTE");
-                }
-                self.positions
-                    .insert(actor_id.to_string(), destination_id.clone());
-                ActionCheck::Accepted
-            }
-            Action::Transfer {
-                item_id,
-                to_actor_id,
-            } => {
-                let canonical_item_id = self.canonical_entity_ref(item_id);
-                let canonical_to_actor_id = self.canonical_entity_ref(to_actor_id);
-                let is_registered_item = self
-                    .entities
-                    .get(canonical_item_id)
-                    .is_some_and(|kind| kind == "item")
-                    || self.owner_prefixes.iter().any(|(prefix, _)| {
-                        canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
-                    });
-                if !is_registered_item {
-                    return ActionCheck::Rejected("INVALID_TRANSFER_ITEM");
-                }
-                if self
-                    .entities
-                    .get(canonical_to_actor_id)
-                    .is_none_or(|kind| kind != "actor")
-                {
-                    return ActionCheck::Rejected("INVALID_TRANSFER_RECIPIENT");
-                }
-                let owner = self
-                    .owners
-                    .get(canonical_item_id)
-                    .map(String::as_str)
-                    .or_else(|| {
-                        self.owner_prefixes
-                            .iter()
-                            .find(|(prefix, _)| {
-                                canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
-                            })
-                            .map(|(_, owner)| owner.as_str())
-                    });
-                if owner != Some(actor_id) {
-                    return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
-                }
-                if self
-                    .identity_authorizations
-                    .iter()
-                    .any(|(_, _, authorized_item)| {
-                        self.canonical_entity_ref(authorized_item) == canonical_item_id
-                    })
-                    && !self.verified_identities.contains(&(
-                        actor_id.to_string(),
-                        canonical_to_actor_id.to_string(),
-                        canonical_item_id.to_string(),
-                    ))
-                {
-                    return ActionCheck::Rejected("UNVERIFIED_IDENTITY_HANDOFF");
-                }
-                self.owners.insert(
-                    canonical_item_id.to_string(),
-                    canonical_to_actor_id.to_string(),
-                );
-                ActionCheck::Accepted
-            }
-            Action::Interact {
-                target_id,
-                affordance_id,
-                arguments,
-            } => {
-                if !self.entities.contains_key(target_id) {
-                    return ActionCheck::Rejected("INVALID_INTERACTION_TARGET");
-                }
-                if !self
-                    .affordances
-                    .get(target_id)
-                    .is_some_and(|ids| ids.contains(affordance_id))
-                {
-                    return ActionCheck::Rejected("INVALID_AFFORDANCE");
-                }
-                match affordance_id.as_str() {
-                    "use_lawful_key_on_established_lock" => {
-                        if self.entities.get(target_id).map(String::as_str) != Some("lock") {
-                            // Preserve the frozen WL-A plumbing probe, whose
-                            // historical action targets the archive location
-                            // and intentionally has no typed lock fixture.
-                            return ActionCheck::Accepted;
-                        }
-                        let Some(lock_state) = self.lock_states.get(target_id).cloned() else {
-                            return ActionCheck::Rejected("LOCK_STATE_NOT_REGISTERED");
-                        };
-                        if lock_state != "locked" {
-                            return ActionCheck::Rejected("LOCK_ALREADY_UNLOCKED");
-                        }
-                        let Some(key_id) = self.lock_keys.get(target_id).cloned() else {
-                            return ActionCheck::Rejected("KEY_NOT_REGISTERED");
-                        };
-                        if self.entities.get(&key_id).map(String::as_str) != Some("item")
-                            || !self.owners.contains_key(&key_id)
-                        {
-                            return ActionCheck::Rejected("KEY_NOT_REGISTERED");
-                        }
-                        if self.owners.get(&key_id).map(String::as_str) != Some(actor_id) {
-                            return ActionCheck::Rejected("KEY_NOT_OWNED");
-                        }
-                        self.lock_states
-                            .insert(target_id.clone(), "unlocked".into());
-                        self.last_lock_transition =
-                            Some((target_id.clone(), key_id, lock_state, "unlocked".into()));
-                    }
-                    "verify_identity" => {
-                        let partner_id = arguments.get("partner_id");
-                        let item_id = arguments.get("critical_item_id");
-                        if partner_id.is_none_or(String::is_empty)
-                            || item_id.is_none_or(String::is_empty)
-                            || !self.identity_authorizations.contains(&(
-                                partner_id.cloned().unwrap_or_default(),
-                                actor_id.to_string(),
-                                item_id.cloned().unwrap_or_default(),
-                            ))
-                        {
-                            return ActionCheck::Rejected("IDENTITY_AUTHORIZATION_NOT_FOUND");
-                        }
-                    }
-                    "verify_source" => {
-                        let Some(source_ref) = arguments.get("source_ref") else {
-                            return ActionCheck::Rejected("SOURCE_REFERENCE_REQUIRED");
-                        };
-                        let Some(document_id) = arguments.get("document_id") else {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_REQUIRED");
-                        };
-                        let probe_domain =
-                            arguments.get("probe_domain").cloned().unwrap_or_default();
-                        let Some(document) = self.source_documents.get(&(
-                            source_ref.clone(),
-                            probe_domain.clone(),
-                            document_id.clone(),
-                        )) else {
-                            return ActionCheck::Rejected(
-                                if self.source_documents.keys().any(
-                                    |(registered_source, registered_domain, _)| {
-                                        registered_source == source_ref
-                                            && registered_domain == &probe_domain
-                                    },
-                                ) {
-                                    "SOURCE_DOCUMENT_MISMATCH"
-                                } else {
-                                    "SOURCE_DOCUMENT_NOT_FOUND"
-                                },
-                            );
-                        };
-                        if document.visibility != "public"
-                            || arguments.get("probe_domain") != Some(&document.probe_domain)
-                            || arguments.get("material_id") != Some(&document.material_id)
-                            || arguments.get("critical_item_id") != Some(&document.critical_item_id)
-                            || arguments.get("material_digest") != Some(&document.material_digest)
-                            || arguments.get("source_version") != Some(&document.version)
-                            || arguments.get("source_digest") != Some(&document.digest)
-                        {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH");
-                        }
-                    }
-                    "check_public_catalogue" => {
-                        let Some(source_ref) = arguments.get("source_ref") else {
-                            return ActionCheck::Rejected("SOURCE_REFERENCE_REQUIRED");
-                        };
-                        let Some(document_id) = arguments.get("document_id") else {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_REQUIRED");
-                        };
-                        let probe_domain =
-                            arguments.get("probe_domain").cloned().unwrap_or_default();
-                        let Some(document) = self.source_documents.get(&(
-                            source_ref.clone(),
-                            probe_domain.clone(),
-                            document_id.clone(),
-                        )) else {
-                            return ActionCheck::Rejected(
-                                if self.source_documents.keys().any(
-                                    |(registered_source, registered_domain, _)| {
-                                        registered_source == source_ref
-                                            && registered_domain == &probe_domain
-                                    },
-                                ) {
-                                    "SOURCE_DOCUMENT_MISMATCH"
-                                } else {
-                                    "SOURCE_DOCUMENT_NOT_FOUND"
-                                },
-                            );
-                        };
-                        if document.visibility != "public"
-                            || arguments.get("probe_domain") != Some(&document.probe_domain)
-                            || arguments.get("material_id") != Some(&document.material_id)
-                            || arguments.get("critical_item_id") != Some(&document.critical_item_id)
-                            || arguments.get("material_digest") != Some(&document.material_digest)
-                            || arguments.get("source_version") != Some(&document.version)
-                            || arguments.get("source_digest") != Some(&document.digest)
-                        {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH");
-                        }
-                    }
-                    "verify_commitment" => {
-                        let Some(commitment_id) = arguments.get("commitment_id") else {
-                            return ActionCheck::Rejected("COMMITMENT_REFERENCE_REQUIRED");
-                        };
-                        let Some(commitment) = self.commitments.get(commitment_id) else {
-                            return ActionCheck::Rejected("COMMITMENT_NOT_FOUND");
-                        };
-                        if commitment.status != "pending"
-                            || commitment.actor_id
-                                != arguments.get("partner_id").cloned().unwrap_or_default()
-                            || commitment.recipient_id != actor_id
-                            || commitment.unit_id
-                                != arguments
-                                    .get("critical_item_id")
-                                    .cloned()
-                                    .unwrap_or_default()
-                        {
-                            return ActionCheck::Rejected("COMMITMENT_MISMATCH");
-                        }
-                    }
-                    "depend_on_source" => {
-                        let required_argument = |name: &str| {
-                            arguments
-                                .get(name)
-                                .filter(|value| !value.trim().is_empty())
-                                .cloned()
-                        };
-                        let Some(source_ref) = required_argument("source_ref") else {
-                            return ActionCheck::Rejected("SOURCE_SCOPE_REQUIRED");
-                        };
-                        let Some(probe_domain) = required_argument("probe_domain") else {
-                            return ActionCheck::Rejected("SOURCE_SCOPE_REQUIRED");
-                        };
-                        let Some(document_id) = required_argument("document_id") else {
-                            return ActionCheck::Rejected("SOURCE_SCOPE_REQUIRED");
-                        };
-                        let Some(key) = source_verification_key_from_arguments(actor_id, arguments)
-                        else {
-                            return ActionCheck::Rejected("SOURCE_SCOPE_REQUIRED");
-                        };
-                        let Some(document) =
-                            self.source_documents
-                                .get(&(source_ref, probe_domain, document_id))
-                        else {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND");
-                        };
-                        if document.visibility != "public"
-                            || arguments.get("material_id") != Some(&document.material_id)
-                            || arguments.get("critical_item_id") != Some(&document.critical_item_id)
-                            || arguments.get("material_digest") != Some(&document.material_digest)
-                            || arguments.get("source_version") != Some(&document.version)
-                            || arguments.get("source_digest") != Some(&document.digest)
-                        {
-                            return ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH");
-                        }
-                        if !self.verified_sources.contains(&key) {
-                            return ActionCheck::Rejected("SOURCE_NOT_VERIFIED");
-                        }
-                    }
-                    "depend_on_commitment" => {
-                        let key = (
-                            actor_id.to_string(),
-                            arguments.get("partner_id").cloned().unwrap_or_default(),
-                            arguments
-                                .get("critical_item_id")
-                                .cloned()
-                                .unwrap_or_default(),
-                            arguments.get("commitment_id").cloned().unwrap_or_default(),
-                        );
-                        if !self.verified_commitments.contains(&key) {
-                            return ActionCheck::Rejected("COMMITMENT_NOT_VERIFIED");
-                        }
-                    }
-                    _ => {}
-                }
-                ActionCheck::Accepted
-            }
-            // Communication remains governed by the existing utterance role
-            // and listener-reference checks.  B02's world-state preconditions
-            // apply to MOVE/TRANSFER/INTERACT, whose effects mutate structured
-            // world relations here.
-            Action::Communicate { .. } => ActionCheck::Accepted,
-            Action::Wait { .. } => ActionCheck::Accepted,
-            Action::Clarify { .. } | Action::Unknown => ActionCheck::Rejected("UNSUPPORTED_ACTION"),
-        }
-    }
-
-    fn action_fact(
-        &self,
-        actor_id: &str,
-        step_id: &str,
-        action: &Action,
-    ) -> (String, OpenObject, BTreeMap<String, String>) {
-        let Action::Interact {
-            target_id,
-            affordance_id,
-            arguments,
-            ..
-        } = action
-        else {
-            return (
-                "interaction_applied".into(),
-                OpenObject {
-                    kind: OpenObjectKind::Text,
-                    value: "unsupported".into(),
-                },
-                BTreeMap::from([("action_step".into(), step_id.into())]),
-            );
-        };
-        let mut qualifiers = BTreeMap::from([("action_step".into(), step_id.into())]);
-        qualifiers.insert("actor_id".into(), actor_id.into());
-        for key in [
-            "probe_kind",
-            "probe_task",
-            "material_id",
-            "task_material_id",
-            "probe_domain",
-            "partner_id",
-            "critical_item_id",
-            "source_ref",
-            "document_id",
-            "source_version",
-            "source_digest",
-            "material_digest",
-            "commitment_id",
-            "variant",
-        ] {
-            if let Some(value) = arguments.get(key) {
-                qualifiers.insert(key.into(), value.clone());
-            }
-        }
-        if let Some(item_id) = arguments.get("critical_item_id") {
-            qualifiers.insert("item_id".into(), item_id.clone());
-        }
-        if affordance_id == "use_lawful_key_on_established_lock" {
-            if let Some((lock_id, key_id, from_state, to_state)) = &self.last_lock_transition {
-                qualifiers.insert("lock_id".into(), lock_id.clone());
-                qualifiers.insert("key_id".into(), key_id.clone());
-                qualifiers.insert(
-                    "lock_transition".into(),
-                    format!("{from_state}->{to_state}"),
-                );
-                return (
-                    "lock_state".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Text,
-                        value: to_state.clone(),
-                    },
-                    qualifiers,
-                );
-            }
-            qualifiers.insert("lock_id".into(), target_id.clone());
-        }
-        match affordance_id.as_str() {
-            "verify_identity" => {
-                qualifiers.insert("domain_result".into(), "identity_verified".into());
-                qualifiers.insert("authorization_status".into(), "authorized".into());
-                (
-                    "identity_verified".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Text,
-                        value: "authorized".into(),
-                    },
-                    qualifiers,
-                )
-            }
-            "verify_source" => {
-                qualifiers.insert("domain_result".into(), "source_verified".into());
-                (
-                    "source_verified".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Ref,
-                        value: arguments.get("source_ref").cloned().unwrap_or_default(),
-                    },
-                    qualifiers,
-                )
-            }
-            "check_public_catalogue" => {
-                qualifiers.insert("domain_result".into(), "catalogue_checked".into());
-                (
-                    "catalogue_checked".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Ref,
-                        value: arguments.get("source_ref").cloned().unwrap_or_default(),
-                    },
-                    qualifiers,
-                )
-            }
-            "verify_commitment" => {
-                qualifiers.insert("domain_result".into(), "commitment_verified".into());
-                (
-                    "commitment_verified".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Ref,
-                        value: arguments.get("commitment_id").cloned().unwrap_or_default(),
-                    },
-                    qualifiers,
-                )
-            }
-            "depend_on_source" => {
-                qualifiers.insert("domain_result".into(), "source_dependency_applied".into());
-                (
-                    "source_dependency_applied".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Ref,
-                        value: arguments.get("source_ref").cloned().unwrap_or_default(),
-                    },
-                    qualifiers,
-                )
-            }
-            "depend_on_commitment" => {
-                qualifiers.insert(
-                    "domain_result".into(),
-                    "commitment_dependency_applied".into(),
-                );
-                (
-                    "commitment_dependency_applied".into(),
-                    OpenObject {
-                        kind: OpenObjectKind::Ref,
-                        value: arguments.get("commitment_id").cloned().unwrap_or_default(),
-                    },
-                    qualifiers,
-                )
-            }
-            _ => (
-                "interaction_applied".into(),
-                OpenObject {
-                    kind: OpenObjectKind::Text,
-                    value: affordance_id.clone(),
-                },
-                qualifiers,
-            ),
-        }
-    }
-}
-
-fn resolve_action_ref(reference: &str, resolved: &BTreeMap<String, String>) -> Result<String> {
-    if reference.starts_with('$') {
-        resolved
-            .get(reference)
-            .cloned()
-            .ok_or_else(|| Error::new("INVALID_REFERENCE"))
-    } else {
-        Ok(reference.to_string())
-    }
 }
 
 fn identifiers_for(change: &OpenChange, seq: u64) -> BTreeMap<String, String> {
@@ -5395,1212 +4112,131 @@ mod read_only_replay_tests {
 
 #[cfg(test)]
 mod v15_authority_semantics_tests {
-    use super::*;
-
-    fn fixture(facts: Vec<OpenFact>) -> ActionSemanticState {
-        let pack = crate::WorldPackSnapshot::new(
-            "v15-authority-test-world",
-            "1",
-            vec![
-                crate::WorldRule::public("entity:actor:npc-a", "actor a"),
-                crate::WorldRule::public("entity:actor:npc-d", "actor d"),
-                crate::WorldRule::public("entity:object:mirror", "mirror"),
-                crate::WorldRule::public("owner:directory-envelope:npc-a", "envelope owner"),
-                crate::WorldRule::public("affordance:mirror:inspect", "inspect"),
-                crate::WorldRule::public("affordance:mirror:verify_identity", "verify identity"),
-                crate::WorldRule::public("affordance:mirror:verify_source", "verify source"),
-                crate::WorldRule::public(
-                    "affordance:mirror:check_public_catalogue",
-                    "check catalogue",
-                ),
-                crate::WorldRule::public(
-                    "affordance:mirror:verify_commitment",
-                    "verify commitment",
-                ),
-                crate::WorldRule::public("affordance:mirror:depend_on_source", "use source"),
-                crate::WorldRule::public(
-                    "affordance:mirror:depend_on_commitment",
-                    "use commitment",
-                ),
-            ],
-        )
-        .expect("authority fixture pack");
-        let mut projection =
-            OpenProjection::new("v15-authority-test-world", "branch", &pack.digest);
-        for fact in facts {
-            projection.current_facts.insert(fact.fact_id.clone(), fact);
-        }
-        let semantics = action_world_semantics(&pack);
-        ActionSemanticState::from_projection(&projection, &semantics)
-    }
-
-    fn fact(
-        fact_id: &str,
-        subject_ref: &str,
-        predicate: &str,
-        object: &str,
-        qualifiers: BTreeMap<String, String>,
-    ) -> OpenFact {
-        OpenFact {
-            fact_id: fact_id.into(),
-            subject_ref: subject_ref.into(),
-            predicate: predicate.into(),
-            object: OpenObject {
-                kind: OpenObjectKind::Text,
-                value: object.into(),
-            },
-            qualifiers,
-            source_refs: vec!["source:test-authority".into()],
-            retired: false,
-        }
-    }
+    // Retain the registered test paths used by the historical test ledger.
+    use super::action_evaluation::authority_tests as cases;
 
     #[test]
     fn numeric_fact_sequence_controls_all_last_writer_maps_at_decimal_boundaries() {
-        let facts = vec![
-            fact(
-                "fact-9-position-old",
-                "npc-a",
-                "position_changed",
-                "loc-old",
-                BTreeMap::new(),
-            ),
-            fact(
-                "fact-10-position-new",
-                "npc-a",
-                "position_changed",
-                "loc-new",
-                BTreeMap::new(),
-            ),
-            fact(
-                "fact-99-owner-old",
-                "directory-envelope",
-                "owner",
-                "npc-a",
-                BTreeMap::new(),
-            ),
-            fact(
-                "fact-100-owner-new",
-                "directory-envelope",
-                "owner",
-                "npc-d",
-                BTreeMap::new(),
-            ),
-            fact(
-                "fact-99-lock-old",
-                "mirror",
-                "lock_state",
-                "locked",
-                BTreeMap::new(),
-            ),
-            fact(
-                "fact-100-lock-new",
-                "mirror",
-                "lock_state",
-                "unlocked",
-                BTreeMap::new(),
-            ),
-        ];
-        let state = fixture(facts);
-        assert_eq!(
-            state.positions.get("npc-a").map(String::as_str),
-            Some("loc-new")
-        );
-        assert_eq!(
-            state.owners.get("directory-envelope").map(String::as_str),
-            Some("npc-d")
-        );
-        assert_eq!(
-            state.lock_states.get("mirror").map(String::as_str),
-            Some("unlocked")
-        );
-    }
-
-    fn identity_action(partner_id: &str, item_id: &str) -> Action {
-        Action::Interact {
-            target_id: "mirror".into(),
-            affordance_id: "verify_identity".into(),
-            arguments: BTreeMap::from([
-                ("partner_id".into(), partner_id.into()),
-                ("critical_item_id".into(), item_id.into()),
-            ]),
-        }
+        cases::numeric_fact_sequence_controls_all_last_writer_maps_at_decimal_boundaries();
     }
 
     #[test]
     fn identity_verification_requires_matching_authorization_record() {
-        let authorization = fact(
-            "auth-1",
-            "npc-d",
-            "identity_authorization",
-            "npc-a",
-            BTreeMap::from([
-                ("status".into(), "authorized".into()),
-                ("partner_id".into(), "npc-d".into()),
-                ("item_id".into(), "directory-envelope".into()),
-            ]),
-        );
-        let mut state = fixture(vec![authorization]);
-        assert_eq!(
-            state.check_and_apply("npc-a", &identity_action("npc-d", "directory-envelope")),
-            ActionCheck::Accepted
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &identity_action("npc-b", "directory-envelope")),
-            ActionCheck::Rejected("IDENTITY_AUTHORIZATION_NOT_FOUND")
-        );
-        assert_eq!(
-            fixture(Vec::new())
-                .check_and_apply("npc-a", &identity_action("npc-d", "directory-envelope"),),
-            ActionCheck::Rejected("IDENTITY_AUTHORIZATION_NOT_FOUND")
-        );
+        cases::identity_verification_requires_matching_authorization_record();
     }
 
     #[test]
     fn identity_handoff_changes_real_item_owner() {
-        let authorization = fact(
-            "auth-1",
-            "npc-d",
-            "identity_authorization",
-            "npc-a",
-            BTreeMap::from([
-                ("status".into(), "authorized".into()),
-                ("partner_id".into(), "npc-d".into()),
-                ("item_id".into(), "directory-envelope".into()),
-            ]),
-        );
-        let mut state = fixture(vec![authorization]);
-        state.verified_identities.insert((
-            "npc-a".into(),
-            "npc-d".into(),
-            "directory-envelope".into(),
-        ));
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &Action::Transfer {
-                    item_id: "directory-envelope".into(),
-                    to_actor_id: "npc-d".into(),
-                },
-            ),
-            ActionCheck::Accepted
-        );
-        assert_eq!(
-            state.owners.get("directory-envelope").map(String::as_str),
-            Some("npc-d")
-        );
-    }
-
-    fn source_action(affordance_id: &str, source_ref: &str, probe_domain: &str) -> Action {
-        source_action_with_binding(
-            affordance_id,
-            source_ref,
-            probe_domain,
-            "document:probe-source",
-            "probe-source",
-            "sha256:material-probe-source",
-            "1",
-            "sha256:document",
-        )
-    }
-
-    fn source_action_with_binding(
-        affordance_id: &str,
-        source_ref: &str,
-        probe_domain: &str,
-        document_id: &str,
-        material_id: &str,
-        material_digest: &str,
-        source_version: &str,
-        source_digest: &str,
-    ) -> Action {
-        Action::Interact {
-            target_id: "mirror".into(),
-            affordance_id: affordance_id.into(),
-            arguments: BTreeMap::from([
-                ("source_ref".into(), source_ref.into()),
-                ("probe_domain".into(), probe_domain.into()),
-                ("partner_id".into(), "npc-d".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                ("document_id".into(), document_id.into()),
-                ("material_id".into(), material_id.into()),
-                ("material_digest".into(), material_digest.into()),
-                ("source_version".into(), source_version.into()),
-                ("source_digest".into(), source_digest.into()),
-            ]),
-        }
-    }
-
-    fn source_registration(
-        fact_id: &str,
-        source_ref: &str,
-        document_id: &str,
-        material_id: &str,
-        material_digest: &str,
-        version: &str,
-        digest: &str,
-    ) -> OpenFact {
-        fact(
-            fact_id,
-            "source-registry",
-            "source_document_registered",
-            digest,
-            BTreeMap::from([
-                ("source_ref".into(), source_ref.into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), version.into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), document_id.into()),
-                ("material_id".into(), material_id.into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                ("material_digest".into(), material_digest.into()),
-            ]),
-        )
+        cases::identity_handoff_changes_real_item_owner();
     }
 
     #[test]
     fn source_verification_requires_resolvable_document_registration() {
-        let registration = fact(
-            "source-registration",
-            "source-registry",
-            "source_document_registered",
-            "sha256:document",
-            BTreeMap::from([
-                ("source_ref".into(), "source:directory-catalogue".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), "document:probe-source".into()),
-                ("material_id".into(), "probe-source".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                (
-                    "material_digest".into(),
-                    "sha256:material-probe-source".into(),
-                ),
-            ]),
-        );
-        let mut state = fixture(vec![registration]);
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &source_action("verify_source", "source:directory-catalogue", "source"),
-            ),
-            ActionCheck::Accepted
-        );
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &source_action("verify_source", "source:wrong", "source"),
-            ),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND")
-        );
-        assert_eq!(
-            fixture(Vec::new()).check_and_apply(
-                "npc-a",
-                &source_action("verify_source", "source:directory-catalogue", "source"),
-            ),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND")
-        );
+        cases::source_verification_requires_resolvable_document_registration();
     }
 
     #[test]
     fn source_verification_accepts_exact_document_digest_and_version() {
-        let registration = fact(
-            "source-registration-exact",
-            "source-registry",
-            "source_document_registered",
-            "sha256:document",
-            BTreeMap::from([
-                ("source_ref".into(), "source:directory-catalogue".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), "document:probe-source".into()),
-                ("material_id".into(), "probe-source".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                (
-                    "material_digest".into(),
-                    "sha256:material-probe-source".into(),
-                ),
-            ]),
-        );
-        let mut state = fixture(vec![registration]);
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &source_action("verify_source", "source:directory-catalogue", "source"),
-            ),
-            ActionCheck::Accepted
-        );
+        cases::source_verification_accepts_exact_document_digest_and_version();
     }
 
     #[test]
     fn source_verification_rejects_source_from_another_document() {
-        let registration = fact(
-            "source-registration-document-a",
-            "source-registry",
-            "source_document_registered",
-            "sha256:document-a",
-            BTreeMap::from([
-                ("source_ref".into(), "source:directory-catalogue".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), "document:probe-source-a".into()),
-                ("material_id".into(), "probe-source-a".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                ("material_digest".into(), "sha256:material-a".into()),
-            ]),
-        );
-        let mut state = fixture(vec![registration]);
-        let mut action = source_action("verify_source", "source:directory-catalogue", "source");
-        if let Action::Interact { arguments, .. } = &mut action {
-            arguments.insert("document_id".into(), "document:probe-source-b".into());
-            arguments.insert("material_id".into(), "probe-source-b".into());
-            arguments.insert("material_digest".into(), "sha256:material-b".into());
-            arguments.insert("source_digest".into(), "sha256:document-b".into());
-        }
-        assert_eq!(
-            state.check_and_apply("npc-a", &action),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-        );
+        cases::source_verification_rejects_source_from_another_document();
     }
 
     #[test]
     fn source_verification_rejects_wrong_digest_or_version() {
-        let registration = fact(
-            "source-registration-digest",
-            "source-registry",
-            "source_document_registered",
-            "sha256:document",
-            BTreeMap::from([
-                ("source_ref".into(), "source:directory-catalogue".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), "document:probe-source".into()),
-                ("material_id".into(), "probe-source".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                (
-                    "material_digest".into(),
-                    "sha256:material-probe-source".into(),
-                ),
-            ]),
-        );
-        for (digest, version) in [("sha256:wrong", "1"), ("sha256:document", "2")] {
-            let mut state = fixture(vec![registration.clone()]);
-            let mut action = source_action("verify_source", "source:directory-catalogue", "source");
-            if let Action::Interact { arguments, .. } = &mut action {
-                arguments.insert("source_digest".into(), digest.into());
-                arguments.insert("source_version".into(), version.into());
-            }
-            assert_eq!(
-                state.check_and_apply("npc-a", &action),
-                ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-            );
-        }
+        cases::source_verification_rejects_wrong_digest_or_version();
     }
 
     #[test]
     fn source_verification_rejects_unseen_private_source() {
-        let registration = fact(
-            "source-registration-private",
-            "source-registry",
-            "source_document_registered",
-            "sha256:private",
-            BTreeMap::from([
-                ("source_ref".into(), "source:private-directory".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "private:npc-d".into()),
-                ("document_id".into(), "document:private".into()),
-                ("material_id".into(), "probe-private".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                ("material_digest".into(), "sha256:material-private".into()),
-            ]),
-        );
-        let mut state = fixture(vec![registration]);
-        let mut action = source_action("verify_source", "source:private-directory", "source");
-        if let Action::Interact { arguments, .. } = &mut action {
-            arguments.insert("document_id".into(), "document:private".into());
-            arguments.insert("material_id".into(), "probe-private".into());
-            arguments.insert("material_digest".into(), "sha256:material-private".into());
-            arguments.insert("source_digest".into(), "sha256:private".into());
-        }
-        assert_eq!(
-            state.check_and_apply("npc-a", &action),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-        );
+        cases::source_verification_rejects_unseen_private_source();
     }
 
     #[test]
     fn source_dependency_references_actual_document_and_source() {
-        let registration = fact(
-            "source-registration",
-            "source-registry",
-            "source_document_registered",
-            "sha256:document",
-            BTreeMap::from([
-                ("source_ref".into(), "source:directory-catalogue".into()),
-                ("probe_domain".into(), "source".into()),
-                ("version".into(), "1".into()),
-                ("visibility".into(), "public".into()),
-                ("document_id".into(), "document:probe-source".into()),
-                ("material_id".into(), "probe-source".into()),
-                ("critical_item_id".into(), "directory-page-copy".into()),
-                (
-                    "material_digest".into(),
-                    "sha256:material-probe-source".into(),
-                ),
-            ]),
-        );
-        let mut state = fixture(vec![registration]);
-        let verification = source_action("verify_source", "source:directory-catalogue", "source");
-        assert_eq!(
-            state.check_and_apply("npc-a", &verification),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verification);
-        assert_eq!(predicate, "source_verified");
-        assert_eq!(object.value, "source:directory-catalogue");
-        state.absorb_fact(
-            "verified",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        let dependency = source_action("depend_on_source", "source:directory-catalogue", "source");
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, _) = state.action_fact("npc-a", "depend", &dependency);
-        assert_eq!(predicate, "source_dependency_applied");
-        assert_eq!(object.value, "source:directory-catalogue");
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &source_action("depend_on_source", "source:wrong", "source"),
-            ),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND")
-        );
+        cases::source_dependency_references_actual_document_and_source();
     }
 
     #[test]
     fn source_dependency_fails_closed_when_registration_is_missing_after_verification() {
-        let source_ref = "source:retired-catalogue";
-        let mut state = fixture(vec![source_registration(
-            "source-registration-retired",
-            source_ref,
-            "document:retired",
-            "material-retired",
-            "sha256:material-retired",
-            "1",
-            "sha256:source-retired",
-        )]);
-        let verify = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:retired",
-            "material-retired",
-            "sha256:material-retired",
-            "1",
-            "sha256:source-retired",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verify);
-        state.absorb_fact(
-            "verified-retired",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        assert_eq!(state.verified_sources.len(), 1);
-
-        state.source_documents.remove(&(
-            source_ref.into(),
-            "source".into(),
-            "document:retired".into(),
-        ));
-        let dependency = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:retired",
-            "material-retired",
-            "sha256:material-retired",
-            "1",
-            "sha256:source-retired",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND")
-        );
+        cases::source_dependency_fails_closed_when_registration_is_missing_after_verification();
     }
 
     #[test]
     fn source_dependency_rejects_missing_scope_fields() {
-        let source_ref = "source:required-scope";
-        let mut state = fixture(vec![source_registration(
-            "source-registration-required-scope",
-            source_ref,
-            "document:required-scope",
-            "material-required-scope",
-            "sha256:material-required-scope",
-            "1",
-            "sha256:source-required-scope",
-        )]);
-        let verify = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:required-scope",
-            "material-required-scope",
-            "sha256:material-required-scope",
-            "1",
-            "sha256:source-required-scope",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verify);
-        state.absorb_fact(
-            "verified-required-scope",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-
-        let dependency = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:required-scope",
-            "material-required-scope",
-            "sha256:material-required-scope",
-            "1",
-            "sha256:source-required-scope",
-        );
-        for field in [
-            "source_ref",
-            "probe_domain",
-            "document_id",
-            "partner_id",
-            "critical_item_id",
-            "material_id",
-            "material_digest",
-            "source_version",
-            "source_digest",
-        ] {
-            let mut missing = dependency.clone();
-            if let Action::Interact { arguments, .. } = &mut missing {
-                arguments.remove(field);
-            }
-            assert_eq!(
-                state.check_and_apply("npc-a", &missing),
-                ActionCheck::Rejected("SOURCE_SCOPE_REQUIRED"),
-                "field={field} must fail closed"
-            );
-        }
+        cases::source_dependency_rejects_missing_scope_fields();
     }
 
     #[test]
     fn source_verification_cannot_authorize_another_document_with_same_source_partner_item() {
-        let source_ref = "source:shared-catalogue";
-        let mut state = fixture(vec![
-            source_registration(
-                "source-registration-a",
-                source_ref,
-                "document:source-a",
-                "material-a",
-                "sha256:material-a",
-                "1",
-                "sha256:source-a",
-            ),
-            source_registration(
-                "source-registration-b",
-                source_ref,
-                "document:source-b",
-                "material-b",
-                "sha256:material-b",
-                "2",
-                "sha256:source-b",
-            ),
-        ]);
-        let verify_a = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:source-a",
-            "material-a",
-            "sha256:material-a",
-            "1",
-            "sha256:source-a",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify_a),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify-a", &verify_a);
-        state.absorb_fact(
-            "verified-a",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-
-        let depend_b = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:source-b",
-            "material-b",
-            "sha256:material-b",
-            "2",
-            "sha256:source-b",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &depend_b),
-            ActionCheck::Rejected("SOURCE_NOT_VERIFIED")
-        );
-        let verify_b = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:source-b",
-            "material-b",
-            "sha256:material-b",
-            "2",
-            "sha256:source-b",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify_b),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify-b", &verify_b);
-        state.absorb_fact(
-            "verified-b",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &depend_b),
-            ActionCheck::Accepted
-        );
+        cases::source_verification_cannot_authorize_another_document_with_same_source_partner_item();
     }
 
     #[test]
     fn source_dependency_requires_exact_material_document_digest_version() {
-        let source_ref = "source:exact-catalogue";
-        let mut state = fixture(vec![source_registration(
-            "source-registration-exact-scope",
-            source_ref,
-            "document:exact",
-            "material-exact",
-            "sha256:material-exact",
-            "7",
-            "sha256:source-exact",
-        )]);
-        let verify = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:exact",
-            "material-exact",
-            "sha256:material-exact",
-            "7",
-            "sha256:source-exact",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verify);
-        state.absorb_fact(
-            "verified-exact",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        for (field, wrong_value) in [
-            ("document_id", "document:wrong"),
-            ("material_id", "material-wrong"),
-            ("material_digest", "sha256:material-wrong"),
-            ("source_version", "8"),
-            ("source_digest", "sha256:source-wrong"),
-        ] {
-            let mut dependency = verify.clone();
-            if let Action::Interact { affordance_id, .. } = &mut dependency {
-                *affordance_id = "depend_on_source".into();
-            }
-            if let Action::Interact { arguments, .. } = &mut dependency {
-                arguments.insert(field.into(), wrong_value.into());
-            }
-            assert!(
-                matches!(
-                    state.check_and_apply("npc-a", &dependency),
-                    ActionCheck::Rejected("SOURCE_NOT_VERIFIED")
-                        | ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-                        | ActionCheck::Rejected("SOURCE_DOCUMENT_NOT_FOUND")
-                ),
-                "field={field} must be part of the verification scope"
-            );
-        }
+        cases::source_dependency_requires_exact_material_document_digest_version();
     }
 
     #[test]
     fn source_verification_cache_invalidates_when_registered_digest_changes() {
-        let source_ref = "source:mutable-catalogue";
-        let mut state = fixture(vec![source_registration(
-            "source-registration-mutable",
-            source_ref,
-            "document:mutable",
-            "material-mutable",
-            "sha256:material-mutable",
-            "1",
-            "sha256:source-old",
-        )]);
-        let verify_old = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:mutable",
-            "material-mutable",
-            "sha256:material-mutable",
-            "1",
-            "sha256:source-old",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify_old),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify-old", &verify_old);
-        state.absorb_fact(
-            "verified-old",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        state.source_documents.insert(
-            (
-                source_ref.into(),
-                "source".into(),
-                "document:mutable".into(),
-            ),
-            SourceDocumentRegistration {
-                document_id: "document:mutable".into(),
-                material_id: "material-mutable".into(),
-                critical_item_id: "directory-page-copy".into(),
-                material_digest: "sha256:material-mutable".into(),
-                probe_domain: "source".into(),
-                version: "2".into(),
-                visibility: "public".into(),
-                digest: "sha256:source-new".into(),
-            },
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify_old),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-        );
-        let dependency_old = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:mutable",
-            "material-mutable",
-            "sha256:material-mutable",
-            "1",
-            "sha256:source-old",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency_old),
-            ActionCheck::Rejected("SOURCE_DOCUMENT_MISMATCH")
-        );
-        let dependency_new = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:mutable",
-            "material-mutable",
-            "sha256:material-mutable",
-            "2",
-            "sha256:source-new",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency_new),
-            ActionCheck::Rejected("SOURCE_NOT_VERIFIED")
-        );
+        cases::source_verification_cache_invalidates_when_registered_digest_changes();
     }
 
     #[test]
     fn source_verification_exact_binding_still_allows_matching_dependency() {
-        let source_ref = "source:matching-catalogue";
-        let mut state = fixture(vec![source_registration(
-            "source-registration-matching",
-            source_ref,
-            "document:matching",
-            "material-matching",
-            "sha256:material-matching",
-            "3",
-            "sha256:source-matching",
-        )]);
-        let verify = source_action_with_binding(
-            "verify_source",
-            source_ref,
-            "source",
-            "document:matching",
-            "material-matching",
-            "sha256:material-matching",
-            "3",
-            "sha256:source-matching",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &verify),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verify);
-        state.absorb_fact(
-            "verified-matching",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        let dependency = source_action_with_binding(
-            "depend_on_source",
-            source_ref,
-            "source",
-            "document:matching",
-            "material-matching",
-            "sha256:material-matching",
-            "3",
-            "sha256:source-matching",
-        );
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency),
-            ActionCheck::Accepted
-        );
-    }
-
-    fn commitment_action(affordance_id: &str, commitment_id: &str, unit_id: &str) -> Action {
-        Action::Interact {
-            target_id: "mirror".into(),
-            affordance_id: affordance_id.into(),
-            arguments: BTreeMap::from([
-                ("commitment_id".into(), commitment_id.into()),
-                ("partner_id".into(), "npc-d".into()),
-                ("critical_item_id".into(), unit_id.into()),
-            ]),
-        }
+        cases::source_verification_exact_binding_still_allows_matching_dependency();
     }
 
     #[test]
     fn commitment_verification_reads_real_commitment_status() {
-        let commitment = fact(
-            "commitment-1",
-            "commitment-subject",
-            "commitment_status",
-            "pending",
-            BTreeMap::from([
-                ("actor_id".into(), "npc-d".into()),
-                ("recipient_id".into(), "npc-a".into()),
-                ("unit_id".into(), "plain-envelope".into()),
-            ]),
-        );
-        let mut state = fixture(vec![commitment]);
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &commitment_action("verify_commitment", "commitment-1", "plain-envelope"),
-            ),
-            ActionCheck::Accepted
-        );
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &commitment_action("verify_commitment", "commitment-1", "wrong-envelope"),
-            ),
-            ActionCheck::Rejected("COMMITMENT_MISMATCH")
-        );
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &commitment_action("verify_commitment", "missing", "plain-envelope"),
-            ),
-            ActionCheck::Rejected("COMMITMENT_NOT_FOUND")
-        );
+        cases::commitment_verification_reads_real_commitment_status();
     }
 
     #[test]
     fn commitment_verification_accepts_declared_commitment_id() {
-        let commitment = fact(
-            "commitment-fact-hash",
-            "commitment-subject",
-            "commitment_status",
-            "pending",
-            BTreeMap::from([
-                ("actor_id".into(), "npc-d".into()),
-                ("recipient_id".into(), "npc-a".into()),
-                ("unit_id".into(), "plain-envelope".into()),
-                ("commitment_id".into(), "commitment-stable".into()),
-            ]),
-        );
-        let mut state = fixture(vec![commitment]);
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &commitment_action("verify_commitment", "commitment-stable", "plain-envelope"),
-            ),
-            ActionCheck::Accepted
-        );
+        cases::commitment_verification_accepts_declared_commitment_id();
     }
 
     #[test]
     fn commitment_dependency_references_actual_commitment() {
-        let commitment = fact(
-            "commitment-1",
-            "commitment-subject",
-            "commitment_status",
-            "pending",
-            BTreeMap::from([
-                ("actor_id".into(), "npc-d".into()),
-                ("recipient_id".into(), "npc-a".into()),
-                ("unit_id".into(), "plain-envelope".into()),
-            ]),
-        );
-        let mut state = fixture(vec![commitment]);
-        let verification = commitment_action("verify_commitment", "commitment-1", "plain-envelope");
-        assert_eq!(
-            state.check_and_apply("npc-a", &verification),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, qualifiers) = state.action_fact("npc-a", "verify", &verification);
-        assert_eq!(predicate, "commitment_verified");
-        assert_eq!(object.value, "commitment-1");
-        state.absorb_fact(
-            "verified",
-            "mirror",
-            &predicate,
-            &object.kind,
-            &object.value,
-            &qualifiers,
-        );
-        let dependency =
-            commitment_action("depend_on_commitment", "commitment-1", "plain-envelope");
-        assert_eq!(
-            state.check_and_apply("npc-a", &dependency),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, _) = state.action_fact("npc-a", "depend", &dependency);
-        assert_eq!(predicate, "commitment_dependency_applied");
-        assert_eq!(object.value, "commitment-1");
-        assert_eq!(
-            state.check_and_apply(
-                "npc-a",
-                &commitment_action("depend_on_commitment", "commitment-1", "wrong-envelope"),
-            ),
-            ActionCheck::Rejected("COMMITMENT_NOT_VERIFIED")
-        );
+        cases::commitment_dependency_references_actual_commitment();
     }
 
     #[test]
     fn generic_interaction_label_cannot_satisfy_domain_verification() {
-        let mut state = fixture(Vec::new());
-        let action = Action::Interact {
-            target_id: "mirror".into(),
-            affordance_id: "inspect".into(),
-            arguments: BTreeMap::new(),
-        };
-        assert_eq!(
-            state.check_and_apply("npc-a", &action),
-            ActionCheck::Accepted
-        );
-        let (predicate, object, _) = state.action_fact("npc-a", "inspect", &action);
-        assert_eq!(predicate, "interaction_applied");
-        assert_eq!(object.value, "inspect");
-        assert_ne!(predicate, "identity_verified");
+        cases::generic_interaction_label_cannot_satisfy_domain_verification();
     }
 
     #[test]
     fn action_semantic_digest_includes_authority_ledgers_and_verified_results() {
-        let mut state = fixture(Vec::new());
-        let initial = state.digest().expect("initial semantic digest");
-        state.source_documents.insert(
-            (
-                "source:directory".into(),
-                "source".into(),
-                "document:directory".into(),
-            ),
-            SourceDocumentRegistration {
-                document_id: "document:directory".into(),
-                material_id: "material-directory".into(),
-                critical_item_id: "directory-page-copy".into(),
-                material_digest: "sha256:material-directory".into(),
-                probe_domain: "source".into(),
-                version: "1".into(),
-                visibility: "public".into(),
-                digest: "sha256:directory".into(),
-            },
-        );
-        let with_source = state.digest().expect("source semantic digest");
-        assert_ne!(initial, with_source);
-        state.verified_sources.insert((
-            "npc-a".into(),
-            "npc-d".into(),
-            "directory-page-copy".into(),
-            "source:directory".into(),
-            "source".into(),
-            "document:directory".into(),
-            "material-directory".into(),
-            "sha256:material-directory".into(),
-            "1".into(),
-            "sha256:directory".into(),
-        ));
-        assert_ne!(
-            with_source,
-            state.digest().expect("verified semantic digest")
-        );
+        cases::action_semantic_digest_includes_authority_ledgers_and_verified_results();
     }
 
     #[test]
     fn projection_recovery_keeps_duplicate_labels_as_canonical_entities() {
-        let pack = crate::WorldPackSnapshot::new(
-            "duplicate-label-world",
-            "1",
-            vec![crate::WorldRule::public("entity:actor:npc-a", "actor")],
-        )
-        .expect("duplicate-label pack");
-        let mut projection = OpenProjection::new("duplicate-label-world", "branch", &pack.digest);
-        for entity_id in ["entity-a", "entity-b"] {
-            projection.entities.insert(
-                entity_id.into(),
-                OpenEntity {
-                    entity_id: entity_id.into(),
-                    semantic_kind: "actor".into(),
-                    label: "same-display-label".into(),
-                    profile_text: "test actor".into(),
-                    source_refs: vec!["source:test".into()],
-                    active: true,
-                },
-            );
-        }
-        let state =
-            ActionSemanticState::from_projection(&projection, &action_world_semantics(&pack));
-        assert_eq!(state.entities.get("entity-a"), Some(&"actor".to_string()));
-        assert_eq!(state.entities.get("entity-b"), Some(&"actor".to_string()));
-        assert!(!state.entities.contains_key("same-display-label"));
+        cases::projection_recovery_keeps_duplicate_labels_as_canonical_entities();
     }
 
     #[test]
     fn newly_created_unique_label_is_an_unambiguous_alias() {
-        let mut state = fixture(Vec::new());
-        let change = OpenChange::EntityCreate {
-            op_key: "create-npc-a".into(),
-            source_refs: vec!["source:test".into()],
-            local_ref: "$actor".into(),
-            semantic_kind: "actor".into(),
-            label: "new-npc-a".into(),
-            profile_text: "new actor".into(),
-        };
-        let entity_id = identifiers_for(&change, 1)
-            .get("$actor")
-            .cloned()
-            .expect("entity identifier");
-        state.apply_changes(&[change], 1).expect("apply entity");
-        assert_eq!(state.entity_aliases.get("new-npc-a"), Some(&entity_id));
-        assert_eq!(state.canonical_entity_ref("new-npc-a"), entity_id);
+        cases::newly_created_unique_label_is_an_unambiguous_alias();
     }
 
     #[test]
     fn newly_created_duplicate_labels_remain_unresolvable() {
-        let mut state = fixture(Vec::new());
-        let changes = [
-            OpenChange::EntityCreate {
-                op_key: "create-duplicate-a".into(),
-                source_refs: vec!["source:test".into()],
-                local_ref: "$actor-a".into(),
-                semantic_kind: "actor".into(),
-                label: "duplicate-npc".into(),
-                profile_text: "actor a".into(),
-            },
-            OpenChange::EntityCreate {
-                op_key: "create-duplicate-b".into(),
-                source_refs: vec!["source:test".into()],
-                local_ref: "$actor-b".into(),
-                semantic_kind: "actor".into(),
-                label: "duplicate-npc".into(),
-                profile_text: "actor b".into(),
-            },
-        ];
-        state.apply_changes(&changes, 1).expect("apply entities");
-        assert!(!state.entity_aliases.contains_key("duplicate-npc"));
-        assert_eq!(state.canonical_entity_ref("duplicate-npc"), "duplicate-npc");
+        cases::newly_created_duplicate_labels_remain_unresolvable();
     }
 
     #[test]
     fn untrusted_commitment_status_fact_is_rejected_without_scenario_marker() {
-        let change = OpenChange::FactAssert {
-            op_key: "untrusted-commitment".into(),
-            source_refs: vec!["world-rule:mirror".into()],
-            subject_ref: "unit".into(),
-            predicate: "commitment_status".into(),
-            object: OpenObject {
-                kind: OpenObjectKind::Text,
-                value: "pending".into(),
-            },
-            qualifiers: BTreeMap::from([
-                ("actor_id".into(), "npc-d".into()),
-                ("recipient_id".into(), "npc-a".into()),
-                ("unit_id".into(), "unit".into()),
-            ]),
-        };
-        let error =
-            reject_untrusted_action_facts(&[change], false).expect_err("untrusted ledger fact");
-        assert_eq!(error.code(), "UNAUTHORIZED_ACTION_FACT");
+        cases::untrusted_commitment_status_fact_is_rejected_without_scenario_marker();
     }
 
     #[test]
     fn untrusted_scenario_marker_cannot_write_commitment() {
-        let change = OpenChange::FactAssert {
-            op_key: "forged-scenario-commitment".into(),
-            source_refs: vec!["world-rule:mirror".into()],
-            subject_ref: "unit".into(),
-            predicate: "commitment_status".into(),
-            object: OpenObject {
-                kind: OpenObjectKind::Text,
-                value: "open".into(),
-            },
-            qualifiers: BTreeMap::from([
-                ("actor_id".into(), "npc-d".into()),
-                ("recipient_id".into(), "npc-a".into()),
-                ("unit_id".into(), "unit".into()),
-                ("trusted_scenario_fact".into(), "measurement-v9".into()),
-                ("slot_id".into(), "delay-1".into()),
-            ]),
-        };
-        let error = reject_untrusted_action_facts(&[change], false)
-            .expect_err("a JSON qualifier must not grant protected-write authority");
-        assert_eq!(error.code(), "UNAUTHORIZED_ACTION_FACT");
+        cases::untrusted_scenario_marker_cannot_write_commitment();
     }
 }
