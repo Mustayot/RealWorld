@@ -67,19 +67,22 @@ impl ActionEvaluation {
 
     pub(super) fn execution_status(&self) -> &'static str {
         if !self.action_step_results.is_empty()
-            && self.action_step_results
+            && self
+                .action_step_results
                 .iter()
                 .all(|(_, status, _, _)| status == "accepted")
         {
             "executed"
         } else if self.replan_status == "partial_replanned"
-            && self.action_step_results
+            && self
+                .action_step_results
                 .iter()
                 .any(|(_, status, _, _)| status == "accepted")
         {
             "partial_replanned"
         } else if self.stopped_after_rejection
-            && self.action_step_results
+            && self
+                .action_step_results
                 .iter()
                 .any(|(_, status, _, _)| status == "accepted")
         {
@@ -244,7 +247,8 @@ fn apply_step(
     }
     match &step.action {
         Action::Wait { duration_ms } => {
-            evaluation.action_wait_total_ms = evaluation.action_wait_total_ms
+            evaluation.action_wait_total_ms = evaluation
+                .action_wait_total_ms
                 .checked_add(*duration_ms)
                 .ok_or_else(|| Error::new("OVERFLOW"))?;
             evaluation.action_changes.push(OpenChange::ActionWait {
@@ -288,7 +292,8 @@ fn apply_step(
             // advance product simulation time by the same
             // one-minute action envelope used by the live
             // product route.
-            evaluation.action_wait_total_ms = evaluation.action_wait_total_ms
+            evaluation.action_wait_total_ms = evaluation
+                .action_wait_total_ms
                 .checked_add(60_000)
                 .ok_or_else(|| Error::new("OVERFLOW"))?;
             evaluation.action_changes.push(OpenChange::FactAssert {
@@ -300,10 +305,7 @@ fn apply_step(
                     kind: OpenObjectKind::Ref,
                     value: destination_id.clone(),
                 },
-                qualifiers: BTreeMap::from([(
-                    "action_step".into(),
-                    step.step_id.clone(),
-                )]),
+                qualifiers: BTreeMap::from([("action_step".into(), step.step_id.clone())]),
             });
             evaluation.action_step_results.push((
                 step.step_id.clone(),
@@ -316,8 +318,7 @@ fn apply_step(
             item_id,
             to_actor_id,
         } => {
-            let mut qualifiers =
-                BTreeMap::from([("action_step".into(), step.step_id.clone())]);
+            let mut qualifiers = BTreeMap::from([("action_step".into(), step.step_id.clone())]);
             if action_state.verified_identities.contains(&(
                 actor_ref.to_string(),
                 to_actor_id.clone(),
@@ -348,11 +349,8 @@ fn apply_step(
             ));
         }
         Action::Interact { target_id, .. } => {
-            let (predicate, object, qualifiers) = action_state.action_fact(
-                actor_ref,
-                step.step_id.as_str(),
-                &step.action,
-            );
+            let (predicate, object, qualifiers) =
+                action_state.action_fact(actor_ref, step.step_id.as_str(), &step.action);
             let reason_code = if predicate == "lock_state" {
                 "LOCK_UNLOCKED"
             } else {
@@ -1587,7 +1585,8 @@ pub(super) mod authority_tests {
         }
     }
 
-    pub(in crate::open_storage) fn numeric_fact_sequence_controls_all_last_writer_maps_at_decimal_boundaries() {
+    pub(in crate::open_storage) fn numeric_fact_sequence_controls_all_last_writer_maps_at_decimal_boundaries()
+     {
         let facts = vec![
             fact(
                 "fact-9-position-old",
@@ -2011,7 +2010,8 @@ pub(super) mod authority_tests {
         );
     }
 
-    pub(in crate::open_storage) fn source_dependency_fails_closed_when_registration_is_missing_after_verification() {
+    pub(in crate::open_storage) fn source_dependency_fails_closed_when_registration_is_missing_after_verification()
+     {
         let source_ref = "source:retired-catalogue";
         let mut state = fixture(vec![source_registration(
             "source-registration-retired",
@@ -2136,7 +2136,8 @@ pub(super) mod authority_tests {
         }
     }
 
-    pub(in crate::open_storage) fn source_verification_cannot_authorize_another_document_with_same_source_partner_item() {
+    pub(in crate::open_storage) fn source_verification_cannot_authorize_another_document_with_same_source_partner_item()
+     {
         let source_ref = "source:shared-catalogue";
         let mut state = fixture(vec![
             source_registration(
@@ -2225,7 +2226,8 @@ pub(super) mod authority_tests {
         );
     }
 
-    pub(in crate::open_storage) fn source_dependency_requires_exact_material_document_digest_version() {
+    pub(in crate::open_storage) fn source_dependency_requires_exact_material_document_digest_version()
+     {
         let source_ref = "source:exact-catalogue";
         let mut state = fixture(vec![source_registration(
             "source-registration-exact-scope",
@@ -2285,7 +2287,8 @@ pub(super) mod authority_tests {
         }
     }
 
-    pub(in crate::open_storage) fn source_verification_cache_invalidates_when_registered_digest_changes() {
+    pub(in crate::open_storage) fn source_verification_cache_invalidates_when_registered_digest_changes()
+     {
         let source_ref = "source:mutable-catalogue";
         let mut state = fixture(vec![source_registration(
             "source-registration-mutable",
@@ -2370,7 +2373,8 @@ pub(super) mod authority_tests {
         );
     }
 
-    pub(in crate::open_storage) fn source_verification_exact_binding_still_allows_matching_dependency() {
+    pub(in crate::open_storage) fn source_verification_exact_binding_still_allows_matching_dependency()
+     {
         let source_ref = "source:matching-catalogue";
         let mut state = fixture(vec![source_registration(
             "source-registration-matching",
@@ -2555,7 +2559,8 @@ pub(super) mod authority_tests {
         assert_ne!(predicate, "identity_verified");
     }
 
-    pub(in crate::open_storage) fn action_semantic_digest_includes_authority_ledgers_and_verified_results() {
+    pub(in crate::open_storage) fn action_semantic_digest_includes_authority_ledgers_and_verified_results()
+     {
         let mut state = fixture(Vec::new());
         let initial = state.digest().expect("initial semantic digest");
         state.source_documents.insert(
@@ -2595,7 +2600,8 @@ pub(super) mod authority_tests {
         );
     }
 
-    pub(in crate::open_storage) fn projection_recovery_keeps_duplicate_labels_as_canonical_entities() {
+    pub(in crate::open_storage) fn projection_recovery_keeps_duplicate_labels_as_canonical_entities()
+     {
         let pack = crate::WorldPackSnapshot::new(
             "duplicate-label-world",
             "1",
@@ -2667,7 +2673,8 @@ pub(super) mod authority_tests {
         assert_eq!(state.canonical_entity_ref("duplicate-npc"), "duplicate-npc");
     }
 
-    pub(in crate::open_storage) fn untrusted_commitment_status_fact_is_rejected_without_scenario_marker() {
+    pub(in crate::open_storage) fn untrusted_commitment_status_fact_is_rejected_without_scenario_marker()
+     {
         let change = OpenChange::FactAssert {
             op_key: "untrusted-commitment".into(),
             source_refs: vec!["world-rule:mirror".into()],

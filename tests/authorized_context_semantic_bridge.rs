@@ -1128,7 +1128,9 @@ fn typed_action_commit_preserves_lock_evidence_step_order_and_replay() {
     assert_eq!(execution["replans"][0]["source_rejected_step"], "take-back");
     assert_eq!(execution["replans"][0]["status"], "executed");
     let final_projection = runtime.projection().expect("final projection");
-    let digest = final_projection.semantic_digest().expect("projection digest");
+    let digest = final_projection
+        .semantic_digest()
+        .expect("projection digest");
     assert_eq!(
         runtime.replay_state().expect("replay").projection,
         final_projection

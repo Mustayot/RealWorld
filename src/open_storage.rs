@@ -112,7 +112,6 @@ struct SettlementLoser {
     proposal_digest: String,
 }
 
-
 pub struct OpenStore {
     conn: Connection,
     initial_projection: OpenProjection,
@@ -742,16 +741,18 @@ impl OpenStore {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         let projection = self.projection()?;
-        Ok(action_evaluation::lock_state(&projection, &self.action_world, lock_id).map(
-            |lock_state| {
-                serde_json::json!({
-                    "lock_id": lock_id,
-                    "lock_state": lock_state,
-                    "visibility": "public",
-                    "source": "persisted_core_typed_state"
-                })
-            },
-        ))
+        Ok(
+            action_evaluation::lock_state(&projection, &self.action_world, lock_id).map(
+                |lock_state| {
+                    serde_json::json!({
+                        "lock_id": lock_id,
+                        "lock_state": lock_state,
+                        "visibility": "public",
+                        "source": "persisted_core_typed_state"
+                    })
+                },
+            ),
+        )
     }
 
     pub fn append_audit(&self, audit_id: &str, payload: &serde_json::Value) -> Result<()> {
@@ -2826,7 +2827,11 @@ impl OpenStore {
             .ok_or_else(|| Error::new("OVERFLOW"))?;
         let mut resolved_refs: BTreeMap<String, String> = BTreeMap::new();
         let mut normalized = Vec::new();
-        for change in validated.changes().iter().chain(evaluation.action_changes.iter()) {
+        for change in validated
+            .changes()
+            .iter()
+            .chain(evaluation.action_changes.iter())
+        {
             let mut refs = identifiers_for(change, seq);
             for (key, value) in &resolved_refs {
                 if key.starts_with('$') {
@@ -3062,7 +3067,8 @@ impl OpenStore {
                     },
                 );
                 let execution_status = evaluation.execution_status();
-                let step_results = evaluation.action_step_results
+                let step_results = evaluation
+                    .action_step_results
                     .iter()
                     .map(|(step_id, status, reason_code, duration_ms)| {
                         serde_json::json!({
@@ -4172,7 +4178,8 @@ mod v15_authority_semantics_tests {
 
     #[test]
     fn source_verification_cannot_authorize_another_document_with_same_source_partner_item() {
-        cases::source_verification_cannot_authorize_another_document_with_same_source_partner_item();
+        cases::source_verification_cannot_authorize_another_document_with_same_source_partner_item(
+        );
     }
 
     #[test]
