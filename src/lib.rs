@@ -27,6 +27,8 @@ mod wire;
 mod world_administration;
 
 mod action;
+mod actor_request;
+mod actor_response;
 mod authority_fence;
 mod authority_registry;
 pub mod bundle;
@@ -61,6 +63,7 @@ mod open_storage;
 mod open_study;
 mod open_trusted;
 mod open_wire;
+mod product_actor_step;
 pub mod product_demo;
 pub mod product_mind;
 pub mod product_view;

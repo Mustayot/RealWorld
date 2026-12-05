@@ -10,7 +10,12 @@
 mod player_input;
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
+use crate::actor_response::MultinpcProviderExchange;
 use crate::open_storage::OpenStore;
+use crate::product_actor_step::{
+    PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext, ProductActorCallIdentity,
+    run_product_actor_step_with_layout,
+};
 use crate::product_mind::{
     ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
     mind_interpreter_request_with_contract, normalize_mind_update_content,
@@ -28,10 +33,6 @@ use crate::product_world::{
 };
 use crate::provider_http::HttpModelTransport;
 use crate::research_domain::ResearchRole;
-use crate::research_multinpc::{
-    MultinpcProviderExchange, PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext,
-    ProductActorCallIdentity, run_product_actor_step_with_layout,
-};
 use crate::wire::parse_json_persisted;
 use crate::{
     Action, ActionIntent, ActionStep, AuthContext, CancellationToken, Error, LiveApproval,

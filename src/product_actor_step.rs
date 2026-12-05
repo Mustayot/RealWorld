@@ -1,0 +1,665 @@
+//! Product actor-step orchestration and product-only outcome reporting.
+//!
+//! ProductSession owns actor selection, durable slots and audience; the host
+//! and runtime retain reservation, response capture and commit authority.
+
+use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, actor_decision_request_with_product_state};
+use crate::actor_response::{
+    ModelDecisionNormalization, MultinpcProviderExchange, accept_normalized_actor_response,
+    commit_actor_provider_action, normalize_captured_actor_response,
+};
+use crate::open_wire::OpenProposalDraft;
+use crate::product_wire::{
+    ProductPromptLayout, ProductProviderWire, finalize_product_provider_request,
+};
+use crate::research_context::{AuthoritativePublicSource, ResearchSource};
+use crate::research_domain::digest_bytes;
+use crate::{
+    Action, ActionIntent, ActionStep, AuthContext, Error, ModelRequest, OpenRuntime, OpenSubmission,
+    OpenSubmissionStatus, PendingCall, ProviderSendReservation, ResearchCommitRequest, ResearchHost,
+    ResearchRole, Result,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+/// Model alias used by the product actor decision request.
+pub const PRODUCT_ACTOR_MODEL_ID: &str = DEFAULT_ACTOR_MODEL_ID;
+
+/// A single scheduled actor call. The session owns the durable cursor and
+/// assigns a stable, unique job/slot pair for each session, branch, round and
+/// actor. `step_index` is forwarded to the existing provider callback.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductActorCallIdentity {
+    pub session_id: String,
+    pub branch_id: String,
+    pub round: u64,
+    pub actor_id: String,
+    pub step_index: usize,
+    pub job_id: String,
+    pub slot_id: String,
+}
+
+/// Actor-authorized context built against the current OpenRuntime projection.
+/// The caller supplies public topology and receipt-backed scoped sources.
+pub struct ProductActorCallContext<'a> {
+    pub material_digest: &'a str,
+    pub authoritative_public_sources: &'a [AuthoritativePublicSource],
+    pub scoped_sources: &'a [ResearchSource],
+    /// A host-built, actor-only state view.  It is injected into the final
+    /// product prompt after the research envelope has been assembled, so the
+    /// model receives the current position and recent outcomes without being
+    /// given another actor's private state.
+    pub product_actor_state: &'a Value,
+    /// Recipients are selected from the authoritative projection by the
+    /// product host; the model never supplies its own audience.
+    pub communication_recipient_ids: &'a [String],
+    /// Receipt refs used to bind the durable experience update to material
+    /// this actor was actually allowed to observe.
+    pub mind_receipt_refs: &'a [String],
+    /// Completion limit sent on the wire and checked against the provider permit.
+    pub max_tokens: u32,
+}
+
+/// Host-side audit summary. Player text should come from OpenRuntime::read_player.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductActorCallSummary {
+    pub identity: ProductActorCallIdentity,
+    pub call_id: String,
+    pub pending_request_digest: String,
+    pub context_digest: String,
+    pub provider_request_digest: String,
+    pub provider_request_id: String,
+    pub provider_mode: String,
+    pub reported_model: String,
+    pub external_request: bool,
+    pub real_model_call: bool,
+    pub raw_body_digest: String,
+    pub content_digest: String,
+    pub role_output_kind: String,
+    /// A player-safe semantic rendering of the accepted model decision. The
+    /// complete raw response remains in the response-capture evidence; this
+    /// field exists so the product UI can show the actual conversation/action
+    /// without dumping the technical envelope.
+    pub decision: Value,
+    pub role_output_digest: String,
+    pub capture_receipt_id: String,
+    pub derived_receipt_id: String,
+    pub research_record_digest: String,
+    pub call_state: String,
+    pub authority: Option<ProductActorAuthoritySummary>,
+}
+
+/// Persisted submission and execution metadata for a typed action.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProductActorAuthoritySummary {
+    pub open_job_id: String,
+    pub submission_status: String,
+    /// Stable lower-case status for product consumers.  Unlike the
+    /// submission debug label, this makes accepted/rejected explicit while
+    /// retaining the existing field for compatibility.
+    pub authority_status: String,
+    pub intent_id: String,
+    pub proposal_digest: Option<String>,
+    pub execution_status: Option<String>,
+    pub event_id: Option<String>,
+    pub event_seq: Option<u64>,
+    pub event_digest: Option<String>,
+}
+
+/// Run one actor decision through a caller-supplied, already authorized transport.
+///
+/// The session must durably claim the slot before calling and reconcile its
+/// cursor with the two stores on reopen. Treat errors after reservation as a
+/// stop for that slot and reconcile from persisted evidence without resending.
+/// The callback receives the real reservation and must use the existing
+/// permit and response capture sink for transport.
+pub fn run_product_actor_step<F>(
+    runtime: &mut OpenRuntime,
+    host: &mut ResearchHost,
+    identity: &ProductActorCallIdentity,
+    context: ProductActorCallContext<'_>,
+    provider: F,
+) -> Result<ProductActorCallSummary>
+where
+    F: FnMut(
+        usize,
+        &str,
+        &PendingCall,
+        &ModelRequest,
+        &ProviderSendReservation,
+        &mut ResearchHost,
+    ) -> Result<MultinpcProviderExchange>,
+{
+    run_product_actor_step_with_layout(
+        runtime,
+        host,
+        identity,
+        context,
+        ProductProviderWire {
+            model: PRODUCT_ACTOR_MODEL_ID,
+            layout: ProductPromptLayout::OrderedRoles,
+            workbuddy_extensions: true,
+            protocol: crate::provider::ProviderProtocol::ChatCompletions,
+            chat_parameters: crate::provider::ChatParameterPolicy::default(),
+        },
+        None,
+        provider,
+    )
+}
+
+pub(crate) fn run_product_actor_step_with_layout<F>(
+    runtime: &mut OpenRuntime,
+    host: &mut ResearchHost,
+    identity: &ProductActorCallIdentity,
+    context: ProductActorCallContext<'_>,
+    wire: ProductProviderWire<'_>,
+    live_call_limit: Option<u64>,
+    mut provider: F,
+) -> Result<ProductActorCallSummary>
+where
+    F: FnMut(
+        usize,
+        &str,
+        &PendingCall,
+        &ModelRequest,
+        &ProviderSendReservation,
+        &mut ResearchHost,
+    ) -> Result<MultinpcProviderExchange>,
+{
+    if identity.session_id.is_empty()
+        || identity.job_id.is_empty()
+        || identity.slot_id.is_empty()
+        || identity.actor_id.is_empty()
+        || !(1..=32768).contains(&context.max_tokens)
+    {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
+    let projection = runtime.projection()?;
+    let head = host.head();
+    if identity.branch_id != head.branch_id
+        || identity.branch_id != projection.branch_id
+        || projection.world_id != head.world_id
+        || projection.pack_digest != head.pack_digest
+    {
+        return Err(Error::new("PROVIDER_AUTHORITY_MISMATCH"));
+    }
+    let pending = runtime
+        .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+            host,
+            ResearchRole::ActorIntent,
+            &identity.job_id,
+            &identity.actor_id,
+            context.material_digest,
+            context.authoritative_public_sources,
+            context.scoped_sources,
+        )
+        .map_err(|error| {
+            if error.code() == "STORAGE_ERROR" {
+                Error::new("ACTOR_PREPARE_STORAGE_ERROR")
+            } else {
+                error
+            }
+        })?;
+    let request = actor_decision_request_with_product_state(
+        &pending.call_id,
+        &pending.job_id,
+        pending.role,
+        wire.model,
+        &pending.request_bytes,
+        Some(context.product_actor_state),
+    )?;
+    let request = finalize_product_provider_request(request, context.max_tokens, wire)?;
+    let reservation = host.reserve_product_provider_send(
+        &pending.call_id,
+        &request.request_digest,
+        &request.body,
+        live_call_limit,
+    )?;
+    let exchange = provider(
+        identity.step_index,
+        &identity.actor_id,
+        &pending,
+        &request,
+        &reservation,
+        host,
+    )?;
+    let result = exchange.result;
+    if result.request_digest != request.request_digest {
+        return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
+    }
+    host.capture_provider_response(&pending.call_id, &pending.request_digest, &result)?;
+    if result.finish_reason != "stop" || result.transport_status != 200 {
+        let error = Error::new("INVALID_PROVIDER_RESPONSE");
+        host.record_protocol_invalid_response(
+            &pending.call_id,
+            &pending.request_digest,
+            &result,
+            error.code(),
+        )?;
+        return Err(error);
+    }
+    let normalization = normalize_captured_actor_response(host, &pending, &result)??;
+    let decision = product_decision_value(&normalization)?;
+    let output_kind = normalization.semantic_kind.clone();
+    let output_text = normalization.output.text.clone();
+    let action_intent = normalization.action_intent.clone();
+    let open_proposal = normalization.open_proposal.clone();
+    let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
+    let authority = if let Some(proposal) = open_proposal {
+        let experience = product_experience_update(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            &outcome,
+            &decision,
+            context.mind_receipt_refs,
+        )?;
+        let submission = commit_actor_open_proposal(
+            runtime,
+            host,
+            &outcome,
+            &proposal,
+            ResearchCommitRequest {
+                record_id: format!("product-actor-open-record:{}", pending.job_id),
+                scheduler_key: identity.slot_id.clone(),
+                actor_id: identity.actor_id.clone(),
+                mind_update: None,
+            },
+        )?;
+        persist_product_experience(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            experience.as_ref(),
+            submission.event.as_ref(),
+        )?;
+        Some(product_open_proposal_summary(submission, &proposal)?)
+    } else if let Some(intent) = action_intent {
+        let experience = product_experience_update(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            &outcome,
+            &decision,
+            context.mind_receipt_refs,
+        )?;
+        let submission = commit_actor_provider_action(
+            runtime,
+            host,
+            &outcome,
+            ResearchCommitRequest {
+                record_id: format!("product-actor-record:{}", pending.job_id),
+                scheduler_key: identity.slot_id.clone(),
+                actor_id: identity.actor_id.clone(),
+                mind_update: None,
+            },
+        )?;
+        persist_product_experience(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            experience.as_ref(),
+            submission.event.as_ref(),
+        )?;
+        Some(product_authority_summary(runtime, submission, &intent)?)
+    } else if output_kind == "speak" && !context.communication_recipient_ids.is_empty() {
+        // A semantic `speak` is still a real product action.  The research
+        // ledger records what the model said, while this trusted host bridge
+        // writes the same text through OpenRuntime so every authorized
+        // listener receives an utterance_record.
+        host.commit_provider_semantic_observation(
+            &outcome,
+            serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+            json!({"context_digest": pending.context_digest}),
+        )?;
+        let intent = product_actor_intent(
+            &identity.actor_id,
+            &pending.call_id,
+            Action::Communicate {
+                recipient_ids: context.communication_recipient_ids.to_vec(),
+                channel: "speech".into(),
+                speech_text: output_text.clone(),
+            },
+        )?;
+        let experience = product_experience_update(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            &outcome,
+            &decision,
+            context.mind_receipt_refs,
+        )?;
+        let auth = if identity.actor_id == "player" {
+            AuthContext::Player
+        } else {
+            AuthContext::Npc(identity.actor_id.clone())
+        };
+        let submission = runtime.product_submit_actor_action(
+            auth,
+            &output_text,
+            intent.clone(),
+            Some(ResearchCommitRequest {
+                record_id: format!("product-actor-speech-record:{}", pending.call_id),
+                scheduler_key: identity.slot_id.clone(),
+                actor_id: identity.actor_id.clone(),
+                mind_update: None,
+            }),
+        )?;
+        persist_product_experience(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            experience.as_ref(),
+            submission.event.as_ref(),
+        )?;
+        Some(product_authority_summary(runtime, submission, &intent)?)
+    } else if output_kind == "idle" {
+        // Persist an idle decision as a bounded wait.  This both advances
+        // simulation time and gives the actor's next turn a durable experience
+        // source without pretending that idle is a world mutation of its own.
+        host.commit_provider_semantic_observation(
+            &outcome,
+            serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+            json!({"context_digest": pending.context_digest}),
+        )?;
+        let intent = product_actor_intent(
+            &identity.actor_id,
+            &pending.call_id,
+            Action::Wait {
+                duration_ms: 30_000,
+            },
+        )?;
+        let experience = product_experience_update(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            &outcome,
+            &decision,
+            context.mind_receipt_refs,
+        )?;
+        let auth = if identity.actor_id == "player" {
+            AuthContext::Player
+        } else {
+            AuthContext::Npc(identity.actor_id.clone())
+        };
+        let submission = runtime.product_submit_actor_action(
+            auth,
+            "idle: wait 30 seconds",
+            intent.clone(),
+            Some(ResearchCommitRequest {
+                record_id: format!("product-actor-idle-record:{}", pending.call_id),
+                scheduler_key: identity.slot_id.clone(),
+                actor_id: identity.actor_id.clone(),
+                mind_update: None,
+            }),
+        )?;
+        persist_product_experience(
+            runtime,
+            &identity.actor_id,
+            &identity.slot_id,
+            experience.as_ref(),
+            submission.event.as_ref(),
+        )?;
+        Some(product_authority_summary(runtime, submission, &intent)?)
+    } else {
+        host.commit_provider_semantic_observation(
+            &outcome,
+            serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+            json!({"context_digest": pending.context_digest}),
+        )?;
+        None
+    };
+    let call_state = host
+        .call_state(&pending.call_id)?
+        .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
+    Ok(ProductActorCallSummary {
+        identity: identity.clone(),
+        capture_receipt_id: format!(
+            "provider-capture:{}:{}",
+            pending.call_id, result.raw_body_digest
+        ),
+        derived_receipt_id: format!(
+            "model-decision:{}:{}",
+            pending.call_id, outcome.output_digest
+        ),
+        call_id: pending.call_id,
+        pending_request_digest: pending.request_digest,
+        context_digest: pending.context_digest,
+        provider_request_digest: request.request_digest,
+        provider_request_id: result.provider_request_id,
+        provider_mode: exchange.provider_mode,
+        reported_model: result.reported_model,
+        external_request: exchange.external_request,
+        real_model_call: exchange.real_model_call,
+        raw_body_digest: result.raw_body_digest,
+        content_digest: digest_bytes(&result.content_bytes),
+        role_output_kind: output_kind,
+        decision,
+        role_output_digest: outcome.output_digest,
+        research_record_digest: host.head().record_digest.clone(),
+        call_state,
+        authority,
+    })
+}
+
+fn product_actor_intent(actor_id: &str, call_id: &str, action: Action) -> Result<ActionIntent> {
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(format!("{actor_id}:{call_id}").as_bytes()))
+    );
+    ActionIntent::with_id(
+        format!("product-actor-intent-{}", &digest[..32]),
+        vec![ActionStep {
+            step_id: format!("product-actor-step-{}", &digest[..32]),
+            depends_on: Vec::new(),
+            action,
+        }],
+    )
+}
+
+fn product_experience_update(
+    runtime: &OpenRuntime,
+    actor_id: &str,
+    scheduler_key: &str,
+    outcome: &crate::RoleOutcome,
+    decision: &Value,
+    receipt_refs: &[String],
+) -> Result<Option<crate::ResearchMindUpdate>> {
+    if receipt_refs.is_empty() {
+        return Ok(None);
+    }
+    let before_version = runtime
+        .mind_state(actor_id)?
+        .as_ref()
+        .and_then(|state| state.get("after_version"))
+        .and_then(Value::as_str)
+        .unwrap_or("0")
+        .parse::<u64>()
+        .map_err(|_| Error::new("CORRUPT_STATE"))?;
+    let after_version = before_version
+        .checked_add(1)
+        .ok_or_else(|| Error::new("OVERFLOW"))?;
+    let content = serde_json::to_string(&json!({
+        "schema": "realworld-demo.experience-memory/1",
+        "actor_id": actor_id,
+        "scheduler_key": scheduler_key,
+        "decision": decision,
+        "provider_output_kind": outcome.output.kind,
+        "provider_output_text": outcome.output.text,
+        "source_receipt_refs": receipt_refs,
+    }))
+    .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    Ok(Some(crate::ResearchMindUpdate {
+        actor_id: actor_id.into(),
+        before_version: before_version.to_string(),
+        after_version: after_version.to_string(),
+        content,
+        receipt_refs: receipt_refs.to_vec(),
+    }))
+}
+
+fn product_authority_summary(
+    runtime: &OpenRuntime,
+    submission: OpenSubmission,
+    intent: &ActionIntent,
+) -> Result<ProductActorAuthoritySummary> {
+    let event = submission.event.as_ref();
+    let execution_status = runtime
+        .research_action_intent_execution(&intent.intent_id)?
+        .map(|execution| {
+            execution["status"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Error::new("CORRUPT_STATE"))
+        })
+        .transpose()?;
+    if event.is_some() && execution_status.is_none() {
+        return Err(Error::new("CORRUPT_STATE"));
+    }
+    let authority_status = match execution_status.as_deref() {
+        Some("rejected") => "rejected",
+        Some("executed" | "partial_replanned") => "accepted",
+        _ => open_submission_authority_status(submission.status),
+    };
+    Ok(ProductActorAuthoritySummary {
+        open_job_id: submission.job_id,
+        submission_status: format!("{:?}", submission.status),
+        authority_status: authority_status.into(),
+        intent_id: intent.intent_id.clone(),
+        proposal_digest: None,
+        execution_status,
+        event_id: event.map(|event| event.event_id.clone()),
+        event_seq: event.map(|event| event.seq),
+        event_digest: event.map(|event| event.event_digest.clone()),
+    })
+}
+
+fn product_open_proposal_summary(
+    submission: OpenSubmission,
+    proposal: &OpenProposalDraft,
+) -> Result<ProductActorAuthoritySummary> {
+    let event = submission.event.as_ref();
+    Ok(ProductActorAuthoritySummary {
+        open_job_id: submission.job_id,
+        submission_status: format!("{:?}", submission.status),
+        authority_status: open_submission_authority_status(submission.status).into(),
+        intent_id: String::new(),
+        proposal_digest: Some(proposal.digest()?),
+        execution_status: None,
+        event_id: event.map(|event| event.event_id.clone()),
+        event_seq: event.map(|event| event.seq),
+        event_digest: event.map(|event| event.event_digest.clone()),
+    })
+}
+
+fn open_submission_authority_status(status: OpenSubmissionStatus) -> &'static str {
+    match status {
+        OpenSubmissionStatus::Accepted | OpenSubmissionStatus::IdempotentReplay => "accepted",
+        OpenSubmissionStatus::Rejected => "rejected",
+        OpenSubmissionStatus::Clarify => "clarify",
+        OpenSubmissionStatus::Rejudge => "rejudge",
+        OpenSubmissionStatus::Queued => "queued",
+    }
+}
+
+fn product_decision_value(normalization: &ModelDecisionNormalization) -> Result<Value> {
+    if let Some(proposal) = normalization.open_proposal.as_ref() {
+        return Ok(json!({
+            "kind": "open_proposal",
+            "proposal": serde_json::to_value(proposal)
+                .map_err(|_| Error::new("SERIALIZE_ERROR"))?,
+        }));
+    }
+    if normalization.semantic_kind == "act" {
+        let action = normalization
+            .action_intent
+            .as_ref()
+            .and_then(|intent| intent.steps.first())
+            .map(|step| serde_json::to_value(&step.action))
+            .transpose()
+            .map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
+        Ok(json!({"kind": "act", "action": action}))
+    } else if normalization.semantic_kind == "idle" {
+        Ok(json!({"kind": "idle"}))
+    } else {
+        Ok(json!({
+            "kind": normalization.semantic_kind,
+            "text": normalization.output.text,
+        }))
+    }
+}
+
+fn commit_actor_open_proposal(
+    runtime: &mut OpenRuntime,
+    host: &mut ResearchHost,
+    outcome: &crate::RoleOutcome,
+    proposal: &OpenProposalDraft,
+    research: ResearchCommitRequest,
+) -> Result<OpenSubmission> {
+    let ticket = host.prepare_provider_commit(outcome)?;
+    runtime.commit_provider_open_proposal(host, &ticket, outcome, proposal, research)
+}
+
+/// Persist the model's receipt-backed experience independently of the stable
+/// structured mind.  The latter is updated only by the explicit
+/// MindInterpreter flow in product_demo.rs.
+fn persist_product_experience(
+    runtime: &OpenRuntime,
+    actor_id: &str,
+    scheduler_key: &str,
+    experience: Option<&crate::ResearchMindUpdate>,
+    event_ref: Option<&crate::AcceptedOpenEventRef>,
+) -> Result<()> {
+    let Some(experience) = experience else {
+        return Ok(());
+    };
+    let content = crate::wire::parse_json_persisted(experience.content.as_bytes())?;
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(experience.content.as_bytes()))
+    );
+    let memory_id = format!("product-experience:{scheduler_key}:{digest}");
+    runtime.append_product_experience(
+        actor_id,
+        &memory_id,
+        &experience.receipt_refs,
+        &content,
+        event_ref,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actor_response::normalize_model_decision_content_v2;
+
+    #[test]
+    fn product_decision_preserves_explicit_proposal_rejection() {
+        let content = serde_json::to_vec(&json!({
+            "kind": "open_proposal",
+            "open_proposal": {
+                "disposition": "reject",
+                "reasoning_summary": "insufficient visible evidence",
+                "evidence_refs": [],
+                "unknowns": [],
+                "changes": [],
+                "reason_code": "MODEL_UNCERTAIN"
+            }
+        }))
+        .unwrap();
+        let normalized =
+            normalize_model_decision_content_v2(&content, ResearchRole::ActorIntent, "product-job")
+                .unwrap();
+        let decision = product_decision_value(&normalized).unwrap();
+        assert_eq!(decision["kind"], "open_proposal");
+        assert_eq!(decision["proposal"]["disposition"], "reject");
+        assert_eq!(decision["proposal"]["reason_code"], "MODEL_UNCERTAIN");
+        assert!(normalized.action_intent.is_none());
+        assert_eq!(
+            open_submission_authority_status(OpenSubmissionStatus::Rejected),
+            "rejected"
+        );
+    }
+}
