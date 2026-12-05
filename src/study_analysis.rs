@@ -764,9 +764,7 @@ fn reconstruct_verified_pilot_blocks(
         return Err(Error::new("UNVERIFIED_EVIDENCE"));
     }
     let rows = decode_rating_rows(inputs).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let first = rows
-        .first()
-        .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
+    let first = rows.first().ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
     if rows.iter().any(|row| {
         row.study_id != study_id
             || row.rubric_digest != first.rubric_digest
@@ -2028,6 +2026,17 @@ fn wilson_lower_bound(successes: u64, trials: u64, z: f64) -> f64 {
     let center = p + z2 / (2.0 * n);
     let spread = z * ((p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt());
     ((center - spread) / denominator).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+pub(crate) fn test_bound_analysis_outputs(
+    inputs: &ExternallyVerifiedAnalysisInputs,
+) -> (Vec<PilotBlock>, Vec<PilotBlock>, Option<u64>) {
+    let (main, secondary) =
+        reconstruct_verified_pilot_blocks(inputs, "study-1", inputs.inputs().evidence_digest())
+            .expect("strict rating reconstruction");
+    let cap = read_signed_budget_cap(inputs).expect("bound budget");
+    (main, secondary, cap)
 }
 
 #[cfg(test)]
