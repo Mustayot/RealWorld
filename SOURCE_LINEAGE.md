@@ -79,14 +79,14 @@ Files covered: 94
       1788  src/open_research.rs
     142618  src/open_runtime.rs
      11706  src/open_semantics.rs
-    175749  src/open_storage.rs
+    175738  src/open_storage.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
      24774  src/product_actor_step.rs
-    137193  src/product_demo.rs
+    137181  src/product_demo.rs
      21618  src/product_demo/player_input.rs
-     29626  src/product_demo/session_lifecycle.rs
+     29782  src/product_demo/session_lifecycle.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs
@@ -103,7 +103,7 @@ Files covered: 94
     913108  src/research_multinpc.rs
      45451  src/research_pilot.rs
       8417  src/research_scheduler.rs
-    111976  src/research_store.rs
+    111968  src/research_store.rs
      21901  src/retrieval.rs
     214812  src/runtime.rs
      20072  src/scheduler.rs

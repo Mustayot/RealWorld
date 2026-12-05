@@ -118,9 +118,8 @@ impl ResearchStore {
             .optional()
             .map_err(|_| Error::new("CORRUPT_STATE"))
         };
-        let required = |key: &str| -> Result<String> {
-            read(key)?.ok_or_else(|| Error::new("CORRUPT_STATE"))
-        };
+        let required =
+            |key: &str| -> Result<String> { read(key)?.ok_or_else(|| Error::new("CORRUPT_STATE")) };
         let head: ResearchHead = serde_json::from_str(&required("head_json")?)
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
         if required("run_epoch")? != head.run_epoch {

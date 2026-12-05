@@ -261,9 +261,8 @@ impl OpenStore {
         verify_existing_identity(&tx, &pack.world_id, branch_id, &pack.digest)?;
         let projection = read_projection(&tx)?;
         let epoch = crate::parse_counter(&meta_value(&tx, "run_epoch")?)?;
-        let paused = parse_bool_meta(
-            &optional_meta_value(&tx, "paused")?.unwrap_or_else(|| "0".into()),
-        )?;
+        let paused =
+            parse_bool_meta(&optional_meta_value(&tx, "paused")?.unwrap_or_else(|| "0".into()))?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok((projection, epoch, paused))
     }

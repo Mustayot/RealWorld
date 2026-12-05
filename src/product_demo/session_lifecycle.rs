@@ -67,7 +67,8 @@ impl ResearchControl {
     fn same_history(&self, other: &Self) -> bool {
         let mut head = self.head.clone();
         head.run_epoch.clone_from(&other.head.run_epoch);
-        head.writer_generation.clone_from(&other.head.writer_generation);
+        head.writer_generation
+            .clone_from(&other.head.writer_generation);
         head == other.head
     }
 }
@@ -131,7 +132,8 @@ fn next_epoch(epoch: u64) -> Result<u64> {
 
 impl ControlIntent {
     fn new(meta: &SessionMeta, operation: Operation, start: ControlState) -> Result<Self> {
-        if !start.aligned()? || start.research.reason.as_deref() == Some("RECONCILIATION_REQUIRED") {
+        if !start.aligned()? || start.research.reason.as_deref() == Some("RECONCILIATION_REQUIRED")
+        {
             return Err(blocked());
         }
         let generation_limit = start.research.generation()?;
@@ -227,8 +229,7 @@ impl ControlIntent {
             (initial_research && initial_world)
                 || (research_running && (initial_world || world_running))
                 || (stopped(rolled_back)
-                    && (world_running
-                        || (current.world.paused && (e..=rolled_back).contains(&w))))
+                    && (world_running || (current.world.paused && (e..=rolled_back).contains(&w))))
         } else if self.start.world.paused {
             initial_world && (initial_research || closed(e))
         } else {
@@ -298,8 +299,11 @@ pub(super) fn open_writers(
     fixture: &ProductWorldFixture,
 ) -> Result<(OpenRuntime, ResearchHost, Option<ControlIntent>)> {
     let mut intent = ControlIntent::read(root)?;
-    let (projection, epoch, paused) =
-        OpenStore::inspect_product_control(root.join(OPEN_DB), fixture.open_pack(), &meta.branch_id)?;
+    let (projection, epoch, paused) = OpenStore::inspect_product_control(
+        root.join(OPEN_DB),
+        fixture.open_pack(),
+        &meta.branch_id,
+    )?;
     let research = ResearchStore::inspect_product_control(root.join(RESEARCH_DB))?;
     if research.head.world_id != fixture.research_pack().pack.world_id
         || research.head.pack_digest != fixture.research_pack().pack.digest
@@ -544,7 +548,10 @@ mod tests {
         );
         session.dispatch("/resume").unwrap();
         session.dispatch("/say recovery-check").unwrap();
-        assert_eq!(session.runtime.projection().unwrap().seq, initial.world.seq + 1);
+        assert_eq!(
+            session.runtime.projection().unwrap().seq,
+            initial.world.seq + 1
+        );
         session.dispatch("/quit").unwrap();
         drop(session);
         assert_eq!(
@@ -638,12 +645,18 @@ mod tests {
         let (root, mut session) = test_session("intent-publication-fault");
         let initial = ControlState::observe(&session.runtime, &session.host).unwrap();
         fs::create_dir(root.join(INTENT_FILE)).unwrap();
-        assert_eq!(session.dispatch("/quit").unwrap_err().code(), "STORAGE_ERROR");
+        assert_eq!(
+            session.dispatch("/quit").unwrap_err().code(),
+            "STORAGE_ERROR"
+        );
         assert_eq!(
             ControlState::observe(&session.runtime, &session.host).unwrap(),
             initial
         );
-        assert_eq!(session.dispatch("/say fenced").unwrap_err().code(), "OPEN_BLOCKED");
+        assert_eq!(
+            session.dispatch("/say fenced").unwrap_err().code(),
+            "OPEN_BLOCKED"
+        );
         fs::remove_dir(root.join(INTENT_FILE)).unwrap();
         drop(session);
         let reopened = ProductSession::open(&root, None).unwrap();
@@ -662,7 +675,10 @@ mod tests {
         let cursor = fs::read(&cursor_path).unwrap();
         fs::remove_file(&cursor_path).unwrap();
         fs::create_dir(&cursor_path).unwrap();
-        assert_eq!(session.dispatch("/quit").unwrap_err().code(), "STORAGE_ERROR");
+        assert_eq!(
+            session.dispatch("/quit").unwrap_err().code(),
+            "STORAGE_ERROR"
+        );
         assert!(root.join(INTENT_FILE).is_file());
         assert_eq!(session.wait_round().unwrap_err().code(), "OPEN_BLOCKED");
         fs::remove_dir(&cursor_path).unwrap();

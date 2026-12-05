@@ -649,8 +649,7 @@ impl ProductSession {
                 slot.error = Some("OPEN_BLOCKED: prior provider outcome is unknown".into());
             }
         }
-        let (runtime, host, recovery) =
-            session_lifecycle::open_writers(&root, &meta, &fixture)?;
+        let (runtime, host, recovery) = session_lifecycle::open_writers(&root, &meta, &fixture)?;
         if let ProductRunMode::Live(config) = &mode {
             if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
                 slots.live_reservation_base = host.reserved_provider_call_count()?;

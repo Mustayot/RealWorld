@@ -98,7 +98,7 @@ fn metadata(conn: &Connection, query: &str, key: &str) -> String {
     conn.query_row(query, [key], |row| row.get(0)).unwrap()
 }
 
-fn count(conn: &Connection, query: &str) -> u64 {
+fn count(conn: &Connection, query: &str) -> i64 {
     conn.query_row(query, [], |row| row.get(0)).unwrap()
 }
 
@@ -110,9 +110,11 @@ fn snapshot(root: &Path) -> Value {
     let head: Value =
         serde_json::from_str(&metadata(&research, research_meta, "head_json")).unwrap();
     let projection: String = world
-        .query_row("SELECT json FROM open_v1_projections WHERE id=0", [], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT json FROM open_v1_projections WHERE id=0",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     let cursor: Value =
         serde_json::from_slice(&fs::read(root.join("cursor.json")).unwrap()).unwrap();
@@ -170,7 +172,10 @@ fn cli_quit_failure_recovers_closed_without_repeating_durable_effects() {
     assert_same_history(&before, &recovered);
     assert_success(&fixture.run("play", "/resume\n/say recovery-check\n/quit\n"));
     let after = snapshot(&fixture.0);
-    assert_eq!(after["events"].as_u64().unwrap(), before["events"].as_u64().unwrap() + 1);
+    assert_eq!(
+        after["events"].as_u64().unwrap(),
+        before["events"].as_u64().unwrap() + 1
+    );
     assert_success(&fixture.run("replay", ""));
 }
 
@@ -194,6 +199,9 @@ fn cli_resume_failure_recovers_paused_and_requires_a_new_resume() {
     assert_same_history(&before, &recovered);
     assert_success(&fixture.run("play", "/resume\n/say recovery-check\n/quit\n"));
     let after = snapshot(&fixture.0);
-    assert_eq!(after["events"].as_u64().unwrap(), before["events"].as_u64().unwrap() + 1);
+    assert_eq!(
+        after["events"].as_u64().unwrap(),
+        before["events"].as_u64().unwrap() + 1
+    );
     assert_success(&fixture.run("replay", ""));
 }
