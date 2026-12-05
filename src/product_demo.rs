@@ -8,6 +8,7 @@
 //! current A3/A4 authorization record.
 
 mod player_input;
+mod session_lifecycle;
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
 use crate::actor_response::MultinpcProviderExchange;
@@ -628,12 +629,6 @@ impl ProductSession {
                 return Err(Error::new("LIVE_AUTH_BLOCKED"));
             }
         }
-        let mut runtime = OpenRuntime::open_existing_with_branch(
-            root.join(OPEN_DB),
-            fixture.open_pack().clone(),
-            &meta.branch_id,
-        )?;
-        let mut host = ResearchHost::open(root.join(RESEARCH_DB), &meta.session_id)?;
         if slots.max_slots == 0 || slots.max_slots > PRODUCT_MAX_LIVE_SLOTS {
             return Err(Error::new("INVALID_SCHEMA"));
         }
@@ -654,18 +649,8 @@ impl ProductSession {
                 slot.error = Some("OPEN_BLOCKED: prior provider outcome is unknown".into());
             }
         }
-        if host.is_paused() && host.pause_reason() == Some("RECOVERY") {
-            host.resume(&meta.session_id)?;
-        }
-        synchronize_runtime_epoch(&mut runtime, &host)?;
-        if runtime.is_paused()? != host.is_paused() {
-            return Err(Error::new("OPEN_BLOCKED"));
-        }
-        // Writer state belongs to the databases, not the cached cursor.
-        cursor.paused = host.is_paused();
-        if !cursor.paused {
-            cursor.clean_stop = false;
-        }
+        let (runtime, host, recovery) =
+            session_lifecycle::open_writers(&root, &meta, &fixture)?;
         if let ProductRunMode::Live(config) = &mode {
             if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
                 slots.live_reservation_base = host.reserved_provider_call_count()?;
@@ -674,7 +659,7 @@ impl ProductSession {
             slots.live_profile_digest = Some(config.approval.provider_profile_digest.clone());
             slots.max_slots = slots.max_slots.min(mode.max_slots());
         }
-        let session = Self {
+        let mut session = Self {
             root,
             meta,
             fixture,
@@ -686,7 +671,7 @@ impl ProductSession {
             control_fenced: false,
             _writer_lock: writer_lock,
         };
-        session.persist_cursor_and_slots()?;
+        session.finish_lifecycle_open(recovery)?;
         Ok(session)
     }
 
@@ -1732,48 +1717,6 @@ impl ProductSession {
         }))
     }
 
-    fn pause(&mut self) -> Result<Value> {
-        if !self.host.is_paused() {
-            self.host.pause("product_pause")?;
-        }
-        if !self.runtime.is_paused()? {
-            self.runtime.pause()?;
-        }
-        self.cursor.paused = true;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "paused", "mode": self.mode.label()}))
-    }
-
-    fn resume(&mut self) -> Result<Value> {
-        if self.host.is_paused() {
-            self.host.resume(&self.meta.session_id)?;
-        }
-        if self.runtime.is_paused()? {
-            self.runtime.reopen()?;
-        }
-        self.cursor.paused = false;
-        self.cursor.clean_stop = false;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "running", "mode": self.mode.label()}))
-    }
-
-    fn quit(&mut self) -> Result<Value> {
-        if !self.host.is_paused() {
-            self.host.pause("product_quit")?;
-        }
-        if !self.runtime.is_paused()? {
-            self.runtime.pause()?;
-        }
-        let state = self.host.run_outcome().state;
-        if state != "closed" {
-            self.host.close()?;
-        }
-        self.cursor.paused = true;
-        self.cursor.clean_stop = true;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "closed", "mode": self.mode.label()}))
-    }
-
     fn live_reservation_limit(&self) -> Option<u64> {
         match &self.mode {
             ProductRunMode::OfflineFixture => None,
@@ -1818,6 +1761,7 @@ impl ProductSession {
             "research_run_epoch": head.run_epoch,
             "paused": self.runtime.is_paused()?,
             "research_state": self.host.run_outcome().state,
+            "control_fenced": self.control_fenced,
             "unknown_slots": self.slots.unknown_slots(),
         }))
     }
@@ -2222,21 +2166,6 @@ fn location_label(id: &str) -> String {
         "loc-stable" => "风口马厩".into(),
         other => other.into(),
     }
-}
-
-fn synchronize_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
-    let research_epoch = host
-        .head()
-        .run_epoch
-        .parse::<u64>()
-        .map_err(|_| Error::new("CORRUPT_STATE"))?;
-    if runtime.run_epoch() > research_epoch {
-        return Err(Error::new("STALE_EPOCH"));
-    }
-    while runtime.run_epoch() < research_epoch {
-        runtime.advance_epoch()?;
-    }
-    Ok(())
 }
 
 pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
