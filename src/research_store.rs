@@ -53,6 +53,15 @@ pub struct StoredCall {
     pub content_body: Option<Vec<u8>>,
 }
 
+pub(crate) struct ResearchControlSnapshot {
+    pub head: ResearchHead,
+    pub session_id: String,
+    pub paused: bool,
+    pub closed: bool,
+    pub reason: Option<String>,
+    pub pending_reconciliation: bool,
+}
+
 pub struct ResearchStore {
     conn: Connection,
     path: Option<PathBuf>,
@@ -87,7 +96,79 @@ impl ResearchStore {
     }
 
     pub(crate) fn open(path: impl AsRef<Path>, session_id: &str) -> Result<Self> {
-        Self::open_internal(path, session_id, None)
+        Self::open_internal(path, session_id, None, None)
+    }
+
+    /// Read control metadata without claiming a session or recovering sends.
+    /// The regular open path still validates the complete research history.
+    pub(crate) fn inspect_product_control(
+        path: impl AsRef<Path>,
+    ) -> Result<ResearchControlSnapshot> {
+        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let read = |key: &str| -> Result<Option<String>> {
+            tx.query_row(
+                "SELECT value FROM open_research_v2_meta WHERE key=?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| Error::new("CORRUPT_STATE"))
+        };
+        let required = |key: &str| -> Result<String> {
+            read(key)?.ok_or_else(|| Error::new("CORRUPT_STATE"))
+        };
+        let head: ResearchHead = serde_json::from_str(&required("head_json")?)
+            .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        if required("run_epoch")? != head.run_epoch {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        let parse_flag = |value: &str| -> Result<bool> {
+            match value {
+                "0" => Ok(false),
+                "1" => Ok(true),
+                _ => Err(Error::new("CORRUPT_STATE")),
+            }
+        };
+        let paused = parse_flag(&required("paused")?)?;
+        let closed = parse_flag(&read("closed")?.unwrap_or_else(|| "0".into()))?;
+        if closed && !paused {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        let session_id = required("session_id")?;
+        let reason = read("pause_reason")?.filter(|value| !value.is_empty());
+        let tickets = load_unconsumed_provider_tickets(&tx)?;
+        validate_reconciliation_tickets(&tx, &head, &tickets)?;
+        let pending_reconciliation =
+            !tickets.is_empty() || reason.as_deref() == Some(RECONCILIATION_REQUIRED);
+        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        Ok(ResearchControlSnapshot {
+            head,
+            session_id,
+            paused,
+            closed,
+            reason,
+            pending_reconciliation,
+        })
+    }
+
+    /// For a validated product control intent, ordinary crash recovery still
+    /// invalidates uncertain sends, but its stop is explicitly resumable.
+    pub(crate) fn open_for_product_stop(
+        path: impl AsRef<Path>,
+        session_id: &str,
+        reason: &str,
+    ) -> Result<Self> {
+        if !matches!(
+            reason,
+            "product_pause" | "product_quit" | "product_interrupted_resume"
+        ) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        Self::open_internal(path, session_id, None, Some(reason))
     }
 
     /// Open a store for an explicitly named, already captured response. This
@@ -102,13 +183,14 @@ impl ResearchStore {
         if call_id.is_empty() {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        Self::open_internal(path, session_id, Some(call_id))
+        Self::open_internal(path, session_id, Some(call_id), None)
     }
 
     fn open_internal(
         path: impl AsRef<Path>,
         session_id: &str,
         response_recovery_call_id: Option<&str>,
+        product_stop_reason: Option<&str>,
     ) -> Result<Self> {
         if session_id.is_empty() {
             return Err(Error::new("INVALID_SCHEMA"));
@@ -152,6 +234,9 @@ impl ResearchStore {
                 |row| row.get(0),
             )
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        if product_stop_reason.is_some() && persisted_session_id != session_id {
+            return Err(Error::new("STALE_SESSION"));
+        }
         let closed: String = conn
             .query_row(
                 "SELECT value FROM open_research_v2_meta WHERE key='closed'",
@@ -368,9 +453,10 @@ impl ResearchStore {
                     [],
                 )
                 .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                let recovery_reason = product_stop_reason.unwrap_or("RECOVERY");
                 tx.execute(
-                    "UPDATE open_research_v2_meta SET value='RECOVERY' WHERE key='pause_reason'",
-                    [],
+                    "UPDATE open_research_v2_meta SET value=?1 WHERE key='pause_reason'",
+                    [recovery_reason],
                 )
                 .map_err(|_| Error::new("STORAGE_ERROR"))?;
                 tx.execute(
@@ -392,7 +478,7 @@ impl ResearchStore {
                 tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
                 head = recovery_head;
                 paused_value = true;
-                reason_value = Some("RECOVERY".into());
+                reason_value = Some(recovery_reason.into());
             }
         }
         Ok(Self {
