@@ -86,7 +86,7 @@ Files covered: 94
      24774  src/product_actor_step.rs
     137181  src/product_demo.rs
      21618  src/product_demo/player_input.rs
-     29782  src/product_demo/session_lifecycle.rs
+     39427  src/product_demo/session_lifecycle.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs

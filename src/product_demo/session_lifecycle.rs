@@ -482,7 +482,8 @@ impl ProductSession {
 mod tests {
     use super::*;
     use crate::product_demo::tests::test_session;
-    use crate::product_demo::{CURSOR_FILE, SLOT_FILE, replay_session};
+    use crate::product_demo::{CURSOR_FILE, META_FILE, SLOT_FILE, read_json, replay_session};
+    use crate::{PendingCall, ProviderResult, ResearchRole, RoleOutput};
     use rusqlite::Connection;
 
     fn audit_count(root: &Path, operation: &str) -> i64 {
@@ -502,6 +503,60 @@ mod tests {
             ControlState::observe(&session.runtime, &session.host).unwrap(),
         )
         .unwrap()
+    }
+
+    fn control_on_disk(root: &Path, meta: &SessionMeta) -> ControlState {
+        let fixture = ProductWorldFixture::for_world_id(&meta.world_id).unwrap();
+        let (projection, epoch, paused) = OpenStore::inspect_product_control(
+            root.join(OPEN_DB),
+            fixture.open_pack(),
+            &meta.branch_id,
+        )
+        .unwrap();
+        let research = ResearchStore::inspect_product_control(root.join(RESEARCH_DB)).unwrap();
+        ControlState {
+            world: WorldControl {
+                seq: projection.seq,
+                digest: projection.head_digest,
+                epoch,
+                paused,
+            },
+            research: ResearchControl {
+                head: research.head,
+                paused: research.paused,
+                closed: research.closed,
+                reason: research.reason,
+            },
+        }
+    }
+
+    fn assert_rejected_open_preserves_state(root: &Path, meta: &SessionMeta, code: &str) {
+        let control = control_on_disk(root, meta);
+        let files = [INTENT_FILE, CURSOR_FILE, SLOT_FILE];
+        let before = files.map(|file| fs::read(root.join(file)).unwrap());
+        let audits = [audit_count(root, "pause"), audit_count(root, "reopen")];
+        let replay = replay_session(root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        for _ in 0..2 {
+            assert_eq!(ProductSession::open(root, None).err().unwrap().code(), code);
+            assert_eq!(replay_session(root).unwrap(), replay);
+            assert_eq!(control_on_disk(root, meta), control);
+            assert_eq!(files.map(|file| fs::read(root.join(file)).unwrap()), before);
+            assert_eq!(
+                [audit_count(root, "pause"), audit_count(root, "reopen")],
+                audits
+            );
+        }
+    }
+
+    fn reserve_offline_call(host: &mut ResearchHost, job_id: &str) -> (PendingCall, String) {
+        let pending = host
+            .prepare_call(ResearchRole::ActorIntent, job_id)
+            .unwrap();
+        let digest = crate::open_execution::digest_bytes(&pending.request_bytes);
+        host.reserve_provider_send_with_body(&pending.call_id, &digest, &pending.request_bytes)
+            .unwrap();
+        (pending, digest)
     }
 
     fn assert_recovery(
@@ -566,7 +621,7 @@ mod tests {
     fn stop_cuts(operation: Operation) {
         let closed = operation == Operation::Quit;
         let store_legs = if closed { 3 } else { 2 };
-        for cut in 0..=store_legs + 1 {
+        for cut in 0..=store_legs + 2 {
             let (root, mut session) = test_session(&format!("stop-{operation:?}-{cut}"));
             let intent = intent_for(&session, operation);
             let initial = intent.start.clone();
@@ -584,6 +639,9 @@ mod tests {
             }
             if cut > store_legs {
                 session.publish_control_state().unwrap();
+            }
+            if cut == store_legs + 2 {
+                session.clear_control_intent().unwrap();
             }
             drop(session);
             assert_recovery(
@@ -609,7 +667,7 @@ mod tests {
 
     #[test]
     fn interrupted_resume_recovers_each_durable_boundary_without_running() {
-        for cut in 0..=3 {
+        for cut in 0..=4 {
             let (root, mut session) = test_session(&format!("resume-cut-{cut}"));
             session.dispatch("/quit").unwrap();
             drop(session);
@@ -629,6 +687,16 @@ mod tests {
                 session.publish_control_state().unwrap();
             }
             drop(session);
+            if cut == 4 {
+                // Interrupt recovery itself after it has claimed the writer and
+                // rolled back the host, but before it can stop the world.
+                let meta: SessionMeta = read_json(&root.join(META_FILE)).unwrap();
+                let fixture = ProductWorldFixture::for_world_id(&meta.world_id).unwrap();
+                let (runtime, host, recovery) = open_writers(&root, &meta, &fixture).unwrap();
+                assert!(recovery.is_some());
+                assert_eq!(host.pause_reason(), Some("product_interrupted_resume"));
+                assert!(!runtime.is_paused().unwrap());
+            }
             assert_recovery(
                 &root,
                 &initial,
@@ -810,6 +878,157 @@ mod tests {
             assert_eq!(research.reason.as_deref(), Some("RECONCILIATION_REQUIRED"));
             assert!(root.join(INTENT_FILE).is_file());
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_leaves_an_unconsumed_provider_commit_ticket_pending() {
+        let (root, mut session) = test_session("control-pending-ticket");
+        let intent = intent_for(&session, Operation::Quit);
+        let (pending, digest) = reserve_offline_call(&mut session.host, "pending-ticket");
+        let output = RoleOutput::idle(&pending.job_id, "offline fixture");
+        let result = ProviderResult::mock(
+            &pending.call_id,
+            &digest,
+            "offline-fixture",
+            serde_json::to_vec(&output).unwrap(),
+            Default::default(),
+        )
+        .unwrap();
+        let outcome = session
+            .host
+            .accept_provider_result(&pending.call_id, &pending.request_digest, result)
+            .unwrap();
+        let ticket = session.host.prepare_provider_commit(&outcome).unwrap();
+        assert_eq!(
+            session.dispatch("/quit").unwrap_err().code(),
+            "RECONCILIATION_REQUIRED"
+        );
+        assert!(!root.join(INTENT_FILE).exists());
+        intent.persist(&root).unwrap();
+        let meta = session.meta.clone();
+        drop(session);
+
+        // The ticket must trigger the guard independently of the pause reason.
+        let research = ResearchStore::inspect_product_control(root.join(RESEARCH_DB)).unwrap();
+        assert!(research.pending_reconciliation);
+        assert!(research.reason.is_none());
+        assert_rejected_open_preserves_state(&root, &meta, "RECONCILIATION_REQUIRED");
+
+        let db = Connection::open(root.join(RESEARCH_DB)).unwrap();
+        let (state, request_digest, response_digest): (String, String, String) = db
+            .query_row(
+                "SELECT state, provider_request_digest, response_digest
+                 FROM open_research_v2_calls WHERE call_id=?1",
+                [&ticket.call_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        let (consumed, stored_ticket): (String, String) = db
+            .query_row(
+                "SELECT consumed, json FROM open_research_v2_commit_tickets WHERE ticket_id=?1",
+                [&ticket.ticket_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(state, "response_stored");
+        assert_eq!(request_digest, digest);
+        assert_eq!(response_digest, ticket.response_digest);
+        assert_eq!(consumed, "0");
+        assert_eq!(
+            serde_json::from_str::<crate::ProviderCommitTicket>(&stored_ticket).unwrap(),
+            ticket
+        );
+        let calls: i64 = db
+            .query_row("SELECT COUNT(*) FROM open_research_v2_calls", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(calls, 1);
+        drop(db);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovered_stop_does_not_retry_an_unknown_send() {
+        let (root, mut session) = test_session("control-unknown-send");
+        let (pending, _) = reserve_offline_call(&mut session.host, "unanswered-call");
+        let intent = intent_for(&session, Operation::Quit);
+        intent.persist(&root).unwrap();
+        session.host.pause(Operation::Quit.stop_reason()).unwrap();
+        assert_eq!(
+            session
+                .host
+                .call_state(&pending.call_id)
+                .unwrap()
+                .as_deref(),
+            Some("outcome_unknown")
+        );
+        let meta = session.meta.clone();
+        drop(session);
+
+        for _ in 0..2 {
+            let session = ProductSession::open(&root, None).unwrap();
+            let control = ControlState::observe(&session.runtime, &session.host).unwrap();
+            assert!(control.aligned().unwrap());
+            assert!(control.research.closed);
+            assert_eq!(control.world.epoch, intent.start.world.epoch + 1);
+            assert_eq!(control.world.seq, intent.start.world.seq);
+            assert_eq!(control.world.digest, intent.start.world.digest);
+            assert!(control.research.same_history(&intent.start.research));
+            assert_eq!(
+                session
+                    .host
+                    .call_state(&pending.call_id)
+                    .unwrap()
+                    .as_deref(),
+                Some("outcome_unknown")
+            );
+            assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
+            assert_eq!(session.host.http_response_count().unwrap(), 0);
+            assert_eq!(audit_count(&root, "pause"), 1);
+            assert!(!root.join(INTENT_FILE).exists());
+        }
+        let before_replay = control_on_disk(&root, &meta);
+        assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+        assert_eq!(control_on_disk(&root, &meta), before_replay);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_fork_never_recovers_its_parents_control_intent() {
+        let (root, mut parent) = test_session("control-fork");
+        parent.dispatch("/say common-history").unwrap();
+        let source_intent = intent_for(&parent, Operation::Quit);
+        source_intent.persist(&root).unwrap();
+        let child = root.join("child");
+        let fork = parent
+            .dispatch(&format!("/fork {}", child.display()))
+            .unwrap();
+        assert!(!child.join(INTENT_FILE).exists());
+        let child_meta: SessionMeta = read_json(&child.join(META_FILE)).unwrap();
+        assert_eq!(child_meta.branch_id, fork["branch_id"].as_str().unwrap());
+        assert_ne!(child_meta.branch_id, parent.meta.branch_id);
+        assert_ne!(child_meta.session_id, parent.meta.session_id);
+        drop(parent);
+
+        // Model a stale file copied along with the real fork's artifacts.
+        let inherited = child.join(INTENT_FILE);
+        fs::copy(root.join(INTENT_FILE), &inherited).unwrap();
+        assert_rejected_open_preserves_state(&child, &child_meta, "OPEN_BLOCKED");
+        fs::remove_file(inherited).unwrap();
+        let mut child_session = ProductSession::open(&child, None).unwrap();
+        child_session.dispatch("/say child-only").unwrap();
+        child_session.dispatch("/quit").unwrap();
+        drop(child_session);
+        assert_eq!(
+            replay_session(&child).unwrap()["replayed_seq"],
+            source_intent.start.world.seq + 1
+        );
+        assert_eq!(
+            replay_session(&root).unwrap()["replayed_seq"],
+            source_intent.start.world.seq
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -222,3 +222,55 @@ fn cli_resume_failure_recovers_paused_and_requires_a_new_resume() {
     );
     assert_success(&fixture.run("replay", ""));
 }
+
+#[test]
+fn cli_quit_audit_failure_rolls_back_the_world_pause_and_epoch() {
+    let fixture = Fixture::new("quit-audit");
+    let before = snapshot(&fixture.0);
+    let world = Connection::open(fixture.0.join("open.sqlite")).unwrap();
+    world
+        .execute_batch(
+            "CREATE TRIGGER abort_product_control BEFORE INSERT ON open_v1_audit
+             WHEN NEW.id LIKE 'audit-control-pause-%'
+             AND (SELECT value FROM open_v1_meta WHERE key='paused') = '1'
+             AND NEW.id = 'audit-control-pause-' ||
+                 (SELECT value FROM open_v1_meta WHERE key='run_epoch')
+             BEGIN SELECT RAISE(ABORT, 'synthetic control audit fault'); END;",
+        )
+        .unwrap();
+    drop(world);
+
+    assert_storage_failure(&fixture.run("play", "/quit\n"));
+    let interrupted = snapshot(&fixture.0);
+    assert_eq!(interrupted["research_reason"], "product_quit");
+    assert_eq!(interrupted["research_paused"], "1");
+    assert_eq!(interrupted["world_paused"], "0");
+    let epoch = |key: &str| interrupted[key].as_str().unwrap().parse::<u64>().unwrap();
+    assert_eq!(epoch("world_epoch") + 1, epoch("research_epoch"));
+    assert_eq!(interrupted["pause_audits"], before["pause_audits"]);
+    assert_eq!(interrupted["cursor"], before["cursor"]);
+    assert_same_history(&before, &interrupted);
+    let intent_path = fixture.0.join("product_control.json");
+    let intent = fs::read(&intent_path).unwrap();
+
+    let writer_lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(fixture.0.join("product_writer.lock"))
+        .unwrap();
+    writer_lock.try_lock().unwrap();
+    let refused = fixture.run("play", "/status\n");
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("WRITER_NOT_ACTIVE"), "{stderr}");
+    assert_success(&fixture.run("replay", ""));
+    assert_eq!(snapshot(&fixture.0), interrupted);
+    assert_eq!(fs::read(&intent_path).unwrap(), intent);
+    drop(writer_lock);
+
+    fixture.remove_fault();
+    let recovered = fixture.assert_repeated_recovery(true);
+    assert_eq!(recovered["world_epoch"], interrupted["research_epoch"]);
+    assert_eq!(recovered["pause_audits"], 1);
+    assert_same_history(&before, &recovered);
+}
