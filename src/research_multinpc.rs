@@ -12248,6 +12248,7 @@ mod product_actor_step_tests {
         let no_recipients: Vec<String> = Vec::new();
         let no_receipts: Vec<String> = Vec::new();
 
+        let before_reservations = host.reserved_provider_call_count().unwrap();
         let mut run = |step_index, actor_id: &str, planned| {
             let identity = ProductActorCallIdentity {
                 session_id: session.into(),
@@ -12281,7 +12282,12 @@ mod product_actor_step_tests {
                     assert_eq!(body["temperature"], 0);
                     assert_eq!(body["max_tokens"], 512);
                     assert_eq!(body["thinking"], serde_json::json!({"type": "disabled"}));
+                    assert_eq!(request.body, canonical_json(&body)?);
                     assert_eq!(request.request_digest, digest_bytes(&request.body));
+                    let wire_report = visible_source_report_from_provider(&request.body, actor)?;
+                    assert_eq!(wire_report["private_source_violations"], 0);
+                    assert_eq!(wire_report["own_private_count"], 1);
+                    assert_eq!(wire_report["own_sentinel_ok"], true);
                     reservation.consume_for_request(&request.request_digest)?;
                     let content =
                         serde_json::to_vec(&model_decision_wire(&pending.job_id, planned)).unwrap();
@@ -12306,6 +12312,13 @@ mod product_actor_step_tests {
         };
         let acted = run(15, NPC_IDS[0], PlannedKind::Act("loc-mirror"));
         let idle = run(16, NPC_IDS[1], PlannedKind::Idle);
+        assert_eq!(
+            host.reserved_provider_call_count().unwrap(),
+            before_reservations + 2
+        );
+        assert_eq!(acted.decision["kind"], "act");
+        assert_eq!(acted.decision["action"]["destination_id"], "loc-mirror");
+        assert_eq!(idle.decision, json!({"kind": "idle"}));
 
         let authority = acted.authority.unwrap();
         assert_eq!(authority.execution_status.as_deref(), Some("executed"));
@@ -12349,6 +12362,7 @@ mod product_actor_step_tests {
         let no_recipients: Vec<String> = Vec::new();
         let no_receipts: Vec<String> = Vec::new();
 
+        let before_reservations = host.reserved_provider_call_count().unwrap();
         let mut run = |step_index: usize, actor_id: &str, disposition: &str| {
             let identity = ProductActorCallIdentity {
                 session_id: session.into(),
@@ -12425,6 +12439,15 @@ mod product_actor_step_tests {
         let player = run(30, "player", "propose");
         let npc = run(31, NPC_IDS[0], "propose");
         let rejected = run(32, NPC_IDS[1], "reject");
+        assert_eq!(
+            host.reserved_provider_call_count().unwrap(),
+            before_reservations + 3
+        );
+        assert_eq!(rejected.decision["proposal"]["disposition"], "reject");
+        assert_eq!(
+            rejected.decision["proposal"]["reason_code"],
+            "MODEL_UNCERTAIN"
+        );
 
         for summary in [&player, &npc] {
             let authority = summary.authority.as_ref().unwrap();

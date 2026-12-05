@@ -99,7 +99,7 @@ Files covered: 93
      14353  src/research_domain.rs
      97384  src/research_host.rs
       4954  src/research_mind.rs
-    911930  src/research_multinpc.rs
+    913108  src/research_multinpc.rs
      45451  src/research_pilot.rs
       8417  src/research_scheduler.rs
     108580  src/research_store.rs
