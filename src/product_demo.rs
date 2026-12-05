@@ -3560,7 +3560,10 @@ mod tests {
             "STORAGE_ERROR"
         );
         assert_eq!(fs::read(root.join(CURSOR_FILE)).unwrap(), cursor_before);
-        assert_eq!(fs::read(root.join(LIVE_LEDGER_FILE)).unwrap(), mirror_before);
+        assert_eq!(
+            fs::read(root.join(LIVE_LEDGER_FILE)).unwrap(),
+            mirror_before
+        );
         assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
         drop(session);
         assert!(ProductSession::open(&root, None).is_err());
