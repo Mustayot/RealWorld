@@ -964,6 +964,204 @@ fn commit_direct_open_action(
     })
 }
 
+#[test]
+fn typed_action_commit_preserves_lock_evidence_step_order_and_replay() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "open-action-evaluation-{}-{stamp}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).expect("fixture root");
+    let path = root.join("open.sqlite");
+    let (_, base_pack) = build_pack("unused private source");
+    let mut rules = base_pack.rules;
+    for lock in ["lock-first", "lock-second"] {
+        rules.extend([
+            WorldRule::public(format!("lock-state:{lock}:locked"), "locked"),
+            WorldRule::public(format!("lock-key:{lock}:fixture-key"), "key"),
+            WorldRule::public(
+                format!("affordance:{lock}:use_lawful_key_on_established_lock"),
+                "unlock",
+            ),
+        ]);
+    }
+    rules.extend([
+        WorldRule::public("owner:fixture-key:npc-a", "key owner"),
+        WorldRule::public("owner:fixture-item:npc-a", "item owner"),
+    ]);
+    let pack = WorldPackSnapshot::new(WORLD_ID, PACK_REVISION, rules).expect("action pack");
+    let mut runtime =
+        OpenRuntime::create_with_branch(&path, pack.clone(), BRANCH_ID).expect("runtime");
+    seed_open_runtime(&mut runtime).expect("seed");
+    let unlock = |lock: &str| Action::Interact {
+        target_id: lock.into(),
+        affordance_id: "use_lawful_key_on_established_lock".into(),
+        arguments: BTreeMap::new(),
+    };
+    commit_direct_open_action(
+        &mut runtime,
+        "npc-a",
+        "lock-only",
+        action_intent("lock-only-intent", unlock("lock-first")),
+    );
+    let record = runtime
+        .research_action_intent_execution("lock-only-intent")
+        .expect("lock execution")
+        .expect("lock execution record");
+    assert_eq!(record["execution"]["lock_state"], "unlocked");
+    assert_eq!(
+        record["execution"]["lock_transition"],
+        json!({
+            "lock_id": "lock-first",
+            "key_id": "fixture-key",
+            "from": "locked",
+            "to": "unlocked",
+            "notation": "locked->unlocked",
+        })
+    );
+
+    let before = runtime.projection().expect("before composite");
+    let intent = ActionIntent::with_id(
+        "lock-and-wait-intent",
+        vec![
+            ActionStep {
+                step_id: "unlock".into(),
+                depends_on: Vec::new(),
+                action: unlock("lock-second"),
+            },
+            ActionStep {
+                step_id: "wait".into(),
+                depends_on: vec!["unlock".into()],
+                action: Action::wait(7),
+            },
+        ],
+    )
+    .expect("composite intent");
+    commit_direct_open_action(&mut runtime, "npc-a", "lock-and-wait", intent);
+    let record = runtime
+        .research_action_intent_execution("lock-and-wait-intent")
+        .expect("composite execution")
+        .expect("composite execution record");
+    let execution = &record["execution"];
+    assert_eq!(execution["status"], "executed");
+    assert_eq!(execution["replan_status"], "none");
+    assert_eq!(execution["lock_state"], "unlocked");
+    assert!(execution.get("lock_transition").is_none());
+    let events = runtime.events().expect("committed events");
+    let event = events.last().expect("composite event");
+    assert_eq!(record["event_digest"], event.event_digest);
+    assert_eq!(event.sim_time_ms, before.sim_time_ms + 7);
+    assert_eq!(
+        execution["step_results"],
+        json!([
+            {
+                "step_id": "unlock",
+                "status": "accepted",
+                "reason_code": "LOCK_UNLOCKED",
+                "duration_ms": 0,
+                "event_id": event.event_id,
+            },
+            {
+                "step_id": "wait",
+                "status": "accepted",
+                "reason_code": "WAIT_APPLIED",
+                "duration_ms": 7,
+                "event_id": event.event_id,
+            },
+        ])
+    );
+    let changes = &event.normalized_changes;
+    assert_eq!(changes.len(), 3);
+    assert_eq!(changes[1].op_key, "action-step-unlock");
+    assert_eq!(changes[1].data["predicate"], "lock_state");
+    assert_eq!(changes[1].data["object"]["value"], "unlocked");
+    assert_eq!(
+        changes[1].data["qualifiers"]["lock_transition"],
+        "locked->unlocked"
+    );
+    assert_eq!(changes[2].op_key, "action-step-wait");
+    assert_eq!(changes[2].op, "action_wait");
+    assert_eq!(changes[2].data["duration_ms"], 7);
+
+    let transfer = Action::Transfer {
+        item_id: "fixture-item".into(),
+        to_actor_id: "npc-b".into(),
+    };
+    let intent = ActionIntent::with_id(
+        "transfer-and-replan-intent",
+        vec![
+            ActionStep {
+                step_id: "give".into(),
+                depends_on: Vec::new(),
+                action: transfer.clone(),
+            },
+            ActionStep {
+                step_id: "take-back".into(),
+                depends_on: vec!["give".into()],
+                action: transfer,
+            },
+        ],
+    )
+    .expect("transfer intent");
+    commit_direct_open_action(&mut runtime, "npc-a", "transfer-and-replan", intent);
+    let record = runtime
+        .research_action_intent_execution("transfer-and-replan-intent")
+        .expect("transfer execution")
+        .expect("transfer execution record");
+    let execution = &record["execution"];
+    assert_eq!(execution["status"], "partial_replanned");
+    assert_eq!(execution["replan_status"], "partial_replanned");
+    assert_eq!(execution["stopped_after_rejection"], true);
+    let results = execution["step_results"].as_array().expect("step results");
+    assert_eq!(results.len(), 3);
+    for (result, (id, reason)) in results.iter().zip([
+        ("give", "TRANSFER_APPLIED"),
+        ("take-back", "UNAUTHORIZED_TRANSFER"),
+        ("replan-wait-1", "WAIT_APPLIED"),
+    ]) {
+        assert_eq!(result["step_id"], id);
+        assert_eq!(result["reason_code"], reason);
+    }
+    assert_eq!(execution["replans"][0]["source_rejected_step"], "take-back");
+    assert_eq!(execution["replans"][0]["status"], "executed");
+    let final_projection = runtime.projection().expect("final projection");
+    let digest = final_projection
+        .semantic_digest()
+        .expect("projection digest");
+    assert_eq!(
+        runtime.replay_state().expect("replay").projection,
+        final_projection
+    );
+    let events = runtime.events().expect("final events");
+    let event = events.last().expect("final event");
+    assert_eq!(event.post_state_digest, digest);
+    assert_eq!(record["event_digest"], event.event_digest);
+    assert_eq!(event.sim_time_ms, before.sim_time_ms + 8);
+    assert_eq!(
+        event.normalized_changes[1].data["predicate"],
+        "ownership_transferred"
+    );
+    assert_eq!(event.normalized_changes[1].data["object"]["value"], "npc-b");
+    assert_eq!(event.normalized_changes[2].op, "action_wait");
+    drop(runtime);
+    let reopened = OpenRuntime::open_with_branch(&path, pack, BRANCH_ID).expect("reopen");
+    assert_eq!(
+        reopened.replay_state().expect("reopened replay").projection,
+        final_projection
+    );
+    assert_eq!(
+        reopened
+            .research_action_intent_execution("transfer-and-replan-intent")
+            .expect("reopened execution"),
+        Some(record)
+    );
+    drop(reopened);
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
 fn hardening_output_root() -> PathBuf {
     PathBuf::from(std::env::var_os("G2_HARDENING_OUTPUT_ROOT").expect("G2_HARDENING_OUTPUT_ROOT"))
 }
@@ -1364,9 +1562,10 @@ fn run_position_audit(root: &Path) {
         assert!(current.iter().any(|value| value == "loc-commons"));
         current_fact_report.insert(actor, json!(current));
     }
-    let source_text =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_storage.rs"))
-            .expect("open storage source");
+    let source_text = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_action_evaluation.rs"),
+    )
+    .expect("open action evaluation source");
     assert!(source_text.contains("fn absorb_fact"));
     assert!(source_text.contains("self.positions\n                    .insert"));
     let bytes = fs::read(&path).expect("EXP04 DB bytes");
