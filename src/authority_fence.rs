@@ -31,6 +31,7 @@ pub(crate) struct ActivationAdmissionLocks {
 struct AdmissionLockedRegistry {
     connection: Option<Connection>,
     key: AuthorityKey,
+    path: PathBuf,
 }
 
 pub(crate) struct AdmissionSourceGuard<'a> {
@@ -95,6 +96,17 @@ impl ActivationAdmissionLocks {
                 destination: first,
             })
         }
+    }
+
+    pub(crate) fn matches_registries(
+        &self,
+        source: &AuthorityRegistry,
+        destination: &AuthorityRegistry,
+    ) -> bool {
+        self.source.key == *source.key()
+            && self.source.path == source.path()
+            && self.destination.key == *destination.key()
+            && self.destination.path == destination.path()
     }
 
     pub(crate) fn source_guard(&self) -> AdmissionSourceGuard<'_> {
@@ -191,6 +203,7 @@ impl AdmissionLockedRegistry {
         Ok(Self {
             connection: Some(connection),
             key: registry.key().clone(),
+            path: registry.path().to_path_buf(),
         })
     }
 }
