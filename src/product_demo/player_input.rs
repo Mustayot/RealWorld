@@ -1,0 +1,631 @@
+//! Bounded interpretation of free-form player input and comparison of the
+//! requested steps with the authority's recorded execution.
+
+use crate::{Action, ActionIntent, ActionStep, Error, Result};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+pub(super) enum PlayerInput {
+    Action {
+        label: &'static str,
+        intent: ActionIntent,
+    },
+    Clarify {
+        prompt: &'static str,
+    },
+    Model(PlayerIntentEnvelope),
+}
+
+pub(super) fn classify(text: &str) -> Result<PlayerInput> {
+    let plan = parse_bounded_player_intent(text)?;
+    if plan.steps.len() > 1 || !plan.conditions.is_empty() {
+        return Ok(PlayerInput::Model(plan));
+    }
+    // Only the original utterance can take the direct path. Normalization
+    // may recognize an action inside an otherwise model-interpreted request.
+    Ok(match recognize_input(text) {
+        RecognizedInput::Action { label, action } => PlayerInput::Action {
+            label,
+            intent: player_action_intent(text.trim(), label, action)?,
+        },
+        RecognizedInput::Clarify { prompt } => PlayerInput::Clarify { prompt },
+        RecognizedInput::NaturalLanguage => PlayerInput::Model(plan),
+    })
+}
+
+enum RecognizedInput {
+    NaturalLanguage,
+    Action { label: &'static str, action: Action },
+    Clarify { prompt: &'static str },
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PlayerIntentStep {
+    step_id: String,
+    text: String,
+    target: Option<String>,
+    condition: Option<String>,
+    action: Option<Action>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct PlayerIntentEnvelope {
+    original_text: String,
+    goal: Option<String>,
+    conditions: Vec<String>,
+    steps: Vec<PlayerIntentStep>,
+    action_intent: Option<ActionIntent>,
+}
+
+fn parse_bounded_player_intent(input: &str) -> Result<PlayerIntentEnvelope> {
+    if input.is_empty() || input.len() > 4096 {
+        return Err(Error::new("LIMIT_REACHED"));
+    }
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(format!("player-intent:{input}").as_bytes()))
+    );
+    let clauses = split_player_intent_clauses(input);
+    let mut conditions = Vec::new();
+    let mut steps = Vec::new();
+    for (index, raw_clause) in clauses.into_iter().enumerate() {
+        let raw_clause = raw_clause.trim();
+        if raw_clause.is_empty() {
+            continue;
+        }
+        let conditional = player_clause_is_conditional(raw_clause);
+        if conditional {
+            conditions.push(raw_clause.to_owned());
+        }
+        let clause = normalize_player_clause(raw_clause);
+        let action_clause = conditional_action_clause(&clause).unwrap_or_else(|| clause.clone());
+        let action = match recognize_input(&action_clause) {
+            RecognizedInput::Action { action, .. } => {
+                action.validate()?;
+                Some(action)
+            }
+            RecognizedInput::NaturalLanguage | RecognizedInput::Clarify { .. } => None,
+        };
+        // Preserve every clause, including a conditional step whose action
+        // cannot yet be executed.  The typed fast path is only a
+        // convenience; it must never erase the requested action or its
+        // condition from the model-facing plan.
+        steps.push(PlayerIntentStep {
+            step_id: format!("product-player-plan-step-{}-{index}", &digest[..32]),
+            text: raw_clause.to_owned(),
+            target: action
+                .as_ref()
+                .and_then(player_action_target)
+                .or_else(|| player_clause_target(&action_clause))
+                .or_else(|| player_clause_target(&clause)),
+            condition: conditional.then(|| raw_clause.to_owned()),
+            action,
+        });
+    }
+
+    let action_steps = steps
+        .iter()
+        .filter(|step| step.condition.is_none())
+        .filter_map(|step| {
+            step.action
+                .clone()
+                .map(|action| (step.step_id.clone(), action))
+        })
+        .enumerate()
+        .map(|(index, (step_id, action))| ActionStep {
+            step_id,
+            depends_on: if index == 0 {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "product-player-plan-step-{}-{}",
+                    &digest[..32],
+                    index - 1
+                )]
+            },
+            action,
+        })
+        .collect::<Vec<_>>();
+    let action_intent = if action_steps.is_empty() {
+        None
+    } else {
+        Some(ActionIntent::with_id(
+            format!("product-player-intent-{}", &digest[..32]),
+            action_steps,
+        )?)
+    };
+
+    Ok(PlayerIntentEnvelope {
+        original_text: input.to_owned(),
+        goal: bounded_player_goal(input),
+        conditions,
+        steps,
+        action_intent,
+    })
+}
+
+fn split_player_intent_clauses(input: &str) -> Vec<String> {
+    let mut clauses = vec![input.to_owned()];
+    for separator in ["然后", "接着", "并且", "以及", "；", ";", "。", "，", ","] {
+        let mut next = Vec::new();
+        for clause in clauses {
+            let mut rest = clause.as_str();
+            while let Some(index) = rest.find(separator) {
+                let before = rest[..index].trim();
+                if !before.is_empty() {
+                    next.push(before.to_owned());
+                }
+                rest = &rest[index + separator.len()..];
+            }
+            if !rest.trim().is_empty() {
+                next.push(rest.trim().to_owned());
+            }
+        }
+        clauses = next;
+    }
+    clauses
+}
+
+fn normalize_player_clause(input: &str) -> String {
+    let mut clause = input.trim();
+    for _ in 0..4 {
+        let Some(rest) = [
+            "我想",
+            "我希望",
+            "希望",
+            "计划",
+            "打算",
+            "请先",
+            "请",
+            "同时",
+            "先",
+            "然后",
+            "接着",
+            "并且",
+            "以及",
+            "再",
+        ]
+        .iter()
+        .find_map(|prefix| clause.strip_prefix(prefix)) else {
+            break;
+        };
+        clause = rest.trim_start();
+    }
+    clause.to_owned()
+}
+
+fn player_clause_is_conditional(clause: &str) -> bool {
+    [
+        "如果",
+        "若",
+        "只有",
+        "除非",
+        "否则",
+        "一旦",
+        "再决定",
+        "确认后",
+        "等",
+        "才",
+    ]
+    .iter()
+    .any(|marker| clause.contains(marker))
+}
+
+fn conditional_action_clause(clause: &str) -> Option<String> {
+    if !player_clause_is_conditional(clause) {
+        return None;
+    }
+    ["再", "则", "就", "便", "才"]
+        .iter()
+        .filter_map(|marker| clause.find(marker).map(|index| (index, marker.len())))
+        .max_by_key(|(index, _)| *index)
+        .and_then(|(index, marker_len)| {
+            let action = clause[index + marker_len..].trim();
+            (!action.is_empty()).then(|| action.to_owned())
+        })
+}
+
+fn player_clause_target(clause: &str) -> Option<String> {
+    [
+        "前往", "走到", "进入", "去", "到", "查看", "检查", "调查", "翻看", "阅读", "查阅", "打开",
+        "解锁", "交给", "询问", "告诉",
+    ]
+    .iter()
+    .find_map(|cue| {
+        clause.find(cue).and_then(|index| {
+            let target = clause[index + cue.len()..]
+                .trim()
+                .trim_matches(|character: char| {
+                    matches!(character, '。' | '！' | '!' | '？' | '?' | '，' | ',')
+                });
+            (!target.is_empty()).then(|| target.to_owned())
+        })
+    })
+}
+
+fn player_action_target(action: &Action) -> Option<String> {
+    match action {
+        Action::Move { destination_id } => Some(destination_id.clone()),
+        Action::Transfer {
+            item_id,
+            to_actor_id,
+        } => Some(format!("{item_id}->{to_actor_id}")),
+        Action::Communicate { recipient_ids, .. } => recipient_ids.first().cloned(),
+        Action::Interact { target_id, .. } => Some(target_id.clone()),
+        Action::Wait { .. } | Action::Clarify { .. } | Action::Unknown => None,
+    }
+}
+
+fn bounded_player_goal(input: &str) -> Option<String> {
+    let goal = input
+        .split_once(['；', ';'])
+        .map(|(first, _)| first)
+        .unwrap_or(input)
+        .trim();
+    (!goal.is_empty()).then(|| goal.to_owned())
+}
+
+fn recognize_input(input: &str) -> RecognizedInput {
+    let input = input.trim();
+    if input.is_empty() {
+        return RecognizedInput::Clarify {
+            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。",
+        };
+    }
+
+    if let Some(rest) =
+        strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
+    {
+        let Some(destination_id) = canonical_location_id(rest) else {
+            return RecognizedInput::Clarify {
+                prompt: "请指定门厅、阅览室或档案室。",
+            };
+        };
+        return RecognizedInput::Action {
+            label: "MOVE",
+            action: Action::Move {
+                destination_id: destination_id.into(),
+            },
+        };
+    }
+
+    if let Some(rest) = strip_any_prefix(input, &["等待", "等", "休息", "wait "]) {
+        let duration_ms = parse_duration_ms(rest).unwrap_or(30_000);
+        return RecognizedInput::Action {
+            label: "WAIT",
+            action: Action::Wait { duration_ms },
+        };
+    }
+
+    if let Some(rest) =
+        strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
+    {
+        let Some((target_id, affordance_id)) = canonical_investigation_target(rest) else {
+            return RecognizedInput::Clarify {
+                prompt: "请指定随身纸条、档案柜或封存档案。",
+            };
+        };
+        return RecognizedInput::Action {
+            label: "INVESTIGATE",
+            action: Action::Interact {
+                target_id: target_id.into(),
+                affordance_id: affordance_id.into(),
+                arguments: BTreeMap::new(),
+            },
+        };
+    }
+
+    if input.contains("打开档案柜")
+        || input.contains("打开柜子")
+        || input.contains("解锁档案柜")
+        || input.contains("用钥匙打开")
+        || input.contains("unlock cabinet")
+    {
+        return RecognizedInput::Action {
+            label: "INTERACT",
+            action: Action::Interact {
+                target_id: "archive-cabinet".into(),
+                affordance_id: "use_lawful_key_on_established_lock".into(),
+                arguments: BTreeMap::new(),
+            },
+        };
+    }
+
+    if let Some((item_text, recipient_text)) = input.split_once("交给") {
+        let item_id = if item_text.contains("钥匙") {
+            Some("archive-key")
+        } else if item_text.contains("纸条") {
+            Some("note-paper")
+        } else {
+            None
+        };
+        let recipient_id = if recipient_text.contains("林岑") || recipient_text.contains("npc-a")
+        {
+            Some("npc-a")
+        } else if recipient_text.contains("顾衡") || recipient_text.contains("npc-b") {
+            Some("npc-b")
+        } else if recipient_text.contains("唐沐") || recipient_text.contains("npc-c") {
+            Some("npc-c")
+        } else {
+            None
+        };
+        match (item_id, recipient_id) {
+            (Some(item_id), Some(recipient_id)) => {
+                return RecognizedInput::Action {
+                    label: "TRANSFER",
+                    action: Action::Transfer {
+                        item_id: item_id.into(),
+                        to_actor_id: recipient_id.into(),
+                    },
+                };
+            }
+            _ => {
+                return RecognizedInput::Clarify {
+                    prompt: "请明确要交接的物品和接收者。",
+                };
+            }
+        }
+    }
+
+    RecognizedInput::NaturalLanguage
+}
+
+fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    prefixes
+        .iter()
+        .find_map(|prefix| input.strip_prefix(prefix))
+}
+
+fn canonical_location_id(target: &str) -> Option<&'static str> {
+    let target = target
+        .trim()
+        .trim_matches(|character: char| matches!(character, '。' | '！' | '!' | '？' | '?'));
+    match target {
+        "门厅" | "入口" | "大厅" | "loc-commons" | "commons" => Some("loc-commons"),
+        "阅览室" | "镜厅" | "loc-mirror" | "mirror" => Some("loc-mirror"),
+        "档案室" | "档案库" | "loc-archive" | "archive" => Some("loc-archive"),
+        "雪口" | "山口" | "雪岭" | "loc-snowpass" | "snowpass" => Some("loc-snowpass"),
+        "旅店" | "山间旅店" | "客栈" | "loc-inn" | "inn" => Some("loc-inn"),
+        "马厩" | "牲口棚" | "loc-stable" | "stable" => Some("loc-stable"),
+        _ => None,
+    }
+}
+
+fn canonical_investigation_target(target: &str) -> Option<(&'static str, &'static str)> {
+    let target = target.trim();
+    if target.contains("纸条") || target.contains("note-paper") || target.contains("note") {
+        Some(("note-paper", "inspect_note"))
+    } else if target.contains("档案柜") || target.contains("柜子") || target.contains("cabinet")
+    {
+        Some(("archive-cabinet", "inspect"))
+    } else if target.contains("封存档案")
+        || target.contains("sealed-record")
+        || target.contains("record")
+    {
+        Some(("sealed-record", "inspect"))
+    } else {
+        None
+    }
+}
+
+fn parse_duration_ms(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    let digits: String = trimmed
+        .chars()
+        .skip_while(|character| !character.is_ascii_digit())
+        .take_while(|character| character.is_ascii_digit())
+        .collect();
+    let amount = digits.parse::<u64>().ok()?;
+    let multiplier = if trimmed.contains("小时") || trimmed.contains("hour") {
+        3_600_000
+    } else if trimmed.contains("分钟") || trimmed.contains("分钟") || trimmed.contains("min") {
+        60_000
+    } else if trimmed.contains("毫秒") || trimmed.contains("ms") {
+        1
+    } else {
+        1_000
+    };
+    amount
+        .checked_mul(multiplier)
+        .filter(|duration| (1..=3_600_000).contains(duration))
+}
+
+fn player_action_intent(input: &str, label: &str, action: Action) -> Result<ActionIntent> {
+    let digest = format!(
+        "{:x}",
+        base16ct::HexDisplay(&Sha256::digest(
+            format!("player:{label}:{input}").as_bytes()
+        ))
+    );
+    ActionIntent::with_id(
+        format!("product-player-intent-{}", &digest[..32]),
+        vec![ActionStep {
+            step_id: format!("product-player-step-{}", &digest[..32]),
+            depends_on: Vec::new(),
+            action,
+        }],
+    )
+}
+
+pub(super) fn typed_execution_summary(intent: &ActionIntent, execution: Option<&Value>) -> Value {
+    let requested_steps = intent
+        .steps
+        .iter()
+        .map(|step| {
+            json!({
+                "step_id": step.step_id,
+                "text": Value::Null,
+                "status": Value::Null,
+                "action": step.action,
+            })
+        })
+        .collect::<Vec<_>>();
+    player_execution_summary_with_requested_steps(requested_steps, execution)
+}
+
+impl PlayerIntentEnvelope {
+    pub(super) fn original_text(&self) -> &str {
+        &self.original_text
+    }
+
+    pub(super) fn execution_summary(&self, execution: Option<&Value>) -> Value {
+        let requested_steps = self
+            .steps
+            .iter()
+            .map(|step| {
+                json!({
+                    "step_id": step.step_id,
+                    "text": step.text,
+                    "target": step.target,
+                    "condition": step.condition,
+                    "status": Value::Null,
+                    "action": step.action,
+                })
+            })
+            .collect::<Vec<_>>();
+        player_execution_summary_with_requested_steps(requested_steps, execution)
+    }
+}
+
+fn player_execution_summary_with_requested_steps(
+    requested_steps: Vec<Value>,
+    execution: Option<&Value>,
+) -> Value {
+    let mut completed = Vec::new();
+    let mut unfinished = Vec::new();
+    let execution_detail = execution.map(|value| value.get("execution").unwrap_or(value));
+    let actual_results = execution_detail
+        .and_then(|value| value["step_results"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    let actual_ids = actual_results
+        .iter()
+        .filter_map(|result| result["step_id"].as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    if !actual_results.is_empty() {
+        for result in &actual_results {
+            let status = result["status"].as_str().unwrap_or("unknown");
+            if status == "accepted" || status == "executed" {
+                completed.push(result.clone());
+            } else {
+                unfinished.push(result.clone());
+            }
+        }
+    }
+    let execution_status = execution_detail
+        .and_then(|value| value["status"].as_str())
+        .or_else(|| execution.and_then(|value| value["status"].as_str()))
+        .unwrap_or("not_recorded");
+    let mut requested_plan_complete = true;
+    let mut requested_plan_steps = Vec::new();
+    for mut requested in requested_steps {
+        let step_id = requested["step_id"].as_str().unwrap_or("").to_owned();
+        let actual = actual_results
+            .iter()
+            .find(|result| result["step_id"].as_str() == Some(step_id.as_str()));
+        let status = actual
+            .and_then(|result| result["status"].as_str())
+            .unwrap_or(if actual_results.is_empty() {
+                "not_recorded"
+            } else {
+                "not_attempted"
+            });
+        requested["status"] = json!(status);
+        requested_plan_steps.push(requested.clone());
+        if !matches!(status, "accepted" | "executed") {
+            requested_plan_complete = false;
+            // The authority result is already represented above when it has
+            // the same step id.  Only append a missing requested step here;
+            // a model-generated intent must not make an unexecuted player
+            // clause appear completed.
+            if !actual_ids.contains(step_id.as_str()) {
+                unfinished.push(json!({
+                    "step_id": step_id,
+                    "status": status,
+                    "source": "requested_player_plan",
+                    "action": requested["action"],
+                    "text": requested["text"],
+                    "target": requested["target"],
+                    "condition": requested["condition"],
+                }));
+            }
+        }
+    }
+    json!({
+        "status": execution_status,
+        "completed_steps": completed,
+        "unfinished_steps": unfinished,
+        "partial_failure": !unfinished.is_empty() && !completed.is_empty(),
+        "requested_plan_steps": requested_plan_steps,
+        "requested_plan_complete": requested_plan_complete,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_input_uses_original_text_and_preserves_action_identity() {
+        let PlayerInput::Action { label, intent } = classify("go mirror").unwrap() else {
+            panic!("expected a direct move");
+        };
+        assert_eq!(label, "MOVE");
+        assert_eq!(
+            intent.intent_id,
+            "product-player-intent-282324267c7f3112f3a92d2c6777d5db"
+        );
+        assert_eq!(
+            intent.steps[0].step_id,
+            "product-player-step-282324267c7f3112f3a92d2c6777d5db"
+        );
+        assert!(matches!(
+            classify("go nowhere").unwrap(),
+            PlayerInput::Clarify { .. }
+        ));
+
+        let PlayerInput::Model(plan) = classify("请去门厅").unwrap() else {
+            panic!("normalizing a plan clause must not enable direct execution");
+        };
+        assert_eq!(plan.original_text(), "请去门厅");
+        assert_eq!(plan.steps[0].target.as_deref(), Some("loc-commons"));
+    }
+
+    #[test]
+    fn compound_plan_keeps_conditional_steps_when_reporting_partial_execution() {
+        let PlayerInput::Model(plan) = classify("查看纸条，然后如果看见门就去门厅").unwrap()
+        else {
+            panic!("expected the whole request to go to the model");
+        };
+        assert_eq!(plan.conditions, ["如果看见门就去门厅"]);
+        assert_eq!(plan.steps.len(), 2);
+        let result = json!({"execution": {"step_results": [
+            {"step_id": plan.steps[0].step_id, "status": "accepted"}
+        ]}});
+        let summary = plan.execution_summary(Some(&result));
+        assert_eq!(summary["partial_failure"], true);
+        assert_eq!(summary["requested_plan_complete"], false);
+        assert_eq!(
+            summary["unfinished_steps"][0]["step_id"],
+            plan.steps[1].step_id
+        );
+        assert_eq!(summary["unfinished_steps"][0]["status"], "not_attempted");
+        assert_eq!(
+            summary["unfinished_steps"][0]["condition"],
+            plan.conditions[0]
+        );
+    }
+
+    #[test]
+    fn input_limit_counts_utf8_bytes_before_dispatch() {
+        for text in [String::new(), "é".repeat(2049)] {
+            assert!(matches!(classify(&text), Err(error) if error.code() == "LIMIT_REACHED"));
+        }
+        assert!(matches!(
+            classify(&"é".repeat(2048)).unwrap(),
+            PlayerInput::Model(_)
+        ));
+    }
+}

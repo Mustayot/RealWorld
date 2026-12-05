@@ -7,6 +7,9 @@
 //! live provider is reachable only when a caller supplies a complete,
 //! current A3/A4 authorization record.
 
+mod player_input;
+
+use self::player_input::{PlayerInput, PlayerIntentEnvelope};
 use crate::open_storage::OpenStore;
 use crate::product_mind::{
     ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
@@ -863,25 +866,15 @@ impl ProductSession {
 
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
-        let bounded_intent = parse_bounded_player_intent(text)?;
-        // The fixed parser is a fast path only.  If the input contains a
-        // compound plan or a condition, never let it silently execute the
-        // first recognizable clause and discard the rest; the model path
-        // receives the original text plus the complete bounded plan.
-        if bounded_intent.steps.len() > 1 || !bounded_intent.conditions.is_empty() {
-            return self.player_model_action(text);
-        }
-        match parse_player_input(text)? {
-            ParsedPlayerInput::Action { label, intent } => {
-                self.player_typed_action(text, &label, intent)
-            }
-            ParsedPlayerInput::Clarify { prompt } => Ok(json!({
+        match player_input::classify(text)? {
+            PlayerInput::Action { label, intent } => self.player_typed_action(text, label, intent),
+            PlayerInput::Clarify { prompt } => Ok(json!({
                 "mode": self.mode.label(),
                 "player_action": "CLARIFY",
                 "prompt": prompt,
                 "player_view": read_product_player(&self.runtime, &self.fixture)?,
             })),
-            ParsedPlayerInput::NaturalLanguage => self.player_model_action(text),
+            PlayerInput::Model(plan) => self.player_model_action(plan),
         }
     }
 
@@ -907,7 +900,7 @@ impl ProductSession {
             .runtime
             .research_action_intent_execution(&intent.intent_id)?;
         let projection = self.runtime.projection()?;
-        let execution_summary = player_execution_summary(Some(&intent), execution.as_ref());
+        let execution_summary = player_input::typed_execution_summary(&intent, execution.as_ref());
         self.publish_reporting_ledger();
         Ok(json!({
             "mode": self.mode.label(),
@@ -987,15 +980,12 @@ impl ProductSession {
     /// given only the player's public topology and receipt-backed observations;
     /// the resulting typed intent still crosses the same OpenProposal and
     /// authoritative reducer path as an explicit command.
-    fn player_model_action(&mut self, text: &str) -> Result<Value> {
+    fn player_model_action(&mut self, bounded_intent: PlayerIntentEnvelope) -> Result<Value> {
         self.ensure_running()?;
-        if text.is_empty() || text.len() > 4096 {
-            return Err(Error::new("LIMIT_REACHED"));
-        }
         if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
-        let bounded_intent = parse_bounded_player_intent(text)?;
+        let text = bounded_intent.original_text();
         let sources = product_player_sources(&self.runtime, &self.fixture).map_err(|error| {
             if error.code() == "STORAGE_ERROR" {
                 Error::new("PLAYER_SOURCES_STORAGE_ERROR")
@@ -1199,8 +1189,7 @@ impl ProductSession {
                         "execution": execution.clone(),
                     }),
                 )?;
-                let execution_summary =
-                    player_execution_summary_for_plan(&bounded_intent, execution.as_ref());
+                let execution_summary = bounded_intent.execution_summary(execution.as_ref());
                 Ok(json!({
                     "mode": self.mode.label(),
                     "player_identity": self.player_identity(),
@@ -1922,556 +1911,12 @@ fn build_product_actor_state(
     }))
 }
 
-enum ParsedPlayerInput {
-    NaturalLanguage,
-    Action { label: String, intent: ActionIntent },
-    Clarify { prompt: String },
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct PlayerIntentStep {
-    step_id: String,
-    text: String,
-    target: Option<String>,
-    condition: Option<String>,
-    action: Option<Action>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct PlayerIntentEnvelope {
-    original_text: String,
-    goal: Option<String>,
-    conditions: Vec<String>,
-    steps: Vec<PlayerIntentStep>,
-    action_intent: Option<ActionIntent>,
-}
-
 fn product_player_identity(session_id: &str) -> String {
     format!(
         "{}{:x}",
         PRODUCT_PLAYER_ID_PREFIX,
         base16ct::HexDisplay(&Sha256::digest(session_id.as_bytes()))
     )
-}
-
-fn parse_bounded_player_intent(input: &str) -> Result<PlayerIntentEnvelope> {
-    if input.is_empty() || input.len() > 4096 {
-        return Err(Error::new("LIMIT_REACHED"));
-    }
-    let digest = format!(
-        "{:x}",
-        base16ct::HexDisplay(&Sha256::digest(format!("player-intent:{input}").as_bytes()))
-    );
-    let clauses = split_player_intent_clauses(input);
-    let mut conditions = Vec::new();
-    let mut steps = Vec::new();
-    for (index, raw_clause) in clauses.into_iter().enumerate() {
-        let raw_clause = raw_clause.trim();
-        if raw_clause.is_empty() {
-            continue;
-        }
-        let conditional = player_clause_is_conditional(raw_clause);
-        if conditional {
-            conditions.push(raw_clause.to_owned());
-        }
-        let clause = normalize_player_clause(raw_clause);
-        let action_clause = conditional_action_clause(&clause).unwrap_or_else(|| clause.clone());
-        let action = match parse_player_input(&action_clause)? {
-            ParsedPlayerInput::Action { intent, .. } => {
-                intent.steps.into_iter().next().map(|step| step.action)
-            }
-            ParsedPlayerInput::NaturalLanguage | ParsedPlayerInput::Clarify { .. } => None,
-        };
-        // Preserve every clause, including a conditional step whose action
-        // cannot yet be executed.  The typed fast path is only a
-        // convenience; it must never erase the requested action or its
-        // condition from the model-facing plan.
-        steps.push(PlayerIntentStep {
-            step_id: format!("product-player-plan-step-{}-{index}", &digest[..32]),
-            text: raw_clause.to_owned(),
-            target: action
-                .as_ref()
-                .and_then(player_action_target)
-                .or_else(|| player_clause_target(&action_clause))
-                .or_else(|| player_clause_target(&clause)),
-            condition: conditional.then(|| raw_clause.to_owned()),
-            action,
-        });
-    }
-
-    let action_steps = steps
-        .iter()
-        .filter(|step| step.condition.is_none())
-        .filter_map(|step| {
-            step.action
-                .clone()
-                .map(|action| (step.step_id.clone(), action))
-        })
-        .enumerate()
-        .map(|(index, (step_id, action))| ActionStep {
-            step_id,
-            depends_on: if index == 0 {
-                Vec::new()
-            } else {
-                vec![format!(
-                    "product-player-plan-step-{}-{}",
-                    &digest[..32],
-                    index - 1
-                )]
-            },
-            action,
-        })
-        .collect::<Vec<_>>();
-    let action_intent = if action_steps.is_empty() {
-        None
-    } else {
-        Some(ActionIntent::with_id(
-            format!("product-player-intent-{}", &digest[..32]),
-            action_steps,
-        )?)
-    };
-
-    Ok(PlayerIntentEnvelope {
-        original_text: input.to_owned(),
-        goal: bounded_player_goal(input),
-        conditions,
-        steps,
-        action_intent,
-    })
-}
-
-fn split_player_intent_clauses(input: &str) -> Vec<String> {
-    let mut clauses = vec![input.to_owned()];
-    for separator in ["然后", "接着", "并且", "以及", "；", ";", "。", "，", ","] {
-        let mut next = Vec::new();
-        for clause in clauses {
-            let mut rest = clause.as_str();
-            while let Some(index) = rest.find(separator) {
-                let before = rest[..index].trim();
-                if !before.is_empty() {
-                    next.push(before.to_owned());
-                }
-                rest = &rest[index + separator.len()..];
-            }
-            if !rest.trim().is_empty() {
-                next.push(rest.trim().to_owned());
-            }
-        }
-        clauses = next;
-    }
-    clauses
-}
-
-fn normalize_player_clause(input: &str) -> String {
-    let mut clause = input.trim();
-    for _ in 0..4 {
-        let Some(rest) = [
-            "我想",
-            "我希望",
-            "希望",
-            "计划",
-            "打算",
-            "请先",
-            "请",
-            "同时",
-            "先",
-            "然后",
-            "接着",
-            "并且",
-            "以及",
-            "再",
-        ]
-        .iter()
-        .find_map(|prefix| clause.strip_prefix(prefix)) else {
-            break;
-        };
-        clause = rest.trim_start();
-    }
-    clause.to_owned()
-}
-
-fn player_clause_is_conditional(clause: &str) -> bool {
-    [
-        "如果",
-        "若",
-        "只有",
-        "除非",
-        "否则",
-        "一旦",
-        "再决定",
-        "确认后",
-        "等",
-        "才",
-    ]
-    .iter()
-    .any(|marker| clause.contains(marker))
-}
-
-fn conditional_action_clause(clause: &str) -> Option<String> {
-    if !player_clause_is_conditional(clause) {
-        return None;
-    }
-    ["再", "则", "就", "便", "才"]
-        .iter()
-        .filter_map(|marker| clause.find(marker).map(|index| (index, marker.len())))
-        .max_by_key(|(index, _)| *index)
-        .and_then(|(index, marker_len)| {
-            let action = clause[index + marker_len..].trim();
-            (!action.is_empty()).then(|| action.to_owned())
-        })
-}
-
-fn player_clause_target(clause: &str) -> Option<String> {
-    [
-        "前往", "走到", "进入", "去", "到", "查看", "检查", "调查", "翻看", "阅读", "查阅", "打开",
-        "解锁", "交给", "询问", "告诉",
-    ]
-    .iter()
-    .find_map(|cue| {
-        clause.find(cue).and_then(|index| {
-            let target = clause[index + cue.len()..]
-                .trim()
-                .trim_matches(|character: char| {
-                    matches!(character, '。' | '！' | '!' | '？' | '?' | '，' | ',')
-                });
-            (!target.is_empty()).then(|| target.to_owned())
-        })
-    })
-}
-
-fn player_action_target(action: &Action) -> Option<String> {
-    match action {
-        Action::Move { destination_id } => Some(destination_id.clone()),
-        Action::Transfer {
-            item_id,
-            to_actor_id,
-        } => Some(format!("{item_id}->{to_actor_id}")),
-        Action::Communicate { recipient_ids, .. } => recipient_ids.first().cloned(),
-        Action::Interact { target_id, .. } => Some(target_id.clone()),
-        Action::Wait { .. } | Action::Clarify { .. } | Action::Unknown => None,
-    }
-}
-
-fn bounded_player_goal(input: &str) -> Option<String> {
-    let goal = input
-        .split_once(['；', ';'])
-        .map(|(first, _)| first)
-        .unwrap_or(input)
-        .trim();
-    (!goal.is_empty()).then(|| goal.to_owned())
-}
-
-fn parse_player_input(input: &str) -> Result<ParsedPlayerInput> {
-    let input = input.trim();
-    if input.is_empty() {
-        return Ok(ParsedPlayerInput::Clarify {
-            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。".into(),
-        });
-    }
-
-    if let Some(rest) =
-        strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
-    {
-        let Some(destination_id) = canonical_location_id(rest) else {
-            return Ok(ParsedPlayerInput::Clarify {
-                prompt: "请指定门厅、阅览室或档案室。".into(),
-            });
-        };
-        return Ok(ParsedPlayerInput::Action {
-            label: "MOVE".into(),
-            intent: player_action_intent(
-                input,
-                "MOVE",
-                Action::Move {
-                    destination_id: destination_id.into(),
-                },
-            )?,
-        });
-    }
-
-    if let Some(rest) = strip_any_prefix(input, &["等待", "等", "休息", "wait "]) {
-        let duration_ms = parse_duration_ms(rest).unwrap_or(30_000);
-        return Ok(ParsedPlayerInput::Action {
-            label: "WAIT".into(),
-            intent: player_action_intent(input, "WAIT", Action::Wait { duration_ms })?,
-        });
-    }
-
-    if let Some(rest) =
-        strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
-    {
-        let Some((target_id, affordance_id)) = canonical_investigation_target(rest) else {
-            return Ok(ParsedPlayerInput::Clarify {
-                prompt: "请指定随身纸条、档案柜或封存档案。".into(),
-            });
-        };
-        return Ok(ParsedPlayerInput::Action {
-            label: "INVESTIGATE".into(),
-            intent: player_action_intent(
-                input,
-                "INVESTIGATE",
-                Action::Interact {
-                    target_id: target_id.into(),
-                    affordance_id: affordance_id.into(),
-                    arguments: BTreeMap::new(),
-                },
-            )?,
-        });
-    }
-
-    if input.contains("打开档案柜")
-        || input.contains("打开柜子")
-        || input.contains("解锁档案柜")
-        || input.contains("用钥匙打开")
-        || input.contains("unlock cabinet")
-    {
-        return Ok(ParsedPlayerInput::Action {
-            label: "INTERACT".into(),
-            intent: player_action_intent(
-                input,
-                "INTERACT",
-                Action::Interact {
-                    target_id: "archive-cabinet".into(),
-                    affordance_id: "use_lawful_key_on_established_lock".into(),
-                    arguments: BTreeMap::new(),
-                },
-            )?,
-        });
-    }
-
-    if let Some((item_text, recipient_text)) = input.split_once("交给") {
-        let item_id = if item_text.contains("钥匙") {
-            Some("archive-key")
-        } else if item_text.contains("纸条") {
-            Some("note-paper")
-        } else {
-            None
-        };
-        let recipient_id = if recipient_text.contains("林岑") || recipient_text.contains("npc-a")
-        {
-            Some("npc-a")
-        } else if recipient_text.contains("顾衡") || recipient_text.contains("npc-b") {
-            Some("npc-b")
-        } else if recipient_text.contains("唐沐") || recipient_text.contains("npc-c") {
-            Some("npc-c")
-        } else {
-            None
-        };
-        match (item_id, recipient_id) {
-            (Some(item_id), Some(recipient_id)) => {
-                return Ok(ParsedPlayerInput::Action {
-                    label: "TRANSFER".into(),
-                    intent: player_action_intent(
-                        input,
-                        "TRANSFER",
-                        Action::Transfer {
-                            item_id: item_id.into(),
-                            to_actor_id: recipient_id.into(),
-                        },
-                    )?,
-                });
-            }
-            _ => {
-                return Ok(ParsedPlayerInput::Clarify {
-                    prompt: "请明确要交接的物品和接收者。".into(),
-                });
-            }
-        }
-    }
-
-    Ok(ParsedPlayerInput::NaturalLanguage)
-}
-
-fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
-    prefixes
-        .iter()
-        .find_map(|prefix| input.strip_prefix(prefix))
-}
-
-fn canonical_location_id(target: &str) -> Option<&'static str> {
-    let target = target
-        .trim()
-        .trim_matches(|character: char| matches!(character, '。' | '！' | '!' | '？' | '?'));
-    match target {
-        "门厅" | "入口" | "大厅" | "loc-commons" | "commons" => Some("loc-commons"),
-        "阅览室" | "镜厅" | "loc-mirror" | "mirror" => Some("loc-mirror"),
-        "档案室" | "档案库" | "loc-archive" | "archive" => Some("loc-archive"),
-        "雪口" | "山口" | "雪岭" | "loc-snowpass" | "snowpass" => Some("loc-snowpass"),
-        "旅店" | "山间旅店" | "客栈" | "loc-inn" | "inn" => Some("loc-inn"),
-        "马厩" | "牲口棚" | "loc-stable" | "stable" => Some("loc-stable"),
-        _ => None,
-    }
-}
-
-fn canonical_investigation_target(target: &str) -> Option<(&'static str, &'static str)> {
-    let target = target.trim();
-    if target.contains("纸条") || target.contains("note-paper") || target.contains("note") {
-        Some(("note-paper", "inspect_note"))
-    } else if target.contains("档案柜") || target.contains("柜子") || target.contains("cabinet")
-    {
-        Some(("archive-cabinet", "inspect"))
-    } else if target.contains("封存档案")
-        || target.contains("sealed-record")
-        || target.contains("record")
-    {
-        Some(("sealed-record", "inspect"))
-    } else {
-        None
-    }
-}
-
-fn parse_duration_ms(text: &str) -> Option<u64> {
-    let trimmed = text.trim();
-    let digits: String = trimmed
-        .chars()
-        .skip_while(|character| !character.is_ascii_digit())
-        .take_while(|character| character.is_ascii_digit())
-        .collect();
-    let amount = digits.parse::<u64>().ok()?;
-    let multiplier = if trimmed.contains("小时") || trimmed.contains("hour") {
-        3_600_000
-    } else if trimmed.contains("分钟") || trimmed.contains("分钟") || trimmed.contains("min") {
-        60_000
-    } else if trimmed.contains("毫秒") || trimmed.contains("ms") {
-        1
-    } else {
-        1_000
-    };
-    amount
-        .checked_mul(multiplier)
-        .filter(|duration| (1..=3_600_000).contains(duration))
-}
-
-fn player_action_intent(input: &str, label: &str, action: Action) -> Result<ActionIntent> {
-    let digest = format!(
-        "{:x}",
-        base16ct::HexDisplay(&Sha256::digest(
-            format!("player:{label}:{input}").as_bytes()
-        ))
-    );
-    ActionIntent::with_id(
-        format!("product-player-intent-{}", &digest[..32]),
-        vec![ActionStep {
-            step_id: format!("product-player-step-{}", &digest[..32]),
-            depends_on: Vec::new(),
-            action,
-        }],
-    )
-}
-
-fn player_execution_summary(intent: Option<&ActionIntent>, execution: Option<&Value>) -> Value {
-    let requested_steps = intent
-        .map(|intent| {
-            intent
-                .steps
-                .iter()
-                .map(|step| {
-                    json!({
-                        "step_id": step.step_id,
-                        "text": Value::Null,
-                        "status": Value::Null,
-                        "action": step.action,
-                    })
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    player_execution_summary_with_requested_steps(requested_steps, execution)
-}
-
-fn player_execution_summary_for_plan(
-    plan: &PlayerIntentEnvelope,
-    execution: Option<&Value>,
-) -> Value {
-    let requested_steps = plan
-        .steps
-        .iter()
-        .map(|step| {
-            json!({
-                "step_id": step.step_id,
-                "text": step.text,
-                "target": step.target,
-                "condition": step.condition,
-                "status": Value::Null,
-                "action": step.action,
-            })
-        })
-        .collect::<Vec<_>>();
-    player_execution_summary_with_requested_steps(requested_steps, execution)
-}
-
-fn player_execution_summary_with_requested_steps(
-    requested_steps: Vec<Value>,
-    execution: Option<&Value>,
-) -> Value {
-    let mut completed = Vec::new();
-    let mut unfinished = Vec::new();
-    let execution_detail = execution.map(|value| value.get("execution").unwrap_or(value));
-    let actual_results = execution_detail
-        .and_then(|value| value["step_results"].as_array())
-        .cloned()
-        .unwrap_or_default();
-    let actual_ids = actual_results
-        .iter()
-        .filter_map(|result| result["step_id"].as_str())
-        .collect::<std::collections::BTreeSet<_>>();
-    if !actual_results.is_empty() {
-        for result in &actual_results {
-            let status = result["status"].as_str().unwrap_or("unknown");
-            if status == "accepted" || status == "executed" {
-                completed.push(result.clone());
-            } else {
-                unfinished.push(result.clone());
-            }
-        }
-    }
-    let execution_status = execution_detail
-        .and_then(|value| value["status"].as_str())
-        .or_else(|| execution.and_then(|value| value["status"].as_str()))
-        .unwrap_or("not_recorded");
-    let mut requested_plan_complete = true;
-    let mut requested_plan_steps = Vec::new();
-    for mut requested in requested_steps {
-        let step_id = requested["step_id"].as_str().unwrap_or("").to_owned();
-        let actual = actual_results
-            .iter()
-            .find(|result| result["step_id"].as_str() == Some(step_id.as_str()));
-        let status = actual
-            .and_then(|result| result["status"].as_str())
-            .unwrap_or(if actual_results.is_empty() {
-                "not_recorded"
-            } else {
-                "not_attempted"
-            });
-        requested["status"] = json!(status);
-        requested_plan_steps.push(requested.clone());
-        if !matches!(status, "accepted" | "executed") {
-            requested_plan_complete = false;
-            // The authority result is already represented above when it has
-            // the same step id.  Only append a missing requested step here;
-            // a model-generated intent must not make an unexecuted player
-            // clause appear completed.
-            if !actual_ids.contains(step_id.as_str()) {
-                unfinished.push(json!({
-                    "step_id": step_id,
-                    "status": status,
-                    "source": "requested_player_plan",
-                    "action": requested["action"],
-                    "text": requested["text"],
-                    "target": requested["target"],
-                    "condition": requested["condition"],
-                }));
-            }
-        }
-    }
-    json!({
-        "status": execution_status,
-        "completed_steps": completed,
-        "unfinished_steps": unfinished,
-        "partial_failure": !unfinished.is_empty() && !completed.is_empty(),
-        "requested_plan_steps": requested_plan_steps,
-        "requested_plan_complete": requested_plan_complete,
-    })
 }
 
 fn render_console_output(input: &str, output: &Value) -> String {

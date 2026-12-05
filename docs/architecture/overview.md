@@ -170,11 +170,12 @@ Example composite plan: inspect the note carried by the player, then go
 to the archive room.
 
 1. `dispatch` sees no leading slash and calls `player_action_or_speech`.
-2. `parse_bounded_player_intent` (`src/product_demo.rs`) parses bounded
-   intent into steps and conditions.
-3. More than one step or a condition **must not** execute only the first
-   recognizable clause; use `player_model_action`. Only a clear single
-   action takes the `player_typed_action` fast path.
+2. `classify` in `src/product_demo/player_input.rs` builds the bounded
+   plan and selects a typed action, clarification or model interpretation.
+   Multiple steps or a condition select the model with the complete plan.
+3. The session executes a direct action through `player_typed_action`,
+   displays a clarification, or passes the selected plan to
+   `player_model_action` for both context and execution reporting.
 4. The model path uses
    `prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources`
    (`src/research_host.rs`) to prepare a role/job/material-digest-bound call.
@@ -329,7 +330,7 @@ list, statuses and resolution conditions:
 | Question or change | Location |
 | --- | --- |
 | How NPCs decide actions | `wait_round` in `src/product_demo.rs` → `prepare_research_call_for_actor_*` in `src/research_host.rs` → `src/research_mind.rs`; mind state in `open_v1_mind_state` |
-| How player language becomes an event | `player_action_or_speech` → `player_typed_action` / `player_model_action` in `src/product_demo.rs` → `product_submit_actor_action` in `src/open_runtime.rs` |
+| How player language becomes an event | `classify` in `src/product_demo/player_input.rs` → `player_typed_action` / `player_model_action` in `src/product_demo.rs` → authoritative submission in `src/open_runtime.rs` |
 | Pause / resume / reopen | `pause` / `resume` / `quit` in `src/product_demo.rs`; world `pause` / `reopen` in `src/open_runtime.rs`; research `pause` / `resume` / `close` in `src/research_host.rs` |
 | Derive a child world | `ProductSession::fork` (`src/product_demo.rs`) → `ResearchHost::fork_at` + `OpenRuntime::create_fork_from_projection` |
 | Configure and authorize models | `src/provider.rs` (`ProviderProfile`, `LiveApproval`, `ProviderPermit`); `ProductRunMode::from_config` (`src/product_demo.rs`) |

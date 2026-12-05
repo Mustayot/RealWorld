@@ -4,8 +4,8 @@ A flat inventory of crate modules, binaries and test targets, grouped by
 layer and responsibility. Use this when you know what to change but not
 where it lives. See [overview.md](overview.md) for the conceptual flow.
 
-`src/` contains 88 Rust files, all included in the compile-time source
-lineage fingerprint (`build.rs`; inventory in `SOURCE_LINEAGE.md`).
+The compile-time source lineage fingerprint covers every Rust file under
+`src/`. See the [generated inventory](../../SOURCE_LINEAGE.md).
 
 Source file names describe responsibilities. Cargo executable and integration
 test selectors with historical labels remain explicit compatibility names in
@@ -36,6 +36,7 @@ legacy `Runtime` path, which must not be removed.
 | File | Responsibility |
 | --- | --- |
 | `src/product_demo.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `pause` / `resume` / `quit` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
+| `src/product_demo/player_input.rs` | Classifies a player utterance as a typed action, clarification or bounded model plan. Compares requested steps with recorded execution. |
 | `src/product_world.rs` | Synthetic world content: 5 NPCs, 3 locations, connections, seed events, `PRODUCT_UNSUPPORTED` list |
 | `src/product_view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
 | `src/product_mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
