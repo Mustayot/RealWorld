@@ -15,9 +15,9 @@ use crate::product_wire::{
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::digest_bytes;
 use crate::{
-    Action, ActionIntent, ActionStep, AuthContext, Error, ModelRequest, OpenRuntime, OpenSubmission,
-    OpenSubmissionStatus, PendingCall, ProviderSendReservation, ResearchCommitRequest, ResearchHost,
-    ResearchRole, Result,
+    Action, ActionIntent, ActionStep, AuthContext, Error, ModelRequest, OpenRuntime,
+    OpenSubmission, OpenSubmissionStatus, PendingCall, ProviderSendReservation,
+    ResearchCommitRequest, ResearchHost, ResearchRole, Result,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

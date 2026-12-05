@@ -7,26 +7,26 @@
 //! is consulted.
 
 #[cfg(feature = "g2-admission-offline")]
-use crate::evidence_verifier::verify_pinned_external_signature;
-#[cfg(feature = "g2-admission-offline")]
 use crate::actor_request::CANARY_LOCATIONS;
-use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, LOCATION_IDS};
+pub use crate::actor_request::actor_decision_request_with_contract;
 #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 use crate::actor_request::concrete_mind_ablation_concrete_decision_task;
+use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, LOCATION_IDS};
 #[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
 use crate::actor_request::{
     materialize_authorized_npc_decision_task_for_job, model_decision_wire_v2_contract,
 };
-pub use crate::actor_request::actor_decision_request_with_contract;
 use crate::actor_response::{
     MODEL_DECISION_DECODER_VERSION_V2, accept_normalized_actor_response,
     commit_actor_provider_action, normalize_captured_actor_response,
 };
 pub use crate::actor_response::{
-    MODEL_DECISION_WIRE_V1, MODEL_DECISION_WIRE_V2, ModelDecisionAction, ModelDecisionNormalization,
-    ModelDecisionWireV1, ModelDecisionWireV2, MultinpcProviderExchange,
+    MODEL_DECISION_WIRE_V1, MODEL_DECISION_WIRE_V2, ModelDecisionAction,
+    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2, MultinpcProviderExchange,
     normalize_model_decision_content, normalize_model_decision_content_v2,
 };
+#[cfg(feature = "g2-admission-offline")]
+use crate::evidence_verifier::verify_pinned_external_signature;
 pub use crate::product_actor_step::{
     PRODUCT_ACTOR_MODEL_ID, ProductActorAuthoritySummary, ProductActorCallContext,
     ProductActorCallIdentity, ProductActorCallSummary, run_product_actor_step,
@@ -57,10 +57,10 @@ use crate::research_pilot::{
 };
 use crate::{
     Action, ActionIntent, ActionStep, AuthContext, CancellationToken, Error, ModelRequest,
-    ModelTransport, OpenRuntime, OpenSubmission, OpenVisibilityReceipt,
-    PendingCall, ProviderResult, ProviderSendReservation, ProviderUsage, ResearchCommitRequest,
-    ResearchHost, ResearchRole, ResearchWorldPack, Result, RoleOutput, WorldPackSnapshot,
-    WorldRule, canonical_json,
+    ModelTransport, OpenRuntime, OpenSubmission, OpenVisibilityReceipt, PendingCall,
+    ProviderResult, ProviderSendReservation, ProviderUsage, ResearchCommitRequest, ResearchHost,
+    ResearchRole, ResearchWorldPack, Result, RoleOutput, WorldPackSnapshot, WorldRule,
+    canonical_json,
 };
 #[cfg(feature = "g2-admission-offline")]
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
