@@ -21,13 +21,13 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 94
+Files covered: 96
 
 ```text
      70288  src/action.rs
      22806  src/actor_request.rs
      14269  src/actor_response.rs
-     14498  src/authority_fence.rs
+     14926  src/authority_fence.rs
     137694  src/authority_registry.rs
       1070  src/autonomy_requests.rs
       1833  src/bin/bundle_export.rs
@@ -45,8 +45,10 @@ Files covered: 94
     304983  src/bin/research_experiment_cli.rs
      28604  src/bin/source_inventory.rs
     140658  src/bundle.rs
-    298672  src/bundle_import.rs
-      6344  src/bundle_import_unix_tests.rs
+    276497  src/bundle_import.rs
+      8209  src/bundle_import/registry_family.rs
+      5791  src/bundle_import/staged_verification_reads.rs
+      7977  src/bundle_import_unix_tests.rs
      39652  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     118324  src/evidence_verifier.rs

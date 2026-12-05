@@ -1,5 +1,3 @@
-#[cfg(unix)]
-use rusqlite::ffi;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -9,6 +7,16 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod registry_family;
+mod staged_verification_reads;
+
+use crate::authority_fence::ActivationAdmissionLocks;
+use staged_verification_reads::{
+    PublicationReads,
+    RegistrySide::{Destination, Source},
+    ReservedStageReads, StagedVerificationReads,
+};
 
 const ACTIVATION_PROBE_DDL: &str = "CREATE TABLE probe_control (\n    id INTEGER PRIMARY KEY CHECK (id = 0),\n    transfer_id TEXT NOT NULL,\n    activation_operation_id TEXT NOT NULL,\n    target_instance_id TEXT NOT NULL,\n    status TEXT NOT NULL,\n    imported_probe_operation_id TEXT NOT NULL,\n    semantic_state_hash TEXT NOT NULL,\n    history_hash TEXT NOT NULL,\n    bundle_digest TEXT NOT NULL\n);";
 
@@ -578,72 +586,37 @@ pub fn verify_managed_destination_staged(
     target_dir: impl AsRef<Path>,
     stage_operation_id: &str,
 ) -> Result<ManagedDestinationStageReport, BundleImportError> {
+    let reads = StagedVerificationReads::Fresh {
+        source: source_registry,
+        destination: destination_registry,
+    };
     verify_managed_destination_staged_core(
-        source_db,
-        candidate_dir,
-        source_registry,
-        destination_registry,
+        &reads,
+        source_db.as_ref(),
+        candidate_dir.as_ref(),
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
         prepare_operation_id,
-        target_dir,
+        target_dir.as_ref(),
         stage_operation_id,
-        &StagedSnapshotSource::Fresh,
-        None,
-        public_stage_grant_proof,
     )
     .map(|verified| verified.report)
 }
 
-fn public_stage_grant_proof(
+fn verify_managed_destination_staged_core(
+    reads: &StagedVerificationReads<'_>,
     source_db: &Path,
     candidate_dir: &Path,
-    source_registry: &crate::AuthorityRegistry,
-    _destination_registry: &crate::AuthorityRegistry,
-    source_sealing_operation_id: &str,
-    source_sealed_operation_id: &str,
-    offer: &crate::DestinationOffer,
-) -> Result<crate::TransferGrant, BundleImportError> {
-    crate::bundle::issue_managed_transfer_grant_verified(
-        source_db,
-        candidate_dir,
-        source_registry,
-        source_sealing_operation_id,
-        source_sealed_operation_id,
-        offer.clone(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))
-}
-
-fn verify_managed_destination_staged_core<F>(
-    source_db: impl AsRef<Path>,
-    candidate_dir: impl AsRef<Path>,
-    source_registry: &crate::AuthorityRegistry,
-    destination_registry: &crate::AuthorityRegistry,
     source_sealing_operation_id: &str,
     source_sealed_operation_id: &str,
     grant: &crate::TransferGrant,
     prepare_operation_id: &str,
-    target_dir: impl AsRef<Path>,
+    target_dir: &Path,
     stage_operation_id: &str,
-    snapshots: &StagedSnapshotSource<'_>,
-    family_reader: Option<&ReservedFamilyReader<'_>>,
-    grant_proof: F,
-) -> Result<VerifiedManagedStage, BundleImportError>
-where
-    F: FnOnce(
-        &Path,
-        &Path,
-        &crate::AuthorityRegistry,
-        &crate::AuthorityRegistry,
-        &str,
-        &str,
-        &crate::DestinationOffer,
-    ) -> Result<crate::TransferGrant, BundleImportError>,
-{
-    reject_raw_parent_component(target_dir.as_ref())?;
-    let target = canonical_target_path(target_dir.as_ref(), true)?;
+) -> Result<VerifiedManagedStage, BundleImportError> {
+    reject_raw_parent_component(target_dir)?;
+    let target = canonical_target_path(target_dir, true)?;
     validate_stage_binding_inputs(
         source_sealing_operation_id,
         source_sealed_operation_id,
@@ -651,10 +624,10 @@ where
         stage_operation_id,
     )?;
     require_real_directory(&target).map_err(|_| BundleImportError::new("STAGED_PROOF_INVALID"))?;
-    canonical_authority_root(source_registry)?;
-    canonical_authority_root(destination_registry)?;
-    let source_snapshot = snapshots.source_snapshot(source_registry)?;
-    let destination_snapshot = snapshots.destination_snapshot(destination_registry)?;
+    canonical_authority_root(reads.registry(Source))?;
+    canonical_authority_root(reads.registry(Destination))?;
+    let source_snapshot = reads.snapshot(Source)?;
+    let destination_snapshot = reads.snapshot(Destination)?;
     let destination_control = destination_snapshot.control.clone();
     if destination_control.state != crate::AuthorityState::Inactive
         || destination_control.destination_state != crate::DestinationState::Staged
@@ -662,10 +635,9 @@ where
         return Err(BundleImportError::new("REGISTRY_STATE"));
     }
     let scan = scan_staged_stage_binding(
-        source_db.as_ref(),
-        candidate_dir.as_ref(),
-        source_registry,
-        destination_registry,
+        reads,
+        source_db,
+        candidate_dir,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
@@ -675,8 +647,6 @@ where
         &destination_control,
         &source_snapshot.control,
         &destination_snapshot.operations,
-        family_reader,
-        grant_proof,
     )?;
     let staged_operation = destination_snapshot
         .operations
@@ -713,8 +683,8 @@ where
     if destination_control.revision != scan.offered_operation.record.revision + 1 {
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
-    let final_source_snapshot = snapshots.source_snapshot(source_registry)?;
-    let final_destination_snapshot = snapshots.destination_snapshot(destination_registry)?;
+    let final_source_snapshot = reads.snapshot(Source)?;
+    let final_destination_snapshot = reads.snapshot(Destination)?;
     let final_offered_operation = final_destination_snapshot
         .operations
         .iter()
@@ -750,9 +720,8 @@ where
     if final_source_snapshot.control != scan.source_control {
         return Err(BundleImportError::new("STALE_REVISION"));
     }
-    let source_family = registry_file_family_sha256_with(source_registry.path(), family_reader)?;
-    let destination_family =
-        registry_file_family_sha256_with(destination_registry.path(), family_reader)?;
+    let source_family = reads.family_sha256(Source)?;
+    let destination_family = reads.family_sha256(Destination)?;
     if source_family != scan.source_authority_family_sha256
         || destination_family != scan.destination_authority_family_sha256
     {
@@ -774,62 +743,6 @@ where
         },
         scan,
     })
-}
-
-fn verify_managed_destination_staged_reserved(
-    source_db: impl AsRef<Path>,
-    candidate_dir: impl AsRef<Path>,
-    source_registry: &crate::AuthorityRegistry,
-    destination_registry: &crate::AuthorityRegistry,
-    source_guard: &crate::authority_fence::AdmissionSourceGuard<'_>,
-    destination_connection: &Connection,
-    family_reader: &ReservedFamilyReader<'_>,
-    source_sealing_operation_id: &str,
-    source_sealed_operation_id: &str,
-    grant: &crate::TransferGrant,
-    prepare_operation_id: &str,
-    target_dir: impl AsRef<Path>,
-    stage_operation_id: &str,
-) -> Result<VerifiedManagedStage, BundleImportError> {
-    if source_guard.key() != source_registry.key() {
-        return Err(BundleImportError::new("TRANSFER_MISMATCH"));
-    }
-    let snapshots = StagedSnapshotSource::Reserved {
-        source: source_guard.connection(),
-        destination: destination_connection,
-    };
-    verify_managed_destination_staged_core(
-        source_db,
-        candidate_dir,
-        source_registry,
-        destination_registry,
-        source_sealing_operation_id,
-        source_sealed_operation_id,
-        grant,
-        prepare_operation_id,
-        target_dir,
-        stage_operation_id,
-        &snapshots,
-        Some(family_reader),
-        |source_db,
-         candidate_dir,
-         source_registry,
-         _destination_registry,
-         source_sealing_operation_id,
-         source_sealed_operation_id,
-         offer| {
-            crate::bundle::issue_managed_transfer_grant_verified_reserved_source(
-                source_db,
-                candidate_dir,
-                source_registry,
-                source_guard,
-                source_sealing_operation_id,
-                source_sealed_operation_id,
-                offer.clone(),
-            )
-            .map_err(|error| BundleImportError::new(error.code()))
-        },
-    )
 }
 
 pub fn admit_managed_destination_activation_verified(
@@ -889,23 +802,13 @@ pub fn admit_managed_destination_activation_verified(
     }
 
     admission_fault_gate("BEFORE_PAIR_LOCKS")?;
-    let locks = crate::authority_fence::ActivationAdmissionLocks::acquire(
-        source_registry,
-        destination_registry,
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
+    let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
+        .map_err(|error| BundleImportError::new(error.code()))?;
     admission_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
 
-    let source_control = crate::authority_registry::read_control_connection(
-        locks.source_connection(),
-        source_registry.key(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
-    let destination_control = crate::authority_registry::read_control_connection(
-        locks.destination_connection(),
-        destination_registry.key(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
+    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)?;
+    let source_control = reserved_reads.control(Source)?;
+    let destination_control = reserved_reads.control(Destination)?;
     if source_control.state == crate::AuthorityState::TransferUncertain
         || destination_control.state == crate::AuthorityState::TransferUncertain
     {
@@ -921,7 +824,7 @@ pub fn admit_managed_destination_activation_verified(
     {
         return Err(BundleImportError::new("REGISTRY_STATE"));
     }
-    let locked_operations = read_registry_operations_connection(locks.destination_connection())?;
+    let locked_operations = reserved_reads.destination_operations()?;
     if locked_operations.iter().any(|operation| {
         operation.record.operation_id == activation_operation_id
             && operation.record.phase != crate::TransferPhase::ActivationPending
@@ -938,26 +841,10 @@ pub fn admit_managed_destination_activation_verified(
         return Err(BundleImportError::new("WRITER_CONFLICT"));
     }
 
-    let source_guard = locks.source_guard();
-    // The reserved verifier must never open a descriptor on an authority store:
-    // POSIX advisory locks belong to the process, so closing any descriptor for
-    // those inodes would release the admission lock this verifier is proving.
-    // It reads the exact family bytes through the SQLite connections that
-    // already hold the locks instead.
-    let authority_family_reader = ReservedFamilyReader::new(
-        source_registry,
-        source_guard.connection(),
-        destination_registry,
-        locks.destination_connection(),
-    );
-    let verified = verify_managed_destination_staged_reserved(
+    let verified = verify_managed_destination_staged_core(
+        &StagedVerificationReads::Reserved(&reserved_reads),
         &source_db,
         &candidate_dir,
-        source_registry,
-        destination_registry,
-        &source_guard,
-        locks.destination_connection(),
-        &authority_family_reader,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
@@ -980,7 +867,7 @@ pub fn admit_managed_destination_activation_verified(
     if stage_tree != verified.report.stage_tree_sha256 {
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
-    let latest_operations = read_registry_operations_connection(locks.destination_connection())?;
+    let latest_operations = reserved_reads.destination_operations()?;
     let stage_operation = latest_operations
         .iter()
         .find(|operation| {
@@ -1123,29 +1010,15 @@ pub fn publish_managed_destination_activation_verified(
 
     let published_dir = activation_published_dir(&target, activation_operation_id)?;
     activation_fault_gate("BEFORE_PAIR_LOCKS")?;
-    let locks = crate::authority_fence::ActivationAdmissionLocks::acquire(
-        source_registry,
-        destination_registry,
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
+    let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
+        .map_err(|error| BundleImportError::new(error.code()))?;
     activation_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
-    let source_control = crate::authority_registry::read_control_connection(
-        locks.source_connection(),
-        source_registry.key(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
-    let destination_control = crate::authority_registry::read_control_connection(
-        locks.destination_connection(),
-        destination_registry.key(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
-    if source_control.state == crate::AuthorityState::TransferUncertain
-        || destination_control.state == crate::AuthorityState::TransferUncertain
-    {
-        return Err(BundleImportError::new("TRANSFER_UNCERTAIN"));
-    }
-
-    let operations = read_registry_operations_connection(locks.destination_connection())?;
+    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)
+        .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
+    let publication_reads = reserved_reads.capture_publication()?;
+    let source_control = &publication_reads.source_control;
+    let destination_control = &publication_reads.destination.control;
+    let operations = &publication_reads.destination.operations;
     let final_operation = operations.iter().find(|operation| {
         operation.record.operation_id == activation_operation_id
             && operation.record.phase == crate::TransferPhase::DestinationActivePaused
@@ -1173,7 +1046,7 @@ pub fn publish_managed_destination_activation_verified(
             final_operation,
             pending_operation,
             staged_operation,
-            &destination_control,
+            destination_control,
             grant,
             source_registry,
             destination_registry,
@@ -1214,6 +1087,7 @@ pub fn publish_managed_destination_activation_verified(
         {
             return Err(BundleImportError::new("ACTIVATION_RECOVERY_UNCERTAIN"));
         }
+        let destination_revision = destination_control.revision;
         locks
             .commit_destination()
             .map_err(|error| BundleImportError::new(error.code()))?;
@@ -1223,7 +1097,7 @@ pub fn publish_managed_destination_activation_verified(
             transfer_id: grant.binding.transfer_id.clone(),
             published_dir,
             world_db: artifact.world_db,
-            destination_revision: destination_control.revision,
+            destination_revision,
             destination_state: "ACTIVE_PAUSED".to_owned(),
             world_run_state: artifact.proof.run_state,
             writer_ownership: "TARGET_ONLY".to_owned(),
@@ -1256,24 +1130,10 @@ pub fn publish_managed_destination_activation_verified(
         }
     }
 
-    let source_guard = locks.source_guard();
-    // Publication holds the same pair reservation as the admission and inherits
-    // its constraint: on POSIX, closing any descriptor for a locked inode
-    // releases every `fcntl` lock this process holds on it. Every authority
-    // family byte read in this window therefore comes from the connections that
-    // already own the locks.
-    let authority_family_reader = ReservedFamilyReader::new(
-        source_registry,
-        source_guard.connection(),
-        destination_registry,
-        locks.destination_connection(),
-    );
     let verified = verify_pending_activation(
+        &publication_reads,
         &source_db,
         &candidate_dir,
-        source_registry,
-        destination_registry,
-        &source_guard,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
@@ -1282,10 +1142,6 @@ pub fn publish_managed_destination_activation_verified(
         stage_operation_id,
         activation_operation_id,
         expected_probe_operation_id,
-        &source_control,
-        &destination_control,
-        &operations,
-        &authority_family_reader,
     )?;
     let pending = verified.pending.clone();
     let stage_tree = stage_tree_sha256(
@@ -1335,7 +1191,7 @@ pub fn publish_managed_destination_activation_verified(
             grant,
             activation_operation_id,
             expected_probe_operation_id,
-            &destination_control,
+            destination_control,
         )?;
         activation_fault_gate("AFTER_WORLD_COMMIT_BEFORE_PUBLISH")?;
         activation_fault_gate("BEFORE_DIRECTORY_RENAME")?;
@@ -1394,18 +1250,15 @@ pub fn publish_managed_destination_activation_verified(
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
 
-    let current_source = crate::authority_registry::read_control_connection(
-        locks.source_connection(),
-        source_registry.key(),
-    )
-    .map_err(|error| BundleImportError::new(error.code()))?;
-    if current_source != source_control
+    let current_source = reserved_reads.control(Source)?;
+    if current_source != *source_control
         || current_source.state != crate::AuthorityState::Sealed
         || current_source.destination_state != crate::DestinationState::Empty
     {
         return Err(BundleImportError::new("STALE_REVISION"));
     }
-    let final_pending = read_registry_operations_connection(locks.destination_connection())?
+    let final_pending = reserved_reads
+        .destination_operations()?
         .into_iter()
         .find(|operation| {
             operation.record.phase == crate::TransferPhase::ActivationPending
@@ -1989,11 +1842,9 @@ struct VerifiedPendingActivation {
 }
 
 fn verify_pending_activation(
+    reads: &PublicationReads<'_>,
     source_db: &Path,
     candidate_dir: &Path,
-    source_registry: &crate::AuthorityRegistry,
-    destination_registry: &crate::AuthorityRegistry,
-    source_guard: &crate::authority_fence::AdmissionSourceGuard<'_>,
     source_sealing_operation_id: &str,
     source_sealed_operation_id: &str,
     grant: &crate::TransferGrant,
@@ -2002,15 +1853,11 @@ fn verify_pending_activation(
     stage_operation_id: &str,
     activation_operation_id: &str,
     expected_probe_operation_id: &str,
-    source_control: &crate::WriterControl,
-    destination_control: &crate::WriterControl,
-    operations: &[RegistryOperationSnapshot],
-    family_reader: &ReservedFamilyReader<'_>,
 ) -> Result<VerifiedPendingActivation, BundleImportError> {
-    if source_guard.key() != source_registry.key()
-        || operations.len() != 3
-        || destination_control.revision == 0
-    {
+    let source_control = &reads.source_control;
+    let destination_control = &reads.destination.control;
+    let operations = &reads.destination.operations;
+    if operations.len() != 3 || destination_control.revision == 0 {
         return Err(BundleImportError::new("STAGE_BINDING_CONFLICT"));
     }
     let offered = operations
@@ -2047,49 +1894,23 @@ fn verify_pending_activation(
     {
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
-    let source_guard_key = source_guard.key().clone();
+    let staged_reads = reads.staged();
+    let source_registry = staged_reads.registry(Source);
+    let destination_registry = staged_reads.registry(Destination);
     let preflight = build_staged_preflight(
+        &staged_reads,
         source_db,
         candidate_dir,
-        source_registry,
-        destination_registry,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
-        prepare_operation_id,
         target_dir,
         destination_control,
         source_control,
         &offered[0],
-        // Publication is a reserved verifier as well: a transient path read of
-        // either authority family here would release the pair lock this
-        // operation is still about to commit against.
-        Some(family_reader),
-        |source_db,
-         candidate_dir,
-         source_registry,
-         _destination_registry,
-         source_sealing_operation_id,
-         source_sealed_operation_id,
-         offer| {
-            if source_guard.key() != &source_guard_key {
-                return Err(BundleImportError::new("TRANSFER_MISMATCH"));
-            }
-            crate::bundle::issue_managed_transfer_grant_verified_reserved_source(
-                source_db,
-                candidate_dir,
-                source_registry,
-                source_guard,
-                source_sealing_operation_id,
-                source_sealed_operation_id,
-                offer.clone(),
-            )
-            .map_err(|error| BundleImportError::new(error.code()))
-        },
     )?;
     let mut scan = build_stage_binding_scan(
         preflight,
-        source_registry,
         destination_registry,
         grant,
         source_sealing_operation_id,
@@ -3057,46 +2878,6 @@ fn read_registry_snapshot(
     })
 }
 
-/// Where the staged verifier reads registry snapshots from.
-enum StagedSnapshotSource<'a> {
-    /// The public, unlocked verifier opens its own read-only connection.
-    Fresh,
-    /// The reserved admission must not open a second connection to an authority
-    /// store: closing it releases the process's POSIX locks, including the
-    /// admission lock, while Windows keeps working. Read the snapshot through
-    /// the connections that already own the locks instead.
-    Reserved {
-        source: &'a Connection,
-        destination: &'a Connection,
-    },
-}
-
-impl StagedSnapshotSource<'_> {
-    fn source_snapshot(
-        &self,
-        registry: &crate::AuthorityRegistry,
-    ) -> Result<RegistrySnapshot, BundleImportError> {
-        match self {
-            Self::Fresh => read_registry_snapshot(registry),
-            Self::Reserved { source, .. } => {
-                read_registry_snapshot_connection(source, registry.key())
-            }
-        }
-    }
-
-    fn destination_snapshot(
-        &self,
-        registry: &crate::AuthorityRegistry,
-    ) -> Result<RegistrySnapshot, BundleImportError> {
-        match self {
-            Self::Fresh => read_registry_snapshot(registry),
-            Self::Reserved { destination, .. } => {
-                read_registry_snapshot_connection(destination, registry.key())
-            }
-        }
-    }
-}
-
 /// Read a registry snapshot through a connection that already holds the
 /// admission lock, preserving the codes the fresh-connection reader reports.
 fn read_registry_snapshot_connection(
@@ -3290,7 +3071,6 @@ fn stage_tree_sha256(
 
 fn build_stage_binding_scan(
     preflight: ManagedPreflight,
-    _source_registry: &crate::AuthorityRegistry,
     destination_registry: &crate::AuthorityRegistry,
     grant: &crate::TransferGrant,
     source_sealing_operation_id: &str,
@@ -3482,7 +3262,6 @@ fn scan_prepared_stage_for_binding(
     }
     build_stage_binding_scan(
         preflight,
-        source_registry,
         destination_registry,
         grant,
         source_sealing_operation_id,
@@ -3493,33 +3272,20 @@ fn scan_prepared_stage_for_binding(
     )
 }
 
-fn build_staged_preflight<F>(
+fn build_staged_preflight(
+    reads: &StagedVerificationReads<'_>,
     source_db: &Path,
     candidate_dir: &Path,
-    source_registry: &crate::AuthorityRegistry,
-    destination_registry: &crate::AuthorityRegistry,
     source_sealing_operation_id: &str,
     source_sealed_operation_id: &str,
     grant: &crate::TransferGrant,
-    _prepare_operation_id: &str,
     target_dir: &Path,
     destination_control: &crate::WriterControl,
     source_control: &crate::WriterControl,
     offered_operation: &RegistryOperationSnapshot,
-    family_reader: Option<&ReservedFamilyReader<'_>>,
-    grant_proof: F,
-) -> Result<ManagedPreflight, BundleImportError>
-where
-    F: FnOnce(
-        &Path,
-        &Path,
-        &crate::AuthorityRegistry,
-        &crate::AuthorityRegistry,
-        &str,
-        &str,
-        &crate::DestinationOffer,
-    ) -> Result<crate::TransferGrant, BundleImportError>,
-{
+) -> Result<ManagedPreflight, BundleImportError> {
+    let source_registry = reads.registry(Source);
+    let destination_registry = reads.registry(Destination);
     let source_db_input = absolute_path(source_db)?;
     let candidate_dir_input = absolute_path(candidate_dir)?;
     require_regular_file(&source_db_input)?;
@@ -3563,16 +3329,14 @@ where
     {
         return Err(BundleImportError::new("TRANSFER_MISMATCH"));
     }
-    let fresh_grant = grant_proof(
+    let proved_grant = reads.prove_grant(
         &source_db,
         &candidate_dir,
-        source_registry,
-        destination_registry,
         source_sealing_operation_id,
         source_sealed_operation_id,
         &grant.offer,
     )?;
-    if fresh_grant != *grant {
+    if proved_grant != *grant {
         return Err(BundleImportError::new("TRANSFER_MISMATCH"));
     }
     let verified = validate_bundle(&candidate_dir)?;
@@ -3607,14 +3371,8 @@ where
         candidate_path_sha256: canonical_path_digest(&candidate_dir)?,
         target_path_sha256: canonical_path_digest(&target)?,
         grant_sha256: grant_digest(grant)?,
-        source_authority_family_sha256: registry_file_family_sha256_with(
-            source_registry.path(),
-            family_reader,
-        )?,
-        destination_authority_family_sha256: registry_file_family_sha256_with(
-            destination_registry.path(),
-            family_reader,
-        )?,
+        source_authority_family_sha256: reads.family_sha256(Source)?,
+        destination_authority_family_sha256: reads.family_sha256(Destination)?,
         source_db,
         candidate_dir,
         target_dir: target.clone(),
@@ -3631,11 +3389,10 @@ where
     })
 }
 
-fn scan_staged_stage_binding<F>(
+fn scan_staged_stage_binding(
+    reads: &StagedVerificationReads<'_>,
     source_db: &Path,
     candidate_dir: &Path,
-    source_registry: &crate::AuthorityRegistry,
-    destination_registry: &crate::AuthorityRegistry,
     source_sealing_operation_id: &str,
     source_sealed_operation_id: &str,
     grant: &crate::TransferGrant,
@@ -3645,20 +3402,7 @@ fn scan_staged_stage_binding<F>(
     destination_control: &crate::WriterControl,
     source_control: &crate::WriterControl,
     operations: &[RegistryOperationSnapshot],
-    family_reader: Option<&ReservedFamilyReader<'_>>,
-    grant_proof: F,
-) -> Result<StageBindingScan, BundleImportError>
-where
-    F: FnOnce(
-        &Path,
-        &Path,
-        &crate::AuthorityRegistry,
-        &crate::AuthorityRegistry,
-        &str,
-        &str,
-        &crate::DestinationOffer,
-    ) -> Result<crate::TransferGrant, BundleImportError>,
-{
+) -> Result<StageBindingScan, BundleImportError> {
     let offered = operations
         .iter()
         .filter(|operation| operation.record.phase == crate::TransferPhase::DestinationOffered)
@@ -3682,25 +3426,20 @@ where
         return Err(BundleImportError::new("STAGED_PROOF_INVALID"));
     }
     let preflight = build_staged_preflight(
+        reads,
         source_db,
         candidate_dir,
-        source_registry,
-        destination_registry,
         source_sealing_operation_id,
         source_sealed_operation_id,
         grant,
-        prepare_operation_id,
         target_dir,
         destination_control,
         source_control,
         &offered[0],
-        family_reader,
-        grant_proof,
     )?;
     let mut scan = build_stage_binding_scan(
         preflight,
-        source_registry,
-        destination_registry,
+        reads.registry(Destination),
         grant,
         source_sealing_operation_id,
         source_sealed_operation_id,
@@ -3917,9 +3656,9 @@ fn verify_managed_from_preflight(
         .map_err(|error| BundleImportError::new(error.code()))?;
     if final_source_control != preflight.source_control
         || final_destination_control != preflight.destination_control
-        || registry_file_family_sha256(source_registry.path())?
+        || registry_family::fresh_sha256(source_registry.path())?
             != preflight.source_authority_family_sha256
-        || registry_file_family_sha256(destination_registry.path())?
+        || registry_family::fresh_sha256(destination_registry.path())?
             != preflight.destination_authority_family_sha256
     {
         return Err(BundleImportError::new("STALE_REVISION"));
@@ -4382,9 +4121,9 @@ fn managed_preflight(
     {
         return Err(BundleImportError::new("TRANSFER_MISMATCH"));
     }
-    let source_authority_family_sha256 = registry_file_family_sha256(source_registry.path())?;
+    let source_authority_family_sha256 = registry_family::fresh_sha256(source_registry.path())?;
     let destination_authority_family_sha256 =
-        registry_file_family_sha256(destination_registry.path())?;
+        registry_family::fresh_sha256(destination_registry.path())?;
 
     let source_control = source_registry
         .read_control()
@@ -4563,317 +4302,6 @@ fn grant_digest(grant: &crate::TransferGrant) -> Result<String, BundleImportErro
         "sha256:{:x}",
         base16ct::HexDisplay(&Sha256::digest(bytes))
     ))
-}
-
-fn registry_file_family_sha256(path: &Path) -> Result<String, BundleImportError> {
-    registry_file_family_sha256_with(path, None)
-}
-
-/// Byte-family digest of an authority store, its sidecars and their absence
-/// markers.
-///
-/// The digest does not depend on where the bytes come from: the same members are
-/// read in the same order and the same separators are fed to the hasher, so a
-/// reserved read and a fresh path read produce identical bytes for identical
-/// content.
-///
-/// `reader` is present only for a reserved verification, where the bytes have to
-/// come from the SQLite file objects that already own the admission lock. A
-/// reserved verification never falls back to a path read: an unverifiable member
-/// fails closed.
-fn registry_file_family_sha256_with(
-    path: &Path,
-    reader: Option<&ReservedFamilyReader<'_>>,
-) -> Result<String, BundleImportError> {
-    let mut bytes = Vec::new();
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let member = PathBuf::from(format!("{}{}", path.display(), suffix));
-        let metadata = match fs::symlink_metadata(&member) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                bytes.extend_from_slice(suffix.as_bytes());
-                bytes.push(0);
-                bytes.push(0);
-                continue;
-            }
-            Err(_) => return Err(BundleImportError::new("MANAGED_PREPARE_INVALID")),
-        };
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
-        }
-        bytes.extend_from_slice(suffix.as_bytes());
-        bytes.push(0);
-        let member_bytes = match reader {
-            Some(reader) => reader.member_bytes(path, suffix, metadata.len())?,
-            None => {
-                fs::read(&member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))?
-            }
-        };
-        bytes.extend_from_slice(&member_bytes);
-        bytes.push(0);
-    }
-    Ok(format!(
-        "sha256:{:x}",
-        base16ct::HexDisplay(&Sha256::digest(bytes))
-    ))
-}
-
-/// Exact byte-family reader for a reserved activation admission or publication.
-///
-/// POSIX advisory locks belong to the *process*, not to a descriptor: closing
-/// any descriptor for an inode releases every `fcntl` lock this process holds on
-/// that inode, including the SQLite `RESERVED` lock that is the admission fence.
-/// A reserved verifier therefore never opens an authority store, its
-/// `-journal` or any sidecar. It reads exactly the bytes the path reader would
-/// have read, through the `sqlite3_file` objects of the connections that already
-/// hold the locks: `xFileSize` and `xRead` are an `fstat` and a `pread` on an
-/// existing descriptor, so no lock can be cancelled and no lock that a
-/// competing same-process transaction takes later can be released by a stale
-/// close.
-///
-/// The digest stays bound to the pathname through `SQLITE_FCNTL_HAS_MOVED`, so a
-/// store that was renamed, deleted or replaced while the connection held it is
-/// detected instead of silently hashing a stale inode.
-///
-/// Sidecars are classified by the path with `symlink_metadata` only, never by a
-/// descriptor: an absent member contributes its absence marker, `-wal` and
-/// `-shm` are rejected because the authority preflight rejects WAL stores and
-/// SQLite exposes no file control for either of them, and `-journal` is read
-/// through SQLite's own journal handle. A journal present on disk with no
-/// handle behind it fails closed rather than being opened by path, since a hot
-/// journal means the authority image is uncertain anyway.
-///
-/// `xFileSize` and `xRead` bypass the pager cache and return on-disk bytes, so a
-/// reader is only meaningful *before the first write statement* on the borrowed
-/// connection. Every call site captures the family ahead of its transaction's
-/// first write, where the on-disk bytes are exactly the committed image the path
-/// reader sees.
-///
-/// Both connections are borrowed for the whole life of the reader and are used
-/// exclusively for these reads: `rusqlite::Connection` is not `Sync`, so the
-/// shared borrow keeps each handle open and out of reach of other threads while
-/// the `sqlite3_file` pointers are in use, and no write may run on either
-/// connection meanwhile.
-///
-/// Windows releases no `fcntl` locks when a descriptor closes, so the reserved
-/// verifier keeps its historical open/read/close behaviour there.
-#[cfg(unix)]
-struct ReservedFamilyReader<'a> {
-    source_path: PathBuf,
-    source: &'a Connection,
-    destination_path: PathBuf,
-    destination: &'a Connection,
-}
-
-/// Windows carries no authority-store handle for the reserved path: mandatory
-/// byte-range locks are released only by the handle that owns them, so a
-/// transient read cannot cancel a peer's lock and the reserved verifier keeps
-/// the historical path read instead of reaching into SQLite's descriptor.
-#[cfg(not(unix))]
-struct ReservedFamilyReader<'a> {
-    _lifetime: std::marker::PhantomData<&'a ()>,
-}
-
-#[cfg(unix)]
-impl<'a> ReservedFamilyReader<'a> {
-    fn new(
-        source_registry: &crate::AuthorityRegistry,
-        source: &'a Connection,
-        destination_registry: &crate::AuthorityRegistry,
-        destination: &'a Connection,
-    ) -> Self {
-        Self {
-            source_path: source_registry.path().to_path_buf(),
-            source,
-            destination_path: destination_registry.path().to_path_buf(),
-            destination,
-        }
-    }
-
-    /// Exact bytes of one family member of `store`, read without any descriptor
-    /// event. `stat_len` is the length the path currently reports.
-    ///
-    /// The pathname binding is checked before and after the read, so a store the
-    /// connection no longer names fails closed instead of yielding bytes of a
-    /// replaced inode. Only `""` and `-journal` have a readable handle; every
-    /// other member is rejected.
-    fn member_bytes(
-        &self,
-        store: &Path,
-        suffix: &str,
-        stat_len: u64,
-    ) -> Result<Vec<u8>, BundleImportError> {
-        let connection = self.connection(store)?;
-        // Bytes taken from a handle are only witness for the path that names it.
-        if sqlite_main_has_moved(connection) != Some(false) {
-            return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
-        }
-        let bytes = match suffix {
-            "" => sqlite_main_file(connection)
-                .and_then(|file| sqlite_file_bytes(file, stat_len))
-                .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID")),
-            // A regular rollback journal is the only sidecar the authority
-            // preflight tolerates, and SQLite exposes its own descriptor for it.
-            // Without that descriptor the bytes cannot be verified without
-            // poisoning the admission lock, so fail closed instead.
-            "-journal" => sqlite_journal_file(connection)
-                .and_then(|file| sqlite_file_bytes(file, stat_len))
-                .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID")),
-            // The authority preflight rejects WAL and shared memory, and SQLite
-            // exposes no file control for either of them.
-            _ => Err(BundleImportError::new("MANAGED_PREPARE_INVALID")),
-        }?;
-        if sqlite_main_has_moved(connection) != Some(false) {
-            return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
-        }
-        Ok(bytes)
-    }
-
-    fn connection(&self, store: &Path) -> Result<&'a Connection, BundleImportError> {
-        if store == self.source_path {
-            Ok(self.source)
-        } else if store == self.destination_path {
-            Ok(self.destination)
-        } else {
-            Err(BundleImportError::new("MANAGED_PREPARE_INVALID"))
-        }
-    }
-}
-
-#[cfg(not(unix))]
-impl<'a> ReservedFamilyReader<'a> {
-    fn new(
-        source_registry: &crate::AuthorityRegistry,
-        source: &'a Connection,
-        destination_registry: &crate::AuthorityRegistry,
-        destination: &'a Connection,
-    ) -> Self {
-        let _ = (source_registry, source, destination_registry, destination);
-        Self {
-            _lifetime: std::marker::PhantomData,
-        }
-    }
-
-    fn member_bytes(
-        &self,
-        store: &Path,
-        suffix: &str,
-        _stat_len: u64,
-    ) -> Result<Vec<u8>, BundleImportError> {
-        let member = PathBuf::from(format!("{}{}", store.display(), suffix));
-        fs::read(&member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))
-    }
-}
-
-/// `sqlite3_file` object of the connection's `main` database.
-#[cfg(unix)]
-fn sqlite_main_file(connection: &Connection) -> Option<*mut ffi::sqlite3_file> {
-    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
-    // SAFETY: `connection` is borrowed for the whole call, so its database and
-    // the `sqlite3_file` it reports stay open. `sqlite3_file_control` only
-    // stores the file pointer through `arg2` and takes no ownership of it.
-    let rc = unsafe {
-        ffi::sqlite3_file_control(
-            connection.handle(),
-            c"main".as_ptr(),
-            ffi::SQLITE_FCNTL_FILE_POINTER,
-            (&mut file as *mut *mut ffi::sqlite3_file).cast::<core::ffi::c_void>(),
-        )
-    };
-    (rc == ffi::SQLITE_OK && !file.is_null()).then_some(file)
-}
-
-/// `sqlite3_file` object of the connection's rollback journal, when SQLite has
-/// one open.
-#[cfg(unix)]
-fn sqlite_journal_file(connection: &Connection) -> Option<*mut ffi::sqlite3_file> {
-    let mut file: *mut ffi::sqlite3_file = std::ptr::null_mut();
-    // SAFETY: as in `sqlite_main_file`; the journal descriptor belongs to the
-    // connection and is only read here.
-    let rc = unsafe {
-        ffi::sqlite3_file_control(
-            connection.handle(),
-            c"main".as_ptr(),
-            ffi::SQLITE_FCNTL_JOURNAL_POINTER,
-            (&mut file as *mut *mut ffi::sqlite3_file).cast::<core::ffi::c_void>(),
-        )
-    };
-    (rc == ffi::SQLITE_OK && !file.is_null()).then_some(file)
-}
-
-/// Report whether the file the connection holds is no longer the file its path
-/// names. `None` means the VFS cannot answer, which callers treat as
-/// unverifiable rather than as "unchanged".
-#[cfg(unix)]
-fn sqlite_main_has_moved(connection: &Connection) -> Option<bool> {
-    let mut moved: core::ffi::c_int = 0;
-    // SAFETY: as in `sqlite_main_file`; `sqlite3_file_control` writes a single
-    // `c_int` through `arg2` and the pointee is a live local.
-    let rc = unsafe {
-        ffi::sqlite3_file_control(
-            connection.handle(),
-            c"main".as_ptr(),
-            ffi::SQLITE_FCNTL_HAS_MOVED,
-            (&mut moved as *mut core::ffi::c_int).cast::<core::ffi::c_void>(),
-        )
-    };
-    (rc == ffi::SQLITE_OK).then_some(moved != 0)
-}
-
-/// Exact contents of an already-open `sqlite3_file`, read through its
-/// `io_methods`.
-///
-/// `expected_len` is the length the path currently reports. A disagreement means
-/// these bytes are not the ones the path designates, so the caller fails closed
-/// instead of hashing a different image.
-///
-/// No descriptor is opened or closed here: `file` is SQLite's own descriptor for
-/// a file the connection keeps open, and it is dereferenced only inside this
-/// call, so the borrow held by `ReservedFamilyReader` bounds its lifetime and
-/// nothing else may touch that connection meanwhile.
-#[cfg(unix)]
-fn sqlite_file_bytes(file: *mut ffi::sqlite3_file, expected_len: u64) -> Option<Vec<u8>> {
-    const CHUNK: usize = 64 * 1024;
-    // SAFETY: `file` comes from `sqlite_main_file` or `sqlite_journal_file` on a
-    // live connection and stays valid for this call. `pMethods` is null-checked,
-    // `iVersion` guards the v1 methods used here, `xFileSize` bounds every read,
-    // and each buffer is sized from the length SQLite reports, so no read can
-    // write outside `buffer`.
-    unsafe {
-        let methods = (*file).pMethods.as_ref()?;
-        if methods.iVersion < 1 {
-            return None;
-        }
-        let file_size = methods.xFileSize?;
-        let read = methods.xRead?;
-        let mut size: ffi::sqlite3_int64 = 0;
-        if file_size(file, &mut size) != ffi::SQLITE_OK || size < 0 {
-            return None;
-        }
-        if u64::try_from(size).ok()? != expected_len {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(usize::try_from(size).ok()?).ok()?;
-        let mut buffer = [0_u8; CHUNK];
-        let mut offset: ffi::sqlite3_int64 = 0;
-        while offset < size {
-            let want = (size - offset).min(CHUNK as ffi::sqlite3_int64);
-            let rc = read(
-                file,
-                buffer.as_mut_ptr().cast::<core::ffi::c_void>(),
-                want as core::ffi::c_int,
-                offset,
-            );
-            if rc != ffi::SQLITE_OK {
-                // Includes SQLITE_IOERR_SHORT_READ: the image changed size.
-                return None;
-            }
-            bytes.extend_from_slice(&buffer[..want as usize]);
-            offset += want;
-        }
-        Some(bytes)
-    }
 }
 
 fn validate_destination_operations(

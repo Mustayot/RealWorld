@@ -134,6 +134,8 @@ entry points. This is an engineering ownership change, not new study evidence.
 | `src/authority_fence.rs` | Write-authority handoff fences (`AuthorityFence`, `AuthorityToken`, `acquire_fences`) |
 | `src/bundle.rs` | Bundle export: directory, digest manifest, managed-source export and sealing finalization |
 | `src/bundle_import.rs` | Strict precheck, staged import, activation publication, source release |
+| `src/bundle_import/staged_verification_reads.rs` | Fresh staged verification reads and reads bound to an acquired source/destination reservation |
+| `src/bundle_import/registry_family.rs` | Registry family digests, including descriptor-free path checks and SQLite file reads under a Unix reservation |
 
 ## 7. Legacy core and compatibility bridges
 
