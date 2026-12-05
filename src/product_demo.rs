@@ -29,8 +29,8 @@ use crate::product_wire::{
     ProductPromptLayout, ProductProviderWire, finalize_product_provider_request,
 };
 use crate::product_world::{
-    PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, ProductWorldFixture,
-    SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
+    PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, PlayerVocabulary,
+    ProductWorldFixture, SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
 };
 use crate::provider_http::HttpModelTransport;
 use crate::research_domain::ResearchRole;
@@ -708,7 +708,10 @@ impl ProductSession {
         let rendered = serde_json::to_string_pretty(&output)
             .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
         let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
-        (render_console_output(input, &output), error)
+        (
+            render_console_output(self.fixture.player_vocabulary(), input, &output),
+            error,
+        )
     }
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
@@ -864,7 +867,7 @@ impl ProductSession {
 
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
-        match player_input::classify(text)? {
+        match player_input::classify(self.fixture.player_vocabulary(), text)? {
             PlayerInput::Action { label, intent } => self.player_typed_action(text, label, intent),
             PlayerInput::Clarify { prompt } => Ok(json!({
                 "mode": self.mode.label(),
@@ -1879,37 +1882,19 @@ fn product_player_identity(session_id: &str) -> String {
     )
 }
 
-fn render_console_output(input: &str, output: &Value) -> String {
+fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Value) -> String {
     if let Some(error) = output.get("error").and_then(Value::as_str) {
         return format!("错误：{error}");
     }
     if input == "/look" {
         return render_player_view(
+            vocabulary,
             output.get("view").unwrap_or(&Value::Null),
             output["mode"].as_str(),
         );
     }
     if input == "/wait" {
-        let mode = output["mode"].as_str().unwrap_or("UNKNOWN");
-        let round = output["round"].as_u64().unwrap_or(0);
-        let actors = output["actors_stepped"].as_u64().unwrap_or(0);
-        let mut lines = vec![format!(
-            "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
-        )];
-        if let Some(outcomes) = output["actor_outcomes"].as_array() {
-            for outcome in outcomes {
-                lines.push(render_actor_outcome(outcome));
-            }
-        }
-        lines.push(render_player_position(
-            output.get("player_view").unwrap_or(&Value::Null),
-        ));
-        lines.push(format!(
-            "已记录 HTTP 响应：{}；研究证据：{}",
-            output["http_response_count"].as_u64().unwrap_or(0),
-            output["researcher_trace"].as_str().unwrap_or(TRACE_FILE)
-        ));
-        return lines.join("\n");
+        return render_round(vocabulary, output);
     }
     if output.get("player_action").and_then(Value::as_str) == Some("COMMUNICATE") {
         let recipients = output["recipients"]
@@ -1918,7 +1903,7 @@ fn render_console_output(input: &str, output: &Value) -> String {
                 items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(actor_label)
+                    .map(|id| actor_label(vocabulary, id))
                     .collect::<Vec<_>>()
                     .join("、")
             })
@@ -1932,7 +1917,7 @@ fn render_console_output(input: &str, output: &Value) -> String {
     if output.get("player_action").and_then(Value::as_str) == Some("MODEL_PROPOSED") {
         let decision = output.get("decision").unwrap_or(&Value::Null);
         let action = match decision["kind"].as_str() {
-            Some("act") => render_action(&decision["action"]),
+            Some("act") => render_action(vocabulary, &decision["action"]),
             Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("idle") => "等待".into(),
@@ -1988,21 +1973,45 @@ fn render_console_output(input: &str, output: &Value) -> String {
     serde_json::to_string_pretty(output).unwrap_or_else(|_| "输出序列化失败".into())
 }
 
-fn render_player_view(view: &Value, mode: Option<&str>) -> String {
+fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
+    let mode = output["mode"].as_str().unwrap_or("UNKNOWN");
+    let round = output["round"].as_u64().unwrap_or(0);
+    let actors = output["actors_stepped"].as_u64().unwrap_or(0);
+    let mut lines = vec![format!(
+        "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
+    )];
+    if let Some(outcomes) = output["actor_outcomes"].as_array() {
+        for outcome in outcomes {
+            lines.push(render_actor_outcome(vocabulary, outcome));
+        }
+    }
+    lines.push(render_player_position(
+        vocabulary,
+        output.get("player_view").unwrap_or(&Value::Null),
+    ));
+    lines.push(format!(
+        "已记录 HTTP 响应：{}；研究证据：{}",
+        output["http_response_count"].as_u64().unwrap_or(0),
+        output["researcher_trace"].as_str().unwrap_or(TRACE_FILE)
+    ));
+    lines.join("\n")
+}
+
+fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&str>) -> String {
     let mut lines = vec![format!(
         "[{}] 你在 {}；可去：{}",
         mode.unwrap_or("PRODUCT"),
         view["location_id"]
             .as_str()
-            .map(location_label)
-            .unwrap_or_else(|| "未知位置".into()),
+            .map(|id| location_label(vocabulary, id))
+            .unwrap_or("未知位置"),
         view["reachable_location_ids"]
             .as_array()
             .map(|items| {
                 let labels = items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(location_label)
+                    .map(|id| location_label(vocabulary, id))
                     .collect::<Vec<_>>();
                 if labels.is_empty() {
                     "无".into()
@@ -2016,7 +2025,10 @@ fn render_player_view(view: &Value, mode: Option<&str>) -> String {
         for message in messages {
             lines.push(format!(
                 "{}：{}",
-                actor_label(message["speaker_id"].as_str().unwrap_or("unknown")),
+                actor_label(
+                    vocabulary,
+                    message["speaker_id"].as_str().unwrap_or("unknown")
+                ),
                 message["text"].as_str().unwrap_or("（空）")
             ));
         }
@@ -2036,21 +2048,24 @@ fn render_player_view(view: &Value, mode: Option<&str>) -> String {
     lines.join("\n")
 }
 
-fn render_player_position(view: &Value) -> String {
+fn render_player_position(vocabulary: PlayerVocabulary, view: &Value) -> String {
     format!(
         "玩家当前：{}",
         view["location_id"]
             .as_str()
-            .map(location_label)
-            .unwrap_or_else(|| "未知位置".into())
+            .map(|id| location_label(vocabulary, id))
+            .unwrap_or("未知位置")
     )
 }
 
-fn render_actor_outcome(outcome: &Value) -> String {
-    let actor = actor_label(outcome["actor_id"].as_str().unwrap_or("unknown"));
+fn render_actor_outcome(vocabulary: PlayerVocabulary, outcome: &Value) -> String {
+    let actor = actor_label(
+        vocabulary,
+        outcome["actor_id"].as_str().unwrap_or("unknown"),
+    );
     let decision = &outcome["decision"];
     let action = match decision["kind"].as_str() {
-        Some("act") => render_action(&decision["action"]),
+        Some("act") => render_action(vocabulary, &decision["action"]),
         Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
         Some("clarify") => format!("请求澄清：“{}”", decision["text"].as_str().unwrap_or("")),
         Some("idle") => "等待".into(),
@@ -2072,14 +2087,14 @@ fn render_actor_outcome(outcome: &Value) -> String {
     format!("- {actor}：{action}；裁决 {status}/{execution}；事件 {event}")
 }
 
-fn render_action(action: &Value) -> String {
+fn render_action(vocabulary: PlayerVocabulary, action: &Value) -> String {
     match action["kind"].as_str() {
         Some("MOVE") => format!(
             "移动到 {}",
             action["destination_id"]
                 .as_str()
-                .map(location_label)
-                .unwrap_or_else(|| "未知地点".into())
+                .map(|id| location_label(vocabulary, id))
+                .unwrap_or("未知地点")
         ),
         Some("COMMUNICATE") => {
             let recipients = action["recipient_ids"]
@@ -2088,7 +2103,7 @@ fn render_action(action: &Value) -> String {
                     items
                         .iter()
                         .filter_map(Value::as_str)
-                        .map(actor_label)
+                        .map(|id| actor_label(vocabulary, id))
                         .collect::<Vec<_>>()
                         .join("、")
                 })
@@ -2106,7 +2121,10 @@ fn render_action(action: &Value) -> String {
         Some("TRANSFER") => format!(
             "将 {} 交给 {}",
             action["item_id"].as_str().unwrap_or("未知物品"),
-            actor_label(action["to_actor_id"].as_str().unwrap_or("unknown"))
+            actor_label(
+                vocabulary,
+                action["to_actor_id"].as_str().unwrap_or("unknown")
+            )
         ),
         Some("WAIT") => format!("等待 {} ms", action["duration_ms"].as_u64().unwrap_or(0)),
         Some("CLARIFY") => format!("请求补充：{}", action["missing_fields"]),
@@ -2138,33 +2156,16 @@ fn format_status(output: &Value) -> String {
     )
 }
 
-fn actor_label(id: &str) -> String {
-    match id {
-        "player" => "你".into(),
-        "npc-a" => "林岑".into(),
-        "npc-b" => "顾衡".into(),
-        "npc-c" => "唐沐".into(),
-        "npc-d" => "许澄".into(),
-        "npc-e" => "周遥".into(),
-        "keeper-yan" => "裴照".into(),
-        "guide-rong" => "桑岚".into(),
-        "herbalist-luo" => "闻秋".into(),
-        "courier-shi" => "陆峤".into(),
-        "miner-han" => "陶砚".into(),
-        other => other.into(),
+fn actor_label(vocabulary: PlayerVocabulary, id: &str) -> &str {
+    if id == "player" {
+        "你"
+    } else {
+        vocabulary.actor_name(id).unwrap_or(id)
     }
 }
 
-fn location_label(id: &str) -> String {
-    match id {
-        "loc-commons" => "门厅".into(),
-        "loc-mirror" => "阅览室".into(),
-        "loc-archive" => "档案室".into(),
-        "loc-snowpass" => "霜脊山口".into(),
-        "loc-inn" => "回声岭旅店".into(),
-        "loc-stable" => "风口马厩".into(),
-        other => other.into(),
-    }
+fn location_label(vocabulary: PlayerVocabulary, id: &str) -> &str {
+    vocabulary.location_name(id).unwrap_or(id)
 }
 
 pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -2327,14 +2328,21 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                 && !session.cursor.paused
                                 && !session.runtime.is_paused()?
                             {
-                                let output = match session.wait_round() {
-                                    Ok(value) => render_console_output("<background>", &value),
-                                    Err(error) => format!("世界自动运行错误：{}", error.code()),
+                                let (output, evidence) = match session.wait_round() {
+                                    Ok(value) => (
+                                        render_round(session.fixture.player_vocabulary(), &value),
+                                        serde_json::to_string_pretty(&value)
+                                            .unwrap_or_else(|_| "输出序列化失败".into()),
+                                    ),
+                                    Err(error) => {
+                                        let message = format!("世界自动运行错误：{}", error.code());
+                                        (message.clone(), message)
+                                    }
                                 };
                                 append_transcript(
                                     &session.root.join(TRANSCRIPT_FILE),
                                     "background_output",
-                                    &output,
+                                    &evidence,
                                 )?;
                                 println!("\n[世界自动运行]\n{output}");
                             }
@@ -2655,7 +2663,44 @@ fn print_help() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn rendering_uses_only_selected_world_labels_for_supplied_ids() {
+        let inn = ProductWorldFixture::for_world_id(crate::product_world::MOUNTAIN_INN_WORLD_ID)
+            .unwrap()
+            .player_vocabulary();
+        let view = json!({
+            "location_id": "loc-inn",
+            "reachable_location_ids": ["loc-stable", "loc-mirror"],
+            "received_messages": [
+                {"speaker_id": "keeper-yan", "text": "hello"},
+                {"speaker_id": "player", "text": "thanks"}
+            ]
+        });
+        let look = render_console_output(inn, "/look", &json!({"view": view}));
+        assert!(look.contains("你在 回声岭旅店；可去：风口马厩、loc-mirror"));
+        assert!(look.contains("裴照：hello\n你：thanks"));
+        assert!(!look.contains("霜脊山口"));
+        let round = render_round(
+            inn,
+            &json!({
+                "player_view": view,
+                "actor_outcomes": [
+                    {"actor_id": "guide-rong", "decision": {"kind": "act",
+                     "action": {"kind": "MOVE", "destination_id": "loc-snowpass"}}},
+                    {"actor_id": "npc-a", "decision": {"kind": "idle"}}
+                ]
+            }),
+        );
+        assert!(round.contains("- 桑岚：移动到 霜脊山口"));
+        assert!(round.contains("- npc-a：等待"));
+        assert!(round.contains("玩家当前：回声岭旅店"));
+    }
+
     pub(super) fn test_session(label: &str) -> (PathBuf, ProductSession) {
+        test_session_for_world(label, PRODUCT_WORLD_ID)
+    }
+
+    fn test_session_for_world(label: &str, world: &str) -> (PathBuf, ProductSession) {
         let root = std::env::temp_dir().join(format!(
             "realworld-product-demo-{label}-{}-{}",
             std::process::id(),
@@ -2664,9 +2709,70 @@ mod tests {
                 .expect("test clock")
                 .as_nanos()
         ));
-        init_session(&root).expect("initialize product session");
+        init_session_for_world(&root, world).expect("initialize product session");
         let session = ProductSession::open(&root, None).expect("open product session");
         (root, session)
+    }
+
+    #[test]
+    fn selected_world_names_follow_offline_session_and_reopen() {
+        use crate::product_world::MOUNTAIN_INN_WORLD_ID;
+        for (world, start, destination, destination_id, foreign, actor, name) in [
+            (
+                PRODUCT_WORLD_ID,
+                "门厅",
+                "阅览室",
+                "loc-mirror",
+                "回声岭旅店",
+                "npc-a",
+                "林岑",
+            ),
+            (
+                MOUNTAIN_INN_WORLD_ID,
+                "回声岭旅店",
+                "风口马厩",
+                "loc-stable",
+                "门厅",
+                "keeper-yan",
+                "裴照",
+            ),
+        ] {
+            let (root, mut session) = test_session_for_world("world-names", world);
+            let look = session.handle_line("/look");
+            assert!(look.contains(start) && look.contains(destination));
+            let before = session.status().unwrap();
+            let clarification = session.dispatch(&format!("去{foreign}")).unwrap();
+            assert_eq!(clarification["player_action"], "CLARIFY");
+            let prompt = clarification["prompt"].as_str().unwrap();
+            assert!(prompt.contains(start) && !prompt.contains(foreign));
+            assert_eq!(session.status().unwrap(), before);
+            assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+            let action = session.dispatch(&format!("去{destination}")).unwrap();
+            assert_eq!(action["player_action"], "MOVE");
+            assert_eq!(action["player_view"]["location_id"], destination_id);
+            assert!(
+                session
+                    .handle_line("/look")
+                    .contains(&format!("你在 {destination}"))
+            );
+
+            let expected = session.look().unwrap()["view"].clone();
+            let round = json!({
+                "actor_outcomes": [{"actor_id": actor, "decision": {"kind": "idle"}}],
+                "player_view": expected,
+            });
+            let vocabulary = session.fixture.player_vocabulary();
+            let foreground = render_console_output(vocabulary, "/wait", &round);
+            assert!(foreground.contains(name) && foreground.contains(destination));
+            assert_eq!(render_round(vocabulary, &round), foreground);
+
+            drop(session);
+            assert_eq!(replay_session(&root).unwrap()["player_view"], expected);
+            let mut reopened = ProductSession::open(&root, None).unwrap();
+            assert!(reopened.handle_line("/look").contains(destination));
+            drop(reopened);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

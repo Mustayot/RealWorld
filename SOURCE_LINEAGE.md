@@ -84,13 +84,13 @@ Files covered: 94
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
      24774  src/product_actor_step.rs
-    137181  src/product_demo.rs
-     21618  src/product_demo/player_input.rs
+    141975  src/product_demo.rs
+     30552  src/product_demo/player_input.rs
      39427  src/product_demo/session_lifecycle.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs
-     53984  src/product_world.rs
+     60100  src/product_world.rs
      48238  src/provider.rs
      42076  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs

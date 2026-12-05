@@ -8,6 +8,10 @@ root, or it is a bounded real-model experiment that requires user authorization.
 Nothing here is ignored to hide a failure.  If a check can be exercised offline,
 it is exercised.
 
+See the [product quick start](../getting-started/quickstart.md#3-interactive-play)
+for offline play in each fixture, including movement by the names shown in the
+session.
+
 ## Policy
 
 | Rule | Meaning |
