@@ -1,6 +1,6 @@
 #![cfg(feature = "g2-admission-offline")]
 
-use realworld::g2_live_admission::G2AdmissionTransportFaultPoint;
+use realworld::provider_live_admission::G2AdmissionTransportFaultPoint;
 use realworld::research_multinpc::{
     execute_g2_b03e_offline_with_fault, freeze_g2_b03e_offline, prepare_g2_b03e_offline,
 };

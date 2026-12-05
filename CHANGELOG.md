@@ -8,6 +8,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Complete the Issue #47 semantic naming migration for active Cargo binary and
+  integration-test selectors, CLI help, `CARGO_BIN_EXE_*` callers, current
+  workflow commands and Rust module imports. Retain registered evidence IDs,
+  protocol/schema identifiers, frozen fixture paths and pinned historical
+  workflow selectors; refresh source-lineage and implementation identities.
 - Keep player input routing, bounded plans and requested-step reporting in a
   private product module. Model-interpreted input carries the selected plan
   from command dispatch through execution reporting.

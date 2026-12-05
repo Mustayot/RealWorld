@@ -19,7 +19,7 @@ fn main() {
     };
     let Some(options) = parsed else {
         println!(
-            "wp5b2a_export --source-db <EXISTING_DB> --output-dir <NEW_DIRECTORY> --profile WORLD_DATA --producer-revision <40_HEX_GIT_SHA>"
+            "bundle-export --source-db <EXISTING_DB> --output-dir <NEW_DIRECTORY> --profile WORLD_DATA --producer-revision <40_HEX_GIT_SHA>"
         );
         return;
     };

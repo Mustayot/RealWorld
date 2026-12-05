@@ -457,7 +457,7 @@ fn run_export_with_file_family_mutation(
     output: &Path,
     target: &Path,
 ) -> (std::process::Output, bool) {
-    let binary = std::env::var("CARGO_BIN_EXE_wp5b2a_export").expect("exporter binary");
+    let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let parent = output.parent().expect("output parent").to_path_buf();
     let output_name = output
         .file_name()
@@ -593,14 +593,14 @@ fn cli_parser_rejects_unknown_duplicate_missing_and_forbidden_args() {
 
 #[test]
 fn binary_help_is_a_stable_non_json_help_path() {
-    let binary = std::env::var("CARGO_BIN_EXE_wp5b2a_export")
+    let binary = std::env::var("CARGO_BIN_EXE_bundle-export")
         .expect("Cargo must provide the exporter binary for integration tests");
     let output = Command::new(binary)
         .arg("--help")
         .output_bounded()
         .expect("run exporter help");
     assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("wp5b2a_export --source-db"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("bundle-export --source-db"));
     assert!(output.stderr.is_empty());
 }
 
@@ -1067,7 +1067,7 @@ fn binary_success_and_failure_envelopes_have_exact_fields() {
     drop(
         Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
     );
-    let binary = std::env::var("CARGO_BIN_EXE_wp5b2a_export").expect("exporter binary");
+    let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let success = Command::new(&binary)
         .args([
             "--source-db",
@@ -1164,7 +1164,7 @@ fn injected_object_write_failure_never_publishes_final_directory() {
     drop(
         Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
     );
-    let binary = std::env::var("CARGO_BIN_EXE_wp5b2a_export").expect("exporter binary");
+    let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let result = Command::new(binary)
         .env("WP5B2A_FAIL_AFTER_OBJECTS", "1")
         .args([
@@ -1566,7 +1566,7 @@ fn generate_sample_bundle_for_independent_verifier_when_requested() {
         Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
     );
     println!("sample_source={}", source.display());
-    let binary = std::env::var("CARGO_BIN_EXE_wp5b2a_export").expect("exporter binary");
+    let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let revision = current_build_head();
     let result = Command::new(binary)
         .args([

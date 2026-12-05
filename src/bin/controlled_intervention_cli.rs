@@ -3,7 +3,7 @@ use realworld::controlled_intervention_fixture::run_g3_c0_offline;
 fn main() {
     let output = std::env::args()
         .nth(1)
-        .expect("usage: g3_c0_offline <evidence-output-directory>");
+        .expect("usage: controlled-intervention <evidence-output-directory>");
     match run_g3_c0_offline(output) {
         Ok(manifest) => {
             println!(
@@ -12,7 +12,7 @@ fn main() {
             );
         }
         Err(error) => {
-            eprintln!("g3-c0-offline failed: {}", error.code());
+            eprintln!("controlled-intervention failed: {}", error.code());
             std::process::exit(1);
         }
     }

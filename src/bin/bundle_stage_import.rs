@@ -19,7 +19,7 @@ fn main() {
     };
     let Some(options) = parsed else {
         println!(
-            "wp5b2b_stage_import --bundle-dir <EXISTING_BUNDLE_DIRECTORY> --target-dir <NEW_DIRECTORY>"
+            "bundle-stage-import --bundle-dir <EXISTING_BUNDLE_DIRECTORY> --target-dir <NEW_DIRECTORY>"
         );
         return;
     };

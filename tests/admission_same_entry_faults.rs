@@ -20,7 +20,7 @@
 //! same candidate, so the approval produced here is re-verified rather than
 //! trusted.
 
-use realworld::g2_admission::G2AdmissionIdentity;
+use realworld::provider_admission_ledger::G2AdmissionIdentity;
 use realworld::research_multinpc::{
     execute_g2_b03e_offline, freeze_g2_b03e_offline, prepare_g2_b03e_offline, run_g2_b03e_offline,
 };

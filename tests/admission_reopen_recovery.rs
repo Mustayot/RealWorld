@@ -1,12 +1,12 @@
 #![cfg(feature = "g2-admission-offline")]
 
 use realworld::Result;
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
-use realworld::g2_live_admission::{G2AdmissionAttempt, invoke_g2_admitted};
 use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ModelTransport, ProviderInvocationContext,
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation,
 };
+use realworld::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
+use realworld::provider_live_admission::{G2AdmissionAttempt, invoke_g2_admitted};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
 use realworld::research_multinpc::{
     G2B03eApprovalFile, actor_decision_request_with_contract, execute_g2_b03e_offline,
@@ -398,17 +398,17 @@ fn b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block() {
     let cases = [
         (
             "before-spy",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
+            realworld::provider_live_admission::G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
             "G2_B03F_SIMULATED_CRASH_AFTER_SEND_ATTEMPTED",
         ),
         (
             "after-spy",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
+            realworld::provider_live_admission::G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
             "G2_B03F_SIMULATED_CRASH_AFTER_SPY",
         ),
         (
             "after-world",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
+            realworld::provider_live_admission::G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
             "G2_B03F_SIMULATED_CRASH_AFTER_WORLD_COMMIT",
         ),
     ];

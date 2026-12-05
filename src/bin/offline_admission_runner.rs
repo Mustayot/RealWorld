@@ -64,7 +64,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--output" => output = args.next().map(PathBuf::from),
             "--help" | "-h" => {
-                println!("usage: wp4ab_g2_admission --output <fresh-directory>");
+                println!("usage: offline-admission-runner --output <fresh-directory>");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -121,7 +121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let report = json!({
         "schema": "g2.admission.offline-runner/2",
-        "runner": "wp4ab_g2_admission",
+        "runner": "offline-admission-runner",
         "feature": "g2-admission-offline",
         "approval_effective": false,
         "live_authorization_effective": false,

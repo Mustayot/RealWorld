@@ -41,6 +41,7 @@ jobs:
           git -C fixture rev-parse HEAD
           git -C candidate rev-parse HEAD
           # These references have the pre-refactor source layout.
+          # Historical overlay: this path is part of the pinned evidence identity.
           $historicalPath = 'src/g3_c1_offline.rs'
           $originalBlob = '2afa31e798eb4a5d461ddc5d987c0b7ffbd43824'
           $overlayBlob = '52df061f72b1fd3eeb3774a68d2f727ba4c9fc5e'
@@ -74,6 +75,7 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
+          # Historical overlay selector; current main uses three_branch_study.
           cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
           exit $LASTEXITCODE
       - name: Preserve compilation timings

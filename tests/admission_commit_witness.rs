@@ -1,12 +1,14 @@
 #![cfg(feature = "g2-admission-offline")]
 
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger, G2AuthorityCommitWitness};
-use realworld::g2_live_admission::{
-    G2AdmissionAttempt, bind_actual_identity, bind_runtime_attempt, invoke_g2_admitted,
-};
 use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ModelTransport, ProviderInvocationContext,
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage,
+};
+use realworld::provider_admission_ledger::{
+    G2AdmissionIdentity, G2AdmissionLedger, G2AuthorityCommitWitness,
+};
+use realworld::provider_live_admission::{
+    G2AdmissionAttempt, bind_actual_identity, bind_runtime_attempt, invoke_g2_admitted,
 };
 use realworld::research_context::{AuthoritativePublicSource, ResearchSource};
 use realworld::research_domain::{

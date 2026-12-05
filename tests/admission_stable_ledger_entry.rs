@@ -1,6 +1,6 @@
 #![cfg(feature = "g2-admission-offline")]
 
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
+use realworld::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
 use realworld::research_multinpc::{
     g2_b03j_stable_ledger_path, run_g2_b03j_c0_entry_with_ledger_path,
     validate_g2_b03j_readonly_preflight, verify_g2_b03j_external_registration,

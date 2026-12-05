@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,54 @@ from check_repository import check_docs, check_engineering_paths, parse_document
 
 
 class RepositoryChecks(unittest.TestCase):
+    def test_semantic_cargo_target_names(self):
+        root = Path(__file__).resolve().parents[1]
+        cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        targets = cargo.get("bin", []) + cargo.get("test", [])
+        names = {target["name"] for target in targets}
+        semantic_bins = {
+            "controlled-intervention", "managed-transfer", "open-execution-crash-probe",
+            "offline-admission-runner", "mock-experiment", "research-experiment",
+            "bundle-format-guard", "source-inventory", "bundle-export", "bundle-stage-import",
+        }
+        semantic_tests = {
+            "cross_store_crash_recovery", "admission_identity_and_reuse",
+            "admission_host_rebase", "admission_ledger_atomicity", "admission_transport_binding",
+            "admission_commit_witness", "admission_runtime_entry", "admission_same_entry_faults",
+            "admission_prepare_and_freeze", "admission_transport_faults",
+            "admission_prior_commit_binding", "admission_canary_candidate", "admission_reopen_recovery",
+            "admission_external_approval_dry_run", "admission_live_entry_preflight",
+            "admission_stable_ledger_entry", "managed_transfer_cli", "research_live_provider",
+            "bundle_format_guard", "source_inventory", "bundle_export", "bundle_stage_import",
+            "authority_registry", "authority_subprocess", "managed_writer_ingress",
+            "managed_runtime_authority", "managed_seal_pause", "managed_bundle", "managed_source_seal",
+            "managed_transfer_grant", "managed_destination_prepare", "managed_registry_stage_binding",
+            "managed_source_release", "managed_target_activation_publication",
+            "managed_verified_activation_admission", "managed_full_state_continuation",
+            "admission_canary_preparation", "authorized_context_semantic_bridge",
+            "provider_action_wire_compat", "controlled_intervention_fixture", "three_branch_offline_study",
+        }
+        retired = {
+            "wp4ab_crash_probe", "wp4ab_g2_admission", "wp4ab_mock", "wp4ab_research",
+            "wp5b0_bundle_guard", "wp5b1a_source_inventory", "wp5b2a_export", "wp5b2b_stage_import",
+            "r1_managed_transfer", "g3_c0_offline", "g1_cross_store_crash_recovery",
+            "g2_admission_runner", "g2_b03_rebase", "g2_b03c_ledger_atomic", "g2_b03c_live_entry",
+            "g2_b03d_authority", "g2_b03d_runtime_entry", "g2_b03e_faults", "g2_b03e_prefreeze",
+            "g2_b03f_faults", "g2_b03f_prior_binding", "g2_b03g_candidate", "g2_b03g_recovery",
+            "g2_b03h_execution", "g2_b03i_entry", "g2_b03j_live_entry", "r1_managed_transfer_cli",
+            "wp4ab_live_provider", "wp5b0_bundle_guard", "wp5b1a_source_inventory", "wp5b2a_export",
+            "wp5b2b_stage_import", "wp5b3b_authority_registry", "wp5b3b_authority_subprocess",
+            "wp5b4a_writer_ingress", "wp5b4b_runtime_authority", "wp5b4c1_managed_seal_pause",
+            "wp5b4c2a_managed_bundle", "wp5b4c2b_source_seal", "wp5b4c2c1_transfer_grant",
+            "wp5b4c2c2_destination_prepare", "wp5b4c2c3_registry_stage_binding",
+            "wp5b4c2c4_source_release", "wp5b4c2c4_target_activation_publication",
+            "wp5b4c2c4_verified_activation_admission", "wp5c_full_state_continuation", "g2_canary_admission",
+            "g2_offline_semantic_bridge", "g2_rebase_wire_compat", "g3_c1_offline",
+        }
+        self.assertEqual({target["name"] for target in cargo["bin"]}, semantic_bins)
+        self.assertEqual({target["name"] for target in cargo["test"]}, semantic_tests)
+        self.assertTrue(retired.isdisjoint(names))
+
     def test_documents(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

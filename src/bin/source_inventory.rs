@@ -746,7 +746,7 @@ fn exit_with_failure(failure: Failure) -> ! {
 
 fn print_help() {
     println!(
-        "Usage: wp5b1a_source_inventory --r1-db <EXISTING_SQLITE_FILE> [--wp4a-db <EXISTING_SQLITE_FILE>] [--wp4a-registry <EXISTING_SQLITE_FILE>]"
+        "Usage: source-inventory --r1-db <EXISTING_SQLITE_FILE> [--wp4a-db <EXISTING_SQLITE_FILE>] [--wp4a-registry <EXISTING_SQLITE_FILE>]"
     );
 }
 

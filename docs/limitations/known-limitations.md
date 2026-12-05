@@ -121,8 +121,8 @@ failure), **UNRESOLVED** (no conclusion).
 
 - Status: BY DESIGN.
 - Facts: with `--features r1-research-pilot,g2-admission-offline`, 17 ignored
-  cases: `--lib` 13, `--test g2_canary_admission` 1,
-  `--test g2_offline_semantic_bridge` 2, `--test wp5b2a_export` 1.
+  cases: `--lib` 13, `--test admission_canary_preparation` 1,
+  `--test authorized_context_semantic_bridge` 2, `--test bundle_export` 1.
   Each has a reason string; **none conceals failure**.
 - Thirteen library cases (bounded live experiments or offline recovery
   of captured responses):
@@ -147,10 +147,10 @@ Four integration cases:
 
 | Case | Requirement |
 | --- | --- |
-| `g2_canary_admission::g2_canary_admission_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
-| `g2_offline_semantic_bridge::g2_offline_hardening_b1_b3_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
-| `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
-| `wp5b2a_export::generate_sample_bundle_for_independent_verifier_when_requested` | Generates a sample only, no assertions |
+| `admission_canary_preparation::g2_canary_admission_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
+| `authorized_context_semantic_bridge::g2_offline_hardening_b1_b3_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
+| `authorized_context_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
+| `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | Generates a sample only, no assertions |
 
 - Inventory: `docs/development/operator-runbook.md` includes each manual
   command and reason string. List ignored cases with
@@ -171,11 +171,11 @@ Four integration cases:
 - See [runbook](../development/operator-runbook.md) for operator
   configuration and output boundaries. Optional copying is not a normal
   test prerequisite.
-- Related mandatory variables: `g2_canary_admission` and
-  `g2_offline_semantic_bridge` fail via `expect(...)` without corresponding
+- Related mandatory variables: `admission_canary_preparation` and
+  `authorized_context_semantic_bridge` fail via `expect(...)` without corresponding
   roots; those cases are ignored (L-08).
 
-## L-10 `wp5b2a_export` requires `.git`
+## L-10 `bundle_export` requires `.git`
 
 - Status: STILL OPEN (structural dependency).
 - Facts: `current_build_head()` in `tests/bundle_export.rs` executes
@@ -243,16 +243,16 @@ Four integration cases:
 ## L-15 Product worlds do not support the existing managed-transfer chain
 
 - Status: CONFIRMED UNSUPPORTED (Phase 1.1 FH-03 measured).
-- Facts: using release binaries, `r1_managed_transfer status` on product
+- Facts: using release binaries, `managed-transfer status` on product
   `open.sqlite` returned `AUTHORITY_MISSING` (product does not initialize
-  authority registry); `wp5b2a_export` returned
+  authority registry); `bundle-export` returned
   `UNSUPPORTED_SCHEMA_VERSION` (product schema `r1.open/1.0` +
   `open_v1_*`; protocol only supports `wp3c.protocol/0.1` +
   `meta/control/branch_registry`). Persistence contracts are incompatible.
   Integration requires rewriting the data model or a new product migration
   bridge, beyond minimal repair.
 - Implication: worlds created by `realworld_demo` cannot use this chain.
-  The `r1_managed_transfer_cli` black-box tests exercised the chain on worlds
+  The `managed_transfer_cli` black-box tests exercised the chain on worlds
   using the `wp3c.protocol/0.1` protocol. This conclusion is limited to
   product worlds, not all wp3c worlds.
 

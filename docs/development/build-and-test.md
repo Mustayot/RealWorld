@@ -111,9 +111,9 @@ session data uses the path specified by --session.
 
 | Scope | Gate | Affected targets |
 | --- | --- | --- |
-| 14 integration test files | File-level `#![cfg(feature = "g2-admission-offline")]` | `g2_admission_runner`, `g2_b03c_ledger_atomic`, `g2_b03c_live_entry`, `g2_b03d_authority`, `g2_b03d_runtime_entry`, `g2_b03e_faults`, `g2_b03e_prefreeze`, `g2_b03f_faults`, `g2_b03f_prior_binding`, `g2_b03g_candidate`, `g2_b03g_recovery`, `g2_b03h_execution`, `g2_b03i_entry`, `g2_b03j_live_entry` |
-| 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `wp4ab_live_provider` |
-| 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `wp5b4b_runtime_authority` (13), `wp5b4c1_managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
+| 14 integration test files | File-level `#![cfg(feature = "g2-admission-offline")]` | `admission_identity_and_reuse`, `admission_ledger_atomicity`, `admission_transport_binding`, `admission_commit_witness`, `admission_runtime_entry`, `admission_same_entry_faults`, `admission_prepare_and_freeze`, `admission_transport_faults`, `admission_prior_commit_binding`, `admission_canary_candidate`, `admission_reopen_recovery`, `admission_external_approval_dry_run`, `admission_live_entry_preflight`, `admission_stable_ledger_entry` |
+| 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `research_live_provider` |
+| 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `managed_runtime_authority` (13), `managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
 | `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
 | `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
 | `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
@@ -123,15 +123,15 @@ session data uses the path specified by --session.
 
 These targets compile when their feature gates are satisfied; some cases
 require operator directories or authorization to execute. Otherwise they
-are `#[ignore]`d, return early or (for `wp5b2a_export`) fail directly.
+are `#[ignore]`d, return early or (for `bundle_export`) fail directly.
 
 | Target | Requirements |
 | --- | --- |
-| `g2_canary_admission` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` |
-| `g2_offline_semantic_bridge` | `G2_OUTPUT_ROOT` / `G2_HARDENING_OUTPUT_ROOT`; location audit also requires `G1_EXP04_OPEN_DB` |
-| `wp4ab_research` (`research_pilot_tests`) | Defaults to bundled `fixtures/FROZEN_MATERIALS`; operator can point `G123_FROZEN_MATERIAL_ROOT` to external review copy |
-| `wp5b4b_runtime_authority` / `wp5b4c1_managed_seal_pause` | Optional `WP5B4B_EVIDENCE_FIXTURES` / `WP5B4C1_EVIDENCE_FIXTURES`: copy evidence to that directory when set; silently skip copying if unset, without affecting pass |
-| `wp5b2a_export` | Requires `.git`: `current_build_head()` executes `git rev-parse HEAD` and asserts success |
+| `admission_canary_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` |
+| `authorized_context_semantic_bridge` | `G2_OUTPUT_ROOT` / `G2_HARDENING_OUTPUT_ROOT`; location audit also requires `G1_EXP04_OPEN_DB` |
+| `research-experiment` (`research_pilot_tests`) | Defaults to bundled `fixtures/FROZEN_MATERIALS`; operator can point `G123_FROZEN_MATERIAL_ROOT` to external review copy |
+| `managed_runtime_authority` / `managed_seal_pause` | Optional `WP5B4B_EVIDENCE_FIXTURES` / `WP5B4C1_EVIDENCE_FIXTURES`: copy evidence to that directory when set; silently skip copying if unset, without affecting pass |
+| `bundle_export` | Requires `.git`: `current_build_head()` executes `git rev-parse HEAD` and asserts success |
 
 Dependency injection variables (`WP5B3B_CHILD_MODE`,
 `WP5B4C2C*_FAULT_GATE`, etc.) are set by tests for child processes; operators
@@ -189,8 +189,8 @@ Run from the repository root (PowerShell or POSIX shell):
 cargo rw-check
 cargo rw-check-research
 cargo rw-test --lib -E 'test(product_demo::)'
-cargo rw-test-research --test g2_b03i_entry
-cargo rw-test --test wp5b4a_writer_ingress
+cargo rw-test-research --test admission_live_entry_preflight
+cargo rw-test --test managed_writer_ingress
 ```
 
 Add `--offline` when locked dependencies are already cached.
@@ -209,14 +209,14 @@ The commands below retain the Cargo test alternatives.
 cargo test --features r1-research-pilot,g2-admission-offline --lib
 
 # One integration test target
-cargo test --features r1-research-pilot,g2-admission-offline --test wp5b4a_writer_ingress
+cargo test --features r1-research-pilot,g2-admission-offline --test managed_writer_ingress
 
 # Unit tests for one binary (including research_pilot_tests)
-cargo test --features r1-research-pilot,g2-admission-offline --bin wp4ab_research
+cargo test --features r1-research-pilot,g2-admission-offline --bin research-experiment
 
 # Filter by name (module prefix or function substring)
 cargo test --features r1-research-pilot,g2-admission-offline --lib product_demo::
-cargo test --features r1-research-pilot,g2-admission-offline --test g2_b03i_entry -- --nocapture
+cargo test --features r1-research-pilot,g2-admission-offline --test admission_live_entry_preflight -- --nocapture
 
 # List all cases, without running them
 cargo test --features r1-research-pilot,g2-admission-offline -- --list
@@ -236,8 +236,8 @@ Run them separately with `--lib product_demo::`.
 
 The complete inventory (materials required, why not automatic and manual
 commands) is in `docs/development/operator-runbook.md`. Distribution:
-`--lib` 13, `--test g2_canary_admission` 1,
-`--test g2_offline_semantic_bridge` 2, `--test wp5b2a_export` 1.
+`--lib` 13, `--test admission_canary_preparation` 1,
+`--test authorized_context_semantic_bridge` 2, `--test bundle_export` 1.
 
 **No ignore exists to conceal failure.** Run all offline-capable cases
 offline; ignore only cases requiring operator materials or real authorization,
@@ -331,6 +331,10 @@ and replay in an independent temporary session. Actual CI conclusions
 come from the corresponding commit's Actions logs.
 
 ## Issue #10: bounded G3 fixtures and runner evaluation
+
+The two commands below intentionally use `g3_c1_offline` because they run
+against the pinned historical source overlay used by the incident/regression
+workflows. They are historical selectors, not current module imports.
 
 The raw G3 socket fixtures retain the existing request, header, ledger and
 fault-matrix assertions. A test-only worker uses nonblocking socket operations,
@@ -494,7 +498,7 @@ The S05 typed-grant matrix is represented by the 13 tests with the
 loop iteration, with its own fixture and the original mutation and
 assertions. The matrix case lists give the mapping from field value
 to test identity. Run either group by passing its prefix to
-`cargo test --locked --offline --test wp5b4c2c3_registry_stage_binding`.
+`cargo test --locked --offline --test managed_registry_stage_binding`.
 
 With four Cargo test threads on the local Windows host, three warm runs
 per version produced these wall times in seconds. Every selected case

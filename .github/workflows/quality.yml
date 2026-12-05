@@ -221,7 +221,7 @@ jobs:
         if: matrix.primary && matrix.configuration == 'default'
         shell: pwsh
         run: |
-          cargo nextest run --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
             throw 'Fault-injection tests did not emit JUnit'

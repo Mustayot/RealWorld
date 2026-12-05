@@ -281,7 +281,7 @@ fn assert_external_operation_and_branch_rows(registry: &Path, operation_id: &str
 }
 
 #[test]
-fn wp5b4a_hot_journal_child() {
+fn managed_hot_journal_child() {
     let Some(db) = std::env::var_os(HOT_JOURNAL_DB_ENV) else {
         return;
     };
@@ -757,7 +757,7 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
     assert!(!journal.exists(), "hot-journal child must start clean");
     let status_path = root.path.join("w13-hot-journal.status");
     let mut child = Command::new(std::env::current_exe().expect("test executable"))
-        .args(["--exact", "wp5b4a_hot_journal_child", "--nocapture"])
+        .args(["--exact", "managed_hot_journal_child", "--nocapture"])
         .env(HOT_JOURNAL_DB_ENV, &stage_path)
         .env(HOT_JOURNAL_STATUS_ENV, &status_path)
         .spawn_bounded()

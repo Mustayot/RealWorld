@@ -31,19 +31,19 @@ Files covered: 96
     137694  src/authority_registry.rs
       1070  src/autonomy_requests.rs
       1833  src/bin/bundle_export.rs
-     25385  src/bin/bundle_format_guard.rs
+     25387  src/bin/bundle_format_guard.rs
       1701  src/bin/bundle_stage_import.rs
-       554  src/bin/controlled_intervention_cli.rs
+       574  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
-     24962  src/bin/managed_transfer.rs
+     24950  src/bin/managed_transfer.rs
      29109  src/bin/mock_experiment_cli.rs
-      7146  src/bin/offline_admission_runner.rs
+      7158  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
     304983  src/bin/research_experiment_cli.rs
-     28604  src/bin/source_inventory.rs
+     28597  src/bin/source_inventory.rs
     140658  src/bundle.rs
     276567  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
@@ -55,7 +55,7 @@ Files covered: 96
        691  src/fault.rs
      10866  src/genesis.rs
       6124  src/implementation_manifest.rs
-     12703  src/lib.rs
+     12268  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
       1335  src/mock.rs

@@ -85,7 +85,7 @@ A bundle is a directory, not a new database. Export produces:
 - Declarations: `data_portability`, `resource_closure_status`,
   `section_count`, `object_count`, `publication_durability`.
 
-The `wp5b2a_export` CLI output distinguishes supported mechanisms from
+The `bundle-export` CLI output distinguishes supported mechanisms from
 unclaimed properties: `process_resumability` is `NOT_CLAIMED` and
 `writer_ownership` is `NOT_GRANTED`. Export success does not grant the
 destination write authority.
@@ -93,7 +93,7 @@ destination write authority.
 Managed source export uses `export_managed_source`, sealing finalization
 uses `finalize_managed_source_seal`, and grant issuance uses
 `issue_managed_transfer_grant_verified`. All three reside in `src/bundle.rs`
-and are invoked by the `r1_managed_transfer` CLI.
+and are invoked by the `managed-transfer` CLI.
 
 ## 5. Import: `src/bundle_import.rs`
 
@@ -115,7 +115,7 @@ resolution** remain outstanding (CAP-033, verdict `UNRESOLVED`).
 
 ## 6. Format guard and frozen fixtures
 
-`wp5b0_bundle_guard` (`src/bin/bundle_format_guard.rs`) adjudicates malformed
+`bundle-format-guard` (`src/bin/bundle_format_guard.rs`) adjudicates malformed
 bundle inputs case by case. Fixtures in `tests/fixtures/wp5b0/**` comprise
 277 files, 53 directories, 23 negative cases and two positive cases, with
 25 frozen cases in `oracle/EXPECTED_CASES.csv`.

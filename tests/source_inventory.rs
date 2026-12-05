@@ -142,7 +142,7 @@ fn run_inventory(args: &[&str]) -> CommandOutput {
 }
 
 fn run_inventory_in(args: &[&str], cwd: &Path) -> CommandOutput {
-    let executable = env::var("CARGO_BIN_EXE_wp5b1a_source_inventory")
+    let executable = env::var("CARGO_BIN_EXE_source-inventory")
         .expect("Cargo should provide the inventory binary path");
     let output = Command::new(executable)
         .args(args)

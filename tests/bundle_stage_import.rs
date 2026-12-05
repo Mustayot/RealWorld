@@ -180,7 +180,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
     let temp = TempDir::new("binary-output");
     let bundle_dir = valid_bundle(&temp, "binary-output");
     let target_dir = temp.join("target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             bundle_dir.to_str().expect("bundle path"),
@@ -216,7 +216,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
 
     let missing_bundle = temp.join("missing-bundle");
     let failed_target = temp.join("failed-target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             missing_bundle.to_str().expect("missing bundle path"),
@@ -1614,7 +1614,7 @@ fn private_memory_and_receipt_objects_are_retained_without_stdout_leakage() {
     assert!(receipt.contains("S-DEMO-7Q"));
 
     let binary_target = temp.join("binary-target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             bundle_dir.to_str().expect("bundle path"),

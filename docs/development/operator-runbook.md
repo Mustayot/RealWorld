@@ -23,7 +23,7 @@ session.
 
 ## Frozen G123 material provenance (`research_pilot_tests::*`)
 
-The eight `research_pilot_tests::*` cases in `--bin wp4ab_research` are **not**
+The eight `research_pilot_tests::*` cases in `--bin research-experiment` are **not**
 ignored.  They run from the packaged synthetic material set at
 `fixtures/FROZEN_MATERIALS/` plus `fixtures/g1_wl_a_semantic_fixture_proposal.json`,
 which is the intended contract of `materials()`
@@ -56,7 +56,7 @@ Nothing in that tree needs redaction.
 
 ## Tests newly ignored in the F2 closeout
 
-### `g2_canary_admission::g2_canary_admission_offline_preparation`
+### `admission_canary_preparation::g2_canary_admission_offline_preparation`
 
 * Needs: `G2_ADMISSION_OUTPUT_ROOT` (must not exist yet), `G2_ADMISSION_NONCE`
   (32 hex chars, a 128-bit nonce chosen by the operator), `G1_STATE_ROOT`
@@ -72,10 +72,10 @@ Nothing in that tree needs redaction.
   $env:G2_ADMISSION_OUTPUT_ROOT = 'D:\...\new-canary-root'   # must not exist
   $env:G2_ADMISSION_NONCE        = '<32 hex chars>'
   $env:G1_STATE_ROOT             = 'D:\...\real-g1-state'
-  cargo test --features r1-research-pilot,g2-admission-offline --test g2_canary_admission -- --ignored --nocapture
+  cargo test --features r1-research-pilot,g2-admission-offline --test admission_canary_preparation -- --ignored --nocapture
   ```
 
-### `g2_offline_semantic_bridge::g2_offline_hardening_b1_b3_evidence`
+### `authorized_context_semantic_bridge::g2_offline_hardening_b1_b3_evidence`
 
 * Needs: `G2_HARDENING_OUTPUT_ROOT` (must not exist yet).
 * Why ignored: it writes review evidence into an operator-chosen directory and
@@ -86,7 +86,7 @@ Nothing in that tree needs redaction.
   retains the original host envelope as its baseline and verifies that the
   ordered provider request omits the host-only numeric witness.
 
-### `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit`
+### `authorized_context_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit`
 
 * Needs: `G2_OUTPUT_ROOT` (must not exist yet) and `G1_EXP04_OPEN_DB`. The latter
   must name the original G1 EXP04
@@ -118,7 +118,7 @@ here only so the register is complete:
 | `research_multinpc::c5_new_session_mind_ablation_once_records_outcome` | bounded C5 ablation |
 | `research_multinpc::b03k_tests::c1_recover_captured_response_without_network` | offline recovery of a captured response |
 | `research_multinpc::c5r_recover_auth_stopped_campaign_evidence_without_transport` | offline completion of a stopped campaign |
-| `wp5b2a_export::generate_sample_bundle_for_independent_verifier_when_requested` | evidence-only sample generation |
+| `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | evidence-only sample generation |
 
 Note: `research_pilot_tests::*` is **not** in this table.  Those cases were
 previously unusable because the frozen material set had not been shipped; the
@@ -129,7 +129,7 @@ above).  Adding an `#[ignore]` there would have discarded real coverage.
 
 The offline vertical slice reads the ordered model-context/2 wire. It rebuilds the visible source report from declared sections and history records, and inspects every message for internal protocol text.
 
-    wp4ab_research run-g1-multinpc-vertical-slice --output <new-directory>
+    research-experiment run-g1-multinpc-vertical-slice --output <new-directory>
 
 The two ignored operator cases in `tests/authorized_context_semantic_bridge.rs` read
 ordered model-context/2 sections. The G1 position audit uses the operator's
@@ -152,10 +152,10 @@ or frozen input path. Do not enable them in ordinary CI.
 | Scope | Before F2 | After F2 |
 | --- | --- | --- |
 | `--lib` | 13 | 13 |
-| `--bin wp4ab_research` | 0 | 0 |
-| `--test g2_canary_admission` | 0 | 1 |
-| `--test g2_offline_semantic_bridge` | 0 | 2 |
-| `--test wp5b2a_export` | 1 | 1 |
+| `--bin research-experiment` | 0 | 0 |
+| `--test admission_canary_preparation` | 0 | 1 |
+| `--test authorized_context_semantic_bridge` | 0 | 2 |
+| `--test bundle_export` | 1 | 1 |
 | **Total** | **14** | **17** |
 
 ## Isolated ignored-test verification (2026-12-02)
