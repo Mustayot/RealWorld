@@ -293,6 +293,18 @@ impl OpenRuntime {
         Self::from_store(store, pack, branch_id)
     }
 
+    /// Product play requires an initialized history; legacy open callers keep
+    /// their original create-or-open contract.
+    pub(crate) fn open_existing_with_branch(
+        path: impl AsRef<std::path::Path>,
+        pack: WorldPackSnapshot,
+        branch_id: impl Into<String>,
+    ) -> Result<Self> {
+        let branch_id = branch_id.into();
+        let store = OpenStore::open_existing(path, &pack, &branch_id)?;
+        Self::from_store(store, pack, branch_id)
+    }
+
     pub fn create_with_registry(
         path: impl AsRef<std::path::Path>,
         pack: WorldPackSnapshot,

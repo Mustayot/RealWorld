@@ -39,6 +39,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Make product replay read an existing, verified history in one SQLite snapshot
+  without writer recovery. Product play rejects missing or uninitialized open
+  histories rather than creating replacements. Explicit init and fork retain
+  their creation semantics.
+
 - Refresh the embedded source-lineage fingerprint when a warm build discovers
   a new Rust source file under `src/`.
 

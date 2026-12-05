@@ -7,13 +7,14 @@
 //! live provider is reachable only when a caller supplies a complete,
 //! current A3/A4 authorization record.
 
+use crate::open_storage::OpenStore;
 use crate::product_mind::{
     ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
     mind_interpreter_request_with_contract, normalize_mind_update_content,
 };
 use crate::product_view::{
     ProductAuthorizedView, product_actor_sources, product_player_sources, read_product_actor,
-    read_product_player, validate_product_communication,
+    read_product_player, read_replayed_player, validate_product_communication,
 };
 use crate::product_wire::{
     ProductPromptLayout, ProductProviderWire, finalize_product_provider_request,
@@ -621,7 +622,7 @@ impl ProductSession {
                 return Err(Error::new("LIVE_AUTH_BLOCKED"));
             }
         }
-        let mut runtime = OpenRuntime::open_with_branch(
+        let mut runtime = OpenRuntime::open_existing_with_branch(
             root.join(OPEN_DB),
             fixture.open_pack().clone(),
             &meta.branch_id,
@@ -2744,22 +2745,21 @@ pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
     let root = root.as_ref();
     let meta: SessionMeta = read_json(&root.join(META_FILE))?;
     let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
-    if meta.branch_id.is_empty() || meta.pack_digest != fixture.open_pack().digest {
+    if meta.schema_version != PRODUCT_SESSION_SCHEMA
+        || meta.branch_id.is_empty()
+        || meta.pack_digest != fixture.open_pack().digest
+    {
         return Err(Error::new("INVALID_REFERENCE"));
     }
-    let runtime = OpenRuntime::open_with_branch(
-        root.join(OPEN_DB),
-        fixture.open_pack().clone(),
-        &meta.branch_id,
-    )?;
-    let projection = runtime.replay_offline()?;
-    let view = read_product_player(&runtime, &fixture)?;
+    let snapshot =
+        OpenStore::read_replay_snapshot(root.join(OPEN_DB), fixture.open_pack(), &meta.branch_id)?;
+    let view = read_replayed_player(&snapshot, &fixture)?;
     Ok(json!({
         "mode": "REPLAY",
         "live_posts": 0,
         "world_id": meta.world_id,
         "branch_id": meta.branch_id,
-        "replayed_seq": projection.seq,
+        "replayed_seq": snapshot.projection.seq,
         "player_view": view,
         "notice": "REPLAY；没有模型调用或真实 POST。",
     }))
@@ -3204,6 +3204,136 @@ mod tests {
         (root, session)
     }
 
+    #[test]
+    fn replay_and_play_reject_missing_or_uninitialized_open_database() {
+        for (label, empty, replay) in [
+            ("missing-replay", false, true),
+            ("missing-play", false, false),
+            ("empty-replay", true, true),
+            ("empty-play", true, false),
+        ] {
+            let (root, session) = test_session(label);
+            drop(session);
+            let path = root.join(OPEN_DB);
+            fs::remove_file(&path).unwrap();
+            if empty {
+                File::create(&path).unwrap();
+            }
+            let error = if replay {
+                replay_session(&root).unwrap_err()
+            } else {
+                ProductSession::open(&root, None).err().unwrap()
+            };
+            assert_eq!(
+                error.code(),
+                if empty {
+                    "CORRUPT_STATE"
+                } else {
+                    "STORAGE_ERROR"
+                }
+            );
+            if empty {
+                assert!(fs::read(&path).unwrap().is_empty());
+            } else {
+                assert!(!path.exists());
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn replay_verifies_history_without_recovering_writer_journal() {
+        let (root, session) = test_session("replay-recovery");
+        let path = root.join(OPEN_DB);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO open_v1_settlement_journal(group_id,winner_job_id,losers_json,state)
+             VALUES ('test-uncommitted','test-winner','[]','PREPARED')",
+            [],
+        )
+        .unwrap();
+        let before = fs::read(&path).unwrap();
+        let expected = session.look().unwrap();
+        let replay = replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(
+            replay["replayed_seq"],
+            session.runtime.projection().unwrap().seq
+        );
+        assert_eq!(replay["player_view"], expected["view"]);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let journal_count = || {
+            conn.query_row(
+                "SELECT COUNT(*) FROM open_v1_settlement_journal",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(journal_count(), 1);
+        drop(session);
+        drop(ProductSession::open(&root, None).unwrap());
+        assert_eq!(journal_count(), 0);
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn replay_rejects_corrupt_mismatched_and_unsupported_history_without_repair() {
+        for (label, sql, code) in [
+            (
+                "digest",
+                "UPDATE open_v1_projections SET state_digest='invalid' WHERE id=0",
+                "CORRUPT_STATE",
+            ),
+            (
+                "identity",
+                "UPDATE open_v1_meta SET value='other-branch' WHERE key='branch_id'",
+                "INVALID_REFERENCE",
+            ),
+            (
+                "version",
+                "UPDATE open_v1_meta SET value='unknown' WHERE key='schema_version'",
+                "UNSUPPORTED_VERSION",
+            ),
+            (
+                "missing-projection",
+                "DROP TABLE open_v1_projections",
+                "CORRUPT_STATE",
+            ),
+        ] {
+            let (root, session) = test_session(label);
+            drop(session);
+            let path = root.join(OPEN_DB);
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(sql).unwrap();
+            drop(conn);
+            let before = fs::read(&path).unwrap();
+            assert_eq!(replay_session(&root).unwrap_err().code(), code);
+            assert_eq!(fs::read(&path).unwrap(), before);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn replay_preserves_existing_genesis_metadata_defaults_without_writes() {
+        let (root, session) = test_session("legacy-replay-defaults");
+        let expected = replay_session(&root).unwrap();
+        drop(session);
+        let path = root.join(OPEN_DB);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "DELETE FROM open_v1_meta WHERE key LIKE 'lineage_%' OR key='paused' OR key='job_high_water'",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let before = fs::read(&path).unwrap();
+        assert_eq!(replay_session(&root).unwrap(), expected);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(not(feature = "live-model"))]
     #[test]
     fn offline_build_refuses_live_config_before_binding_the_session() {
@@ -3447,6 +3577,14 @@ mod tests {
             .expect("create product fork");
 
         let mut child = ProductSession::open(&child_root, None).expect("open product fork");
+        let replay = replay_session(&child_root).expect("replay fork beside writer");
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["branch_id"], child.meta.branch_id);
+        assert_eq!(
+            replay["replayed_seq"],
+            child.runtime.projection().unwrap().seq
+        );
+        assert_eq!(replay["player_view"], child.look().unwrap()["view"]);
         let sources = product_actor_sources(&child.runtime, &child.fixture, "keeper-yan")
             .expect("build forked actor sources");
         assert!(

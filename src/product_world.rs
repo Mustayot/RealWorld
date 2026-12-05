@@ -904,12 +904,17 @@ impl ProductWorldFixture {
 
     pub(crate) fn check_runtime(&self, runtime: &OpenRuntime) -> Result<crate::OpenProjection> {
         let projection = runtime.projection()?;
+        self.check_projection(&projection)?;
+        Ok(projection)
+    }
+
+    pub(crate) fn check_projection(&self, projection: &crate::OpenProjection) -> Result<()> {
         if projection.world_id != self.world_id()
             || projection.pack_digest != self.open_pack().digest
         {
             return Err(Error::new("INVALID_PRODUCT_FIXTURE"));
         }
-        Ok(projection)
+        Ok(())
     }
 }
 

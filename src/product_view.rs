@@ -1,5 +1,6 @@
 //! Product views grounded in the requested principal's persisted receipts.
 
+use crate::open_storage::OpenReplaySnapshot;
 use crate::product_world::ProductWorldFixture;
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::{
@@ -130,6 +131,25 @@ pub fn read_product_player(
         observations,
         Some(&initial_projection),
         fork_origin.as_ref(),
+    )?
+    .0)
+}
+
+/// Build the same authorized player view from a verified, single-head snapshot.
+pub(crate) fn read_replayed_player(
+    snapshot: &OpenReplaySnapshot,
+    fixture: &ProductWorldFixture,
+) -> Result<ProductAuthorizedView> {
+    fixture.check_projection(&snapshot.projection)?;
+    let observations = AuthorizedObservation::from_projection(&snapshot.projection, "player")?;
+    Ok(build_view(
+        &snapshot.projection,
+        &snapshot.events,
+        fixture,
+        "player",
+        observations,
+        Some(&snapshot.initial_projection),
+        snapshot.branch_origin.as_ref(),
     )?
     .0)
 }
