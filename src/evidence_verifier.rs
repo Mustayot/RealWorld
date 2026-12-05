@@ -982,12 +982,8 @@ pub(crate) fn verify_external_analysis_inputs(
     {
         return Err(Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"));
     }
-    let (inputs, anchor) = verify_bound_inputs(
-        root,
-        anchor_path,
-        Some(package_sha256),
-        Some(trust_source),
-    )?;
+    let (inputs, anchor) =
+        verify_bound_inputs(root, anchor_path, Some(package_sha256), Some(trust_source))?;
     let anchor = anchor.ok_or_else(|| Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"))?;
     if expected_bindings.is_some_and(|(source, contract)| {
         anchor.source_manifest_digest.as_deref() != Some(source)
@@ -1000,7 +996,10 @@ pub(crate) fn verify_external_analysis_inputs(
         .source_manifest_digest
         .as_deref()
         .is_some_and(is_sha256_digest)
-        || !anchor.contract_digest.as_deref().is_some_and(is_sha256_digest)
+        || !anchor
+            .contract_digest
+            .as_deref()
+            .is_some_and(is_sha256_digest)
     {
         return Err(Error::new("EVIDENCE_ANCHOR_TRUST_REQUIRED"));
     }
@@ -2547,8 +2546,7 @@ mod v9_b05_tests {
             .category_files
             .insert("approval".into(), vec!["approval/budget.json".into()]);
         manifest.stats_input_digest = evidence_digest;
-        let manifest_digest =
-            digest_bytes(&crate::canonical_json(&manifest).expect("manifest payload"));
+        let manifest_digest = digest_value(&manifest).expect("manifest payload");
         let trust = test_trust_store();
         let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[0x42; 32])
             .expect("isolated test key");
