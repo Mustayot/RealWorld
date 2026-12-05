@@ -77,14 +77,14 @@ Files covered: 93
      26324  src/open_reducer.rs
      20015  src/open_registry.rs
       1788  src/open_research.rs
-    143005  src/open_runtime.rs
+    142618  src/open_runtime.rs
      11706  src/open_semantics.rs
-    173554  src/open_storage.rs
+    174602  src/open_storage.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
      24774  src/product_actor_step.rs
-    136895  src/product_demo.rs
+    139509  src/product_demo.rs
      21618  src/product_demo/player_input.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
