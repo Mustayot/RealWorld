@@ -32,7 +32,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | --- | --- | --- |
 | 开放世界存储 | `open.sqlite` | `open_v1_*` 事件、投影、准入、审计 |
 | 研究宿主存储 | `research.sqlite` | `open_research_v2_*` 调用、票据、记录、心智条目 |
-| 产品会话文件 | `session.json`、`cursor.json`、`product_slots.json`、`transcript.jsonl`、`trace.jsonl` | 会话身份、恢复游标、发送槽位账本、转录 |
+| 产品会话文件 | `session.json`、`cursor.json`、`product_slots.json`、`product_control.json`（状态转换期间）、`transcript.jsonl`、`trace.jsonl` | 会话身份、派生游标、发送槽位账本、生命周期操作意图、转录 |
 
 ## 能力分级
 

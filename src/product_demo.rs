@@ -8,6 +8,7 @@
 //! current A3/A4 authorization record.
 
 mod player_input;
+mod session_lifecycle;
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
 use crate::actor_response::MultinpcProviderExchange;
@@ -491,6 +492,7 @@ pub struct ProductSession {
     cursor: CursorFile,
     slots: SlotLedger,
     mode: ProductRunMode,
+    control_fenced: bool,
     _writer_lock: File,
 }
 
@@ -627,12 +629,6 @@ impl ProductSession {
                 return Err(Error::new("LIVE_AUTH_BLOCKED"));
             }
         }
-        let mut runtime = OpenRuntime::open_existing_with_branch(
-            root.join(OPEN_DB),
-            fixture.open_pack().clone(),
-            &meta.branch_id,
-        )?;
-        let mut host = ResearchHost::open(root.join(RESEARCH_DB), &meta.session_id)?;
         if slots.max_slots == 0 || slots.max_slots > PRODUCT_MAX_LIVE_SLOTS {
             return Err(Error::new("INVALID_SCHEMA"));
         }
@@ -653,18 +649,7 @@ impl ProductSession {
                 slot.error = Some("OPEN_BLOCKED: prior provider outcome is unknown".into());
             }
         }
-        if host.is_paused() && host.pause_reason() == Some("RECOVERY") {
-            host.resume(&meta.session_id)?;
-        }
-        synchronize_runtime_epoch(&mut runtime, &host)?;
-        if runtime.is_paused()? != host.is_paused() {
-            return Err(Error::new("OPEN_BLOCKED"));
-        }
-        // Writer state belongs to the databases, not the cached cursor.
-        cursor.paused = host.is_paused();
-        if !cursor.paused {
-            cursor.clean_stop = false;
-        }
+        let (runtime, host, recovery) = session_lifecycle::open_writers(&root, &meta, &fixture)?;
         if let ProductRunMode::Live(config) = &mode {
             if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
                 slots.live_reservation_base = host.reserved_provider_call_count()?;
@@ -673,7 +658,7 @@ impl ProductSession {
             slots.live_profile_digest = Some(config.approval.provider_profile_digest.clone());
             slots.max_slots = slots.max_slots.min(mode.max_slots());
         }
-        let session = Self {
+        let mut session = Self {
             root,
             meta,
             fixture,
@@ -682,9 +667,10 @@ impl ProductSession {
             cursor,
             slots,
             mode,
+            control_fenced: false,
             _writer_lock: writer_lock,
         };
-        session.persist_cursor_and_slots()?;
+        session.finish_lifecycle_open(recovery)?;
         Ok(session)
     }
 
@@ -707,18 +693,22 @@ impl ProductSession {
     }
 
     pub fn handle_line(&mut self, line: &str) -> String {
+        self.handle_line_with_error(line).0
+    }
+
+    fn handle_line_with_error(&mut self, line: &str) -> (String, Option<Error>) {
         let input = normalize_input_line(line);
         if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "input", input) {
-            return format!("ERROR {}", error.code());
+            return (format!("ERROR {}", error.code()), Some(error));
         }
-        let output = match self.dispatch(input) {
-            Ok(value) => value,
-            Err(error) => json!({"error": error.code()}),
+        let (output, error) = match self.dispatch(input) {
+            Ok(value) => (value, None),
+            Err(error) => (json!({"error": error.code()}), Some(error)),
         };
         let rendered = serde_json::to_string_pretty(&output)
             .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
         let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
-        render_console_output(input, &output)
+        (render_console_output(input, &output), error)
     }
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
@@ -726,11 +716,14 @@ impl ProductSession {
         if input.is_empty() {
             return Ok(json!({"status": "ignored_empty_input"}));
         }
+        if self.control_fenced && !matches!(input, "/status" | "/help") {
+            return Err(Error::new("OPEN_BLOCKED"));
+        }
         if let Some(command) = input.strip_prefix('/') {
             let mut parts = command.splitn(2, char::is_whitespace);
             let name = parts.next().unwrap_or_default();
             let argument = parts.next().unwrap_or_default().trim();
-            return match name {
+            let result = match name {
                 "look" => self.look(),
                 "wait" => self.wait_round(),
                 "say" => self.player_speech(argument),
@@ -742,6 +735,10 @@ impl ProductSession {
                 "help" => Ok(self.banner()),
                 _ => Err(Error::new("UNSUPPORTED")),
             };
+            if matches!(name, "pause" | "resume" | "quit") && result.is_err() {
+                self.control_fenced = true;
+            }
+            return result;
         }
         self.player_action_or_speech(input)
     }
@@ -1719,48 +1716,6 @@ impl ProductSession {
         }))
     }
 
-    fn pause(&mut self) -> Result<Value> {
-        if !self.host.is_paused() {
-            self.host.pause("product_pause")?;
-        }
-        if !self.runtime.is_paused()? {
-            self.runtime.pause()?;
-        }
-        self.cursor.paused = true;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "paused", "mode": self.mode.label()}))
-    }
-
-    fn resume(&mut self) -> Result<Value> {
-        if self.host.is_paused() {
-            self.host.resume(&self.meta.session_id)?;
-        }
-        if self.runtime.is_paused()? {
-            self.runtime.reopen()?;
-        }
-        self.cursor.paused = false;
-        self.cursor.clean_stop = false;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "running", "mode": self.mode.label()}))
-    }
-
-    fn quit(&mut self) -> Result<Value> {
-        if !self.host.is_paused() {
-            self.host.pause("product_quit")?;
-        }
-        if !self.runtime.is_paused()? {
-            self.runtime.pause()?;
-        }
-        let state = self.host.run_outcome().state;
-        if state != "closed" {
-            self.host.close()?;
-        }
-        self.cursor.paused = true;
-        self.cursor.clean_stop = true;
-        self.persist_cursor_and_slots()?;
-        Ok(json!({"status": "closed", "mode": self.mode.label()}))
-    }
-
     fn live_reservation_limit(&self) -> Option<u64> {
         match &self.mode {
             ProductRunMode::OfflineFixture => None,
@@ -1805,11 +1760,15 @@ impl ProductSession {
             "research_run_epoch": head.run_epoch,
             "paused": self.runtime.is_paused()?,
             "research_state": self.host.run_outcome().state,
+            "control_fenced": self.control_fenced,
             "unknown_slots": self.slots.unknown_slots(),
         }))
     }
 
     fn ensure_running(&self) -> Result<()> {
+        if self.control_fenced {
+            return Err(Error::new("OPEN_BLOCKED"));
+        }
         if self.runtime.is_paused()? || self.host.is_paused() {
             return Err(Error::new("WRITER_NOT_ACTIVE"));
         }
@@ -2208,21 +2167,6 @@ fn location_label(id: &str) -> String {
     }
 }
 
-fn synchronize_runtime_epoch(runtime: &mut OpenRuntime, host: &ResearchHost) -> Result<()> {
-    let research_epoch = host
-        .head()
-        .run_epoch
-        .parse::<u64>()
-        .map_err(|_| Error::new("CORRUPT_STATE"))?;
-    if runtime.run_epoch() > research_epoch {
-        return Err(Error::new("STALE_EPOCH"));
-    }
-    while runtime.run_epoch() < research_epoch {
-        runtime.advance_epoch()?;
-    }
-    Ok(())
-}
-
 pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
     let root = root.as_ref();
     let meta: SessionMeta = read_json(&root.join(META_FILE))?;
@@ -2357,10 +2301,18 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 };
                 match receiver.recv_timeout(timeout) {
                     Ok(line) => {
-                        let is_quit = normalize_input_line(&line) == "/quit";
-                        let output = session.handle_line(&line);
+                        let command = normalize_input_line(&line)
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or_default();
+                        let (output, error) = session.handle_line_with_error(&line);
                         println!("\n{output}");
-                        if is_quit {
+                        if matches!(command, "/pause" | "/resume" | "/quit") {
+                            if let Some(error) = error {
+                                return Err(error);
+                            }
+                        }
+                        if command == "/quit" {
                             break;
                         }
                         next_background_tick = Instant::now() + background_interval;
@@ -2371,7 +2323,10 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         if Instant::now() >= next_background_tick {
-                            if !session.cursor.paused && !session.runtime.is_paused()? {
+                            if !session.control_fenced
+                                && !session.cursor.paused
+                                && !session.runtime.is_paused()?
+                            {
                                 let output = match session.wait_round() {
                                     Ok(value) => render_console_output("<background>", &value),
                                     Err(error) => format!("世界自动运行错误：{}", error.code()),
@@ -2391,7 +2346,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => {
-                        let _ = session.quit();
+                        session.dispatch("/quit")?;
                         break;
                     }
                 }
@@ -2700,7 +2655,7 @@ fn print_help() {
 mod tests {
     use super::*;
 
-    fn test_session(label: &str) -> (PathBuf, ProductSession) {
+    pub(super) fn test_session(label: &str) -> (PathBuf, ProductSession) {
         let root = std::env::temp_dir().join(format!(
             "realworld-product-demo-{label}-{}-{}",
             std::process::id(),
@@ -3265,6 +3220,38 @@ mod tests {
             |row| row.get::<_, i64>(0),
         )
         .expect("count audit rows")
+    }
+
+    #[test]
+    fn failed_control_audit_rolls_back_world_epoch_and_fences_product_commands() {
+        let (root, mut session) = test_session("control-audit-failure");
+        let before = session.runtime.run_epoch();
+        let head = session.runtime.projection().unwrap().head_digest;
+        let conn = rusqlite::Connection::open(root.join(OPEN_DB)).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER abort_pause_audit BEFORE INSERT ON open_v1_audit
+             WHEN NEW.id LIKE 'audit-control-pause-%'
+             BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END;",
+        )
+        .unwrap();
+
+        let (output, error) = session.handle_line_with_error("/pause");
+        assert_eq!(error.unwrap().code(), "STORAGE_ERROR");
+        assert!(output.contains("STORAGE_ERROR"));
+        assert_eq!(session.runtime.run_epoch(), before);
+        assert!(!session.runtime.is_paused().unwrap());
+        assert!(session.host.is_paused());
+        assert!(session.control_fenced);
+        assert_eq!(
+            session.dispatch("/resume").unwrap_err().code(),
+            "OPEN_BLOCKED"
+        );
+        assert_eq!(session.wait_round().unwrap_err().code(), "OPEN_BLOCKED");
+        assert_eq!(session.runtime.projection().unwrap().head_digest, head);
+        assert_eq!(audit_rows_containing(&root.join(OPEN_DB), "PAUSED"), 0);
+        drop(conn);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// Regression for the reported "`/resume` is permanently dead after a

@@ -168,6 +168,21 @@ impl ResearchHost {
         Self::from_store(store, pack, session_id, false)
     }
 
+    pub(crate) fn open_for_product_stop(
+        path: impl AsRef<Path>,
+        session_id: &str,
+        reason: &str,
+    ) -> Result<Self> {
+        let store = ResearchStore::open_for_product_stop(path, session_id, reason)?;
+        let pack = store.world_pack().clone();
+        Self::from_store(store, pack, session_id, false)
+    }
+
+    pub(crate) fn has_pending_reconciliation(&self) -> Result<bool> {
+        Ok(self.store.is_reconciliation_required()
+            || !self.store.unconsumed_provider_commit_tickets()?.is_empty())
+    }
+
     pub(crate) fn open_for_response_recovery(
         path: impl AsRef<Path>,
         session_id: &str,

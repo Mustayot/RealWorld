@@ -2224,21 +2224,13 @@ impl OpenRuntime {
         self.store
             .invalidate_trusted_dispatches("PAUSED_TRUSTED_DISPATCH")?;
         self.invalidate_staged_candidates("PAUSED_STAGED_CANDIDATE")?;
-        self.store.set_paused(true)?;
+        self.store.set_paused_with_control_audit(true)?;
         self.paused = true;
-        self.store.append_audit(
-            &format!("audit-control-pause-{}", self.store.run_epoch()),
-            &serde_json::json!({"outcome_code":"PAUSED","run_epoch":self.store.run_epoch()}),
-        )?;
         Ok(())
     }
     pub fn reopen(&mut self) -> Result<()> {
-        self.store.set_paused(false)?;
+        self.store.set_paused_with_control_audit(false)?;
         self.paused = false;
-        self.store.append_audit(
-            &format!("audit-control-reopen-{}", self.store.run_epoch()),
-            &serde_json::json!({"outcome_code":"REOPENED","run_epoch":self.store.run_epoch()}),
-        )?;
         Ok(())
     }
 

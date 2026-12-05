@@ -146,14 +146,19 @@ Result: a new playable session with aligned epochs.
    (`src/product_demo.rs`).
 2. Validate `SessionMeta.schema_version` and `pack_digest`; discrepancy
    returns `INVALID_REFERENCE` without guessing.
-3. `OpenRuntime::open_with_branch` opens `open.sqlite`;
-   `ResearchHost::open` opens `research.sqlite`.
-4. `ProductRunMode::from_config` chooses mode: no config means
-   `OFFLINE_FIXTURE`; `LIVE` requires `--config` and `live-model`.
-5. After interrupted stops, `in_flight` slots become `unknown` with
-   `OPEN_BLOCKED` (unresolved sends cannot be treated as absent).
-6. `synchronize_runtime_epoch` aligns world and research-host epochs;
-   pause disagreement returns `OPEN_BLOCKED`.
+3. Under the product writer lock, `ProductRunMode::from_config` chooses
+   mode: no config means `OFFLINE_FIXTURE`; `LIVE` requires `--config`
+   and `live-model`. The primary slot ledger owns step identities.
+4. In-flight slots become `unknown` with `OPEN_BLOCKED` (unresolved
+   sends cannot be treated as absent).
+5. The private `product_demo/session_lifecycle.rs` owner inspects both
+   control states before writer-open recovery. A valid interrupted control
+   is recovered before generic epoch alignment; ambiguous legacy divergence
+   and invalid intents fail closed without advancing either epoch.
+6. `OpenRuntime::open_existing_with_branch` and `ResearchHost::open` (or
+   the explicit product-stop recovery path) retain store validation and
+   writer fences. The owner publishes the derived cursor only after the
+   authoritative control states agree.
 7. Print `ProductSession::banner`: mode, model label, world, branch,
    player identity and commands.
 
@@ -199,20 +204,34 @@ reachability, then send the mind request. A measured round produced five
 events, one per NPC. Actor failure uses `record_actor_failure` to record
 failure class, advance cursor and not resend the failed call.
 
-### 4.6 `/pause` and `/quit`
+### 4.6 `/pause`, `/resume` and `/quit`
 
-`pause` calls `ResearchHost::pause("product_pause")` then
-`OpenRuntime::pause()`. The latter invalidates in-flight trusted
-dispatches and staged candidates, sets pause and writes audit.
-`quit` additionally calls `ResearchHost::close()` and sets
-`clean_stop`. Both persist `cursor.json` and slot ledgers.
+The product lifecycle owner atomically publishes a bounded
+`product_control.json` intent before the first durable effect. The record
+binds the operation to the session, world, branch, pack, starting history
+heads and writer epochs. It is not an authorization or a provider receipt.
+The research host owns its writer controls and ticket invalidation; the
+world runtime owns its writer controls, dispatch invalidation and audit.
+The world pause bit, epoch and control audit commit in one transaction.
+Quit also closes the research host. Cursor and primary slot publication
+follow the store effects; only then is the intent removed.
+
+A failed lifecycle command fences further gameplay and background rounds
+in that session and returns a nonzero status from the batch CLI. On reopen
+the owner completes missing stop effects, or rolls an interrupted resume
+back to a paused, explicitly resumable session. It does not resume an
+unknown send or overwrite pending reconciliation. An older stop without
+an intent is recovered only when the durable reason and epoch relationship
+identify the missing effect. This is a process-interruption recovery
+protocol, not a cross-database transaction or a power-loss guarantee.
 
 ### 4.7 Reopen and `replay`
 
 Reopen follows section 4.2. Replay bypasses the CLI loop: the `"replay"`
-branch calls `replay_session`, which revalidates `pack_digest`,
-then `OpenRuntime::open_with_branch` + `replay_offline()` recompute the
-projection from events and report `mode: REPLAY`, `live_posts: 0`.
+branch calls `replay_session`, which revalidates the session binding and
+uses `OpenStore::read_replay_snapshot` on a read-only SQLite connection.
+It validates the committed event chain and projection without writer
+recovery, then reports `mode: REPLAY`, `live_posts: 0`.
 
 > Historical defect: UTF-8 BOM-prefixed `/resume` entered the
 > natural-language path and returned `WRITER_NOT_ACTIVE` from the pause

@@ -43,7 +43,7 @@ Three stores stay separate, and each keeps its own file:
 | --- | --- | --- |
 | Open world store | `open.sqlite` | `open_v1_*` events, projection, admission, audit |
 | Research host store | `research.sqlite` | `open_research_v2_*` calls, tickets, records, mind items |
-| Product session files | `session.json`, `cursor.json`, `product_slots.json`, `transcript.jsonl`, `trace.jsonl` | session identity, resume cursor, send-slot ledger, transcript |
+| Product session files | `session.json`, `cursor.json`, `product_slots.json`, `product_control.json` (during a transition), `transcript.jsonl`, `trace.jsonl` | session identity, derived cursor, send-slot ledger, lifecycle intent, transcript |
 
 ## Verified capabilities
 

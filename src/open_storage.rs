@@ -243,6 +243,30 @@ impl OpenStore {
         Ok(store)
     }
 
+    /// Inspect the writer control state without initialization or recovery.
+    /// The ordinary writer open still validates the complete event history.
+    pub(crate) fn inspect_product_control(
+        path: impl AsRef<Path>,
+        pack: &crate::WorldPackSnapshot,
+        branch_id: &str,
+    ) -> Result<(OpenProjection, u64, bool)> {
+        pack.verify()?;
+        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        preflight_registry_access(&tx, false)?;
+        verify_schema_version(&tx)?;
+        verify_existing_identity(&tx, &pack.world_id, branch_id, &pack.digest)?;
+        let projection = read_projection(&tx)?;
+        let epoch = crate::parse_counter(&meta_value(&tx, "run_epoch")?)?;
+        let paused =
+            parse_bool_meta(&optional_meta_value(&tx, "paused")?.unwrap_or_else(|| "0".into()))?;
+        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        Ok((projection, epoch, paused))
+    }
+
     /// Observe an existing history without initialization, migration, or recovery.
     pub(crate) fn read_replay_snapshot(
         path: impl AsRef<Path>,
@@ -512,6 +536,14 @@ impl OpenStore {
         self.set_paused(paused)
     }
     pub fn set_paused(&mut self, paused: bool) -> Result<()> {
+        self.set_paused_internal(paused, false)
+    }
+
+    pub(crate) fn set_paused_with_control_audit(&mut self, paused: bool) -> Result<()> {
+        self.set_paused_internal(paused, true)
+    }
+
+    fn set_paused_internal(&mut self, paused: bool, audit: bool) -> Result<()> {
         let fence = self.writer_fence()?;
         let tx = self
             .conn
@@ -526,6 +558,25 @@ impl OpenStore {
             params![next_epoch.to_string(), if paused { "1" } else { "0" }],
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        // The lifecycle bit, epoch and its audit are one durable effect.
+        // A failed audit must not leave an unaudited control transition.
+        if audit {
+            let (operation, outcome) = if paused {
+                ("pause", "PAUSED")
+            } else {
+                ("reopen", "REOPENED")
+            };
+            let id = format!("audit-control-{operation}-{next_epoch}");
+            let payload = serde_json::json!({
+                "outcome_code": outcome,
+                "run_epoch": next_epoch,
+            });
+            tx.execute(
+                "INSERT INTO open_v1_audit (id,json) VALUES (?1,?2)",
+                params![id, payload.to_string()],
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        }
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         self.run_epoch = next_epoch;
         self.paused = paused;
