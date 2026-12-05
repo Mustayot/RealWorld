@@ -8,6 +8,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Keep player input routing, bounded plans and requested-step reporting in a
+  private product module. Model-interpreted input carries the selected plan
+  from command dispatch through execution reporting.
 - Add native GitHub issue forms, scoped agent navigation and handoffs, and
   shared locked Cargo aliases for targeted development and existing CI.
   Research decisions and authorization remain separate from implementation.
