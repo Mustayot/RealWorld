@@ -100,6 +100,20 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/research_pilot.rs` | Bounded live batches (compiled with `r1-research-pilot`) |
 | `src/study_runner.rs` / `study_analysis.rs` / `study_gate.rs` / `study_materials.rs` | G4 study flow: materials, execution, analysis, gates |
 
+### Verified analysis input ownership
+
+Before: analysis verified a package, then reopened its manifest, ratings and
+approval files independently. After: the verifier returns an in-memory input
+bound to the checked manifest identity and ordered rating and approval bytes.
+Graph reads are checked against the same manifest file digests. Strict
+attestation additionally validates its signature, bindings and independent
+SQLite and graph contracts before returning the stricter input type.
+Descriptive analysis retains its legacy qualification rules; the planner only
+consumes the strict result. Both decode the selected rating bytes without a
+filesystem dependency, and the planner reads its budget from the bound approval
+bytes. The public success-only verification functions remain compatibility
+entry points. This is an engineering ownership change, not new study evidence.
+
 ## 5. Authorization layer
 
 | File | Responsibility |
