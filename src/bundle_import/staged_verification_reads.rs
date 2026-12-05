@@ -33,8 +33,8 @@ pub(super) struct ReservedStageReads<'a> {
 
 pub(super) struct PublicationReads<'a> {
     reserved: &'a ReservedStageReads<'a>,
-    pub(super) source_control: WriterControl,
-    pub(super) destination: RegistrySnapshot,
+    source_control: WriterControl,
+    destination: RegistrySnapshot,
 }
 
 impl<'a> ReservedStageReads<'a> {
@@ -102,6 +102,14 @@ impl<'a> ReservedStageReads<'a> {
 }
 
 impl PublicationReads<'_> {
+    pub(super) fn source_control(&self) -> &WriterControl {
+        &self.source_control
+    }
+
+    pub(super) fn destination_snapshot(&self) -> &RegistrySnapshot {
+        &self.destination
+    }
+
     pub(super) fn staged(&self) -> StagedVerificationReads<'_> {
         StagedVerificationReads::Reserved(self.reserved)
     }

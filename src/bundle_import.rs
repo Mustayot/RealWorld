@@ -1016,9 +1016,10 @@ pub fn publish_managed_destination_activation_verified(
     let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)
         .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
     let publication_reads = reserved_reads.capture_publication()?;
-    let source_control = &publication_reads.source_control;
-    let destination_control = &publication_reads.destination.control;
-    let operations = &publication_reads.destination.operations;
+    let source_control = publication_reads.source_control();
+    let destination = publication_reads.destination_snapshot();
+    let destination_control = &destination.control;
+    let operations = &destination.operations;
     let final_operation = operations.iter().find(|operation| {
         operation.record.operation_id == activation_operation_id
             && operation.record.phase == crate::TransferPhase::DestinationActivePaused
@@ -1854,9 +1855,10 @@ fn verify_pending_activation(
     activation_operation_id: &str,
     expected_probe_operation_id: &str,
 ) -> Result<VerifiedPendingActivation, BundleImportError> {
-    let source_control = &reads.source_control;
-    let destination_control = &reads.destination.control;
-    let operations = &reads.destination.operations;
+    let source_control = reads.source_control();
+    let destination = reads.destination_snapshot();
+    let destination_control = &destination.control;
+    let operations = &destination.operations;
     if operations.len() != 3 || destination_control.revision == 0 {
         return Err(BundleImportError::new("STAGE_BINDING_CONFLICT"));
     }

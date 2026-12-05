@@ -45,9 +45,9 @@ Files covered: 96
     304983  src/bin/research_experiment_cli.rs
      28604  src/bin/source_inventory.rs
     140658  src/bundle.rs
-    276497  src/bundle_import.rs
+    276567  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
-      5791  src/bundle_import/staged_verification_reads.rs
+      5967  src/bundle_import/staged_verification_reads.rs
       7977  src/bundle_import_unix_tests.rs
      39652  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
