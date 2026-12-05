@@ -49,7 +49,7 @@ Files covered: 94
       6344  src/bundle_import_unix_tests.rs
      39652  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
-    112141  src/evidence_verifier.rs
+    117582  src/evidence_verifier.rs
        691  src/fault.rs
      10866  src/genesis.rs
       6124  src/implementation_manifest.rs
@@ -108,7 +108,7 @@ Files covered: 94
     214812  src/runtime.rs
      20072  src/scheduler.rs
      44707  src/storage.rs
-    101047  src/study_analysis.rs
+    101463  src/study_analysis.rs
       1204  src/study_gate.rs
      20107  src/study_materials.rs
     458490  src/study_runner.rs
