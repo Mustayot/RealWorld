@@ -1,10 +1,10 @@
 //! Protocol-bound descriptive analysis and fixed sample planning.
 
+use crate::evidence_verifier::{ExternallyVerifiedAnalysisInputs, VerifiedAnalysisInputs};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 pub const ANALYSIS_PROTOCOL_VERSION: &str = "analysis.eb/1";
@@ -197,7 +197,7 @@ pub struct EvidenceQualification {
 }
 
 impl EvidenceQualification {
-    fn validate(&self, input: &AnalysisInput) -> Result<()> {
+    fn validate(&self, input: &AnalysisInput) -> Result<VerifiedAnalysisInputs> {
         let unique =
             |values: &[String]| values.iter().collect::<BTreeSet<_>>().len() == values.len();
         if self.protocol_version != ANALYSIS_PROTOCOL_VERSION
@@ -231,70 +231,43 @@ impl EvidenceQualification {
         let Some(anchor_trust_source) = self.anchor_trust_source.as_deref() else {
             return Err(Error::new("UNVERIFIED_EVIDENCE"));
         };
-        if anchor_trust_source
+        let inputs = if anchor_trust_source
             .trim()
             .starts_with("external-attestation:")
         {
-            let anchor_bytes = fs::read(anchor).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-            let anchor_value: serde_json::Value = serde_json::from_slice(&anchor_bytes)
-                .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-            let source_manifest_digest = anchor_value
-                .get("source_manifest_digest")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
-            let contract_digest = anchor_value
-                .get("contract_digest")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
-            crate::evidence_verifier::verify_directory_with_external_attestation(
+            crate::evidence_verifier::verify_external_analysis_inputs(
                 root,
                 Path::new(anchor),
                 package_sha256,
-                source_manifest_digest,
-                contract_digest,
+                None,
                 anchor_trust_source,
             )
-            .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
+            .map(|verified| verified.into_inputs())
         } else {
-            crate::evidence_verifier::verify_directory_with_external_anchor_and_package_binding(
+            crate::evidence_verifier::verify_analysis_inputs(
                 root,
                 Path::new(anchor),
                 Some(package_sha256),
                 Some(anchor_trust_source),
             )
-            .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
         }
-        let manifest_path = root.join("evidence_manifest.json");
-        let manifest_bytes =
-            fs::read(&manifest_path).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let manifest: crate::evidence_verifier::EvidenceManifest =
-            serde_json::from_slice(&manifest_bytes)
-                .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let manifest_digest = format!(
-            "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(&manifest_bytes))
-        );
-        if self.verifier_manifest_digest != manifest_digest
-            || self.evidence_digest != manifest.stats_input_digest
-            || manifest.conclusion == "MOCK_REHEARSAL_ONLY"
+        .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
+        if self.verifier_manifest_digest != inputs.manifest_digest()
+            || self.evidence_digest != inputs.evidence_digest()
+            || inputs.is_mock()
         {
             return Err(Error::new("UNVERIFIED_EVIDENCE"));
         }
-        let approval_paths = manifest
-            .category_files
-            .get("approval")
-            .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
-        if approval_paths.iter().any(|relative| {
-            fs::read(root.join(relative))
+        if inputs.approvals().iter().any(|bytes| {
+            crate::parse_json_strict(bytes)
                 .ok()
-                .and_then(|bytes| crate::parse_json_strict(&bytes).ok())
                 .and_then(|value| value.get("mode").cloned())
                 .and_then(|value| value.as_str().map(str::to_owned))
                 .is_some_and(|mode| mode == "MOCK_REHEARSAL_ONLY")
         }) {
             return Err(Error::new("UNVERIFIED_EVIDENCE"));
         }
-        Ok(())
+        Ok(inputs)
     }
 }
 
@@ -511,10 +484,10 @@ fn qualified_blocks(input: &AnalysisInput) -> std::result::Result<Vec<PilotBlock
     let Some(qualification) = input.qualification.as_ref() else {
         return Err("INCONCLUSIVE_MISSING_EVIDENCE");
     };
-    if qualification.validate(input).is_err() {
-        return Err("BLOCKED_UNVERIFIED_EVIDENCE");
-    }
-    let reconstructed = reconstruct_pilot_blocks(qualification, input.human_ratings)
+    let verified = qualification
+        .validate(input)
+        .map_err(|_| "BLOCKED_UNVERIFIED_EVIDENCE")?;
+    let reconstructed = reconstruct_pilot_blocks(&verified, qualification, input.human_ratings)
         .map_err(|_| "BLOCKED_UNVERIFIED_EVIDENCE")?;
     let block_ids = reconstructed
         .iter()
@@ -576,28 +549,10 @@ struct VerifiedRatingRow {
     missing_reason: Option<String>,
 }
 
-fn reconstruct_pilot_blocks(
-    qualification: &EvidenceQualification,
-    expected_human_ratings: u64,
-) -> Result<Vec<PilotBlock>> {
-    let root = Path::new(
-        qualification
-            .evidence_root
-            .as_deref()
-            .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?,
-    );
-    let manifest_bytes = fs::read(root.join("evidence_manifest.json"))
-        .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let manifest: crate::evidence_verifier::EvidenceManifest =
-        serde_json::from_slice(&manifest_bytes).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let rating_paths = manifest
-        .category_files
-        .get("rating")
-        .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
+fn decode_rating_rows(inputs: &VerifiedAnalysisInputs) -> Result<Vec<VerifiedRatingRow>> {
     let mut rows = Vec::new();
-    for relative in rating_paths {
-        let bytes = fs::read(root.join(relative)).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let value = crate::parse_json_strict(&bytes)?;
+    for bytes in inputs.ratings() {
+        let value = crate::parse_json_strict(bytes)?;
         if let Some(array) = value.as_array() {
             for item in array {
                 rows.push(
@@ -611,6 +566,15 @@ fn reconstruct_pilot_blocks(
             );
         }
     }
+    Ok(rows)
+}
+
+fn reconstruct_pilot_blocks(
+    inputs: &VerifiedAnalysisInputs,
+    qualification: &EvidenceQualification,
+    expected_human_ratings: u64,
+) -> Result<Vec<PilotBlock>> {
+    let rows = decode_rating_rows(inputs)?;
     if rows.len() != expected_human_ratings as usize
         || rows.is_empty()
         || rows.iter().any(|row: &VerifiedRatingRow| {
@@ -791,86 +755,26 @@ fn reconstruct_pilot_blocks(
 }
 
 fn reconstruct_verified_pilot_blocks(
-    root: &Path,
+    verified: &ExternallyVerifiedAnalysisInputs,
     study_id: &str,
     evidence_digest: &str,
 ) -> Result<(Vec<PilotBlock>, Vec<PilotBlock>)> {
-    let manifest_bytes = fs::read(root.join("evidence_manifest.json"))
-        .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let manifest: crate::evidence_verifier::EvidenceManifest =
-        serde_json::from_slice(&manifest_bytes).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    if manifest.stats_input_digest != evidence_digest {
+    let inputs = verified.inputs();
+    if inputs.evidence_digest() != evidence_digest || inputs.is_mock() {
         return Err(Error::new("UNVERIFIED_EVIDENCE"));
     }
-    let rating_paths = manifest
-        .category_files
-        .get("rating")
-        .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let mut rows = Vec::<VerifiedRatingRow>::new();
-    for relative in rating_paths {
-        let bytes = fs::read(root.join(relative)).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let value =
-            crate::parse_json_strict(&bytes).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        if let Some(array) = value.as_array() {
-            for item in array {
-                rows.push(
-                    serde_json::from_value(item.clone())
-                        .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?,
-                );
-            }
-        } else {
-            rows.push(
-                serde_json::from_value(value).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?,
-            );
-        }
-    }
-    if rows.is_empty() || rows.iter().any(|row| row.study_id != study_id) {
-        return Err(Error::new("UNVERIFIED_EVIDENCE"));
-    }
-    let rubric_digest = rows
+    let rows = decode_rating_rows(inputs).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
+    let first = rows
         .first()
-        .map(|row| row.rubric_digest.clone())
         .ok_or_else(|| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let _qualification = EvidenceQualification {
-        protocol_version: ANALYSIS_PROTOCOL_VERSION.into(),
-        study_id: study_id.into(),
-        verifier_status: "VERIFIED_EXTERNAL".into(),
-        verifier_manifest_digest: format!(
-            "sha256:{:x}",
-            base16ct::HexDisplay(&Sha256::digest(&manifest_bytes))
-        ),
-        evidence_digest: evidence_digest.into(),
-        block_ids: rows
-            .iter()
-            .map(|row| row.block_id.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        trajectory_ids: rows
-            .iter()
-            .map(|row| row.trajectory_id.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        rubric_digest,
-        rater_ids: rows
-            .iter()
-            .map(|row| row.rater_id.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        adjudication_refs: rows
-            .iter()
-            .filter_map(|row| row.adjudication_ref_or_none.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        mock_only: false,
-        evidence_root: Some(root.display().to_string()),
-        external_anchor: None,
-        package_sha256: None,
-        anchor_trust_source: Some("external-attestation:verified".into()),
-    };
+    if rows.iter().any(|row| {
+        row.study_id != study_id
+            || row.rubric_digest != first.rubric_digest
+            || !matches!(row.rater_kind.as_str(), "human" | "adjudicator")
+            || row.import_provenance != "human_import/v1"
+    }) {
+        return Err(Error::new("UNVERIFIED_EVIDENCE"));
+    }
     let blocks = reconstruct_strict_metric_blocks(&rows)?;
     let main_blocks = blocks
         .iter()
@@ -969,17 +873,11 @@ fn reconstruct_strict_metric_blocks(rows: &[VerifiedRatingRow]) -> Result<Vec<Pi
     Ok(blocks)
 }
 
-fn read_signed_budget_cap(root: &Path, evidence_digest: &str) -> Result<Option<u64>> {
-    let manifest_bytes = fs::read(root.join("evidence_manifest.json"))
-        .map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let manifest: crate::evidence_verifier::EvidenceManifest =
-        serde_json::from_slice(&manifest_bytes).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-    let Some(approval_paths) = manifest.category_files.get("approval") else {
-        return Ok(None);
-    };
-    for relative in approval_paths {
-        let bytes = fs::read(root.join(relative)).map_err(|_| Error::new("UNVERIFIED_EVIDENCE"))?;
-        let value = crate::parse_json_strict(&bytes)?;
+fn read_signed_budget_cap(verified: &ExternallyVerifiedAnalysisInputs) -> Result<Option<u64>> {
+    let inputs = verified.inputs();
+    let evidence_digest = inputs.evidence_digest();
+    for bytes in inputs.approvals() {
+        let value = crate::parse_json_strict(bytes)?;
         let Some(cap) = value.get("budget_cap").and_then(serde_json::Value::as_u64) else {
             continue;
         };
@@ -1338,7 +1236,7 @@ pub struct VerifiedPilotEvidence {
 
 /// Untrusted CLI input.  The block vectors are intentionally ignored by the
 /// verifier-backed constructor; they remain here only so old evidence files
-/// can be parsed while the source evidence is reconstructed from disk.
+/// can be parsed while the verified source evidence is reconstructed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnverifiedPilotEvidence {
@@ -1368,20 +1266,19 @@ impl VerifiedPilotEvidence {
         study_id: &str,
         evidence_digest: String,
     ) -> Result<Self> {
-        crate::evidence_verifier::verify_directory_with_external_attestation(
+        let verified = crate::evidence_verifier::verify_external_analysis_inputs(
             root,
             anchor,
             package_sha256,
-            source_manifest_digest,
-            contract_digest,
+            Some((source_manifest_digest, contract_digest)),
             trust_source,
         )?;
         if !is_sha256_digest(&evidence_digest) {
             return Err(Error::new("UNVERIFIED_EVIDENCE"));
         }
         let (main_blocks, secondary_blocks) =
-            reconstruct_verified_pilot_blocks(root, study_id, &evidence_digest)?;
-        let budget_cap = read_signed_budget_cap(root, &evidence_digest)?;
+            reconstruct_verified_pilot_blocks(&verified, study_id, &evidence_digest)?;
+        let budget_cap = read_signed_budget_cap(&verified)?;
         Ok(Self {
             verifier_status: "VERIFIED_EXTERNAL".into(),
             evidence_digest,
@@ -2131,6 +2028,17 @@ fn wilson_lower_bound(successes: u64, trials: u64, z: f64) -> f64 {
     let center = p + z2 / (2.0 * n);
     let spread = z * ((p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt());
     ((center - spread) / denominator).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+pub(crate) fn test_bound_analysis_outputs(
+    inputs: &ExternallyVerifiedAnalysisInputs,
+) -> (Vec<PilotBlock>, Vec<PilotBlock>, Option<u64>) {
+    let (main, secondary) =
+        reconstruct_verified_pilot_blocks(inputs, "study-1", inputs.inputs().evidence_digest())
+            .expect("strict rating reconstruction");
+    let cap = read_signed_budget_cap(inputs).expect("bound budget");
+    (main, secondary, cap)
 }
 
 #[cfg(test)]
