@@ -2656,7 +2656,7 @@ fn print_help() {
 mod tests {
     use super::*;
 
-    fn test_session(label: &str) -> (PathBuf, ProductSession) {
+    pub(super) fn test_session(label: &str) -> (PathBuf, ProductSession) {
         let root = std::env::temp_dir().join(format!(
             "realworld-product-demo-{label}-{}-{}",
             std::process::id(),
