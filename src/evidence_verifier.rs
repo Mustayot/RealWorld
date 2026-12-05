@@ -2524,8 +2524,19 @@ mod v9_b05_tests {
                 }
             }
         }
-        let rating_path = root.join("rating/ratings.json");
-        fs::write(&rating_path, serde_json::to_vec(&ratings).expect("ratings")).expect("write");
+        // Keep each artifact inside the existing strict JSON input limit.
+        // Exercise both supported representations in manifest path order.
+        fs::remove_file(root.join("rating/ratings.json")).expect("remove initial rating");
+        let mut rating_paths = Vec::new();
+        for (index, rows) in ratings.chunks(2).enumerate() {
+            for (offset, value) in [json!(rows[0]), json!([rows[1]])].into_iter().enumerate() {
+                let relative = format!("rating/ratings-{index:02}-{offset}.json");
+                let bytes = serde_json::to_vec(&value).expect("ratings");
+                crate::parse_json_strict(&bytes).expect("strict rating artifact");
+                fs::write(root.join(&relative), bytes).expect("write ratings");
+                rating_paths.push(relative);
+            }
+        }
         let approval_path = root.join("approval/budget.json");
         fs::create_dir_all(approval_path.parent().expect("parent")).expect("approval directory");
         let budget = json!({"budget_cap": 100000, "evidence_digest": evidence_digest});
@@ -2545,6 +2556,7 @@ mod v9_b05_tests {
         manifest
             .category_files
             .insert("approval".into(), vec!["approval/budget.json".into()]);
+        manifest.category_files.insert("rating".into(), rating_paths);
         manifest.stats_input_digest = evidence_digest;
         let manifest_digest = digest_value(&manifest).expect("manifest payload");
         let trust = test_trust_store();
