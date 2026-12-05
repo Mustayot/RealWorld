@@ -37,9 +37,20 @@ impl Fixture {
 
     fn fault_world_pause(&self, value: u8) {
         let conn = Connection::open(self.0.join("open.sqlite")).unwrap();
+        let initial_epoch = metadata(
+            &conn,
+            "SELECT value FROM open_v1_meta WHERE key=?1",
+            "run_epoch",
+        )
+        .parse::<u64>()
+        .unwrap();
+        // Ignore the writer-open INSERT OR IGNORE of the paused default.
+        // A real control transition writes its new epoch before the pause bit,
+        // in the same transaction.
         conn.execute_batch(&format!(
             "CREATE TRIGGER abort_product_control BEFORE INSERT ON open_v1_meta
              WHEN NEW.key='paused' AND NEW.value='{value}'
+             AND (SELECT value FROM open_v1_meta WHERE key='run_epoch') <> '{initial_epoch}'
              BEGIN SELECT RAISE(ABORT, 'synthetic control fault'); END;"
         ))
         .unwrap();
@@ -89,9 +100,15 @@ fn assert_success(output: &Output) {
 }
 
 fn assert_storage_failure(output: &Output) {
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("STORAGE_ERROR"));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("STORAGE_ERROR"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success()
+            && stdout.contains("STORAGE_ERROR")
+            && stderr.contains("STORAGE_ERROR"),
+        "expected command failure; status: {}; stdout: {stdout}; stderr: {stderr}",
+        output.status
+    );
 }
 
 fn metadata(conn: &Connection, query: &str, key: &str) -> String {
