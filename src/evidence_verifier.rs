@@ -2556,7 +2556,9 @@ mod v9_b05_tests {
         manifest
             .category_files
             .insert("approval".into(), vec!["approval/budget.json".into()]);
-        manifest.category_files.insert("rating".into(), rating_paths);
+        manifest
+            .category_files
+            .insert("rating".into(), rating_paths);
         manifest.stats_input_digest = evidence_digest;
         let manifest_digest = digest_value(&manifest).expect("manifest payload");
         let trust = test_trust_store();
