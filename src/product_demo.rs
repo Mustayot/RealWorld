@@ -43,6 +43,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -596,7 +597,7 @@ impl ProductSession {
         if fixture.open_pack().digest != meta.pack_digest {
             return Err(Error::new("INVALID_REFERENCE"));
         }
-        let cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
+        let mut cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
         let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
         let mode = ProductRunMode::from_config(
             config,
@@ -634,7 +635,15 @@ impl ProductSession {
         if mode.max_slots() == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
+        // The slot ledger owns allocated step identities. A cursor left behind
+        // by an interrupted publication must never permit an old slot to be
+        // overwritten or its provider outcome to be retried.
         for slot in slots.slots.values_mut() {
+            let next_step = slot
+                .step_index
+                .checked_add(1)
+                .ok_or_else(|| Error::new("CORRUPT_STATE"))?;
+            cursor.next_step = cursor.next_step.max(next_step);
             if slot.state == "in_flight" {
                 slot.state = "unknown".into();
                 slot.error = Some("OPEN_BLOCKED: prior provider outcome is unknown".into());
@@ -646,6 +655,11 @@ impl ProductSession {
         synchronize_runtime_epoch(&mut runtime, &host)?;
         if runtime.is_paused()? != host.is_paused() {
             return Err(Error::new("OPEN_BLOCKED"));
+        }
+        // Writer state belongs to the databases, not the cached cursor.
+        cursor.paused = host.is_paused();
+        if !cursor.paused {
+            cursor.clean_stop = false;
         }
         if let ProductRunMode::Live(config) = &mode {
             if slots.live_binding.is_none() && !slots.has_legacy_live_slots() {
@@ -894,7 +908,7 @@ impl ProductSession {
             .research_action_intent_execution(&intent.intent_id)?;
         let projection = self.runtime.projection()?;
         let execution_summary = player_execution_summary(Some(&intent), execution.as_ref());
-        self.persist_cursor_and_slots()?;
+        self.publish_reporting_ledger();
         Ok(json!({
             "mode": self.mode.label(),
             "player_identity": self.player_identity(),
@@ -956,7 +970,7 @@ impl ProductSession {
             }],
         )?;
         let submission = self.runtime.product_submit_player_action(text, intent)?;
-        self.persist_cursor_and_slots()?;
+        self.publish_reporting_ledger();
         let view = read_product_player(&self.runtime, &self.fixture)?;
         Ok(json!({
             "mode": self.mode.label(),
@@ -1025,7 +1039,7 @@ impl ProductSession {
             })?;
         }
 
-        let step_index = self.cursor.next_step;
+        let step_index = self.allocate_step()?;
         let round = (step_index / self.fixture.npc_ids().len()) as u64;
         let player_identity = self.player_identity();
         let job_id = format!(
@@ -1171,7 +1185,6 @@ impl ProductSession {
                         .as_ref()
                         .and_then(|item| item.execution_status.clone());
                 }
-                self.cursor.next_step = self.cursor.next_step.saturating_add(1);
                 self.persist_cursor_and_slots()?;
                 append_jsonl(
                     &self.root.join(TRACE_FILE),
@@ -1235,7 +1248,7 @@ impl ProductSession {
             if self.remaining_slots()? == 0 {
                 break;
             }
-            let step_index = self.cursor.next_step;
+            let step_index = self.allocate_step()?;
             let job_id = format!(
                 "product-demo-{}-r{}-s{}-{}",
                 self.meta.session_id, round, step_index, actor
@@ -1443,7 +1456,6 @@ impl ProductSession {
                     if summary.external_request {
                         self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
                     }
-                    self.cursor.next_step = self.cursor.next_step.saturating_add(1);
                     self.persist_cursor_and_slots()?;
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
@@ -1707,7 +1719,6 @@ impl ProductSession {
                 "recoverable_without_resend": true,
             }),
         )?;
-        self.cursor.next_step = self.cursor.next_step.saturating_add(1);
         self.persist_cursor_and_slots()?;
         Ok(json!({
             "actor_id": actor,
@@ -1815,10 +1826,35 @@ impl ProductSession {
         Ok(())
     }
 
+    fn allocate_step(&mut self) -> Result<usize> {
+        let step_index = self.cursor.next_step;
+        self.cursor.next_step = step_index
+            .checked_add(1)
+            .ok_or_else(|| Error::new("LIMIT_REACHED"))?;
+        Ok(step_index)
+    }
+
     fn persist_cursor_and_slots(&self) -> Result<()> {
-        write_json(&self.root.join(CURSOR_FILE), &self.cursor)?;
-        write_json(&self.root.join(SLOT_FILE), &self.slots)?;
-        write_json(&self.root.join(LIVE_LEDGER_FILE), &self.slots)
+        // Publish the slot identity before advancing the cursor on disk. If
+        // interrupted between replacements, open can recover the cursor from
+        // the authoritative ledger without inventing a provider outcome.
+        write_json_atomically(&self.root.join(SLOT_FILE), &self.slots)?;
+        write_json_atomically(&self.root.join(CURSOR_FILE), &self.cursor)?;
+        self.publish_reporting_ledger();
+        Ok(())
+    }
+
+    fn publish_reporting_ledger(&self) {
+        // This file is a derived reporting copy, never an input to recovery or
+        // authorization. A failed refresh must not turn committed work into an
+        // apparent failure. Keep the diagnostic off the JSON result channel.
+        if let Err(error) = write_json_atomically(&self.root.join(LIVE_LEDGER_FILE), &self.slots) {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "WARNING: product_live_ledger.json refresh failed ({}); reporting copy may be stale",
+                error.code()
+            );
+        }
     }
 }
 
@@ -3135,6 +3171,34 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     fs::write(path, bytes).map_err(|_| Error::new("STORAGE_ERROR"))
 }
 
+/// Replace a complete JSON file using a unique sibling temporary file. A
+/// process interruption before rename leaves the previous publication intact.
+/// This is not a cross-file transaction or a power-loss durability guarantee.
+fn write_json_atomically<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let bytes = serde_json::to_vec_pretty(value).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    let (temporary, mut file) = loop {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary = path.with_extension(format!("json.tmp-{}-{sequence}", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(Error::new("STORAGE_ERROR")),
+        }
+    };
+    let result = file.write_all(&bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|_| Error::new("STORAGE_ERROR"))
+}
+
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
     let bytes = fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
     serde_json::from_slice(&bytes).map_err(|_| Error::new("CORRUPT_STATE"))
@@ -3388,6 +3452,142 @@ mod tests {
         );
         drop(session);
         drop(ProductSession::open(&root, None).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reporting_ledger_failure_does_not_fail_committed_speech_or_reopen() {
+        let (root, mut session) = test_session("reporting-ledger-failure");
+        let before = session.runtime.projection().unwrap().seq;
+        fs::remove_file(root.join(LIVE_LEDGER_FILE)).unwrap();
+        fs::create_dir(root.join(LIVE_LEDGER_FILE)).unwrap();
+
+        let speech = session.dispatch("/say mirror-check").unwrap();
+        assert!(speech["event_id"].is_string());
+        assert_eq!(session.runtime.projection().unwrap().seq, before + 1);
+        session.dispatch("/quit").unwrap();
+        drop(session);
+
+        let reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.runtime.projection().unwrap().seq, before + 1);
+        assert_eq!(reopened.host.reserved_provider_call_count().unwrap(), 0);
+        let primary = fs::read(root.join(SLOT_FILE)).unwrap();
+        drop(reopened);
+        fs::remove_dir(root.join(LIVE_LEDGER_FILE)).unwrap();
+        drop(ProductSession::open(&root, None).unwrap());
+        assert_eq!(fs::read(root.join(LIVE_LEDGER_FILE)).unwrap(), primary);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_slot_publication_recovers_cursor_without_resend() {
+        let (root, mut session) = test_session("interrupted-slot-publication");
+        let before = session.runtime.projection().unwrap().seq;
+        let pending = session
+            .host
+            .prepare_call(ResearchRole::ActorIntent, "interrupted-call")
+            .unwrap();
+        let request = b"synthetic request";
+        let request_digest = crate::open_execution::digest_bytes(request);
+        session
+            .host
+            .reserve_product_provider_send(&pending.call_id, &request_digest, request, Some(1))
+            .unwrap();
+        let slot_id = "product-player-slot-r0-s0";
+        let slot = SlotRecord {
+            state: "in_flight".into(),
+            actor_id: "player".into(),
+            job_id: pending.job_id.clone(),
+            step_index: 0,
+            call_id: None,
+            provider_mode: Some(session.mode.label().into()),
+            summary_digest: None,
+            external_request: false,
+            error: None,
+            nonce: None,
+            request_digest: None,
+            response_digest: None,
+            provider_request_id: None,
+            reported_model: None,
+            authority_event_id: None,
+            authority_status: None,
+            execution_status: None,
+        };
+        session.slots.slots.insert(slot_id.into(), slot);
+        // Materialize the boundary after primary publication but before cursor
+        // or reporting publication. No HTTP transport is invoked.
+        write_json_atomically(&root.join(SLOT_FILE), &session.slots).unwrap();
+        let stale_cursor: CursorFile = read_json(&root.join(CURSOR_FILE)).unwrap();
+        assert_eq!(stale_cursor.next_step, 0);
+        drop(session);
+
+        let mut reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.cursor.next_step, 1);
+        assert_eq!(reopened.slots.slots[slot_id].state, "unknown");
+        assert_eq!(reopened.host.reserved_provider_call_count().unwrap(), 1);
+        assert_eq!(reopened.host.http_response_count().unwrap(), 0);
+        assert_eq!(reopened.runtime.projection().unwrap().seq, before);
+        assert_eq!(reopened.allocate_step().unwrap(), 1);
+        assert_eq!(reopened.slots.slots[slot_id].state, "unknown");
+        let next = reopened
+            .host
+            .prepare_call(ResearchRole::ActorIntent, "next-call")
+            .unwrap();
+        assert_eq!(
+            reopened
+                .host
+                .reserve_product_provider_send(&next.call_id, &request_digest, request, Some(1))
+                .err()
+                .unwrap()
+                .code(),
+            "LIMIT_REACHED"
+        );
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn primary_ledger_publication_failure_stops_before_cursor_publication() {
+        let (root, mut session) = test_session("primary-ledger-failure");
+        let cursor_before = fs::read(root.join(CURSOR_FILE)).unwrap();
+        let mirror_before = fs::read(root.join(LIVE_LEDGER_FILE)).unwrap();
+        fs::remove_file(root.join(SLOT_FILE)).unwrap();
+        fs::create_dir(root.join(SLOT_FILE)).unwrap();
+        session.allocate_step().unwrap();
+
+        assert_eq!(
+            session.persist_cursor_and_slots().unwrap_err().code(),
+            "STORAGE_ERROR"
+        );
+        assert_eq!(fs::read(root.join(CURSOR_FILE)).unwrap(), cursor_before);
+        assert_eq!(
+            fs::read(root.join(LIVE_LEDGER_FILE)).unwrap(),
+            mirror_before
+        );
+        assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+        drop(session);
+        assert!(ProductSession::open(&root, None).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn atomic_json_publication_ignores_abandoned_temporary_file() {
+        let (root, session) = test_session("abandoned-publication");
+        let original = fs::read(root.join(CURSOR_FILE)).unwrap();
+        let abandoned = root.join("cursor.json.tmp-abandoned");
+        fs::write(&abandoned, b"{").unwrap();
+        drop(session);
+        let mut reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(fs::read(root.join(CURSOR_FILE)).unwrap(), original);
+        assert_eq!(fs::read(&abandoned).unwrap(), b"{");
+        reopened.cursor.next_step = 4;
+        reopened.persist_cursor_and_slots().unwrap();
+        let cursor: CursorFile = read_json(&root.join(CURSOR_FILE)).unwrap();
+        assert_eq!(cursor.next_step, 4);
+        drop(reopened);
+        let reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.cursor.next_step, 4);
+        drop(reopened);
         fs::remove_dir_all(root).unwrap();
     }
 

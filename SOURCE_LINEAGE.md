@@ -80,7 +80,7 @@ Files covered: 88
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
-    147314  src/product_demo.rs
+    156108  src/product_demo.rs
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs

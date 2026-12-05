@@ -47,8 +47,8 @@ Projection corruption and history corruption therefore differ greatly in severit
 - `replay_session` in `src/product_demo.rs` is the product entry point. It
   verifies `branch_id` and `pack_digest` in `session.json` against the world
   pack (mismatch: `INVALID_REFERENCE`), then uses
-  `OpenRuntime::open_with_branch` + `replay_offline` and reports
-  `mode: REPLAY`, `live_posts: 0`.
+  `OpenStore::read_replay_snapshot` (read-only, without recovery or writer
+  authority) and reports `mode: REPLAY`, `live_posts: 0`.
 
 Replay excludes model participation, so identical projections from identical
 event chains in two processes are mechanically testable rather than narrative.
@@ -74,13 +74,25 @@ upper layer with the same idempotency key.
 
 ## 5. Checkpoints and unresolved state
 
-- `cursor.json`: `next_step`, `paused`, `clean_stop`. Records where to
-  continue and whether the preceding stop was clean or interrupted.
-- `product_slots.json` / `product_live_ledger.json`: send-slot ledgers with
-  each slot's state, job, call, request/response digests and error code.
-- On session open, remaining `in_flight` slots become `unknown` and are marked
-  `OPEN_BLOCKED: prior provider outcome is unknown`. **Unresolved does not
-  mean it did not happen.**
+- `cursor.json`: `next_step`, `paused`, `clean_stop`. The step cursor is a
+  high-water mark, not proof that a provider call completed. Pause state is
+  reconciled with the databases on open.
+- `product_slots.json`: primary ledger of allocated step identities, slot
+  states, authorization bindings, job and call references, digests and errors.
+  The research host's durable reservation count remains authoritative for
+  the live call budget; the slot ledger is not a substitute for a reservation.
+- `product_live_ledger.json`: derived reporting copy, never a recovery input.
+  A failed refresh warns on stderr; the copy may be stale until refreshed.
+- Publish the primary ledger before the cursor, using a unique sibling
+  temporary file, flush and rename for each replacement. Allocate a step
+  before persisting its in-flight slot and before dispatching its call.
+  A failure publishing either primary file blocks that dispatch.
+- On open, preserve the larger of the saved cursor and one past the maximum
+  recorded slot step. Remaining `in_flight` slots become `unknown`, marked
+  `OPEN_BLOCKED: prior provider outcome is unknown`; no automatic resend or
+  approval restoration follows. **Unresolved does not mean it did not happen.**
+  Existing JSON schemas remain unchanged; abandoned temporary files are ignored.
+  Missing or malformed primary files still fail closed.
 - `synchronize_runtime_epoch`: advances a lagging world epoch; a world epoch
   ahead of the research host is `STALE_EPOCH`; disagreement on pause state is
   `OPEN_BLOCKED`. The epoch clocks who still has write authority; the two
@@ -101,6 +113,16 @@ or vice versa. This is the operational definition of atomic commit here.
 Legacy `crash_probe` requires `--features fault-injection`; without it, the
 binary only prints a message and exits 2, intentionally preventing the
 assumption that injection is always available.
+
+Product file replacement protects against truncation of the previous file
+before rename. It is not a multi-file transaction or a claim of durability
+across machine power loss. Regression tests materialize a stale cursor with
+an in-flight primary slot and durable reservation, obstruct publication
+paths, and leave an abandoned temporary file. Reporting failure must not
+make a committed action appear failed or prevent opening a valid session.
+Interrupted provider outcomes remain unknown; this does not establish exact
+post-crash physical HTTP send counts or repair a previously corrupted primary
+file. Database pause/epoch disagreement remains fail-closed.
 
 ## 7. What replay proves and does not prove
 
