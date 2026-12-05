@@ -89,7 +89,13 @@ Available commands:
 
 Natural-language input also works. Clear, single actions take a fixed parsing
 fast path; composite plans and conditional sentences are interpreted by the
-model and then adjudicated by the authoritative system.
+model and then adjudicated by the authoritative system. Use a destination shown
+under the reachable locations in `/look` with a move command such as
+`go 阅览室` in the archive or `go 风口马厩` at the inn. Stable location IDs
+and aliases also work within the current world. Clarification lists that world's
+public location names. The world authority still checks whether a move is
+reachable from the player's current position. Explicit and automatic rounds
+use the same location and actor names.
 
 One measured `/wait` produced one event for each of five NPCs
 (`wait_round` advances actors in `fixture.npc_ids()` order).

@@ -109,61 +109,22 @@ struct AdditionalRuleSpec {
     owner: Option<&'static str>,
 }
 
-// Console input metadata is not part of the serialized pack or seed.
-type NameAliases = (&'static str, &'static [&'static str]);
-type InteractionShortcut = (&'static str, &'static str, &'static [&'static str]);
+#[derive(Clone, Copy)]
+struct InteractionShortcut {
+    target_id: &'static str,
+    affordance_id: &'static str,
+    phrases: &'static [&'static str],
+}
 
-struct InputVocabulary {
-    locations: &'static [NameAliases],
+struct PlayerVocabularySpec {
+    location_aliases: &'static [(&'static str, &'static [&'static str])],
     investigations: &'static [InteractionShortcut],
-    unlock: Option<InteractionShortcut>,
-    transfer_items: &'static [NameAliases],
+    interactions: &'static [InteractionShortcut],
+    transfer_items: &'static [(&'static str, &'static [&'static str])],
     transfer_recipients: &'static [&'static str],
 }
 
-const ARCHIVE_INPUT: InputVocabulary = InputVocabulary {
-    locations: &[
-        ("loc-commons", &["入口", "大厅", "commons"]),
-        ("loc-mirror", &["镜厅", "mirror"]),
-        ("loc-archive", &["档案库", "archive"]),
-    ],
-    investigations: &[
-        ("note-paper", "inspect_note", &["纸条", "note-paper", "note"]),
-        (ARCHIVE_CABINET_ID, "inspect", &["档案柜", "柜子", "cabinet"]),
-        (SEALED_RECORD_ID, "inspect", &["封存档案", "sealed-record", "record"]),
-    ],
-    unlock: Some((
-        ARCHIVE_CABINET_ID,
-        ARCHIVE_UNLOCK_AFFORDANCE,
-        &[
-            "打开档案柜",
-            "打开柜子",
-            "解锁档案柜",
-            "用钥匙打开",
-            "unlock cabinet",
-        ],
-    )),
-    transfer_items: &[
-        (ARCHIVE_KEY_ID, &["钥匙"]),
-        ("note-paper", &["纸条"]),
-    ],
-    transfer_recipients: &["npc-a", "npc-b", "npc-c"],
-};
-
-const MOUNTAIN_INPUT: InputVocabulary = InputVocabulary {
-    locations: &[
-        ("loc-snowpass", &["雪口", "山口", "雪岭", "snowpass"]),
-        ("loc-inn", &["旅店", "山间旅店", "客栈", "inn"]),
-        ("loc-stable", &["马厩", "牲口棚", "stable"]),
-    ],
-    investigations: &[],
-    unlock: None,
-    transfer_items: &[],
-    transfer_recipients: &[],
-};
-
 struct WorldDefinition {
-    input: &'static InputVocabulary,
     world_id: &'static str,
     revision: &'static str,
     seed_actor: &'static str,
@@ -191,6 +152,7 @@ struct WorldDefinition {
     entity_rule_ids: &'static [&'static str],
     additional_rules: &'static [AdditionalRuleSpec],
     extended_material: bool,
+    player_vocabulary: PlayerVocabularySpec,
 }
 
 const ARCHIVE_PROFILES: [(&str, &str, &str, &str, &str); 5] = [
@@ -700,7 +662,6 @@ const NO_ENVIRONMENTS: [EnvironmentSpec; 0] = [];
 const NO_CONFLICTS: [ConflictSpec; 0] = [];
 
 static ARCHIVE_DEFINITION: WorldDefinition = WorldDefinition {
-    input: &ARCHIVE_INPUT,
     world_id: PRODUCT_WORLD_ID,
     revision: "1",
     seed_actor: SEED_ACTOR,
@@ -722,10 +683,46 @@ static ARCHIVE_DEFINITION: WorldDefinition = WorldDefinition {
     entity_rule_ids: &ARCHIVE_ENTITY_RULE_IDS,
     additional_rules: &ARCHIVE_ADDITIONAL_RULES,
     extended_material: false,
+    player_vocabulary: PlayerVocabularySpec {
+        location_aliases: &[
+            ("loc-commons", &["入口", "大厅", "commons"]),
+            ("loc-mirror", &["镜厅", "mirror"]),
+            ("loc-archive", &["档案库", "archive"]),
+        ],
+        investigations: &[
+            InteractionShortcut {
+                target_id: "note-paper",
+                affordance_id: "inspect_note",
+                phrases: &["纸条", "note-paper", "note"],
+            },
+            InteractionShortcut {
+                target_id: ARCHIVE_CABINET_ID,
+                affordance_id: "inspect",
+                phrases: &["档案柜", "柜子", "cabinet"],
+            },
+            InteractionShortcut {
+                target_id: SEALED_RECORD_ID,
+                affordance_id: "inspect",
+                phrases: &["封存档案", "sealed-record", "record"],
+            },
+        ],
+        interactions: &[InteractionShortcut {
+            target_id: ARCHIVE_CABINET_ID,
+            affordance_id: ARCHIVE_UNLOCK_AFFORDANCE,
+            phrases: &[
+                "打开档案柜",
+                "打开柜子",
+                "解锁档案柜",
+                "用钥匙打开",
+                "unlock cabinet",
+            ],
+        }],
+        transfer_items: &[(ARCHIVE_KEY_ID, &["钥匙"]), ("note-paper", &["纸条"])],
+        transfer_recipients: &["npc-a", "npc-b", "npc-c"],
+    },
 };
 
 static MOUNTAIN_INN_DEFINITION: WorldDefinition = WorldDefinition {
-    input: &MOUNTAIN_INPUT,
     world_id: MOUNTAIN_INN_WORLD_ID,
     revision: "1",
     seed_actor: SEED_ACTOR,
@@ -747,9 +744,111 @@ static MOUNTAIN_INN_DEFINITION: WorldDefinition = WorldDefinition {
     entity_rule_ids: &MOUNTAIN_ENTITY_RULE_IDS,
     additional_rules: &NO_RULES,
     extended_material: true,
+    player_vocabulary: PlayerVocabularySpec {
+        location_aliases: &[
+            ("loc-snowpass", &["雪口", "山口", "雪岭", "snowpass"]),
+            ("loc-inn", &["旅店", "山间旅店", "客栈", "inn"]),
+            ("loc-stable", &["马厩", "牲口棚", "stable"]),
+        ],
+        investigations: &[],
+        interactions: &[],
+        transfer_items: &[],
+        transfer_recipients: &[],
+    },
 };
 
 static WORLD_DEFINITIONS: &[&WorldDefinition] = &[&ARCHIVE_DEFINITION, &MOUNTAIN_INN_DEFINITION];
+
+/// Read-only names and supported input shortcuts for one selected product world.
+#[derive(Clone, Copy)]
+pub(crate) struct PlayerVocabulary(&'static WorldDefinition);
+
+impl PlayerVocabulary {
+    pub(crate) fn location_names(self) -> impl Iterator<Item = &'static str> {
+        self.0.locations.iter().map(|&(_, name, _)| name)
+    }
+
+    pub(crate) fn location_name(self, id: &str) -> Option<&'static str> {
+        self.0
+            .locations
+            .iter()
+            .find_map(|&(location, name, _)| (location == id).then_some(name))
+    }
+
+    pub(crate) fn actor_name(self, id: &str) -> Option<&'static str> {
+        self.0
+            .actors
+            .iter()
+            .find_map(|&(actor, name, _, _)| (actor == id).then_some(name))
+    }
+
+    pub(crate) fn location_id(self, text: &str) -> Option<&'static str> {
+        self.0
+            .locations
+            .iter()
+            .find_map(|&(id, name, _)| (text == id || text == name).then_some(id))
+            .or_else(|| {
+                self.0
+                    .player_vocabulary
+                    .location_aliases
+                    .iter()
+                    .find_map(|&(id, aliases)| aliases.contains(&text).then_some(id))
+            })
+    }
+
+    pub(crate) fn investigation(self, text: &str) -> Option<(&'static str, &'static str)> {
+        find_interaction(self.0.player_vocabulary.investigations, text)
+    }
+
+    pub(crate) fn interaction(self, text: &str) -> Option<(&'static str, &'static str)> {
+        find_interaction(self.0.player_vocabulary.interactions, text)
+    }
+
+    pub(crate) fn transfer(
+        self,
+        item: &str,
+        recipient: &str,
+    ) -> Option<(&'static str, &'static str)> {
+        let item = self
+            .0
+            .player_vocabulary
+            .transfer_items
+            .iter()
+            .find_map(|&(id, phrases)| {
+                phrases
+                    .iter()
+                    .any(|phrase| item.contains(phrase))
+                    .then_some(id)
+            })?;
+        let recipient = self
+            .0
+            .player_vocabulary
+            .transfer_recipients
+            .iter()
+            .copied()
+            .find(|id| {
+                recipient.contains(id)
+                    || self
+                        .actor_name(id)
+                        .is_some_and(|name| recipient.contains(name))
+            })?;
+        Some((item, recipient))
+    }
+}
+
+fn find_interaction(
+    shortcuts: &[InteractionShortcut],
+    text: &str,
+) -> Option<(&'static str, &'static str)> {
+    // Match in definition order to preserve the precedence of existing phrases.
+    shortcuts.iter().find_map(|shortcut| {
+        shortcut
+            .phrases
+            .iter()
+            .any(|phrase| text.contains(phrase))
+            .then_some((shortcut.target_id, shortcut.affordance_id))
+    })
+}
 
 pub struct ProductWorldFixture {
     definition: &'static WorldDefinition,
@@ -796,102 +895,16 @@ impl ProductWorldFixture {
         self.definition.world_id
     }
 
+    pub(crate) fn player_vocabulary(&self) -> PlayerVocabulary {
+        PlayerVocabulary(self.definition)
+    }
+
     pub fn npc_ids(&self) -> &[&'static str] {
         self.definition.npc_ids
     }
 
     pub fn location_ids(&self) -> &[&'static str] {
         self.definition.location_ids
-    }
-
-    pub(crate) fn location_name(&self, id: &str) -> Option<&'static str> {
-        self.definition
-            .locations
-            .iter()
-            .find(|(location_id, _, _)| *location_id == id)
-            .map(|(_, name, _)| *name)
-    }
-
-    pub(crate) fn actor_name(&self, id: &str) -> Option<&'static str> {
-        self.definition
-            .actors
-            .iter()
-            .find(|(actor_id, _, _, _)| *actor_id == id)
-            .map(|(_, name, _, _)| *name)
-    }
-
-    pub(crate) fn resolve_location(&self, target: &str) -> Option<&'static str> {
-        self.definition
-            .locations
-            .iter()
-            .find(|(id, name, _)| *id == target || *name == target)
-            .map(|(id, _, _)| *id)
-            .or_else(|| {
-                self.definition
-                    .input
-                    .locations
-                    .iter()
-                    .find(|(_, aliases)| aliases.contains(&target))
-                    .map(|(id, _)| *id)
-            })
-    }
-
-    pub(crate) fn location_guidance(&self) -> String {
-        let names = self
-            .definition
-            .locations
-            .iter()
-            .map(|(_, name, _)| *name)
-            .collect::<Vec<_>>();
-        match names.split_last() {
-            Some((last, rest)) if !rest.is_empty() => {
-                format!("请指定{}或{}。", rest.join("、"), last)
-            }
-            Some((last, _)) => format!("请指定{last}。"),
-            None => "请指定地点。".into(),
-        }
-    }
-
-    pub(crate) fn investigation_shortcut(&self, target: &str) -> Option<(&'static str, &'static str)> {
-        self.definition
-            .input
-            .investigations
-            .iter()
-            .find(|(_, _, aliases)| aliases.iter().any(|alias| target.contains(*alias)))
-            .map(|(id, affordance, _)| (*id, *affordance))
-    }
-
-    pub(crate) fn unlock_shortcut(&self, input: &str) -> Option<(&'static str, &'static str)> {
-        let (id, affordance, phrases) = self.definition.input.unlock?;
-        phrases
-            .iter()
-            .any(|phrase| input.contains(*phrase))
-            .then_some((id, affordance))
-    }
-
-    pub(crate) fn transfer_shortcut(
-        &self,
-        item: &str,
-        recipient: &str,
-    ) -> Option<(&'static str, &'static str)> {
-        let item = self
-            .definition
-            .input
-            .transfer_items
-            .iter()
-            .find(|(_, aliases)| aliases.iter().any(|alias| item.contains(*alias)))
-            .map(|(id, _)| *id)?;
-        let recipient = self
-            .definition
-            .input
-            .transfer_recipients
-            .iter()
-            .copied()
-            .find(|id| {
-                recipient.contains(*id)
-                    || self.actor_name(id).is_some_and(|name| recipient.contains(name))
-            })?;
-        Some((item, recipient))
     }
 
     pub fn routes(&self) -> &[(&'static str, &'static str)] {
@@ -961,6 +974,20 @@ impl ProductWorldFixture {
                         .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
                     && ids.insert(id)
             });
+        let mut location_terms = BTreeSet::new();
+        let valid_location_terms = definition.locations.iter().all(|&(id, name, _)| {
+            definition.location_ids.contains(&id)
+                && !name.is_empty()
+                && location_terms.insert(id)
+                && location_terms.insert(name)
+        }) && definition.player_vocabulary.location_aliases.iter().all(
+            |&(id, aliases)| {
+                definition.location_ids.contains(&id)
+                    && aliases
+                        .iter()
+                        .all(|alias| !alias.is_empty() && location_terms.insert(alias))
+            },
+        );
         let valid_actor_shape = definition.actors.len() == definition.npc_ids.len() + 1
             && definition
                 .actors
@@ -1031,6 +1058,8 @@ impl ProductWorldFixture {
             .all(|fact| refs.contains(fact.source_ref));
         if self.open_pack().world_id != definition.world_id
             || !valid_actor_shape
+            || !valid_location_terms
+            || definition.locations.len() != definition.location_ids.len()
             || !unique_ids
             || !valid_positions
             || !valid_routes

@@ -42,6 +42,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Resolve direct player commands and console labels using the selected product
+  world. Unknown destinations prompt with that world's public locations.
+
 - Make product replay read an existing, verified history in one SQLite snapshot
   without writer recovery. Product play rejects missing or uninitialized open
   histories rather than creating replacements. Explicit init and fork retain
