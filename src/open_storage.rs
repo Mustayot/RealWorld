@@ -512,6 +512,14 @@ impl OpenStore {
         self.set_paused(paused)
     }
     pub fn set_paused(&mut self, paused: bool) -> Result<()> {
+        self.set_paused_internal(paused, false)
+    }
+
+    pub(crate) fn set_paused_with_control_audit(&mut self, paused: bool) -> Result<()> {
+        self.set_paused_internal(paused, true)
+    }
+
+    fn set_paused_internal(&mut self, paused: bool, audit: bool) -> Result<()> {
         let fence = self.writer_fence()?;
         let tx = self
             .conn
@@ -526,6 +534,25 @@ impl OpenStore {
             params![next_epoch.to_string(), if paused { "1" } else { "0" }],
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        // The lifecycle bit, epoch and its audit are one durable effect.
+        // A failed audit must not leave an unaudited control transition.
+        if audit {
+            let (operation, outcome) = if paused {
+                ("pause", "PAUSED")
+            } else {
+                ("reopen", "REOPENED")
+            };
+            let id = format!("audit-control-{operation}-{next_epoch}");
+            let payload = serde_json::json!({
+                "outcome_code": outcome,
+                "run_epoch": next_epoch,
+            });
+            tx.execute(
+                "INSERT INTO open_v1_audit (id,json) VALUES (?1,?2)",
+                params![id, payload.to_string()],
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        }
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         self.run_epoch = next_epoch;
         self.paused = paused;
