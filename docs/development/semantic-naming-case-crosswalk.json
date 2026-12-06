@@ -1,7 +1,7 @@
 {
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
-  "after_commit": "b541d786c2fd0507185723e063944578f8eb4cd4",
+  "after_commit": "c58336b56c08d5939475cc3d64f97286855cf2c9",
   "source": "Machine-generated historical declaration snapshot, validated against Cargo metadata and real cargo-nextest discovery. Static IDs are bound to the recorded revisions; current target/test additions are checked by the live discovery verifier and are not required to rewrite this record.",
   "execution_matrix": [
     {

@@ -196,7 +196,7 @@ additive declaration is the semantic runner-report regression case.
 
 ## Follow-up audit at PR #50 head
 
-The follow-up audit started from commit `ed38113b350ed0e2251e995e54d0787dd003320a` and the final active-source audit was completed at source revision `b541d786c2fd0507185723e063944578f8eb4cd4`. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
+The follow-up audit started from commit `ed38113b350ed0e2251e995e54d0787dd003320a` and the final active-source audit was completed at source revision `c58336b56c08d5939475cc3d64f97286855cf2c9`. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
 
 | Retired engineering identifier | Canonical identifier | Contract treatment |
 | --- | --- | --- |
@@ -247,6 +247,6 @@ registered `G1-S1-*` run and fixture identities remain unchanged.
 
 `scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test name, ignored disposition and required feature set. New semantic targets/tests are reported as legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
 
-The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:84dd0d8337cf1a6f4fc0c89e6ebdd3397b3bc9bf658906160903ff64f1c5f470`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
+The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:9c624f4f8622ac409c45028ac0119826cc089d9b5f9b32d8bb377192bb55f790`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
 The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage. Its `after_commit` is the exact source revision for the snapshot; live nextest evidence is generated independently for the final checkout.
