@@ -22,8 +22,9 @@ use crate::actor_response::{
 };
 pub use crate::actor_response::{
     MODEL_DECISION_WIRE_V1, MODEL_DECISION_WIRE_V2, ModelDecisionAction,
-    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2, MultiActorProviderExchange,
-    normalize_model_decision_content, normalize_model_decision_content_v2,
+    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2,
+    MultiActorProviderExchange, normalize_model_decision_content,
+    normalize_model_decision_content_v2,
 };
 #[cfg(feature = "offline-admission")]
 use crate::evidence_verifier::verify_pinned_external_signature;
