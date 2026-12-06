@@ -98,6 +98,11 @@ def verify_crosswalk(root: Path) -> list[str]:
     if phase_ids.get("before", set()) - set(before_mapped) != removed:
         errors.append("removed_cases is not the exact unmapped baseline inventory")
 
+    for item in mappings:
+        expected_status = "unchanged" if item.get("before") == item.get("after") else "renamed"
+        if item.get("status") != expected_status:
+            errors.append(f"case mapping status is wrong: {item}")
+
     actual_targets = _cargo_targets(root)
     mapped_targets = {item["after"] for item in data.get("target_mappings", [])}
     if mapped_targets - actual_targets:
@@ -136,6 +141,8 @@ def verify_crosswalk(root: Path) -> list[str]:
 
     runner = (root / "src/bin/offline_admission_runner.rs").read_text(encoding="utf-8")
     identity_test = (root / "tests/admission_identity_and_reuse.rs").read_text(encoding="utf-8")
+    if '"runner": "wp4ab_g2_admission"' in runner:
+        errors.append("retired offline admission runner identity remains active")
     for text, required in (
         (runner, ('"g2.admission.offline-runner/2"', '"runner": "offline-admission-runner"', '"feature": "offline-admission"')),
         (identity_test, ('"g2.admission.offline-runner/2"', '"runner"], "offline-admission-runner"', '"feature"], "offline-admission"')),
@@ -146,18 +153,27 @@ def verify_crosswalk(root: Path) -> list[str]:
 
     matrix = {item.get("id"): item for item in data.get("execution_matrix", [])}
     expected = {
-        "windows-default-nextest-ci": (712, 712),
-        "ubuntu-default-nextest-ci": (715, 715),
-        "windows-research-nextest-ci": (844, 845),
-        "ubuntu-research-nextest-ci": (847, 848),
+        "windows-default-nextest-ci": (712, 712, 4, 3),
+        "ubuntu-default-nextest-ci": (715, 715, 4, 3),
+        "windows-research-nextest-ci": (844, 845, 17, 11),
+        "ubuntu-research-nextest-ci": (847, 848, 17, 11),
     }
-    for key, (before, after) in expected.items():
+    for key, (before, after, ignored, operator_only) in expected.items():
         item = matrix.get(key)
         if not item:
             errors.append(f"missing execution matrix row: {key}")
             continue
         if item["before"]["ordinary"] != before or item["after"]["ordinary"] != after:
             errors.append(f"execution matrix ordinary totals are wrong: {key}")
+        for phase in ("before", "after"):
+            if item[phase].get("ignored") != ignored or item[phase].get("operator_only") != operator_only:
+                errors.append(f"execution matrix classifications are wrong: {key}/{phase}")
+        if key.startswith("windows-"):
+            partitions = item.get("nextest_skipped_per_partition")
+            if not partitions or len(partitions) != 2:
+                errors.append(f"Windows partition evidence is missing: {key}")
+            elif any(part.get("tests_run", 0) + part.get("skipped", 0) <= 0 for part in partitions):
+                errors.append(f"Windows partition evidence is invalid: {key}")
         source = f"{item['before']['source']} {item['after']['source']}"
         if "CI #142" not in source or "CI #189" not in source:
             errors.append(f"execution matrix lacks CI #142/#189 evidence: {key}")
