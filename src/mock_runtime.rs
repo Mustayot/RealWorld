@@ -1751,15 +1751,6 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_cancellation_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        Self::create_cancellation_scenario(path, seed, scenario)
-    }
-
     pub fn create_cancellation_scenario(
         path: impl AsRef<Path>,
         seed: u64,
@@ -1806,15 +1797,6 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_action_workflow_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        Self::create_action_workflow_scenario(path, seed, scenario)
-    }
-
     pub fn create_action_workflow_scenario(
         path: impl AsRef<Path>,
         seed: u64,
@@ -1859,15 +1841,6 @@ impl Runtime {
                 .insert(task.task_id.clone(), task.clone());
         }
         crate::runtime::create_initial(path, state)
-    }
-
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_frontier_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        Self::create_frontier_scenario(path, seed, scenario)
     }
 
     pub fn create_frontier_scenario(
@@ -1930,15 +1903,6 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_autonomy_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        Self::create_autonomy_scenario(path, seed, scenario)
-    }
-
     pub fn create_autonomy_scenario(
         path: impl AsRef<Path>,
         seed: u64,
@@ -1999,15 +1963,6 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_c_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        Self::create_administration_scenario(path, seed, scenario)
-    }
-
     pub fn create_administration_scenario(
         path: impl AsRef<Path>,
         seed: u64,
@@ -2066,16 +2021,6 @@ impl Runtime {
         register_mock_admissions(&mut state)?;
         state.frontier_progress_budget = Some(FrontierProgressBudget::default());
         crate::runtime::create_initial(path, state)
-    }
-
-    /// Compatibility entry point for the original protocol API.
-    pub fn create_b_opportunity(
-        &mut self,
-        auth: &crate::AuthContext,
-        binding: &Binding,
-        spec: crate::DecisionOpportunitySpec,
-    ) -> Result<Ack> {
-        self.create_decision_opportunity(auth, binding, spec)
     }
 
     pub fn create_decision_opportunity(
@@ -2236,17 +2181,6 @@ impl Runtime {
         Ok(ack)
     }
 
-    /// Compatibility entry point for the original protocol API.
-    pub fn propose_b_plan(
-        &mut self,
-        auth: &crate::AuthContext,
-        binding: &Binding,
-        opportunity_id: &str,
-        spec: crate::GoalPlanSpec,
-    ) -> Result<Ack> {
-        self.propose_goal_plan(auth, binding, opportunity_id, spec)
-    }
-
     pub fn propose_goal_plan(
         &mut self,
         auth: &crate::AuthContext,
@@ -2369,11 +2303,6 @@ impl Runtime {
     /// durable goal table, records a two-step plan, submits only the declared
     /// MockEffects, and advances the A3 frontier through the normal admission
     /// and settlement path.
-    /// Compatibility entry point for the original protocol API.
-    pub fn run_b_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
-        self.run_mock_autonomy(binding)
-    }
-
     pub fn run_mock_autonomy(&mut self, binding: &Binding) -> Result<crate::AutonomyReport> {
         let owners = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
         let mut opportunity_ids = Vec::new();
@@ -2580,18 +2509,6 @@ impl Runtime {
             settled_event_ids,
             completed_goal_ids,
         })
-    }
-
-    /// Compatibility entry point for the original protocol API.
-    pub fn replan_b_plan(
-        &mut self,
-        auth: &crate::AuthContext,
-        binding: &Binding,
-        plan_id: &str,
-        failed_task_id: &str,
-        reason: &str,
-    ) -> Result<Ack> {
-        self.replan_goal_plan(auth, binding, plan_id, failed_task_id, reason)
     }
 
     pub fn replan_goal_plan(

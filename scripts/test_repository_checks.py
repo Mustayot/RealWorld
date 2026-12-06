@@ -55,8 +55,9 @@ class RepositoryChecks(unittest.TestCase):
         retired_symbols = (
             "BOpportunitySpec", "BPlanStep", "BPlanSpec", "BAutonomyReport",
             "create_wp3_a1_scenario", "create_wp3_a2_scenario", "create_wp3_a3_scenario",
-            "create_wp3_b_scenario", "create_wp3_c_scenario", "run_g3_c0_offline",
-            "run_g3_c1_offline",
+            "create_wp3_b_scenario", "create_wp3_c_scenario", "create_b_opportunity",
+            "propose_b_plan", "run_b_autonomy", "replan_b_plan",
+            "run_g3_c0_offline", "run_g3_c1_offline",
         )
         active_files = list((root / "src").rglob("*.rs")) + list((root / "tests").glob("*.rs"))
         for path in active_files:
