@@ -4454,7 +4454,10 @@ mod tests {
     #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_fresh_batch_contract_is_exactly_one_8192_token_batch() {
-        assert_eq!(THREE_BRANCH_LIVE_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
+        assert_eq!(
+            THREE_BRANCH_LIVE_BATCH_ID,
+            "G3-C1R4-20261127-FRESH-BATCH-005"
+        );
         assert_eq!(THREE_BRANCH_MAX_COMPLETION_TOKENS, 8192);
         let profile = real_profile(FRESH_BATCH_MODEL);
         assert_eq!(profile.provider_alias, "workbuddy2api-local-g3-c1r4");
