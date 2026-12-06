@@ -60,8 +60,7 @@ fn fixture(label: &str) -> Fixture {
     ));
     fs::create_dir_all(&root).expect("fixture root");
     let world = root.join("world.sqlite");
-    let runtime =
-        Runtime::create_c_scenario(&world, 17, MockScenario::default()).expect("world");
+    let runtime = Runtime::create_c_scenario(&world, 17, MockScenario::default()).expect("world");
     let identity = runtime
         .debug_state(&AuthContext::Administrator)
         .expect("world identity");

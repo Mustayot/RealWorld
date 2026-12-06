@@ -380,8 +380,8 @@ fn legacy_export_rejects_exact_managed_meta_triplet() {
     let root = temporary_root("legacy-characterization");
     let source = root.join("world.sqlite");
     let output = root.join("bundle");
-    let runtime = Runtime::create_c_scenario(&source, 17, MockScenario::default())
-        .expect("world fixture");
+    let runtime =
+        Runtime::create_c_scenario(&source, 17, MockScenario::default()).expect("world fixture");
     let state = runtime
         .debug_state(&AuthContext::Administrator)
         .expect("world identity");

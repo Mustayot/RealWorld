@@ -4,9 +4,9 @@ use managed_child::ManagedChild as Child;
 
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, Action, ActionIntent, ActionStep, AuthContext, AuthorityBootstrap,
-    AuthorityKey, AuthorityRegistry, DecisionOpportunitySpec, BranchRewriteSpec, DestinationBootstrap,
-    DestinationOffer, FaultPoint, FencePurpose, MockEffect, MockScenario, PauseAck, Runtime,
-    TransferBinding, TransferEvidence, TransitionRequest,
+    AuthorityKey, AuthorityRegistry, BranchRewriteSpec, DecisionOpportunitySpec,
+    DestinationBootstrap, DestinationOffer, FaultPoint, FencePurpose, MockEffect, MockScenario,
+    PauseAck, Runtime, TransferBinding, TransferEvidence, TransitionRequest,
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};

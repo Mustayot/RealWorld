@@ -830,9 +830,7 @@ fn wal_sidecar_is_rejected_before_read_only_open() {
     let temp = TempDir::new("wal-sidecar");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let before = digest(&source);
     fs::write(source.with_file_name("world.sqlite-wal"), b"hot").expect("sidecar");
     let error = export(options(&source, &output)).expect_err("hot sidecar must reject");
@@ -861,9 +859,7 @@ fn valid_root_publishes_ten_sections_and_content_addressed_objects() {
     let source = temp.join("world.sqlite");
     let registry = temp.join("world.wp3c-registry.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let before_source = digest(&source);
     let before_registry = digest(&registry);
     let report = export(options(&source, &output)).expect("publish bundle");
@@ -899,9 +895,7 @@ fn absent_registry_is_recorded_without_creating_one() {
     let source = temp.join("world.sqlite");
     let registry = temp.join("world.wp3c-registry.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     fs::remove_file(&registry).expect("remove registry");
     let report = export(options(&source, &output)).expect("publish without registry");
     assert_eq!(report.section_count, 10);
@@ -921,9 +915,7 @@ fn empty_resource_manifest_is_a_portable_candidate() {
     let temp = TempDir::new("empty-resources");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     clear_resource_manifest(&source);
     let report = export(options(&source, &output)).expect("publish empty resource manifest");
     assert_eq!(report.data_portability, "DATA_PORTABLE_CANDIDATE");
@@ -1019,9 +1011,7 @@ fn manifest_and_emitted_digests_are_independently_recomputable() {
     let temp = TempDir::new("digests");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let report = export(options(&source, &output)).expect("publish bundle");
     let manifest: Value =
         serde_json::from_slice(&fs::read(output.join("manifest.json")).expect("manifest"))
@@ -1064,9 +1054,7 @@ fn binary_success_and_failure_envelopes_have_exact_fields() {
     let temp = TempDir::new("binary-envelopes");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let success = Command::new(&binary)
         .args([
@@ -1130,9 +1118,7 @@ fn config_credentials_fail_closed_before_bundle_write() {
     let temp = TempDir::new("config-secret");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let config = json!({
         "config_scope": "world:world-r1-baseline:branch:branch-baseline",
         "revision": 0,
@@ -1161,9 +1147,7 @@ fn injected_object_write_failure_never_publishes_final_directory() {
     let temp = TempDir::new("partial-failure");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let result = Command::new(binary)
         .env("WP5B2A_FAIL_AFTER_OBJECTS", "1")
@@ -1188,9 +1172,7 @@ fn existing_output_is_not_overwritten() {
     let temp = TempDir::new("existing-output");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     fs::create_dir(&output).expect("existing output");
     fs::write(output.join("sentinel"), b"keep").expect("sentinel");
     let error = export(options(&source, &output)).expect_err("existing output must reject");
@@ -1206,9 +1188,7 @@ fn restricted_objects_keep_private_values_without_leaking_them_to_sections() {
     let temp = TempDir::new("privacy");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     export(options(&source, &output)).expect("publish bundle");
     for path in [
         output.join("manifest.json"),
@@ -1240,9 +1220,7 @@ fn branch_objects_are_sanitized_and_raw_digests_are_provenance_only() {
     let source = temp.join("world.sqlite");
     let registry = temp.join("world.wp3c-registry.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
 
     let main_raw = Connection::open(&source)
         .expect("open source")
@@ -1317,9 +1295,7 @@ fn sections_four_through_nine_use_disk_resolvable_typed_references() {
     let temp = TempDir::new("typed-references");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     export(options(&source, &output)).expect("publish bundle");
 
     let section_names = [
@@ -1400,9 +1376,7 @@ fn repeated_export_of_frozen_source_is_byte_identical() {
     let source = temp.join("world.sqlite");
     let first = temp.join("bundle-a");
     let second = temp.join("bundle-b");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     let first_report = export(options(&source, &first)).expect("first export");
     let second_report = export(options(&source, &second)).expect("second export");
     assert_eq!(first_report, second_report);
@@ -1539,9 +1513,7 @@ fn mirror_mismatch_is_classified_before_runtime_load() {
     let temp = TempDir::new("mirror-mismatch");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     mutate_db(
         &source,
         "INSERT INTO tasks (id, json) VALUES (?1, ?2)",
@@ -1562,9 +1534,7 @@ fn generate_sample_bundle_for_independent_verifier_when_requested() {
     assert!(!target.exists(), "sample bundle target must be new");
     let temp = TempDir::new("sample-bundle");
     let source = temp.join("world.sqlite");
-    drop(
-        Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
-    );
+    drop(Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"));
     println!("sample_source={}", source.display());
     let binary = std::env::var("CARGO_BIN_EXE_bundle-export").expect("exporter binary");
     let revision = current_build_head();

@@ -136,17 +136,26 @@ fn stable_once_blocks_duplicate_and_outcome_unknown_reuse() {
     assert_eq!(ledger.real_http_post_count().expect("post count"), 0);
 }
 
-
 #[test]
 fn offline_runner_report_uses_semantic_identity() {
-    let root = std::env::temp_dir().join(format!("realworld-offline-admission-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "realworld-offline-admission-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_offline-admission-runner"))
         .args(["--output", root.to_str().expect("temporary path")])
         .output()
         .expect("run offline admission runner");
-    assert!(output.status.success(), "runner failed: {}", String::from_utf8_lossy(&output.stderr));
-    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("G2_ADMISSION_OFFLINE_REPORT.json")).expect("runner report")).expect("runner report JSON");
+    assert!(
+        output.status.success(),
+        "runner failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("G2_ADMISSION_OFFLINE_REPORT.json")).expect("runner report"),
+    )
+    .expect("runner report JSON");
     assert_eq!(report["schema"], "g2.admission.offline-runner/2");
     assert_eq!(report["runner"], "offline-admission-runner");
     assert_eq!(report["feature"], "offline-admission");

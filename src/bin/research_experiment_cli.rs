@@ -2894,7 +2894,8 @@ fn run_three_branch_offline_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
-    let manifest = run_three_branch_offline_study(&output).map_err(|error| (1, error.code().into()))?;
+    let manifest =
+        run_three_branch_offline_study(&output).map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
         format!(
