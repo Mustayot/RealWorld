@@ -2,7 +2,9 @@
 
 use realworld::provider::{ApprovalLimits, ProviderLimits, ProviderProfile};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
-use realworld::research_vertical_slice::{prepare_reopen_canary_preflight, run_live_entry_preflight};
+use realworld::research_vertical_slice::{
+    prepare_reopen_canary_preflight, run_live_entry_preflight,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
