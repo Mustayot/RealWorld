@@ -68,7 +68,7 @@ struct Fixture {
 fn managed_fixture(label: &str) -> Fixture {
     let root = TempRoot::new(label);
     let world = root.world(label);
-    let runtime = Runtime::create_c_scenario(&world, 17, MockScenario::default())
+    let runtime = Runtime::create_administration_scenario(&world, 17, MockScenario::default())
         .expect("create managed world");
     let state = runtime
         .debug_state(&AuthContext::Administrator)

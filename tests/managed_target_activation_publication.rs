@@ -113,7 +113,7 @@ fn fixture_with_scenario(
     // eventful_source setup exactly: due_time=0 and initial seed/time argument=0.
     // Keep the original 17 for all pre-existing activation fixtures.
     let scenario_seed = if emit_event { 0 } else { 17 };
-    let mut runtime = Runtime::create_c_scenario(&world, scenario_seed, scenario).expect("world");
+    let mut runtime = Runtime::create_administration_scenario(&world, scenario_seed, scenario).expect("world");
     if emit_event {
         let binding = runtime.run().expect("eventful scenario run");
         runtime

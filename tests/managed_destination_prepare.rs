@@ -70,7 +70,7 @@ fn fixture_with_external(label: &str, with_external: bool) -> Fixture {
     fs::create_dir_all(&root).expect("fixture root");
     let world = root.join("world.sqlite");
     let runtime =
-        Runtime::create_c_scenario(&world, 17, MockScenario::default()).expect("world fixture");
+        Runtime::create_administration_scenario(&world, 17, MockScenario::default()).expect("world fixture");
     let identity = runtime
         .debug_state(&AuthContext::Administrator)
         .expect("world identity");
