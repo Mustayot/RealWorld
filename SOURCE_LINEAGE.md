@@ -105,7 +105,7 @@ Files covered: 96
      45485  src/research_pilot.rs
       8417  src/research_scheduler.rs
     111968  src/research_store.rs
-    911930  src/research_vertical_slice.rs
+    911887  src/research_vertical_slice.rs
      21901  src/retrieval.rs
     214816  src/runtime.rs
      20072  src/scheduler.rs
