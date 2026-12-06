@@ -11,9 +11,9 @@ use crate::provider::{ResponseCaptureSink, TransportResponseCapture};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider_http::{HttpModelTransport, ProviderResponseDiagnostics};
 use crate::research_domain::ResearchRole;
-use crate::research_vertical_slice::normalize_model_decision_content_v2;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
+use crate::research_vertical_slice::normalize_model_decision_content_v2;
 use crate::{
     Action, ActionIntent, ActionResult, ActionStep, AuthContext, Binding, BranchRewriteSpec, Error,
     LiveApproval, MockScenario, ModelRequest, ProviderInvocationContext, ProviderLimits,
@@ -4443,7 +4443,10 @@ mod tests {
     #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r3_real_profile_never_uses_test_nonce_for_authentication() {
-        assert_eq!(THREE_BRANCH_LIVE_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
+        assert_eq!(
+            THREE_BRANCH_LIVE_BATCH_ID,
+            "G3-C1R4-20261127-FRESH-BATCH-005"
+        );
         assert_eq!(FRESH_BATCH_MODEL, THREE_BRANCH_APPROVED_MODEL);
         assert!(real_profile(FRESH_BATCH_MODEL).test_permit_nonce.is_none());
     }
@@ -5358,9 +5361,13 @@ mod tests {
         )
         .expect("synthetic local proof");
 
-        let mut envelope =
-            write_three_branch_release_envelope(&envelope_path, &offline_gate, &crosswalk, &local_proof)
-                .expect("current release envelope");
+        let mut envelope = write_three_branch_release_envelope(
+            &envelope_path,
+            &offline_gate,
+            &crosswalk,
+            &local_proof,
+        )
+        .expect("current release envelope");
         verify_fresh_batch_release_envelope(
             &envelope_path,
             &offline_gate,
