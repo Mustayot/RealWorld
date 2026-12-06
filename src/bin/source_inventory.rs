@@ -791,7 +791,7 @@ mod tests {
             Arguments {
                 open_world_db: Some(primary),
                 administration_db: None,
-                administration_registry_database: None,
+                administration_registry: None,
             },
             Some(&hook),
         );
