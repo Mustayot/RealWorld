@@ -48,7 +48,7 @@ jobs:
         opt-level: ${{ fromJSON(inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
         threads: ["${{ inputs.threads || '4' }}"]
     env:
-      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      FEATURES: ${{ matrix.feature == 'research' && 'research-pilot,offline-admission' || '' }}
       OPT_LEVEL: ${{ matrix.opt-level }}
       THREADS: ${{ matrix.threads }}
       REPEATS: ${{ inputs.repeats || '1' }}
