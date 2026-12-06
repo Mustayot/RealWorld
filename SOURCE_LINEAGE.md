@@ -42,7 +42,7 @@ Files covered: 96
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    305104  src/bin/research_experiment_cli.rs
+    305151  src/bin/research_experiment_cli.rs
      28597  src/bin/source_inventory.rs
     140658  src/bundle.rs
     276567  src/bundle_import.rs
@@ -94,7 +94,7 @@ Files covered: 96
      69317  src/product_wire.rs
      60100  src/product_world.rs
      48238  src/provider.rs
-     42017  src/provider_admission_ledger.rs
+     41986  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
      82852  src/provider_http.rs
      13550  src/provider_live_admission.rs
@@ -105,7 +105,7 @@ Files covered: 96
      45469  src/research_pilot.rs
       8417  src/research_scheduler.rs
     111968  src/research_store.rs
-    911863  src/research_vertical_slice.rs
+    911871  src/research_vertical_slice.rs
      21901  src/retrieval.rs
     214812  src/runtime.rs
      20072  src/scheduler.rs
@@ -115,7 +115,7 @@ Files covered: 96
      20107  src/study_materials.rs
     458490  src/study_runner.rs
      10866  src/summary.rs
-    221244  src/three_branch_study.rs
+    221317  src/three_branch_study.rs
      16138  src/trusted_single_send.rs
      18298  src/view.rs
      13744  src/wire.rs
