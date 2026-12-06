@@ -457,7 +457,7 @@ fn admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop() {
     };
     let missing_error = flow
         .runtime
-        .g2_authority_commit_witness(
+        .authority_commit_witness(
             &missing_event,
             &flow.ticket,
             &flow.identity,
@@ -474,7 +474,7 @@ fn admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop() {
         "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into();
     let drift_error = flow
         .runtime
-        .g2_authority_commit_witness(
+        .authority_commit_witness(
             &flow.submission,
             &flow.ticket,
             &drifted_identity,
