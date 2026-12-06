@@ -353,7 +353,7 @@ fn run_real_flow() -> Result<CompletedFlow> {
             mind_update: None,
         },
     )?;
-    let witness = runtime.g2_authority_commit_witness(
+    let witness = runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -370,7 +370,7 @@ fn run_real_flow() -> Result<CompletedFlow> {
 }
 
 #[test]
-fn b03d_exposes_runtime_binding_and_authority_witness_apis() {
+fn admission_commit_witness_exposes_runtime_binding_and_authority_witness_apis() {
     let _witness: Option<AuthorityCommitWitness> = None;
     let _attempt: Option<AdmissionAttempt> = None;
     let _commit: fn(
@@ -385,7 +385,7 @@ fn b03d_exposes_runtime_binding_and_authority_witness_apis() {
         &ProviderCommitTicket,
         &AdmissionIdentity,
         &str,
-    ) -> Result<AuthorityCommitWitness> = OpenRuntime::g2_authority_commit_witness;
+    ) -> Result<AuthorityCommitWitness> = OpenRuntime::authority_commit_witness;
     let _runtime_binding = bind_runtime_attempt;
     let _role = ResearchRole::ActorIntent;
     let _model_request: Option<ModelRequest> = None;
@@ -394,7 +394,7 @@ fn b03d_exposes_runtime_binding_and_authority_witness_apis() {
 }
 
 #[test]
-fn b03d_real_open_event_witness_commits_and_unlocks_c1() {
+fn admission_commit_witness_real_open_event_witness_commits_and_unlocks_c1() {
     let flow = run_real_flow().expect("real offline flow");
     assert_eq!(
         flow.ledger.slot_state(BATCH_ID, "C0").expect("C0 state"),
@@ -425,7 +425,7 @@ fn b03d_real_open_event_witness_commits_and_unlocks_c1() {
 }
 
 #[test]
-fn b03d_digest_only_and_forged_or_drifted_witnesses_stop() {
+fn admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop() {
     let flow = run_real_flow().expect("real offline flow");
     let old_error = flow
         .ledger
