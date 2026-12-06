@@ -43,7 +43,7 @@ Files covered: 96
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
     305210  src/bin/research_experiment_cli.rs
-     28597  src/bin/source_inventory.rs
+     28939  src/bin/source_inventory.rs
     140658  src/bundle.rs
     276567  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
@@ -105,7 +105,7 @@ Files covered: 96
      45485  src/research_pilot.rs
       8417  src/research_scheduler.rs
     111968  src/research_store.rs
-    911887  src/research_vertical_slice.rs
+    911855  src/research_vertical_slice.rs
      21901  src/retrieval.rs
     214816  src/runtime.rs
      20072  src/scheduler.rs
