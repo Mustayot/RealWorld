@@ -1,10 +1,10 @@
-use realworld::controlled_intervention_fixture::run_g3_c0_offline;
+use realworld::controlled_intervention_fixture::run_controlled_intervention_fixture;
 
 fn main() {
     let output = std::env::args()
         .nth(1)
         .expect("usage: controlled-intervention <evidence-output-directory>");
-    match run_g3_c0_offline(output) {
+    match run_controlled_intervention_fixture(output) {
         Ok(manifest) => {
             println!(
                 "{}",

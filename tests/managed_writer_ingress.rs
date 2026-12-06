@@ -3,7 +3,7 @@ mod managed_child;
 use managed_child::BoundedCommand;
 
 use realworld::{
-    Action, ActionIntent, ActionStep, AuthContext, BOpportunitySpec, BPlanSpec, BPlanStep,
+    Action, ActionIntent, ActionStep, AuthContext, DecisionOpportunitySpec, GoalPlanSpec, GoalPlanStep,
     BarrierChoice, Binding, BranchRewriteSpec, ConfigPatch, FaultPoint, InterventionEffect,
     MockEffect, Runtime, Statement, StepBudget, SummaryInput,
 };
@@ -416,7 +416,7 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> std::io::Result<()> {
 
 fn world(root: &TempRoot, name: &str) -> (PathBuf, Runtime) {
     let path = root.db(name);
-    let runtime = Runtime::create_wp3_c_scenario(&path, 41, realworld::MockScenario::default())
+    let runtime = Runtime::create_c_scenario(&path, 41, realworld::MockScenario::default())
         .expect("legacy world");
     (path, runtime)
 }
@@ -1528,7 +1528,7 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
         runtime.create_b_opportunity(
             &AuthContext::Npc("npc-a".into()),
             &binding,
-            BOpportunitySpec {
+            DecisionOpportunitySpec {
                 opportunity_id: "opportunity".into(),
                 owner_id: "npc-a".into(),
                 goal_id: "goal-npc-a".into(),
@@ -1548,9 +1548,9 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
             &AuthContext::Npc("npc-a".into()),
             &binding,
             "opportunity",
-            BPlanSpec {
+            GoalPlanSpec {
                 plan_id: "plan".into(),
-                steps: vec![BPlanStep {
+                steps: vec![GoalPlanStep {
                     task_id: "task".into(),
                     due_sim_time_ms: 1,
                     effect: effect.clone(),

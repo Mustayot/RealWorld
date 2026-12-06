@@ -95,6 +95,74 @@ identify one existing harness each; no second compatibility harness is added.
 | `fixtures/`, `tests/fixtures/`, `research/` and `docs/evidence/` paths/content | Frozen or historical material; protected byte-for-byte and path-for-path. |
 | `realworld-source-lineage/1` and implementation-manifest hash domains | Security/identity contracts; source moves change the digest rather than being hidden. |
 
-The active module aliases retained by #14 are not in this table: they are
-engineering navigation surfaces, not research identities, and are migrated to
-their responsibility-based module names in the implementation.
+The module aliases retained by #14 were engineering navigation surfaces, not research identities; they are now removed from the active API and replaced by responsibility-based module names.
+
+
+## Active interface migration beyond Cargo targets
+
+The follow-up audit migrated the remaining active engineering surfaces:
+
+| Retired engineering name | Canonical name | Boundary |
+| --- | --- | --- |
+| `BOpportunitySpec` | `DecisionOpportunitySpec` | Rust request record |
+| `BPlanStep` | `GoalPlanStep` | Rust plan record |
+| `BPlanSpec` | `GoalPlanSpec` | Rust plan record |
+| `BAutonomyReport` | `AutonomyReport` | Rust result record |
+| `create_wp3_a1_scenario` | `create_cancellation_scenario` | Runtime fixture constructor |
+| `create_wp3_a2_scenario` | `create_action_workflow_scenario` | Runtime fixture constructor |
+| `create_wp3_a3_scenario` | `create_frontier_scenario` | Runtime fixture constructor |
+| `create_wp3_b_scenario` | `create_autonomy_scenario` | Runtime fixture constructor |
+| `create_wp3_c_scenario` | `create_c_scenario` | Runtime fixture constructor |
+| `run_g3_c0_offline` | `run_controlled_intervention_fixture` | Offline fixture entry point |
+| `run_g3_c1_offline` | `run_three_branch_offline_study` | Offline study entry point |
+| `r1-research-pilot` | `research-pilot` | Cargo feature |
+| `g2-admission-offline` | `offline-admission` | Cargo feature |
+
+The old Rust exports and constructor wrappers are removed; callers were migrated
+in place. The old feature spellings are removed from the current source, Cargo
+aliases, current workflows, scripts and operator documentation. The two
+historical overlay workflows retain their old feature and module selectors
+because they check out the pinned historical revision; they are not current
+checkout interfaces.
+
+## Semantic CLI command migration
+
+The active research CLI now uses responsibility-based commands while keeping
+registered experiment/version identities in output, approvals and evidence:
+
+| Retired command | Canonical command |
+| --- | --- |
+| `run-g2-admitted-offline` | `run-admitted-offline-study` |
+| `run-g2-b03d-offline` | `run-commit-witness-offline` |
+| `prepare-g2-b03e` / `freeze-g2-b03e` / `execute-g2-b03e` | `prepare-admission` / `freeze-admission` / `execute-admission` |
+| `run-g2-b03e-offline` | `run-admission-offline` |
+| `prepare-g2-b03f-canary` | `prepare-prior-binding-canary` |
+| `prepare-g2-b03g-canary` | `prepare-reopen-canary` |
+| `run-g2-b03h-c0` | `run-external-approval-dry-run` |
+| `run-g2-b03i-c0` | `run-live-entry-preflight` |
+| `run-g2-b03j-c0` | `run-stable-ledger-entry` |
+| `run-g3-c1{,r,r2,r3,r4}-offline` | `run-three-branch-offline`, `run-three-branch-offline-r1` ... `-r4` |
+| `run-g3-c1{,r,r2,r3,r4}-real` | `run-three-branch-batch`, `run-three-branch-batch-r1` ... `-r4` |
+
+The suffixes `-r1` through `-r4` distinguish registered study/release
+variants; they are version qualifiers, not responsibility names. No legacy
+command aliases remain in the current CLI.
+
+## Runner identity decision
+
+The machine-readable offline admission report keeps schema
+`g2.admission.offline-runner/2`, ledger fields, approval bindings, protocol
+values and error codes unchanged. A repository-wide reader/fixture/manifest
+audit found no consumer binding the old `wp4ab_g2_admission` runner value; it
+was descriptive metadata, not a registered evidence identity. The report
+therefore uses `offline-admission-runner`, and an integration test asserts the
+semantic runner value while separately asserting the unchanged schema. The old
+value is recorded here only as migration history.
+
+## Case-level crosswalk and inventory
+
+The machine-readable before/after case crosswalk is
+[semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json).
+It records changed harness-qualified cases, module-prefix mappings, ignored case
+counts, registered evidence identity classes, and the fact that the equivalence
+inventory is evidence rather than a permanent target allow-list.

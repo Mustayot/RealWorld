@@ -1,6 +1,6 @@
 # Operator runbook for `#[ignore]`-marked tests
 
-This package runs `cargo test --features r1-research-pilot,g2-admission-offline`
+This package runs `cargo test --features research-pilot,offline-admission`
 with **0 failures**.  Every ignored test below is ignored because it cannot run
 inside a plain test invocation: it either needs an operator-designated output
 root, or it is a bounded real-model experiment that requires user authorization.
@@ -72,7 +72,7 @@ Nothing in that tree needs redaction.
   $env:G2_ADMISSION_OUTPUT_ROOT = 'D:\...\new-canary-root'   # must not exist
   $env:G2_ADMISSION_NONCE        = '<32 hex chars>'
   $env:G1_STATE_ROOT             = 'D:\...\real-g1-state'
-  cargo test --features r1-research-pilot,g2-admission-offline --test admission_canary_preparation -- --ignored --nocapture
+  cargo test --features research-pilot,offline-admission --test admission_canary_preparation -- --ignored --nocapture
   ```
 
 ### `authorized_context_semantic_bridge::g2_offline_hardening_b1_b3_evidence`
@@ -129,7 +129,7 @@ above).  Adding an `#[ignore]` there would have discarded real coverage.
 
 The offline vertical slice reads the ordered model-context/2 wire. It rebuilds the visible source report from declared sections and history records, and inspects every message for internal protocol text.
 
-    research-experiment run-g1-multinpc-vertical-slice --output <new-directory>
+    research-experiment run-multinpc-vertical-slice --output <new-directory>
 
 The two ignored operator cases in `tests/authorized_context_semantic_bridge.rs` read
 ordered model-context/2 sections. The G1 position audit uses the operator's

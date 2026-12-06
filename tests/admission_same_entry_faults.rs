@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 //! Same-entry B03E fault matrix.
 //!

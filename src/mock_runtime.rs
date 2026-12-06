@@ -1752,7 +1752,7 @@ impl Runtime {
     }
 
     /// Compatibility entry point for the original protocol API.
-    pub fn create_wp3_a1_scenario(
+    pub fn create_cancellation_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1807,7 +1807,7 @@ impl Runtime {
     }
 
     /// Compatibility entry point for the original protocol API.
-    pub fn create_wp3_a2_scenario(
+    pub fn create_action_workflow_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1862,7 +1862,7 @@ impl Runtime {
     }
 
     /// Compatibility entry point for the original protocol API.
-    pub fn create_wp3_a3_scenario(
+    pub fn create_frontier_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -1931,7 +1931,7 @@ impl Runtime {
     }
 
     /// Compatibility entry point for the original protocol API.
-    pub fn create_wp3_b_scenario(
+    pub fn create_autonomy_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,
@@ -2000,7 +2000,7 @@ impl Runtime {
     }
 
     /// Compatibility entry point for the original protocol API.
-    pub fn create_wp3_c_scenario(
+    pub fn create_c_scenario(
         path: impl AsRef<Path>,
         seed: u64,
         scenario: MockScenario,

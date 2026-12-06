@@ -97,7 +97,7 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/actor_request.rs` | Actor decision contract and shared request preparation, including authorized research decision-task materialization |
 | `src/actor_response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
 | `src/research_multinpc.rs` | Multi-NPC experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
-| `src/research_pilot.rs` | Bounded live batches (compiled with `r1-research-pilot`) |
+| `src/research_pilot.rs` | Bounded live batches (compiled with `research-pilot`) |
 | `src/study_runner.rs` / `study_analysis.rs` / `study_gate.rs` / `study_materials.rs` | G4 study flow: materials, execution, analysis, gates |
 
 ### Verified analysis input ownership
@@ -164,8 +164,8 @@ main binary and `src/bin/` contains 14 others.
 | `crash_probe.exe` | `src/bin/crash_probe.rs` | World history crash/recovery probe | Without `fault-injection`, prints a message and exits 2 |
 | `open-execution-crash-probe.exe` | `src/bin/open_execution_crash_probe.rs` | Open semantics fault-point probe | None |
 | `mock-experiment.exe` | `src/bin/mock_experiment_cli.rs` | Mock completion experiments and trajectory packs | None |
-| `research-experiment.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `r1-research-pilot` / `g2-admission-offline` / `test-authority` |
-| `offline-admission-runner.exe` | `src/bin/offline_admission_runner.rs` | Offline admission preflight runner | Without `g2-admission-offline`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
+| `research-experiment.exe` | `src/bin/research_experiment_cli.rs` | Research runbook entry point (including `research_pilot_tests`) | Many functions gated by `research-pilot` / `offline-admission` / `test-authority` |
+| `offline-admission-runner.exe` | `src/bin/offline_admission_runner.rs` | Offline admission preflight runner | Without `offline-admission`, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and exits 2 |
 | `controlled-intervention.exe` | `src/bin/controlled_intervention_cli.rs` | Controlled-intervention fixture generation | None |
 | `managed-transfer.exe` | `src/bin/managed_transfer.rs` | Full managed-transfer CLI (seal → authorize → export → precheck → stage → activate → release) | None |
 | `bundle-format-guard.exe` | `src/bin/bundle_format_guard.rs` | Bundle format guard (case-by-case judgment against 277 frozen fixtures) | None |
@@ -200,7 +200,7 @@ have semantic names; their existing public root re-exports are unchanged.
 | --- | --- |
 | Pinned historical workflow selectors such as `g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger` | The G3 diagnostic and regression jobs overlay a specific historical revision and intentionally address its historical source path. These are not current-module compatibility exports. |
 | Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Current Rust imports use the semantic module names listed above. |
-| `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `BAutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
+| `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `AutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
 | G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
 | Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |

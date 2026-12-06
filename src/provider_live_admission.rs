@@ -5,7 +5,7 @@
 //! is accepted as authorization and no automatic retry exists.
 
 use crate::open_runtime::OpenRuntime;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use crate::provider::ResponseCaptureSink;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
@@ -42,7 +42,7 @@ pub struct G2AdmissionAttempt {
 /// Offline-only fault placements used to prove the existing admission path's
 /// crash fences. They are not part of the normal transport API and are never
 /// selected by the production entry point.
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum G2AdmissionTransportFaultPoint {
     AfterSendAttemptedBeforeSpy,
@@ -267,7 +267,7 @@ pub fn invoke_g2_admitted<T: ModelTransport + ?Sized>(
 /// choreography so the response sink remains inside the same send boundary;
 /// callers cannot capture a response through a second, unfenced transport
 /// path.
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 pub fn invoke_g2_admitted_with_response_capture(
     ledger: &G2AdmissionLedger,
     attempt: &G2AdmissionAttempt,
@@ -312,7 +312,7 @@ pub fn invoke_g2_admitted_with_response_capture(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 pub fn invoke_g2_admitted_with_fault<T: ModelTransport + ?Sized>(
     ledger: &G2AdmissionLedger,
     attempt: &G2AdmissionAttempt,

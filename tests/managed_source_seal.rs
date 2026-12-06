@@ -187,7 +187,7 @@ fn fixture_inner(label: &str, nonzero_head: bool, enter_sealing: bool) -> Fixtur
     } else {
         MockScenario::default()
     };
-    let mut runtime = Runtime::create_wp3_c_scenario(&world, 17, scenario).expect("world fixture");
+    let mut runtime = Runtime::create_c_scenario(&world, 17, scenario).expect("world fixture");
     if nonzero_head {
         let binding = runtime.run().expect("run nonzero fixture");
         runtime.seal_frontier(&binding, 0).expect("seal frontier");
@@ -1767,7 +1767,7 @@ fn s14_legacy_export_regression_remains_available() {
     let source = root.join("world.sqlite");
     let output = root.join("bundle");
     let runtime =
-        Runtime::create_wp3_c_scenario(&source, 17, MockScenario::default()).expect("legacy world");
+        Runtime::create_c_scenario(&source, 17, MockScenario::default()).expect("legacy world");
     drop(runtime);
     export(ExportOptions {
         source_db: source,

@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::research_multinpc::run_g2_b03d_offline;
 use serde_json::Value;

@@ -319,7 +319,7 @@ impl G2AdmissionLedger {
     /// Ingestion boundary for a trusted, frozen approval file. The offline
     /// feature is the only supported way to create synthetic approvals in
     /// this package; the runtime path only reads rows already present.
-    #[cfg(feature = "g2-admission-offline")]
+    #[cfg(feature = "offline-admission")]
     pub fn freeze_approval(&self, identity: &G2AdmissionIdentity) -> Result<()> {
         validate_identity(identity)?;
         let digest = identity_digest(identity)?;
@@ -832,7 +832,7 @@ impl G2AdmissionLedger {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn insert_approval(
     tx: &rusqlite::Transaction<'_>,
     identity: &G2AdmissionIdentity,
@@ -977,7 +977,7 @@ fn identity_digest(identity: &G2AdmissionIdentity) -> Result<String> {
     ))
 }
 
-#[cfg(all(test, feature = "g2-admission-offline"))]
+#[cfg(all(test, feature = "offline-admission"))]
 mod b03k_tests {
     use super::*;
 

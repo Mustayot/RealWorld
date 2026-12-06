@@ -120,7 +120,7 @@ failure), **UNRESOLVED** (no conclusion).
 ## L-08 Seventeen `#[ignore]` cases: manual authorization and operator material
 
 - Status: BY DESIGN.
-- Facts: with `--features r1-research-pilot,g2-admission-offline`, 17 ignored
+- Facts: with `--features research-pilot,offline-admission`, 17 ignored
   cases: `--lib` 13, `--test admission_canary_preparation` 1,
   `--test authorized_context_semantic_bridge` 2, `--test bundle_export` 1.
   Each has a reason string; **none conceals failure**.
@@ -300,7 +300,7 @@ Four integration cases:
 ## L-20 Static quality baseline: about 419 existing Clippy style warnings
 
 - Status: BY DESIGN (historical record).
-- Facts: `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`
+- Facts: `cargo clippy --all-targets --features research-pilot,offline-admission`
   recorded zero errors and about 419 existing style warnings.
   `cargo fmt --check` passed.
 - Implication: these were baseline warnings, not introduced in closeout.

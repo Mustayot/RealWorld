@@ -75,7 +75,7 @@ a world from device A to device B and activating it atomically.
 
 ## D-004 Baseline test scope
 
-**Decision:** Use `--features r1-research-pilot,g2-admission-offline` for the
+**Decision:** Use `--features research-pilot,offline-admission` for the
 full test configuration, while **retaining the default feature set in the
 matrix**. Treat and fix default compilation failures as actual defects.
 
@@ -90,7 +90,7 @@ ignored. Both historical results are retained in
 [build and test](../development/build-and-test.md), not selectively cited.
 
 **Cost:** The full configuration requires both features because
-`G2AdmissionLedger::freeze_approval` is gated by `g2-admission-offline` and
+`G2AdmissionLedger::freeze_approval` is gated by `offline-admission` and
 some G2 test files depend on it. This coupling already existed; closeout did
 not change feature gating, only restored the requirement that default features
 compile.

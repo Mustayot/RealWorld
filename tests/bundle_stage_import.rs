@@ -60,7 +60,7 @@ fn valid_bundle(temp: &TempDir, name: &str) -> PathBuf {
 fn valid_bundle_with_registry(temp: &TempDir, name: &str, with_registry: bool) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let runtime = Runtime::create_c_scenario(&source, 0, MockScenario::default())
         .expect("source fixture");
     drop(runtime);
     if !with_registry {
@@ -83,7 +83,7 @@ fn valid_bundle_with_registry(temp: &TempDir, name: &str, with_registry: bool) -
 fn eventful_bundle(temp: &TempDir, name: &str) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let mut runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let mut runtime = Runtime::create_c_scenario(&source, 0, MockScenario::default())
         .expect("eventful source fixture");
     let admin = AuthContext::Administrator;
     let fence = runtime.pause("user").expect("eventful fence");
@@ -116,7 +116,7 @@ fn eventful_bundle(temp: &TempDir, name: &str) -> PathBuf {
 fn rich_bundle(temp: &TempDir, name: &str) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let mut runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let mut runtime = Runtime::create_c_scenario(&source, 0, MockScenario::default())
         .expect("rich source fixture");
     let admin = AuthContext::Administrator;
     runtime.pause("user").expect("initial pause fence");
@@ -1738,7 +1738,7 @@ fn resource_portability_markers_and_empty_manifest_are_preserved() {
 
     let empty = TempDir::new("resource-empty");
     let source = empty.join("resource-empty.sqlite");
-    let _runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let _runtime = Runtime::create_c_scenario(&source, 0, MockScenario::default())
         .expect("empty-resource source");
     drop(_runtime);
     clear_resource_manifest(&source);

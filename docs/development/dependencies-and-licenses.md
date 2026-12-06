@@ -72,7 +72,7 @@ manifest retains exact direct version pins.
 ## Current security update
 
 Issue #16 matched `cargo metadata --locked --format-version 1 --features
-r1-research-pilot,g2-admission-offline` against every one of the 176 registry
+research-pilot,offline-admission` against every one of the 176 registry
 dependencies in the current lockfile. All 176 published package manifests
 declare a license expression. The five update checksums also matched the
 crate registry records.

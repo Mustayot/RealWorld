@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::provider_live_admission::G2AdmissionTransportFaultPoint;
 use realworld::research_multinpc::{

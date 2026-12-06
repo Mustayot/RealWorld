@@ -8,30 +8,30 @@ use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ProviderInvocationContext, ProviderPermit,
     ProviderProfile, ProviderResult, ProviderUsage,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::provider_admission_ledger::G2AdmissionLedger;
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::provider_fake::ScriptedProviderTransport;
 use realworld::provider_fake::{FakeHttpResponse, FakeHttpServer};
 use realworld::provider_http::HttpModelTransport;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use realworld::provider_http::ProviderResponseDiagnostics;
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::provider_live_admission::{
     G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted,
 };
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::research_multinpc::run_g2_b03d_offline as run_commit_witness_flow;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use realworld::research_multinpc::{
     MultinpcProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
     multinpc_world_pack_digest, normalize_model_decision_content_v2,
     run_multinpc_vertical_slice_with_provider, run_offline_vertical_slice_with_options,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::research_multinpc::{
     execute_g2_b03e_offline as execute_g2_b03e_offline_flow,
     freeze_g2_b03e_offline as freeze_g2_b03e_offline_flow,
@@ -42,9 +42,9 @@ use realworld::research_multinpc::{
     run_g2_b03h_c0_dry_run as run_g2_b03h_c0_dry_run_flow,
     run_g2_b03i_c0_entry_with_metadata as run_g2_b03i_c0_entry_flow,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use realworld::research_multinpc::{g2_b03j_measure_local_preflight, run_g2_b03j_c0_entry};
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use realworld::research_pilot::{
     BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
     authenticated_catalog, inspect_tcp_listener, select_model, stable_ledger_path,
@@ -59,8 +59,8 @@ use realworld::study_materials::{export_blind_packets, import_ratings};
 use realworld::study_runner::{
     StudyManifestV2, StudyPlanV2, StudyRunner, mock_study_world_pack, seed_mock_authority_baseline,
 };
-use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_g3_c1_offline};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_three_branch_offline_study};
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use realworld::three_branch_study::{
     run_g3_c1_real, write_g3_c1r4_release_envelope, write_g3_c1r4_release_pin,
 };
@@ -83,11 +83,11 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(any(feature = "test-authority", feature = "r1-research-pilot"))]
+#[cfg(any(feature = "test-authority", feature = "research-pilot"))]
 use std::sync::Arc;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use std::sync::Mutex;
-#[cfg(any(feature = "test-authority", feature = "r1-research-pilot"))]
+#[cfg(any(feature = "test-authority", feature = "research-pilot"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -102,13 +102,13 @@ const SINGLE_ACTION_PILOT_JOB_ID: &str = "g1-pilot-actor-intent";
 const SINGLE_ACTION_PILOT_NONCE: &str = "g1-pilot-preflight";
 const LOCK_STUDY_PREFLIGHT_NONCE: &str = "g1-wla-s1-preflight";
 const LOCK_STUDY_EXPECTED_FIXTURE_ID: &str = "G123-01-WL-A-V1-SEMANTICS-S1";
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 const LOCK_STUDY_RESEARCH_PILOT_RUN_ID: &str = "G1-S1-REAL-PILOT-06";
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 const LOCK_STUDY_RESEARCH_PILOT_NONCE: &str = "g1-s1-real-pilot-06";
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 const MULTINPC_LIVE_COMPLETION_TOKEN_CEILING: u64 = 8192;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 const MULTINPC_LIVE_BATCH_ID: &str = "G1-MULTINPC-LIVE-EXP03";
 // Candidate-only offline identity pins supplied by the independent review.
 // These are not an owner freeze and never authorize a Live call.
@@ -166,50 +166,50 @@ fn main() {
         "provider-conformance" => provider_conformance(&flags),
         "run-live" => run_live(&flags),
         "run-live-s1" => run_live_s1(&flags),
-        "run-g2-admitted-offline" => run_admitted_offline_study(&flags),
-        "run-g2-b03d-offline" => run_commit_witness_command(&flags),
-        "prepare-g2-b03e" => prepare_pending_admission_command(&flags),
-        "prepare-g2-b03f-canary" => prepare_prior_binding_canary_command(&flags),
-        "prepare-g2-b03g-canary" => prepare_reopen_canary_command(&flags),
-        "run-g2-b03h-c0" => run_external_approval_dry_run_command(&flags),
-        "run-g2-b03i-c0" => run_route_preflight_command(&flags),
-        "run-g2-b03j-c0" => run_stable_ledger_command(&flags),
-        "freeze-g2-b03e" => freeze_pending_admission_command(&flags),
-        "execute-g2-b03e" => execute_frozen_admission_command(&flags),
-        "run-g2-b03e-offline" => run_prepare_freeze_execute_command(&flags),
-        "run-g3-c1-offline" => run_three_branch_offline_command(&flags),
-        "run-g3-c1r-offline" => run_three_branch_offline_command(&flags),
-        "run-g3-c1r2-offline" => run_three_branch_offline_command(&flags),
-        "run-g3-c1r3-offline" => run_three_branch_offline_command(&flags),
-        "run-g3-c1r4-offline" => run_three_branch_offline_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "prepare-g3-c1r3-release" => prepare_legacy_three_branch_release_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "prepare-g3-c1r4-release" => prepare_three_branch_release_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1-real" => run_legacy_three_branch_batch_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r-real" => run_legacy_three_branch_batch_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r2-real" => run_legacy_three_branch_batch_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r3-real" => run_legacy_three_branch_batch_command(&flags),
-        #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-        "run-g3-c1r4-real" => run_three_branch_batch_command(&flags),
-        #[cfg(feature = "r1-research-pilot")]
-        "run-g1-s1-research-once" => run_lock_study_research_once(&flags),
-        #[cfg(feature = "r1-research-pilot")]
+        "run-admitted-offline-study" => run_admitted_offline_study(&flags),
+        "run-commit-witness-offline" => run_commit_witness_command(&flags),
+        "prepare-admission" => prepare_pending_admission_command(&flags),
+        "prepare-prior-binding-canary" => prepare_prior_binding_canary_command(&flags),
+        "prepare-reopen-canary" => prepare_reopen_canary_command(&flags),
+        "run-external-approval-dry-run" => run_external_approval_dry_run_command(&flags),
+        "run-live-entry-preflight" => run_route_preflight_command(&flags),
+        "run-stable-ledger-entry" => run_stable_ledger_command(&flags),
+        "freeze-admission" => freeze_pending_admission_command(&flags),
+        "execute-admission" => execute_frozen_admission_command(&flags),
+        "run-admission-offline" => run_prepare_freeze_execute_command(&flags),
+        "run-three-branch-offline" => run_three_branch_offline_command(&flags),
+        "run-three-branch-offline-r1" => run_three_branch_offline_command(&flags),
+        "run-three-branch-offline-r2" => run_three_branch_offline_command(&flags),
+        "run-three-branch-offline-r3" => run_three_branch_offline_command(&flags),
+        "run-three-branch-offline-r4" => run_three_branch_offline_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "prepare-three-branch-release-r3" => prepare_legacy_three_branch_release_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "prepare-three-branch-release-r4" => prepare_three_branch_release_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "run-three-branch-batch" => run_legacy_three_branch_batch_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "run-three-branch-batch-r1" => run_legacy_three_branch_batch_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "run-three-branch-batch-r2" => run_legacy_three_branch_batch_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "run-three-branch-batch-r3" => run_legacy_three_branch_batch_command(&flags),
+        #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+        "run-three-branch-batch-r4" => run_three_branch_batch_command(&flags),
+        #[cfg(feature = "research-pilot")]
+        "run-lock-study-research-once" => run_lock_study_research_once(&flags),
+        #[cfg(feature = "research-pilot")]
         "pilot-preflight-s1-user-message" => run_lock_study_user_message_preflight(&flags),
-        #[cfg(feature = "r1-research-pilot")]
+        #[cfg(feature = "research-pilot")]
         "pilot-replay-s1-run06-content" => run_lock_study_run06_content_replay(&flags),
-        #[cfg(feature = "r1-research-pilot")]
+        #[cfg(feature = "research-pilot")]
         "pilot-preflight-multinpc" => run_multinpc_offline_preflight(&flags),
-        #[cfg(feature = "r1-research-pilot")]
-        "run-g1-multinpc-vertical-slice" => run_multinpc_vertical_slice(&flags),
-        #[cfg(feature = "r1-research-pilot")]
-        "run-g1-multinpc-vertical-slice-reentry" => run_multinpc_vertical_slice_reentry(&flags),
-        #[cfg(feature = "r1-research-pilot")]
-        "run-g1-multinpc-live-bounded" => run_multinpc_live_bounded(&flags),
+        #[cfg(feature = "research-pilot")]
+        "run-multinpc-vertical-slice" => run_multinpc_vertical_slice(&flags),
+        #[cfg(feature = "research-pilot")]
+        "run-multinpc-vertical-slice-reentry" => run_multinpc_vertical_slice_reentry(&flags),
+        #[cfg(feature = "research-pilot")]
+        "run-multinpc-live-bounded" => run_multinpc_live_bounded(&flags),
         "pilot-preflight" => run_pilot_preflight(&flags),
         "pilot-preflight-s1" => run_lock_study_pilot_preflight(&flags),
         "pilot-preflight-s1-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
@@ -244,84 +244,84 @@ fn prepare(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Stri
     Ok((0, "PREPARED_NOT_RUN".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_admitted_offline_study(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_commit_witness_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn prepare_pending_admission_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn prepare_prior_binding_canary_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn prepare_reopen_canary_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_external_approval_dry_run_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_route_preflight_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_stable_ledger_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn freeze_pending_admission_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn execute_frozen_admission_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn run_prepare_freeze_execute_command(
     _flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     Err((1, "STOP_NO_POST".into()))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_commit_witness_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -338,7 +338,7 @@ fn run_commit_witness_command(
     Ok((0, status.into()))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn prepare_pending_admission_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -359,7 +359,7 @@ fn prepare_pending_admission_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn prepare_prior_binding_canary_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -387,7 +387,7 @@ fn prepare_prior_binding_canary_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn prepare_reopen_canary_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -426,7 +426,7 @@ fn prepare_reopen_canary_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_external_approval_dry_run_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -471,7 +471,7 @@ fn run_external_approval_dry_run_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_route_preflight_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -559,7 +559,7 @@ fn run_route_preflight_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_stable_ledger_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -662,7 +662,7 @@ fn run_stable_ledger_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_stable_ledger_source_manifest(
     root: &Path,
     output: &Path,
@@ -700,7 +700,7 @@ fn write_stable_ledger_source_manifest(
     Ok(manifest_sha256)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_route_entry_source_manifest(root: &Path, output: &Path) -> Result<String, (i32, String)> {
     let mut relative_paths = Vec::new();
     for path in [root.join("Cargo.toml"), root.join("Cargo.lock")] {
@@ -741,7 +741,7 @@ fn write_route_entry_source_manifest(root: &Path, output: &Path) -> Result<Strin
     Ok(manifest_sha256)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn collect_route_source_files(
     directory: &Path,
     paths: &mut Vec<PathBuf>,
@@ -762,7 +762,7 @@ fn collect_route_source_files(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn dry_run_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
     let relative_paths = [
         "Cargo.lock",
@@ -789,7 +789,7 @@ fn dry_run_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
     Ok(pilot_digest_bytes(&canonical))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn dry_run_listener_observation() -> Value {
     match inspect_tcp_listener(7863) {
         Ok(audit) => json!({
@@ -816,7 +816,7 @@ fn dry_run_listener_observation() -> Value {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", not(feature = "r1-research-pilot")))]
+#[cfg(all(feature = "offline-admission", not(feature = "research-pilot")))]
 fn dry_run_listener_observation() -> Value {
     json!({
         "schema_version": "g2.b03h.local-listener-preflight/1",
@@ -829,7 +829,7 @@ fn dry_run_listener_observation() -> Value {
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn freeze_pending_admission_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -854,7 +854,7 @@ fn freeze_pending_admission_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn execute_frozen_admission_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -874,7 +874,7 @@ fn execute_frozen_admission_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_prepare_freeze_execute_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -897,7 +897,7 @@ fn run_prepare_freeze_execute_command(
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_admitted_offline_study(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -1512,7 +1512,7 @@ fn run_live_s1(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, 
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_lock_study_research_once(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -1771,7 +1771,7 @@ fn run_lock_study_research_once(
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_lock_study_user_message_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -1944,7 +1944,7 @@ fn run_lock_study_user_message_preflight(
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_lock_study_run06_content_replay(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2073,7 +2073,7 @@ fn run_lock_study_run06_content_replay(
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_multinpc_offline_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2370,7 +2370,7 @@ fn run_multinpc_offline_preflight(
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_multinpc_vertical_slice(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2390,7 +2390,7 @@ fn run_multinpc_vertical_slice(
     Ok((code, format!("{status} output={}", output.display())))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_multinpc_vertical_slice_reentry(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2410,7 +2410,7 @@ fn run_multinpc_vertical_slice_reentry(
     Ok((code, format!("{status} output={output}")))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn run_multinpc_live_bounded(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2894,7 +2894,7 @@ fn run_three_branch_offline_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
-    let manifest = run_g3_c1_offline(&output).map_err(|error| (1, error.code().into()))?;
+    let manifest = run_three_branch_offline_study(&output).map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
         format!(
@@ -2908,14 +2908,14 @@ fn run_three_branch_offline_command(
     ))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn prepare_legacy_three_branch_release_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     prepare_three_branch_release_command(flags)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn prepare_three_branch_release_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -2950,14 +2950,14 @@ fn prepare_three_branch_release_command(
     ))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_legacy_three_branch_batch_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     run_three_branch_batch_command(flags)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_three_branch_batch_command(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
@@ -3013,7 +3013,7 @@ fn run_three_branch_batch_command(
     ))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn multinpc_live_response_state(result: &ProviderResult, job_id: &str) -> &'static str {
     if normalize_model_decision_content_v2(&result.content_bytes, ResearchRole::ActorIntent, job_id)
         .is_ok()
@@ -3024,14 +3024,14 @@ fn multinpc_live_response_state(result: &ProviderResult, job_id: &str) -> &'stat
     }
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn current_binary_sha256() -> Result<String, (i32, String)> {
     let path = env::current_exe().map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?;
     let bytes = fs::read(path).map_err(|_| (3, "BINARY_HASH_UNAVAILABLE".into()))?;
     Ok(pilot_digest_bytes(&bytes))
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn offline_vertical_slice_options(
     flags: &BTreeMap<String, String>,
     reentry: bool,
@@ -3069,7 +3069,7 @@ fn offline_vertical_slice_options(
     })
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn research_pilot_profile(model: String, _allowed_model_ids: Vec<String>) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
@@ -3092,7 +3092,7 @@ fn research_pilot_profile(model: String, _allowed_model_ids: Vec<String>) -> Pro
     }
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn research_pilot_multinpc_profile(model: String) -> ProviderProfile {
     let mut profile = research_pilot_profile(model, Vec::new());
     profile.provider_alias = "workbuddy2api-local-multinpc-bounded".into();
@@ -3101,7 +3101,7 @@ fn research_pilot_multinpc_profile(model: String) -> ProviderProfile {
     profile
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn research_pilot_approval(
     profile: &ProviderProfile,
     fixture_digest: &str,
@@ -3129,7 +3129,7 @@ fn research_pilot_approval(
     })
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 fn research_pilot_multinpc_approval(
     profile: &ProviderProfile,
     material_digest: &str,
@@ -3366,7 +3366,7 @@ struct LockStudyPilotMaterials {
 enum LockStudyAuthorizationKind {
     LocalFakeOnly,
     OwnerApprovedLive,
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     ResearchPilot,
 }
 
@@ -3375,7 +3375,7 @@ impl LockStudyAuthorizationKind {
         match self {
             Self::LocalFakeOnly => "LOCAL_FAKE_ONLY",
             Self::OwnerApprovedLive => "OWNER_APPROVED_LIVE",
-            #[cfg(feature = "r1-research-pilot")]
+            #[cfg(feature = "research-pilot")]
             Self::ResearchPilot => "RESEARCH_PILOT_SINGLE_SEND",
         }
     }
@@ -3393,7 +3393,7 @@ struct LockStudyAuthorizationDetails {
 enum LockStudyAuthorizationContext {
     LocalFakeOnly(LockStudyAuthorizationDetails),
     OwnerApprovedLive(LockStudyAuthorizationDetails),
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     ResearchPilot(LockStudyAuthorizationDetails),
 }
 
@@ -3402,7 +3402,7 @@ impl LockStudyAuthorizationContext {
         match self {
             Self::LocalFakeOnly(_) => LockStudyAuthorizationKind::LocalFakeOnly,
             Self::OwnerApprovedLive(_) => LockStudyAuthorizationKind::OwnerApprovedLive,
-            #[cfg(feature = "r1-research-pilot")]
+            #[cfg(feature = "research-pilot")]
             Self::ResearchPilot(_) => LockStudyAuthorizationKind::ResearchPilot,
         }
     }
@@ -3410,7 +3410,7 @@ impl LockStudyAuthorizationContext {
     fn details(&self) -> &LockStudyAuthorizationDetails {
         match self {
             Self::LocalFakeOnly(details) | Self::OwnerApprovedLive(details) => details,
-            #[cfg(feature = "r1-research-pilot")]
+            #[cfg(feature = "research-pilot")]
             Self::ResearchPilot(details) => details,
         }
     }
@@ -3432,11 +3432,11 @@ impl LockStudyAuthorizationContext {
     }
 
     fn is_research_pilot(&self) -> bool {
-        #[cfg(feature = "r1-research-pilot")]
+        #[cfg(feature = "research-pilot")]
         {
             return matches!(self, Self::ResearchPilot(_));
         }
-        #[cfg(not(feature = "r1-research-pilot"))]
+        #[cfg(not(feature = "research-pilot"))]
         {
             false
         }
@@ -3586,7 +3586,7 @@ impl LockStudyProviderRoute for LockStudyLoopbackRoute {
     }
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 struct LockStudyResearchPilotRoute {
     profile: ProviderProfile,
     credential: String,
@@ -3595,7 +3595,7 @@ struct LockStudyResearchPilotRoute {
     last_diagnostics: Mutex<Option<ProviderResponseDiagnostics>>,
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 impl LockStudyResearchPilotRoute {
     fn new(profile: ProviderProfile, credential: String, ledger: Arc<OneShotLedger>) -> Self {
         Self {
@@ -3615,7 +3615,7 @@ impl LockStudyResearchPilotRoute {
     }
 }
 
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 impl LockStudyProviderRoute for LockStudyResearchPilotRoute {
     fn profile(&self) -> ProviderProfile {
         self.profile.clone()
@@ -6954,7 +6954,7 @@ fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, String> {
     Ok(result)
 }
 
-#[cfg(all(test, feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "research-pilot"))]
 mod research_pilot_tests {
     use super::{
         Action, ActionIntent, ActionStep, FakeHttpResponse, FakeHttpServer,

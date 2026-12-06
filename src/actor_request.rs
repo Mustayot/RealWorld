@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 pub(crate) const DEFAULT_ACTOR_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
 pub(crate) const LOCATION_IDS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 pub(crate) const CANARY_LOCATIONS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
 
 const MODEL_DECISION_CONTEXT_ONLY_FIELDS: &str = "Input-only context fields (schema_version, request_id, actor, decision, goal, source_refs) are context, never output fields, and MUST NOT appear at the output root.";
@@ -239,7 +239,7 @@ pub(crate) fn actor_decision_request_with_product_state(
     if has_decision_goal {
         materialize_authorized_npc_decision_task_for_job(&mut envelope, job_id)?;
     }
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     if job_id.starts_with("g2-c5r-") {
         let context = envelope
             .get_mut("context")
@@ -367,7 +367,7 @@ pub(crate) fn model_decision_wire_v2_contract(job_id: &str) -> String {
     .to_string()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 pub(crate) fn concrete_mind_ablation_concrete_decision_task(
     base_task: &Value,
     visible_sources: &Value,

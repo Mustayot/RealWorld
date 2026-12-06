@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::research_multinpc::prepare_g2_b03g_canary_preflight;
 use serde_json::Value;

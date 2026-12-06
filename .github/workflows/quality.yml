@@ -91,13 +91,13 @@ jobs:
           - name: research
             configuration: research
             os: windows-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: true
             partition: 'hash:1/2'
           - name: research-shard-2
             configuration: research
             os: windows-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: false
             partition: 'hash:2/2'
           - name: linux-default
@@ -109,7 +109,7 @@ jobs:
           - name: linux-research
             configuration: research
             os: ubuntu-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: true
             partition: ''
     name: Rust (${{ matrix.name }})
@@ -229,11 +229,11 @@ jobs:
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'default'
-        run: cargo check --locked --offline --all-targets --features test-authority,g2-admission-offline
+        run: cargo check --locked --offline --all-targets --features test-authority,offline-admission
       - name: Run Clippy (warnings are not errors)
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'research'
-        run: cargo clippy --locked --offline --all-targets --features r1-research-pilot,g2-admission-offline
+        run: cargo clippy --locked --offline --all-targets --features research-pilot,offline-admission
       - name: Verify tracked source is unchanged
         run: git diff --exit-code
       - name: Save default registry cache from trusted main
@@ -265,7 +265,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      FEATURES: r1-research-pilot,g2-admission-offline
+      FEATURES: research-pilot,offline-admission
       # Use deterministic PE timestamps and debug identifiers in the smoke build.
       RUSTFLAGS: '-C link-arg=/Brepro'
     steps:
@@ -295,7 +295,7 @@ jobs:
         run: cargo fetch --locked
       - name: Build release artifacts
         timeout-minutes: 30
-        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+        run: cargo build --locked --offline --release --timings --features research-pilot,offline-admission
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -358,7 +358,7 @@ jobs:
       - name: Run instrumented offline research tests
         run: >-
           cargo llvm-cov nextest --locked --offline --lib --bins --tests
-          --features r1-research-pilot,g2-admission-offline
+          --features research-pilot,offline-admission
           --profile ci --test-threads 4 --no-tests fail --no-report
       - name: Report project source coverage
         shell: bash

@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::provider::{ApprovalLimits, ProviderLimits, ProviderProfile};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};

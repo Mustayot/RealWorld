@@ -1,8 +1,8 @@
 # Build and test
 
 Historical measurements cover two feature configurations: empty (default)
-and `r1-research-pilot,g2-admission-offline`. Fourteen integration test files
-compile only under `g2-admission-offline`, two only under `live-model`, and
+and `research-pilot,offline-admission`. Fourteen integration test files
+compile only under `offline-admission`, two only under `live-model`, and
 two gate individual cases on `fault-injection`. A compile-time guard makes
 `test-authority` and `live-model` mutually exclusive. This document records
 commands, measured results and ways to run individual test groups.
@@ -35,14 +35,14 @@ From `Cargo.toml`: **there is no `default = [...]`; the default set is empty**.
 fault-injection = []
 live-model = ["dep:reqwest"]
 test-authority = []
-r1-research-pilot = ["live-model"]
-g2-admission-offline = []
+research-pilot = ["live-model"]
+offline-admission = []
 ```
 
 Dependencies:
 
-- `r1-research-pilot` → `live-model` → optional `reqwest` (`blocking` + `rustls`)
-- `g2-admission-offline` is independent.
+- `research-pilot` → `live-model` → optional `reqwest` (`blocking` + `rustls`)
+- `offline-admission` is independent.
 - `fault-injection` and `test-authority` are independent empty features.
 
 **Mutual exclusion (compile-time enforced):** `test-authority` and
@@ -54,8 +54,8 @@ Dependencies:
 compile_error!("test-authority cannot be combined with live-model");
 ```
 
-Therefore `r1-research-pilot,test-authority` is also invalid, because
-`r1-research-pilot` enables `live-model`.
+Therefore `research-pilot,test-authority` is also invalid, because
+`research-pilot` enables `live-model`.
 
 ## 3. Historical measured matrix
 
@@ -71,17 +71,17 @@ this is not a rerun of all 597/719 tests. Original logs are not published.
 | # | `--features` | `cargo check --all-targets` | `cargo test` result |
 | --- | --- | --- | --- |
 | 1 | Empty (default) | 0 errors | 597 passed / 0 failed / 4 ignored |
-| 2 | `r1-research-pilot,g2-admission-offline` | 0 errors | 719 passed / 0 failed / 17 ignored |
+| 2 | `research-pilot,offline-admission` | 0 errors | 719 passed / 0 failed / 17 ignored |
 
 Interpretation:
 
 - **Default features compile and run tests.** This is a requirement: the
   most common usage must not be broken.
-- **Full research capability requires `r1-research-pilot,g2-admission-offline`.**
+- **Full research capability requires `research-pilot,offline-admission`.**
   Closeout measured only the empty set and this two-feature combination.
-  **`r1-research-pilot` alone was not retested** (historical measurements
+  **`research-pilot` alone was not retested** (historical measurements
   indicate it is insufficient for `--all-targets`: some G2 paths depend
-  on `G2AdmissionLedger::freeze_approval` gated by `g2-admission-offline`).
+  on `G2AdmissionLedger::freeze_approval` gated by `offline-admission`).
   Use both features for research capability.
 - Later baseline pass-count difference: 122 (719 − 597). Earlier tag
   difference: 123 (697 − 574). Do not mix them.
@@ -111,12 +111,12 @@ session data uses the path specified by --session.
 
 | Scope | Gate | Affected targets |
 | --- | --- | --- |
-| 14 integration test files | File-level `#![cfg(feature = "g2-admission-offline")]` | `admission_identity_and_reuse`, `admission_ledger_atomicity`, `admission_transport_binding`, `admission_commit_witness`, `admission_runtime_entry`, `admission_same_entry_faults`, `admission_prepare_and_freeze`, `admission_transport_faults`, `admission_prior_commit_binding`, `admission_canary_candidate`, `admission_reopen_recovery`, `admission_external_approval_dry_run`, `admission_live_entry_preflight`, `admission_stable_ledger_entry` |
+| 14 integration test files | File-level `#![cfg(feature = "offline-admission")]` | `admission_identity_and_reuse`, `admission_ledger_atomicity`, `admission_transport_binding`, `admission_commit_witness`, `admission_runtime_entry`, `admission_same_entry_faults`, `admission_prepare_and_freeze`, `admission_transport_faults`, `admission_prior_commit_binding`, `admission_canary_candidate`, `admission_reopen_recovery`, `admission_external_approval_dry_run`, `admission_live_entry_preflight`, `admission_stable_ledger_entry` |
 | 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `research_live_provider` |
 | 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `managed_runtime_authority` (13), `managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
 | `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
-| `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "g2-admission-offline")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
-| `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `r1-research-pilot`, `g2-admission-offline`, `test-authority` gate different functions |
+| `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "offline-admission")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
+| `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `research-pilot`, `offline-admission`, `test-authority` gate different functions |
 | Live branch in `src/product_demo.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
 
 ### 4.2 Targets requiring external materials or authorization
@@ -162,14 +162,14 @@ cargo check --locked --all-targets
 cargo test --locked
 
 # Full research configuration (ordinary offline tests, not ignored)
-cargo check --locked --all-targets --features r1-research-pilot,g2-admission-offline
-cargo test --locked --features r1-research-pilot,g2-admission-offline
+cargo check --locked --all-targets --features research-pilot,offline-admission
+cargo test --locked --features research-pilot,offline-admission
 
 # Lint (historical: 0 errors; about 419 existing style warnings)
-cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+cargo clippy --all-targets --features research-pilot,offline-admission
 
 # Release build
-cargo build --release --features r1-research-pilot,g2-admission-offline
+cargo build --release --features research-pilot,offline-admission
 ```
 
 ## 6. Run one test group
@@ -206,23 +206,23 @@ The commands below retain the Cargo test alternatives.
 
 ```powershell
 # Library tests only
-cargo test --features r1-research-pilot,g2-admission-offline --lib
+cargo test --features research-pilot,offline-admission --lib
 
 # One integration test target
-cargo test --features r1-research-pilot,g2-admission-offline --test managed_writer_ingress
+cargo test --features research-pilot,offline-admission --test managed_writer_ingress
 
 # Unit tests for one binary (including research_pilot_tests)
-cargo test --features r1-research-pilot,g2-admission-offline --bin research-experiment
+cargo test --features research-pilot,offline-admission --bin research-experiment
 
 # Filter by name (module prefix or function substring)
-cargo test --features r1-research-pilot,g2-admission-offline --lib product_demo::
-cargo test --features r1-research-pilot,g2-admission-offline --test admission_live_entry_preflight -- --nocapture
+cargo test --features research-pilot,offline-admission --lib product_demo::
+cargo test --features research-pilot,offline-admission --test admission_live_entry_preflight -- --nocapture
 
 # List all cases, without running them
-cargo test --features r1-research-pilot,g2-admission-offline -- --list
+cargo test --features research-pilot,offline-admission -- --list
 
 # List ignored cases (see source and runbook for reasons)
-cargo test --features r1-research-pilot,g2-admission-offline -- --ignored --list
+cargo test --features research-pilot,offline-admission -- --ignored --list
 ```
 
 Product unit tests are in `src/product_demo.rs`
@@ -344,8 +344,8 @@ forever. The 30-second budget is an initial fixture limit, not a measured
 product deadline. Diagnose the five cases using:
 
 ```powershell
-cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
-cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
+cargo test --locked --offline --features research-pilot,offline-admission --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
+cargo test --locked --offline --features research-pilot,offline-admission --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
 ```
 
 The original Windows quality gate established default and research feature
@@ -365,8 +365,8 @@ leaving both feature sets available.
 ```powershell
 cargo test --locked --offline --test bounded_child child_guard_preserves_output_and_exit_status -- --exact
 cargo nextest run --locked --offline --profile ci --test bounded_child
-cargo nextest run --locked --offline --profile ci --features r1-research-pilot,g2-admission-offline --lib -E 'test(/bounded_loopback/)'
-cargo test --locked --offline --doc --features r1-research-pilot,g2-admission-offline
+cargo nextest run --locked --offline --profile ci --features research-pilot,offline-admission --lib -E 'test(/bounded_loopback/)'
+cargo test --locked --offline --doc --features research-pilot,offline-admission
 ```
 
 Install the pinned runner with

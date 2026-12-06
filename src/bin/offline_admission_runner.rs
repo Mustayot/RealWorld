@@ -1,10 +1,10 @@
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn main() {
     eprintln!("G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED");
     std::process::exit(2);
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
@@ -12,7 +12,7 @@ fn main() {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn identity(
     batch_id: &str,
     slot: &str,
@@ -50,7 +50,7 @@ fn identity(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     use realworld::provider_admission_ledger::G2AdmissionLedger;
     use serde_json::json;
@@ -122,7 +122,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let report = json!({
         "schema": "g2.admission.offline-runner/2",
         "runner": "offline-admission-runner",
-        "feature": "g2-admission-offline",
+        "feature": "offline-admission",
         "approval_effective": false,
         "live_authorization_effective": false,
         "status": "G2_LIVE_POST_NOT_AUTHORIZED",

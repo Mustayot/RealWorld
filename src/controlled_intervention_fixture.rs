@@ -895,7 +895,7 @@ fn follow_up_three_branch_proposal() -> Value {
     })
 }
 
-pub fn run_g3_c0_offline(output: impl AsRef<Path>) -> Result<Value> {
+pub fn run_controlled_intervention_fixture(output: impl AsRef<Path>) -> Result<Value> {
     let root = output.as_ref().to_path_buf();
     if root.exists() {
         return Err(Error::new("ALREADY_EXISTS"));

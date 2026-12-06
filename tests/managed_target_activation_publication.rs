@@ -114,7 +114,7 @@ fn fixture_with_scenario(
     // Keep the original 17 for all pre-existing activation fixtures.
     let scenario_seed = if emit_event { 0 } else { 17 };
     let mut runtime =
-        Runtime::create_wp3_c_scenario(&world, scenario_seed, scenario).expect("world");
+        Runtime::create_c_scenario(&world, scenario_seed, scenario).expect("world");
     if emit_event {
         let binding = runtime.run().expect("eventful scenario run");
         runtime

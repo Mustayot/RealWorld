@@ -115,7 +115,7 @@ impl HttpModelTransport {
     /// G2 reservation/send fence so raw response bytes are persisted before
     /// provider-envelope interpretation without creating a second admission
     /// path.
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     pub fn invoke_g2_admitted_with_response_capture(
         &self,
         ledger: &G2AdmissionLedger,

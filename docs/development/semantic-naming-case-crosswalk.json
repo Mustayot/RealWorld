@@ -1,0 +1,93 @@
+{
+  "schema": "semantic-naming-case-crosswalk/1",
+  "baseline": "fc50180001f29bd0619de64746f194bed6d3b415",
+  "head_before_follow_up": "dbfff773694cd93d77071bb04376336a892a4fc2",
+  "scope": "Issue #47 engineering selector migration",
+  "inventory": {
+    "default": {
+      "ordinary_before": 716,
+      "ordinary_after": 716,
+      "ignored_before": 4,
+      "ignored_after": 4
+    },
+    "research": {
+      "features_before": [
+        "r1-research-pilot",
+        "g2-admission-offline"
+      ],
+      "features_after": [
+        "research-pilot",
+        "offline-admission"
+      ],
+      "ordinary_before": 861,
+      "ordinary_after": 861,
+      "ignored_before": 17,
+      "ignored_after": 17
+    },
+    "changed_ignored_cases": []
+  },
+  "case_mappings": [
+    {
+      "harness": "managed_full_state_continuation",
+      "before": "wp5c_child_reopen_and_continue",
+      "after": "managed_child_reopen_and_continue",
+      "ignored": false,
+      "evidence_id": "WP5C_CHILD_REOPEN"
+    },
+    {
+      "harness": "managed_full_state_continuation",
+      "before": "wp5c_full_state_continuation",
+      "after": "managed_full_state_continuation",
+      "ignored": false,
+      "evidence_id": "WP5C_FULL_STATE_CONTINUATION"
+    },
+    {
+      "harness": "managed_writer_ingress",
+      "before": "wp5b4a_hot_journal_child",
+      "after": "managed_hot_journal_child",
+      "ignored": false,
+      "evidence_id": "WP5B4A_HOT_JOURNAL_CHILD"
+    },
+    {
+      "harness": "managed_transfer_cli",
+      "before": "r1_managed_transfer_cli_external_black_box",
+      "after": "managed_transfer_cli_external_black_box",
+      "ignored": false,
+      "evidence_id": "R1_MANAGED_TRANSFER"
+    },
+    {
+      "harness": "controlled_intervention_fixture",
+      "before": "g3_c0_offline_gate_emits_three_branch_offline_evidence",
+      "after": "controlled_intervention_fixture_gate_emits_three_branch_offline_evidence",
+      "ignored": false,
+      "evidence_id": "G3_C0"
+    }
+  ],
+  "module_prefix_mappings": [
+    {
+      "before": "g2_admission::",
+      "after": "provider_admission_ledger::"
+    },
+    {
+      "before": "g2_live_admission::",
+      "after": "provider_live_admission::"
+    },
+    {
+      "before": "g3_c0_offline::",
+      "after": "controlled_intervention_fixture::"
+    },
+    {
+      "before": "g3_c1_offline::",
+      "after": "three_branch_study::"
+    }
+  ],
+  "protected_registered_identities": [
+    "G2* protocol and evidence IDs",
+    "G3* protocol and evidence IDs",
+    "WP* persistence and fixture IDs",
+    "approval bindings",
+    "schema/version strings",
+    "error codes"
+  ],
+  "comparison": "The target and case inventories are evidence of one-to-one migration, not a permanent prohibition on future semantic targets."
+}

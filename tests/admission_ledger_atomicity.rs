@@ -1,4 +1,4 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::provider_admission_ledger::{
     G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger,

@@ -6,13 +6,13 @@
 //! submitted to the real reducer.  No host code selects an outcome after the
 //! response has been decoded.
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider::{ResponseCaptureSink, TransportResponseCapture};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider_http::{HttpModelTransport, ProviderResponseDiagnostics};
 use crate::research_domain::ResearchRole;
 use crate::research_multinpc::normalize_model_decision_content_v2;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
 use crate::{
     Action, ActionIntent, ActionResult, ActionStep, AuthContext, Binding, BranchRewriteSpec, Error,
@@ -20,17 +20,17 @@ use crate::{
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation, QueryRequest, Result,
     Runtime, TickOutcome, canonical_json,
 };
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use rusqlite::TransactionBehavior;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use std::path::PathBuf;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const G3_C1_SCHEMA_VERSION: &str = "g3.c1r4.offline-gate/1";
@@ -1357,7 +1357,7 @@ fn common_fixture_oracle(state: &Value) -> Value {
     })
 }
 
-pub fn run_g3_c1_offline(output: impl AsRef<Path>) -> Result<Value> {
+pub fn run_three_branch_offline_study(output: impl AsRef<Path>) -> Result<Value> {
     let root = output.as_ref().to_path_buf();
     if root.exists() && fs::read_dir(&root).map_err(storage_error)?.next().is_some() {
         return Err(Error::new("ALREADY_EXISTS"));
@@ -1536,25 +1536,25 @@ pub fn run_g3_c1_offline(output: impl AsRef<Path>) -> Result<Value> {
     Ok(manifest)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 pub const G3_C1_REAL_BATCH_ID: &str = G3_C1R4_REAL_BATCH_ID;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const RELEASE_BATCH_MODEL: &str = FRESH_BATCH_MODEL;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const RELEASE_BATCH_ENDPOINT: &str = FRESH_BATCH_ENDPOINT;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const RELEASE_BATCH_SLOT_COUNT: u64 = FRESH_BATCH_SLOT_COUNT;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const RELEASE_BATCH_RESPONSE_ALIAS: &str = FRESH_BATCH_RESPONSE_ALIAS;
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct ThreeBranchSendLedger {
     path: PathBuf,
     batch_id: String,
     max_calls: u64,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 impl ThreeBranchSendLedger {
     fn open_new(path: &Path, batch_id: &str, max_calls: u64) -> Result<Self> {
         if path.exists() || max_calls == 0 {
@@ -2019,7 +2019,7 @@ impl ThreeBranchSendLedger {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_unix_seconds() -> Result<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2027,7 +2027,7 @@ fn real_unix_seconds() -> Result<u64> {
         .map_err(|_| Error::new("G3_C1_CLOCK_UNAVAILABLE"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn canonical_admission_root() -> Result<PathBuf> {
     let manifest_dir = fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
         .map_err(|_| Error::new("G3_C1R_CANONICAL_ROOT_INVALID"))?;
@@ -2048,7 +2048,7 @@ fn canonical_admission_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn anchored_real_ledger_path() -> Result<PathBuf> {
     let root = canonical_admission_root()?;
     let state = root.join("state");
@@ -2068,7 +2068,7 @@ fn anchored_real_ledger_path() -> Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn historical_ledger_path() -> Result<PathBuf> {
     Ok(canonical_admission_root()?
         .join(".work")
@@ -2076,7 +2076,7 @@ fn historical_ledger_path() -> Result<PathBuf> {
         .join("g3_c1_real_ledger.sqlite"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn file_digest(path: &Path) -> Result<Value> {
     let bytes = fs::read(path).map_err(storage_error)?;
     Ok(json!({
@@ -2086,7 +2086,7 @@ fn file_digest(path: &Path) -> Result<Value> {
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn historical_ledger_snapshot() -> Result<Value> {
     let path = historical_ledger_path()?;
     if !path.is_file() {
@@ -2095,7 +2095,7 @@ fn historical_ledger_snapshot() -> Result<Value> {
     file_digest(&path)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn write_historical_ledger_witness(root: &Path, phase: &str) -> Result<Value> {
     let snapshot = historical_ledger_snapshot()?;
     write_json(
@@ -2110,7 +2110,7 @@ fn write_historical_ledger_witness(root: &Path, phase: &str) -> Result<Value> {
     Ok(snapshot)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn prior_c1r_ledger_witness(root: &Path) -> Result<Value> {
     let prior_root = canonical_admission_root()?
         .join(".work")
@@ -2146,7 +2146,7 @@ fn prior_c1r_ledger_witness(root: &Path) -> Result<Value> {
     Ok(witness)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn fresh_batch_study_contract() -> Value {
     json!({
         "study_id": "REALWORLD_R1_G3_C1R4",
@@ -2166,7 +2166,7 @@ fn fresh_batch_study_contract() -> Value {
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn fresh_batch_rubric() -> Value {
     json!({
         "decision_relevance": {"scale": [0, 1, 2, "N/A"], "host_validates": true},
@@ -2177,7 +2177,7 @@ fn fresh_batch_rubric() -> Value {
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn release_source_digest() -> Result<Value> {
     let manifest_dir = fs::canonicalize(env!("CARGO_MANIFEST_DIR"))
         .map_err(|_| Error::new("G3_C1R4_RELEASE_SOURCE_MISSING"))?;
@@ -2209,7 +2209,7 @@ fn release_source_digest() -> Result<Value> {
     Ok(json!({"digest": digest, "manifest": manifest}))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn collect_directory_files(root: &Path, current: &Path, files: &mut Vec<Value>) -> Result<()> {
     let mut entries = fs::read_dir(current)
         .map_err(storage_error)?
@@ -2235,7 +2235,7 @@ fn collect_directory_files(root: &Path, current: &Path, files: &mut Vec<Value>) 
     Ok(())
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn digest_directory(root: &Path, request_response_only: bool) -> Result<Value> {
     if !root.is_dir() {
         return Err(Error::new("G3_C1R4_RELEASE_FIXTURE_MISSING"));
@@ -2257,7 +2257,7 @@ fn digest_directory(root: &Path, request_response_only: bool) -> Result<Value> {
     Ok(json!({"digest": digest_value(&Value::Array(files.clone()))?, "files": files}))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn read_fresh_batch_local_proof(path: &Path) -> Result<Value> {
     let value: Value = serde_json::from_slice(&fs::read(path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_LOCAL_PROOF_INVALID"))?;
@@ -2272,7 +2272,7 @@ fn read_fresh_batch_local_proof(path: &Path) -> Result<Value> {
     Ok(value)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn release_material_payload(
     offline_gate: &Path,
     crosswalk: &Path,
@@ -2314,7 +2314,7 @@ fn release_material_payload(
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 pub fn write_g3_c1r4_release_envelope(
     output: impl AsRef<Path>,
     offline_gate: impl AsRef<Path>,
@@ -2340,7 +2340,7 @@ pub fn write_g3_c1r4_release_envelope(
     Ok(envelope)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn verify_fresh_batch_release_envelope(
     path: &Path,
     offline_gate: &Path,
@@ -2390,7 +2390,7 @@ fn verify_fresh_batch_release_envelope(
     Ok(value)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn read_release_envelope(path: &Path) -> Result<Value> {
     let value: Value = serde_json::from_slice(&fs::read(path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_RELEASE_ENVELOPE_INVALID"))?;
@@ -2403,7 +2403,7 @@ fn read_release_envelope(path: &Path) -> Result<Value> {
     Ok(value)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 pub fn write_g3_c1r4_release_pin(
     envelope_path: impl AsRef<Path>,
     pin_path: impl AsRef<Path>,
@@ -2443,7 +2443,7 @@ pub fn write_g3_c1r4_release_pin(
     Ok(pin)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn verify_fresh_batch_release_pin(envelope_path: &Path, pin_path: &Path) -> Result<Value> {
     let pin: Value = serde_json::from_slice(&fs::read(pin_path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_RELEASE_PIN_INVALID"))?;
@@ -2474,7 +2474,7 @@ fn verify_fresh_batch_release_pin(envelope_path: &Path, pin_path: &Path) -> Resu
     Ok(pin)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct ThreeBranchFileCaptureSink {
     raw_path: PathBuf,
     receipt_path: PathBuf,
@@ -2483,7 +2483,7 @@ struct ThreeBranchFileCaptureSink {
     transport_started: bool,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 impl ThreeBranchFileCaptureSink {
     fn new(provider_dir: &Path, slot: &str) -> Result<Self> {
         fs::create_dir_all(provider_dir).map_err(storage_error)?;
@@ -2505,7 +2505,7 @@ impl ThreeBranchFileCaptureSink {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 impl ResponseCaptureSink for ThreeBranchFileCaptureSink {
     fn transport_started(&mut self) -> Result<()> {
         self.transport_started = true;
@@ -2549,7 +2549,7 @@ impl ResponseCaptureSink for ThreeBranchFileCaptureSink {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct ThreeBranchPreparedDecision {
     branch: String,
     window: u8,
@@ -2564,7 +2564,7 @@ struct ThreeBranchPreparedDecision {
     pre_binding_digest: String,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct ThreeBranchLiveBranch {
     branch: &'static str,
     path: PathBuf,
@@ -2574,17 +2574,17 @@ struct ThreeBranchLiveBranch {
     decisions: Vec<Value>,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_slot(branch: &str, window: u8) -> String {
     format!("{}{:02}", branch.to_ascii_uppercase(), window)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_profile(model: &str) -> ProviderProfile {
     real_profile_with_endpoint(model, RELEASE_BATCH_ENDPOINT, None)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_profile_with_endpoint(
     model: &str,
     endpoint: &str,
@@ -2611,7 +2611,7 @@ fn real_profile_with_endpoint(
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_approval(
     profile: &ProviderProfile,
     material_digest: &str,
@@ -2639,7 +2639,7 @@ fn real_approval(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_response_alias(model: &str) -> &str {
     if model == RELEASE_BATCH_MODEL {
         RELEASE_BATCH_RESPONSE_ALIAS
@@ -2652,7 +2652,7 @@ fn real_model_contract() -> String {
     "Return exactly one JSON object with top-level kind idle, act, speak, or clarify. For act, action.kind must be one of MOVE, TRANSFER, COMMUNICATE, WAIT, INTERACT, CLARIFY and include every required semantic field. Do not emit branch names, host IDs, intent IDs, markdown, prose, or wrapper keys. Select only from the visible actor view and legal alternatives; the host validates legality and effect.".into()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn create_real_branches(root: &Path) -> Result<Vec<ThreeBranchLiveBranch>> {
     fs::create_dir_all(root.join("branches")).map_err(storage_error)?;
     fs::create_dir_all(root.join("provider")).map_err(storage_error)?;
@@ -2795,7 +2795,7 @@ fn create_real_branches(root: &Path) -> Result<Vec<ThreeBranchLiveBranch>> {
     Ok(branches)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn prepare_real_decision(
     branch: &ThreeBranchLiveBranch,
     window: u8,
@@ -2829,7 +2829,7 @@ fn prepare_real_decision(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn validate_real_preconditions(
     branch: &ThreeBranchLiveBranch,
     prepared: &ThreeBranchPreparedDecision,
@@ -2848,14 +2848,14 @@ fn validate_real_preconditions(
     Ok(())
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct ThreeBranchSendError {
     error: Error,
     capture: Option<TransportResponseCapture>,
     transport_started: bool,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 impl From<Error> for ThreeBranchSendError {
     fn from(error: Error) -> Self {
         Self {
@@ -2866,7 +2866,7 @@ impl From<Error> for ThreeBranchSendError {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn authorize_real_request(
     prepared: &ThreeBranchPreparedDecision,
     profile: &ProviderProfile,
@@ -2893,7 +2893,7 @@ fn authorize_real_request(
     Ok((permit, context))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn send_real_decision(
     prepared: &ThreeBranchPreparedDecision,
     transport: &HttpModelTransport,
@@ -2931,7 +2931,7 @@ fn send_real_decision(
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn execute_real_decision(
     root: &Path,
     wave: u8,
@@ -3147,7 +3147,7 @@ fn execute_real_decision(
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn write_real_wave_freeze(
     root: &Path,
     wave: u8,
@@ -3200,7 +3200,7 @@ fn write_real_wave_freeze(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn real_stop_manifest(
     root: &Path,
     ledger: Option<&ThreeBranchSendLedger>,
@@ -3245,7 +3245,7 @@ fn real_stop_manifest(
     Ok(stop)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn finish_real_branch_evidence(root: &Path, branch: &mut ThreeBranchLiveBranch) -> Result<Value> {
     let negative = negative_read_measurement(&branch.runtime)?;
     let final_state = branch.runtime.debug_state(&AuthContext::Administrator)?;
@@ -3297,7 +3297,7 @@ fn finish_real_branch_evidence(root: &Path, branch: &mut ThreeBranchLiveBranch) 
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn finish_real_reopen_evidence(root: &Path, branch: &Value) -> Result<Value> {
     let branch_name = branch["branch"]
         .as_str()
@@ -3333,7 +3333,7 @@ fn finish_real_reopen_evidence(root: &Path, branch: &Value) -> Result<Value> {
     Ok(evidence)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 pub fn run_g3_c1_real(
     output: impl AsRef<Path>,
     provider_config: impl AsRef<Path>,
@@ -3761,7 +3761,7 @@ mod tests {
     use super::*;
 
     // Test-only raw HTTP fixtures must finish even if admission rejects before TCP connect.
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     mod bounded_loopback {
         use std::io::{self, Read, Write};
         use std::net::{TcpListener, TcpStream};
@@ -4135,13 +4135,13 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     enum ThreeBranchLoopbackReply {
         Http { status: u16, body: Vec<u8> },
         Disconnect,
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     fn run_three_branch_loopback_error_case(
         case_name: &str,
         reply: ThreeBranchLoopbackReply,
@@ -4440,7 +4440,7 @@ mod tests {
         assert_eq!(fixture["cases"].as_array().unwrap().len(), 9);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r3_real_profile_never_uses_test_nonce_for_authentication() {
         assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
@@ -4448,7 +4448,7 @@ mod tests {
         assert!(real_profile(FRESH_BATCH_MODEL).test_permit_nonce.is_none());
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_fresh_batch_contract_is_exactly_one_8192_token_batch() {
         assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
@@ -4478,7 +4478,7 @@ mod tests {
         assert_eq!(body["max_tokens"], 8192);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r3_real_reqwest_path_sends_bearer_and_persists_decision_evidence() {
         use std::io::{Read, Write};
@@ -4655,7 +4655,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_idle_response_has_no_phantom_authority_event_range() {
         use std::io::{Read, Write};
@@ -4788,7 +4788,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger() {
         let empty_length = br#"{"id":"empty-length","model":"hy4-flash-free","choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":692,"completion_tokens":512,"completion_tokens_details":{"reasoning_tokens":512}}}"#.to_vec();
@@ -4871,7 +4871,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_stale_head_and_invalid_permit_or_body_never_reserve_or_connect() {
         use std::net::TcpListener;
@@ -5000,7 +5000,7 @@ mod tests {
     // Neither property is observable from a single runtime case, so the source
     // shape is pinned; the literals are assembled so this test cannot match its
     // own text.
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn loopback_fixture_socket_failures_stay_in_the_worker_result() {
         let source = fs::read_to_string(
@@ -5020,7 +5020,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r3_local_permit_rejection_happens_before_ledger_reservation() {
         let root = std::env::temp_dir().join(format!(
@@ -5072,7 +5072,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     fn test_ledger_with_slot(label: &str) -> (ThreeBranchSendLedger, PathBuf) {
         let path = std::env::temp_dir().join(format!(
             "g3-c1r2-ledger-{}-{}-{}.sqlite",
@@ -5091,7 +5091,7 @@ mod tests {
         (ledger, path)
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn captured_http_error_is_terminal_and_not_rewritable_or_retriable() {
         let (ledger, path) = test_ledger_with_slot("http401");
@@ -5119,7 +5119,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_ledger_separates_raw_response_and_visible_content_evidence() {
         let (ledger, path) = test_ledger_with_slot("raw-content");
@@ -5148,7 +5148,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn true_no_response_is_unknown_and_terminal() {
         let (ledger, path) = test_ledger_with_slot("unknown");
@@ -5164,7 +5164,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn result_and_counter_update_roll_back_together_on_sqlite_failure() {
         let (ledger, path) = test_ledger_with_slot("atomic-result");
@@ -5190,7 +5190,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_capture_and_counter_update_roll_back_together_on_sqlite_failure() {
         let (ledger, path) = test_ledger_with_slot("atomic-capture");
@@ -5224,7 +5224,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn reserve_rejects_completed_batch_without_reentry() {
         let (ledger, path) = test_ledger_with_slot("completed-reentry");
@@ -5250,7 +5250,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn stop_manifest_preserves_existing_terminal_protocol_state() {
         let root = std::env::temp_dir().join(format!(
@@ -5287,7 +5287,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_stop_manifest_preserves_existing_terminal_provider_error_state() {
         let root = std::env::temp_dir().join(format!(
@@ -5326,7 +5326,7 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn prior_release_source_manifest_cannot_authorize_current_sources() {
         let root = std::env::temp_dir().join(format!(
@@ -5394,7 +5394,7 @@ mod tests {
         fs::remove_dir_all(root).expect("remove synthetic release inputs");
     }
 
-    #[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn recomputed_release_envelope_cannot_bypass_separate_file_pin() {
         let root = std::env::temp_dir().join(format!(

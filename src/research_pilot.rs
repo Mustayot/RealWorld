@@ -1,11 +1,11 @@
 //! Research-only provider authentication and one-shot state.
 //!
-//! This module is compiled only for the explicitly named `r1-research-pilot`
+//! This module is compiled only for the explicitly named `research-pilot`
 //! feature. It keeps the WorkBuddy API credential in memory, records only
 //! non-secret catalog metadata, and uses a durable SQLite lease so a second
 //! run cannot silently reuse the same research authorization.
 
-#![cfg(feature = "r1-research-pilot")]
+#![cfg(feature = "research-pilot")]
 
 use crate::provider_http::ProviderResponseDiagnostics;
 use crate::{Error, Result};

@@ -85,7 +85,7 @@ fn cli_fixture() -> CliFixture {
         ..MockScenario::default()
     };
     let mut runtime =
-        Runtime::create_wp3_c_scenario(&world, 0, scenario).expect("create rich fixture");
+        Runtime::create_c_scenario(&world, 0, scenario).expect("create rich fixture");
     let binding = runtime.run().expect("run rich fixture");
     for _ in 0..8 {
         let state = runtime
