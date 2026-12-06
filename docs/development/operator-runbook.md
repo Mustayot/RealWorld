@@ -56,7 +56,7 @@ Nothing in that tree needs redaction.
 
 ## Tests newly ignored in the F2 closeout
 
-### `admission_canary_preparation::g2_canary_admission_offline_preparation`
+### `admission_canary_preparation::admission_canary_offline_preparation`
 
 * Needs: `G2_ADMISSION_OUTPUT_ROOT` (must not exist yet), `G2_ADMISSION_NONCE`
   (32 hex chars, a 128-bit nonce chosen by the operator), `G1_STATE_ROOT`
@@ -75,7 +75,7 @@ Nothing in that tree needs redaction.
   cargo test --features research-pilot,offline-admission --test admission_canary_preparation -- --ignored --nocapture
   ```
 
-### `authorized_context_semantic_bridge::g2_offline_hardening_b1_b3_evidence`
+### `authorized_context_semantic_bridge::offline_hardening_evidence`
 
 * Needs: `G2_HARDENING_OUTPUT_ROOT` (must not exist yet).
 * Why ignored: it writes review evidence into an operator-chosen directory and
@@ -86,7 +86,7 @@ Nothing in that tree needs redaction.
   retains the original host envelope as its baseline and verifies that the
   ordered provider request omits the host-only numeric witness.
 
-### `authorized_context_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit`
+### `authorized_context_semantic_bridge::semantic_bridge_and_g1_audit`
 
 * Needs: `G2_OUTPUT_ROOT` (must not exist yet) and `G1_EXP04_OPEN_DB`. The latter
   must name the original G1 EXP04
@@ -105,18 +105,18 @@ here only so the register is complete:
 
 | Test | Reason (inline) |
 | --- | --- |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | bounded alternate-model C0 experiment |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | bounded user-authorized real C0 experiment |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | bounded structured-decision C0 experiment |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | bounded user-authorized G2 C1 experiment |
-| `research_vertical_slice::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | bounded user-authorized G2 C2 experiment |
-| `research_vertical_slice::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | bounded user-authorized G2 C3 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_next_c0_once_records_outcome` | bounded alternate-model C0 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_real_c0_once_records_outcome` | bounded user-authorized real C0 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_structured_c0_once_records_outcome` | bounded structured-decision C0 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_secret_propagation_once_records_outcome` | bounded user-authorized G2 C1 experiment |
+| `research_vertical_slice::admission_contract_tests::c2_user_authorized_current_state_correction_once_records_outcome` | bounded user-authorized G2 C2 experiment |
+| `research_vertical_slice::admission_contract_tests::c3_user_authorized_belief_correction_once_records_outcome` | bounded user-authorized G2 C3 experiment |
 | `research_vertical_slice::c4_user_authorized_model_belief_proposal_once_records_outcome` | bounded C4 experiment |
 | `research_vertical_slice::c4b_neutral_counterfactual_behavior_once_records_outcome` | bounded C4-B experiment |
 | `research_vertical_slice::c4c_matched_source_provenance_belief_once_records_outcome` | bounded C4-C experiment |
 | `research_vertical_slice::c4d_scored_isomorphic_real_comparison_once_records_outcome` | bounded C4-D experiment |
 | `research_vertical_slice::c5_new_session_mind_ablation_once_records_outcome` | bounded C5 ablation |
-| `research_vertical_slice::b03k_tests::c1_recover_captured_response_without_network` | offline recovery of a captured response |
+| `research_vertical_slice::admission_contract_tests::c1_recover_captured_response_without_network` | offline recovery of a captured response |
 | `research_vertical_slice::c5r_recover_auth_stopped_campaign_evidence_without_transport` | offline completion of a stopped campaign |
 | `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | evidence-only sample generation |
 
@@ -166,9 +166,9 @@ scratch; formal archive paths were not test output targets.
 
 | Ignored test | Result | Evidence |
 | --- | --- | --- |
-| `g2_offline_hardening_b1_b3_evidence` | PASS (1/1) | B1/B2/B3 checks true; zero external requests and model calls. |
-| `g2_offline_semantic_bridge_and_g1_audit` | PASS (1/1) | Original EXP04 database matched the pinned SHA-256 and remained unchanged; bridge summary `G2_OFFLINE_SEMANTIC_BRIDGE_READY`. |
-| `g2_canary_admission_offline_preparation` | PASS (1/1) | Four archived G1 ledgers matched their recorded hashes and were unchanged; four slots prepared, zero posts. The fresh nonce is only a local offline uniqueness value; the artifact approval remains `SOL-G2-REAL-CANARY-01-PENDING`. This did not authorize or send a canary. |
+| `offline_hardening_evidence` | PASS (1/1) | B1/B2/B3 checks true; zero external requests and model calls. |
+| `semantic_bridge_and_g1_audit` | PASS (1/1) | Original EXP04 database matched the pinned SHA-256 and remained unchanged; bridge summary `G2_OFFLINE_SEMANTIC_BRIDGE_READY`. |
+| `admission_canary_offline_preparation` | PASS (1/1) | Four archived G1 ledgers matched their recorded hashes and were unchanged; four slots prepared, zero posts. The fresh nonce is only a local offline uniqueness value; the artifact approval remains `SOL-G2-REAL-CANARY-01-PENDING`. This did not authorize or send a canary. |
 | `generate_sample_bundle_for_independent_verifier_when_requested` | PASS (1/1) | Bundle written under a fresh temporary output directory. |
 | `c5r_recover_auth_stopped_campaign_evidence_without_transport` | PASS (1/1) | Ran on an isolated copy with the existing stopped result; read-only result path, archived inputs unchanged. |
 | `c1_recover_captured_response_without_network` | BLOCKED (fails closed) | On both the staged source and exact `df7b9e4` build, call ID and reconstructed pending request bytes matched the capture. The current provider serializer generated six messages (24,543 bytes) while the captured request has two messages (21,290 bytes); `G2_C1_RECOVERY_REQUEST_RECONSTRUCTION_MISMATCH` stopped before send reservation or commit. The exact request and response captures remain intact. The archived `recovered/c1_recovered_receipt.json` is still available and records the prior offline recovery with zero network calls. |
