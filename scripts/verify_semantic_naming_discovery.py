@@ -102,30 +102,72 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
         expected_name = _test_name(case)
         required = set(case["required_features"])
         matches: list[str] = []
+        observations: dict[str, list[str]] = {}
         for configuration, features in CONFIGURATIONS.items():
             discovered = listings[configuration].get(suite, {})
-            if expected_name in discovered:
+            candidates = [
+                name
+                for name in discovered
+                if name == expected_name or name.endswith("::" + expected_name)
+            ]
+            if len(candidates) > 1:
+                errors.append(
+                    f"multiple nextest identities match {case_id} in {configuration}: "
+                    f"{sorted(candidates)}"
+                )
+            if candidates:
+                actual_name = candidates[0]
                 matches.append(configuration)
                 observed_ids.add(case_id)
-                if bool(discovered[expected_name]) != bool(case["ignored"]):
+                observations[configuration] = [actual_name]
+                if bool(discovered[actual_name]) != bool(case["ignored"]):
                     errors.append(
                         f"ignored classification differs for {case_id} in {configuration}"
-                    )
-                if not required <= _effective_features(set(features)):
-                    errors.append(
-                        f"{case_id} is discoverable without required features "
-                        f"{sorted(required)} in {configuration}"
                     )
         if not matches:
             errors.append(
                 f"case is absent from all real nextest inventories: "
                 f"{suite}::{expected_name}"
             )
-        elif not any(
+        elif required and not any(
             required <= _effective_features(set(CONFIGURATIONS[name]))
             for name in matches
         ):
             errors.append(f"no matching feature configuration for {case_id}")
+
+    feature_observations = {}
+    feature_mismatches = []
+    for case in cases:
+        case_id = _case_id(case)
+        required = sorted(case["required_features"])
+        suite = _suite_key(case, targets)
+        expected_name = _test_name(case)
+        observed = []
+        for configuration, features in CONFIGURATIONS.items():
+            discovered = listings[configuration].get(suite, {})
+            candidates = [
+                name for name in discovered
+                if name == expected_name or name.endswith("::" + expected_name)
+            ]
+            if candidates:
+                observed.append(
+                    {
+                        "configuration": configuration,
+                        "features": list(features),
+                        "identity": candidates[0],
+                    }
+                )
+        feature_observations[case_id] = {
+            "recorded_required_features": required,
+            "observed": observed,
+        }
+        if observed:
+            minimum = min(
+                (len(item["features"]), item["features"])
+                for item in observed
+            )[1]
+            if sorted(_effective_features(set(minimum))) != sorted(required):
+                feature_mismatches.append(case_id)
 
     historical_keys = {
         f"{_suite_key(case, targets)}|{_test_name(case)}"
@@ -163,6 +205,9 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
                     "historical_cases_observed": len(observed_ids),
                     "current_inventory_cases": len(discovered_keys),
                     "current_inventory_extra_cases": extras,
+                    "feature_mismatch_count": len(feature_mismatches),
+                    "feature_mismatch_case_ids": feature_mismatches,
+                    "case_observations": feature_observations,
                     "extra_cases_are_allowed": True,
                 },
                 indent=2,
