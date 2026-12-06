@@ -71,11 +71,11 @@ pub mod research_context;
 pub mod research_domain;
 pub mod research_host;
 pub mod research_mind;
-pub mod research_vertical_slice;
 #[cfg(feature = "research-pilot")]
 pub mod research_pilot;
 pub mod research_scheduler;
 pub(crate) mod research_store;
+pub mod research_vertical_slice;
 pub mod study_analysis;
 pub mod study_gate;
 pub mod study_materials;
