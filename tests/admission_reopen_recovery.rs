@@ -391,7 +391,7 @@ fn snapshot_db(path: &Path) -> Value {
 }
 
 #[test]
-fn b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block() {
+fn admission_reopen_recovery_faults_measure_actual_c0_retry_and_next_slot_block() {
     let root = test_root("g2-b03g-recovery");
     fs::create_dir_all(&root).expect("root");
     let (frozen, c1) = build_fault_frozen(&root);
@@ -500,7 +500,7 @@ fn build_committed_c0(root: &Path) -> (PathBuf, String) {
 }
 
 #[test]
-fn b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger() {
+fn admission_reopen_ledger_only_world_commit_corruption_stops_c1_before_new_ledger() {
     let root = test_root("g2-b03g-ledger-corruption");
     fs::create_dir_all(&root).expect("root");
     let (c0_execute, prior_commit) = build_committed_c0(&root);
