@@ -112,15 +112,16 @@ The follow-up audit migrated the remaining active engineering surfaces:
 | `create_wp3_a2_scenario` | `create_action_workflow_scenario` | Runtime fixture constructor |
 | `create_wp3_a3_scenario` | `create_frontier_scenario` | Runtime fixture constructor |
 | `create_wp3_b_scenario` | `create_autonomy_scenario` | Runtime fixture constructor |
-| `create_wp3_c_scenario` | `create_c_scenario` | Runtime fixture constructor |
+| `create_wp3_c_scenario` | `create_administration_scenario` | Runtime fixture constructor |
 | `run_g3_c0_offline` | `run_controlled_intervention_fixture` | Offline fixture entry point |
 | `run_g3_c1_offline` | `run_three_branch_offline_study` | Offline study entry point |
-| `research-pilot` | `research-pilot` | Cargo feature |
-| `offline-admission` | `offline-admission` | Cargo feature |
+| `r1-research-pilot` | `research-pilot` | Cargo feature; active research capability |
+| `g2-admission-offline` | `offline-admission` | Cargo feature; active offline admission capability |
 
 The old Rust exports and constructor wrappers are removed; callers were migrated
-in place. The old feature spellings are removed from the current source, Cargo
-aliases, current workflows, scripts and operator documentation. The two
+in place. The old feature spellings `r1-research-pilot` and
+`g2-admission-offline` are removed from the current Cargo interface, aliases,
+current workflows, scripts and operator documentation. The two
 historical overlay workflows retain their old feature and module selectors
 because they check out the pinned historical revision; they are not current
 checkout interfaces.
@@ -143,6 +144,10 @@ registered experiment/version identities in output, approvals and evidence:
 | `run-g2-b03j-c0` | `run-stable-ledger-entry` |
 | `run-g3-c1{,r,r2,r3,r4}-offline` | `run-three-branch-offline`, `run-three-branch-offline-r1` ... `-r4` |
 | `run-g3-c1{,r,r2,r3,r4}-real` | `run-three-branch-batch`, `run-three-branch-batch-r1` ... `-r4` |
+| `pilot-preflight-multinpc` | `pilot-preflight-multi-actor` | Active CLI selector; registered `G1-MULTINPC-*` evidence values remain unchanged |
+| `run-multinpc-vertical-slice` | `run-multi-actor-vertical-slice` | Active CLI selector; vertical-slice responsibility |
+| `run-multinpc-vertical-slice-reentry` | `run-multi-actor-vertical-slice-reentry` | Active CLI selector; reentry variant |
+| `run-multinpc-live-bounded` | `run-multi-actor-live-bounded` | Active CLI selector; bounded live gate |
 
 The suffixes `-r1` through `-r4` distinguish registered study/release
 variants; they are version qualifiers, not responsibility names. No legacy
@@ -152,20 +157,42 @@ command aliases remain in the current CLI.
 
 The machine-readable offline admission report keeps schema
 `g2.admission.offline-runner/2`, ledger fields, approval bindings, protocol
-values and error codes unchanged. A repository-wide reader/fixture/manifest
-audit found no consumer binding the old `wp4ab_g2_admission` runner value; it
-was descriptive metadata, not a registered evidence identity. The report
-therefore uses `offline-admission-runner`, and an integration test asserts the
-semantic runner value while separately asserting the unchanged schema. The old
+values, error codes, and the `feature` field contract unchanged. A repository-wide
+reader/fixture/manifest audit found no consumer binding the old
+`wp4ab_g2_admission` runner value; it was descriptive metadata, not a registered
+evidence identity. The report therefore uses `offline-admission-runner` and
+`offline-admission`, and `admission_identity_and_reuse::offline_runner_report_uses_semantic_identity`
+asserts both values while separately asserting the unchanged schema. The old
 value is recorded here only as migration history.
 
 ## Case-level crosswalk and inventory
 
 The machine-readable before/after case crosswalk is
 [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json).
-It records changed harness-qualified cases, module-prefix mappings, ignored case
-counts, registered evidence identity classes, and the fact that the equivalence
+It records changed harness-qualified cases, module-prefix mappings, ignored and
+operator-only classifications, and exact CI runner/filter evidence. The
 inventory is evidence rather than a permanent target allow-list.
+
+## CI identity reconciliation
+
+The actual full CI records are run #142 (`47539206318`, baseline
+`fc50180001f29bd0619de64746f194bed6d3b415`) and run #189
+(`47616239533`, prior semantic-migration head). The crosswalk records the
+machine-readable details. The ordinary nextest totals are:
+
+| Platform/configuration | #142 | #189 | Classification |
+| --- | ---: | ---: | --- |
+| Windows/default (two hash partitions) | 712 | 712 | 4 ignored, 3 operator-only |
+| Linux/default | 715 | 715 | 4 ignored, 3 operator-only |
+| Windows/research (two hash partitions) | 844 | 845 | 17 ignored, 11 operator-only |
+| Linux/research | 847 | 848 | 17 ignored, 11 operator-only |
+
+Windows partition summaries are preserved separately because nextest's
+`skipped` count includes tests assigned to the other hash partition and is
+not an ignored-test count. The static declaration inventory remains
+894 -> 895, with 19 ignored and 13 operator-only declarations across all
+feature-gated declarations. No baseline declaration was removed; the sole
+additive declaration is the semantic runner-report regression case.
 
 ## Follow-up audit at PR #50 head
 
@@ -182,6 +209,19 @@ The follow-up audit was performed against commit `ed38113b350ed0e2251e995e54d078
 
 The active `provider_admission_ledger`, `provider_live_admission` and `three_branch_study` module names were reviewed and retained with explicit domain reasons: they identify the admission ledger, live-admission transport boundary and actual three-branch study design, not delivery stages. The pinned incident workflows retain old feature/module/test selectors only after checking out their historical revisions.
 
-The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:13463f36991b099bec9c7f257e9e3f932a40bdb64c7df345f03f105f89742f11`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
+The remaining active Rust API and test identifiers were then audited and migrated:
+`OpenRuntime::g2_authority_commit_witness` is now
+`OpenRuntime::authority_commit_witness`; the `b03k_tests` modules are now
+`admission_contract_tests`; and Admission test functions use
+`admission_commit_witness_*`, `admission_external_approval_*`,
+`admission_live_entry_*`, `admission_reopen_*`, and
+`admission_runtime_entry_*` names. The controlled-intervention regression
+test and multi-actor CLI/API identifiers were migrated similarly. G2/G3/C4/C5
+strings, error codes, evidence filenames, registered study IDs, and the
+`c1r3/c1r4` research-variant test identities remain because they are consumed
+as protocol, evidence, or registered study identities rather than source
+navigation names.
+
+The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:3e8c6d71b756bd46f050f1408b2fcb8da1e5751a5d82a5a263c24ee71b28f1f2`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
 The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage.
