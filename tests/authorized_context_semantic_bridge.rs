@@ -1629,7 +1629,7 @@ fn run_private_leak_oracle(root: &Path, research_pack: ResearchWorldPack) {
 }
 
 #[test]
-fn g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call() {
+fn preparation_rejects_extra_fields_and_unproven_heads_before_pending_call() {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -1962,7 +1962,7 @@ fn g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call
 }
 
 #[test]
-fn g2_scoped_sources_must_match_current_persisted_open_state() {
+fn scoped_sources_must_match_current_persisted_open_state() {
     let (research_pack, pack) = build_pack("UNREACHABLE_SECRET_BASE");
     let mut runtime =
         OpenRuntime::new_in_memory_with_branch(pack.clone(), BRANCH_ID).expect("runtime");
