@@ -1,7 +1,7 @@
 {
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
-  "after_commit": "e2c65c8007667b3e0b50785ca1a8d5ec79d012df",
+  "after_commit": "b541d786c2fd0507185723e063944578f8eb4cd4",
   "source": "Machine-generated/validated from Cargo and Rust declarations. Static case IDs are target|path|module|function; execution_matrix records the exact CI runner/filter and partition summaries. The baseline/current run IDs are evidence, not a permanent target allow-list.",
   "execution_matrix": [
     {
@@ -12896,10 +12896,10 @@
           "required_features": []
         },
         {
-          "id": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_reference_with_wrong_direct_cause",
+          "id": "lib|src/runtime.rs|cancellation_replay_tests|replay_rejects_existing_reference_with_wrong_direct_cause",
           "target": "lib",
           "path": "src/runtime.rs",
-          "module": "wp3_a1_transition_tests",
+          "module": "cancellation_replay_tests",
           "name": "replay_rejects_existing_reference_with_wrong_direct_cause",
           "ignored": false,
           "operator_only": false,
@@ -12909,10 +12909,10 @@
           ]
         },
         {
-          "id": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_extra_player_avoid_root",
+          "id": "lib|src/runtime.rs|cancellation_replay_tests|replay_rejects_existing_extra_player_avoid_root",
           "target": "lib",
           "path": "src/runtime.rs",
-          "module": "wp3_a1_transition_tests",
+          "module": "cancellation_replay_tests",
           "name": "replay_rejects_existing_extra_player_avoid_root",
           "ignored": false,
           "operator_only": false,
@@ -12922,10 +12922,10 @@
           ]
         },
         {
-          "id": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_hash_control_accepts_legal_audit_reason_change",
+          "id": "lib|src/runtime.rs|cancellation_replay_tests|replay_hash_control_accepts_legal_audit_reason_change",
           "target": "lib",
           "path": "src/runtime.rs",
-          "module": "wp3_a1_transition_tests",
+          "module": "cancellation_replay_tests",
           "name": "replay_hash_control_accepts_legal_audit_reason_change",
           "ignored": false,
           "operator_only": false,
@@ -15146,22 +15146,22 @@
           "required_features": []
         },
         {
-          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
+          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
           "target": "authorized_context_semantic_bridge",
           "path": "tests/authorized_context_semantic_bridge.rs",
           "module": "",
-          "name": "g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
+          "name": "preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
           "required_features": []
         },
         {
-          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_scoped_sources_must_match_current_persisted_open_state",
+          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||scoped_sources_must_match_current_persisted_open_state",
           "target": "authorized_context_semantic_bridge",
           "path": "tests/authorized_context_semantic_bridge.rs",
           "module": "",
-          "name": "g2_scoped_sources_must_match_current_persisted_open_state",
+          "name": "scoped_sources_must_match_current_persisted_open_state",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -15333,11 +15333,11 @@
           "required_features": []
         },
         {
-          "id": "bundle_export|tests/bundle_export.rs||wp4a_schema_is_rejected_before_bundle_publication",
+          "id": "bundle_export|tests/bundle_export.rs||legacy_open_schema_is_rejected_before_bundle_publication",
           "target": "bundle_export",
           "path": "tests/bundle_export.rs",
           "module": "",
-          "name": "wp4a_schema_is_rejected_before_bundle_publication",
+          "name": "legacy_open_schema_is_rejected_before_bundle_publication",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -22959,18 +22959,18 @@
     },
     {
       "before": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_reference_with_wrong_direct_cause",
-      "after": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_reference_with_wrong_direct_cause",
-      "status": "unchanged"
+      "after": "lib|src/runtime.rs|cancellation_replay_tests|replay_rejects_existing_reference_with_wrong_direct_cause",
+      "status": "renamed"
     },
     {
       "before": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_extra_player_avoid_root",
-      "after": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_rejects_existing_extra_player_avoid_root",
-      "status": "unchanged"
+      "after": "lib|src/runtime.rs|cancellation_replay_tests|replay_rejects_existing_extra_player_avoid_root",
+      "status": "renamed"
     },
     {
       "before": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_hash_control_accepts_legal_audit_reason_change",
-      "after": "lib|src/runtime.rs|wp3_a1_transition_tests|replay_hash_control_accepts_legal_audit_reason_change",
-      "status": "unchanged"
+      "after": "lib|src/runtime.rs|cancellation_replay_tests|replay_hash_control_accepts_legal_audit_reason_change",
+      "status": "renamed"
     },
     {
       "before": "lib|src/runtime.rs|authority_guard_tests|managed_write_guard_holds_fence_until_world_commit",
@@ -23894,12 +23894,12 @@
     },
     {
       "before": "g2_offline_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
-      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
+      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||preparation_rejects_extra_fields_and_unproven_heads_before_pending_call",
       "status": "renamed"
     },
     {
       "before": "g2_offline_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_scoped_sources_must_match_current_persisted_open_state",
-      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_scoped_sources_must_match_current_persisted_open_state",
+      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||scoped_sources_must_match_current_persisted_open_state",
       "status": "renamed"
     },
     {
@@ -23979,7 +23979,7 @@
     },
     {
       "before": "wp5b2a_export|tests/bundle_export.rs||wp4a_schema_is_rejected_before_bundle_publication",
-      "after": "bundle_export|tests/bundle_export.rs||wp4a_schema_is_rejected_before_bundle_publication",
+      "after": "bundle_export|tests/bundle_export.rs||legacy_open_schema_is_rejected_before_bundle_publication",
       "status": "renamed"
     },
     {
