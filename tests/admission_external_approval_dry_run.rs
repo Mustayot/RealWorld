@@ -150,7 +150,7 @@ fn assert_code(result: realworld::Result<Value>, expected: &str) {
 }
 
 #[test]
-fn g2_b03h_requires_external_effective_approval() {
+fn admission_external_approval_requires_external_effective_approval() {
     let root = test_root("g2-b03h-external-approval");
     fs::create_dir_all(&root).expect("root");
     let missing = root.join("missing-approval.json");
@@ -188,7 +188,7 @@ fn g2_b03h_requires_external_effective_approval() {
 }
 
 #[test]
-fn g2_b03h_matching_approval_stops_before_transport() {
+fn admission_external_approval_matching_approval_stops_before_transport() {
     let root = test_root("g2-b03h-matching-approval");
     fs::create_dir_all(&root).expect("root");
     let base = prepare_canary_base(&root);
@@ -224,7 +224,7 @@ fn g2_b03h_matching_approval_stops_before_transport() {
 }
 
 #[test]
-fn g2_b03h_negative_bindings_stop_without_ledger_mutation() {
+fn admission_external_approval_negative_bindings_stop_without_ledger_mutation() {
     let root = test_root("g2-b03h-negative-bindings");
     fs::create_dir_all(&root).expect("root");
     let base = prepare_canary_base(&root);
