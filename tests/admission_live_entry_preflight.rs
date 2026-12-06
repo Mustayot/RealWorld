@@ -155,7 +155,7 @@ fn assert_code(result: realworld::Result<Value>, expected: &str) {
 }
 
 #[test]
-fn g2_b03i_missing_live_approval_stops_with_candidate_manifest() {
+fn admission_live_entry_missing_live_approval_stops_with_candidate_manifest() {
     let root = test_root("g2-b03i-missing-live-approval");
     fs::create_dir_all(&root).expect("root");
     let output = root.join("missing-live");
@@ -181,7 +181,7 @@ fn g2_b03i_missing_live_approval_stops_with_candidate_manifest() {
 }
 
 #[test]
-fn g2_b03i_rejects_b03h_synthetic_live_approval() {
+fn admission_live_entry_rejects_b03h_synthetic_live_approval() {
     let root = test_root("g2-b03i-rejects-b03h-synthetic");
     fs::create_dir_all(&root).expect("root");
     let approval = root.join("b03h-synthetic.json");
@@ -213,7 +213,7 @@ fn g2_b03i_rejects_b03h_synthetic_live_approval() {
 }
 
 #[test]
-fn g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
+fn admission_live_entry_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
     let root = std::env::var_os("B03I_SPY_OUTPUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| test_root("g2-b03i-spy-dry-run"));
@@ -243,7 +243,7 @@ fn g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
 }
 
 #[test]
-fn g2_b03i_full_source_or_exe_drift_stops() {
+fn admission_live_entry_full_source_or_exe_drift_stops() {
     let root = test_root("g2-b03i-version-drift");
     fs::create_dir_all(&root).expect("root");
     let base = prepare_base(&root);
@@ -314,7 +314,7 @@ fn matrix_spy_case(
 }
 
 #[test]
-fn g2_b03i_same_entry_negative_matrix_records_zero_transport() {
+fn admission_live_entry_same_entry_negative_matrix_records_zero_transport() {
     let matrix_root = std::env::var_os("B03I_MATRIX_OUTPUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| test_root("g2-b03i-negative-matrix"));
