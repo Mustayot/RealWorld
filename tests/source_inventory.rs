@@ -795,7 +795,11 @@ fn s12_primary_symlink_is_rejected() {
         return;
     }
     let path = link.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--open-world-db", &path]), 4, "SYMLINK_REJECTED");
+    assert_failure(
+        &run_inventory(&["--open-world-db", &path]),
+        4,
+        "SYMLINK_REJECTED",
+    );
 }
 
 #[test]
@@ -876,7 +880,11 @@ fn s18_missing_required_or_explicit_database_is_unavailable() {
     let temp = TempDir::new("s18");
     let missing = temp.join("missing.sqlite");
     let path = missing.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--open-world-db", &path]), 6, "INPUT_UNAVAILABLE");
+    assert_failure(
+        &run_inventory(&["--open-world-db", &path]),
+        6,
+        "INPUT_UNAVAILABLE",
+    );
 
     let r1 = temp.join("r1.sqlite");
     let open = temp.join("open.sqlite");
@@ -884,7 +892,12 @@ fn s18_missing_required_or_explicit_database_is_unavailable() {
     let open_world_path = r1.to_string_lossy().into_owned();
     let open_path = open.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--open-world-db", &open_world_path, "--administration-db", &open_path]),
+        &run_inventory(&[
+            "--open-world-db",
+            &open_world_path,
+            "--administration-db",
+            &open_path,
+        ]),
         6,
         "INPUT_UNAVAILABLE",
     );
@@ -1144,7 +1157,14 @@ fn s31_argument_parser_matrix_is_fail_closed() {
     let path = database_path.to_string_lossy().into_owned();
     assert_argument_error(&["--unknown", "value"]);
     assert_argument_error(&["--open-world-db", &path, "--open-world-db", &path]);
-    assert_argument_error(&["--open-world-db", &path, "--administration-db", &path, "--administration-db", &path]);
+    assert_argument_error(&[
+        "--open-world-db",
+        &path,
+        "--administration-db",
+        &path,
+        "--administration-db",
+        &path,
+    ]);
     assert_argument_error(&["--open-world-db"]);
     assert_argument_error(&["--open-world-db", &path, "--administration-db"]);
     assert_argument_error(&["--help", "--open-world-db", &path]);
