@@ -60,8 +60,8 @@ fn valid_bundle(temp: &TempDir, name: &str) -> PathBuf {
 fn valid_bundle_with_registry(temp: &TempDir, name: &str, with_registry: bool) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let runtime =
-        Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("source fixture");
+    let runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+        .expect("source fixture");
     drop(runtime);
     if !with_registry {
         let registry = source.with_file_name(format!(

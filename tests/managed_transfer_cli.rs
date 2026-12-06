@@ -84,7 +84,8 @@ fn cli_fixture() -> CliFixture {
         ],
         ..MockScenario::default()
     };
-    let mut runtime = Runtime::create_administration_scenario(&world, 0, scenario).expect("create rich fixture");
+    let mut runtime =
+        Runtime::create_administration_scenario(&world, 0, scenario).expect("create rich fixture");
     let binding = runtime.run().expect("run rich fixture");
     for _ in 0..8 {
         let state = runtime

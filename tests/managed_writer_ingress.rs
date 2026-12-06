@@ -416,8 +416,9 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> std::io::Result<()> {
 
 fn world(root: &TempRoot, name: &str) -> (PathBuf, Runtime) {
     let path = root.db(name);
-    let runtime = Runtime::create_administration_scenario(&path, 41, realworld::MockScenario::default())
-        .expect("legacy world");
+    let runtime =
+        Runtime::create_administration_scenario(&path, 41, realworld::MockScenario::default())
+            .expect("legacy world");
     (path, runtime)
 }
 

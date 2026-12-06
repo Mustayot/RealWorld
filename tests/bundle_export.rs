@@ -373,7 +373,8 @@ fn eventful_source(temp: &TempDir, name: &str) -> PathBuf {
         key_on_hall_floor: true,
         ..MockScenario::default()
     };
-    let mut runtime = Runtime::create_administration_scenario(&source, 0, scenario).expect("fixture");
+    let mut runtime =
+        Runtime::create_administration_scenario(&source, 0, scenario).expect("fixture");
     let binding = runtime.run().expect("run");
     runtime.seal_frontier(&binding, 0).expect("seal frontier");
     runtime
@@ -635,7 +636,10 @@ fn unknown_schema_and_critical_table_are_rejected_before_publication() {
     let temp = TempDir::new("unknown-meta");
     let source = temp.join("world.sqlite");
     let output = temp.join("unknown-meta-bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     mutate_db(
         &source,
         "INSERT INTO meta (key, value) VALUES (?1, ?2)",
@@ -645,7 +649,10 @@ fn unknown_schema_and_critical_table_are_rejected_before_publication() {
 
     let source = temp.join("unknown-table.sqlite");
     let output = temp.join("unknown-table-bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     Connection::open(&source)
         .expect("open fixture")
         .execute("CREATE TABLE unexpected_critical (id TEXT)", [])
@@ -669,7 +676,10 @@ fn child_and_nonpublished_root_branches_are_rejected() {
         let output_name = format!("{label}-bundle");
         let source = temp.join(&source_name);
         let output = temp.join(&output_name);
-        drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+        drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
         let connection = Connection::open(&source).expect("open fixture");
         let raw: String = connection
             .query_row(
@@ -696,7 +706,10 @@ fn registry_identity_mismatch_and_missing_root_are_rejected() {
     let source = temp.join("world.sqlite");
     let registry = temp.join("world.wp3c-registry.sqlite");
     let output = temp.join("mismatch-bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     let connection = Connection::open(&registry).expect("open registry");
     let raw: String = connection
         .query_row(
@@ -721,7 +734,10 @@ fn registry_identity_mismatch_and_missing_root_are_rejected() {
     let source = temp.join("missing-root.sqlite");
     let registry = temp.join("missing-root.wp3c-registry.sqlite");
     let output = temp.join("missing-root-bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     Connection::open(&registry)
         .expect("open registry")
         .execute(
@@ -750,7 +766,10 @@ fn dangling_checkpoint_reference_is_reference_closure_failure() {
     let temp = TempDir::new("dangling-checkpoint-reference");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     let connection = Connection::open(&source).expect("open fixture");
     let state: Value = connection
         .query_row("SELECT json FROM projection WHERE id = 0", [], |row| {
@@ -796,7 +815,10 @@ fn absolute_resource_path_is_rejected_before_bundle_publication() {
     let temp = TempDir::new("unsafe-resource-path");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     set_resource_manifest(
         &source,
         json!({
@@ -816,7 +838,10 @@ fn wal_header_version_two_is_rejected_before_sqlite_open() {
     let temp = TempDir::new("wal-header");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     let mut bytes = fs::read(&source).expect("read SQLite header");
     assert!(bytes.len() > 19, "SQLite header");
     bytes[18] = 2;
@@ -1415,7 +1440,10 @@ fn producer_revision_records_the_real_build_head() {
     let temp = TempDir::new("producer-revision");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     let revision = current_build_head();
     let mut export_options = options(&source, &output);
     export_options.producer_revision = revision.clone();
@@ -1433,7 +1461,10 @@ fn dynamic_file_family_snapshot_covers_main_registry_and_sidecars() {
     let source = temp.join("world.sqlite");
     let registry = temp.join("world.wp3c-registry.sqlite");
     let output = temp.join("bundle");
-    drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+    drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
     let before_main = file_family_snapshot(&source);
     let before_registry = file_family_snapshot(&registry);
     export(options(&source, &output)).expect("publish bundle");
@@ -1457,7 +1488,10 @@ fn source_file_family_change_is_rejected_before_atomic_rename() {
         let registry = temp.join("world.wp3c-registry.sqlite");
         let output_name = format!("bundle-{label}");
         let output = temp.join(&output_name);
-        drop(Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("fixture"));
+        drop(
+        Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+            .expect("fixture"),
+    );
         let target = if mutate_registry { &registry } else { &source };
         let before = fs::read(target).expect("read family target");
         let (result, mutated) = run_export_with_file_family_mutation(&source, &output, target);
@@ -1491,7 +1525,8 @@ fn branch_operations_are_unknown_critical_and_provenance_is_unsupported_profile(
         let source = temp.join("world.sqlite");
         let output = temp.join("bundle");
         drop(
-            Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
+            Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+                .expect("wp3c fixture"),
         );
         let sql = format!("INSERT INTO {table} (id, json) VALUES (?1, ?2)");
         let connection = Connection::open(&source).expect("open fixture");

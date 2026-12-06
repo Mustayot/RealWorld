@@ -53,8 +53,8 @@ fn fixture(label: &str) -> Fixture {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("fixture root");
     let world = root.join("world.sqlite");
-    let runtime =
-        Runtime::create_administration_scenario(&world, 17, MockScenario::default()).expect("world fixture");
+    let runtime = Runtime::create_administration_scenario(&world, 17, MockScenario::default())
+        .expect("world fixture");
     let identity = runtime
         .debug_state(&AuthContext::Administrator)
         .expect("world identity");
@@ -1232,8 +1232,8 @@ fn g11_legacy_export_regression_does_not_produce_managed_grant() {
     fs::create_dir_all(&root).expect("legacy root");
     let source = root.join("world.sqlite");
     let output = root.join("bundle");
-    let runtime =
-        Runtime::create_administration_scenario(&source, 17, MockScenario::default()).expect("legacy world");
+    let runtime = Runtime::create_administration_scenario(&source, 17, MockScenario::default())
+        .expect("legacy world");
     drop(runtime);
     export(ExportOptions {
         source_db: source,
