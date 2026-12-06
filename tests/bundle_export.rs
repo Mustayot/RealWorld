@@ -872,8 +872,8 @@ fn running_source_is_rejected_without_output() {
     let temp = TempDir::new("running");
     let source = temp.join("world.sqlite");
     let output = temp.join("bundle");
-    let mut runtime =
-        Runtime::create_administration_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture");
+    let mut runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
+        .expect("wp3c fixture");
     runtime.run().expect("run source");
     drop(runtime);
     let error = export(options(&source, &output)).expect_err("running source must reject");
@@ -982,10 +982,7 @@ fn scheduled_wp3c_state_closes_and_exports_without_runtime_writes() {
         }],
         ..MockScenario::default()
     };
-    drop(
-        Runtime::create_administration_scenario(&source, 0, scenario)
-            .expect("scheduled fixture"),
-    );
+    drop(Runtime::create_administration_scenario(&source, 0, scenario).expect("scheduled fixture"));
     let report = export(options(&source, &output)).expect("publish scheduled fixture");
     assert_eq!(report.section_count, 10);
     assert!(report.object_count > 10);
@@ -1015,7 +1012,8 @@ fn paused_wp3c_history_with_an_event_exports_and_preserves_history_refs() {
         key_on_hall_floor: true,
         ..MockScenario::default()
     };
-    let mut runtime = Runtime::create_administration_scenario(&source, 0, scenario).expect("fixture");
+    let mut runtime =
+        Runtime::create_administration_scenario(&source, 0, scenario).expect("fixture");
     let binding = runtime.run().expect("run");
     runtime.seal_frontier(&binding, 0).expect("seal frontier");
     runtime
