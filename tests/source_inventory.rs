@@ -814,7 +814,11 @@ fn s13_sidecar_symlink_is_rejected() {
         return;
     }
     let path = database_path.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--open-world-db", &path]), 4, "SYMLINK_REJECTED");
+    assert_failure(
+        &run_inventory(&["--open-world-db", &path]),
+        4,
+        "SYMLINK_REJECTED",
+    );
 }
 
 #[test]
