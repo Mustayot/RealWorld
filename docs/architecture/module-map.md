@@ -47,21 +47,21 @@ legacy `Runtime` path, which must not be removed.
 ### Actor execution dependencies
 
 Before this split both player and NPC execution imported the actor-step
-executor and shared response/request machinery from `research_multinpc`.
+executor and shared response/request machinery from `research_vertical_slice`.
 The research vertical slice was also implemented in that module.
 
 ```text
-Before: player / NPC round -> research_multinpc -> ResearchHost / OpenRuntime
-        research vertical slice -> research_multinpc
+Before: player / NPC round -> research_vertical_slice -> ResearchHost / OpenRuntime
+        research vertical slice -> research_vertical_slice
 After:  player / NPC round -> product_actor_step -> actor_request / actor_response
-        research vertical slice -> research_multinpc -> actor_request / actor_response
+        research vertical slice -> research_vertical_slice -> actor_request / actor_response
         actor_request -> product_wire (ordered messages)
         actor_response / product_actor_step -> ResearchHost / OpenRuntime
 ```
 
 `ProductSession` still selects actors, durable slots and authorized audiences.
 Product rejection reporting and experience persistence live in
-`product_actor_step`; the historical `research_multinpc::product_actor_step_tests`
+`product_actor_step`; the historical `research_vertical_slice::product_actor_step_tests`
 exercise accepted and rejected proposals and post-limit steps. The runbook
 retains its public compatibility re-exports and its own experiment entry point.
 The shared modules do not depend on the runbook or the product executor.
@@ -96,7 +96,7 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/research_scheduler.rs` | Deterministic research-side scheduling |
 | `src/actor_request.rs` | Actor decision contract and shared request preparation, including authorized research decision-task materialization |
 | `src/actor_response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
-| `src/research_multinpc.rs` | Multi-NPC experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
+| `src/research_vertical_slice.rs` | Multi-actor experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
 | `src/research_pilot.rs` | Bounded live batches (compiled with `research-pilot`) |
 | `src/study_runner.rs` / `study_analysis.rs` / `study_gate.rs` / `study_materials.rs` | G4 study flow: materials, execution, analysis, gates |
 
@@ -201,7 +201,7 @@ have semantic names; their existing public root re-exports are unchanged.
 | Pinned historical workflow selectors such as `g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger` | The G3 diagnostic and regression jobs overlay a specific historical revision and intentionally address its historical source path. These are not current-module compatibility exports. |
 | Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Current Rust imports use the semantic module names listed above. |
 | `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `AutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
-| G2 B03D through B03J public admission types and entry points, G3 C0/C1 public study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
+| AdmissionIdentity, AdmissionLedger, admission preparation/transport entry points, three-branch study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
 | Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
 | Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
