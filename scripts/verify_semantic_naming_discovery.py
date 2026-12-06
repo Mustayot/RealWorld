@@ -127,11 +127,17 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
         ):
             errors.append(f"no matching feature configuration for {case_id}")
 
-    current_ids: set[str] = set()
-    for suite, cases_for_suite in listings["research"].items():
-        for name, ignored in cases_for_suite.items():
-            current_ids.add(f"{suite}|{name}|{'ignored' if ignored else 'ordinary'}")
-    extras = len(current_ids) - len(observed_ids)
+    historical_keys = {
+        f"{_suite_key(case, targets)}|{_test_name(case)}"
+        for case in cases
+    }
+    discovered_keys = {
+        f"{suite}|{name}"
+        for listing in listings.values()
+        for suite, cases_for_suite in listing.items()
+        for name in cases_for_suite
+    }
+    extras = len(discovered_keys - historical_keys)
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(
@@ -155,7 +161,8 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
                     },
                     "historical_cases_checked": len(cases),
                     "historical_cases_observed": len(observed_ids),
-                    "current_research_inventory_extra_cases": extras,
+                    "current_inventory_cases": len(discovered_keys),
+                    "current_inventory_extra_cases": extras,
                     "extra_cases_are_allowed": True,
                 },
                 indent=2,
