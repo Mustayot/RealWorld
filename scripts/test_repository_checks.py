@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
+from verify_semantic_naming_crosswalk import CROSSWALK, verify_crosswalk
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -23,23 +24,8 @@ class RepositoryChecks(unittest.TestCase):
         for target in targets:
             self.assertTrue((root / target["path"]).is_file(), target["path"])
             self.assertRegex(target["name"], r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
-        retired = {
-            "wp4ab_crash_probe", "wp4ab_g2_admission", "wp4ab_mock", "wp4ab_research",
-            "wp5b0_bundle_guard", "wp5b1a_source_inventory", "wp5b2a_export", "wp5b2b_stage_import",
-            "r1_managed_transfer", "g3_c0_offline", "g1_cross_store_crash_recovery",
-            "g2_admission_runner", "g2_b03_rebase", "g2_b03c_ledger_atomic", "g2_b03c_live_entry",
-            "g2_b03d_authority", "g2_b03d_runtime_entry", "g2_b03e_faults", "g2_b03e_prefreeze",
-            "g2_b03f_faults", "g2_b03f_prior_binding", "g2_b03g_candidate", "g2_b03g_recovery",
-            "g2_b03h_execution", "g2_b03i_entry", "g2_b03j_live_entry", "r1_managed_transfer_cli",
-            "wp4ab_live_provider", "wp5b0_bundle_guard", "wp5b1a_source_inventory", "wp5b2a_export",
-            "wp5b2b_stage_import", "wp5b3b_authority_registry", "wp5b3b_authority_subprocess",
-            "wp5b4a_writer_ingress", "wp5b4b_runtime_authority", "wp5b4c1_managed_seal_pause",
-            "wp5b4c2a_managed_bundle", "wp5b4c2b_source_seal", "wp5b4c2c1_transfer_grant",
-            "wp5b4c2c2_destination_prepare", "wp5b4c2c3_registry_stage_binding",
-            "wp5b4c2c4_source_release", "wp5b4c2c4_target_activation_publication",
-            "wp5b4c2c4_verified_activation_admission", "wp5c_full_state_continuation",
-            "g2_canary_admission", "g2_offline_semantic_bridge", "g2_rebase_wire_compat", "g3_c1_offline",
-        }
+        crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
+        retired = {item["before"] for item in crosswalk["target_mappings"]}
         self.assertTrue(retired.isdisjoint(names))
         for feature in ("r1-research-pilot", "g2-admission-offline"):
             self.assertNotIn(feature, cargo.get("features", {}))
@@ -64,6 +50,10 @@ class RepositoryChecks(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for symbol in retired_symbols:
                 self.assertNotIn(symbol, text, f"retired engineering name in {path}: {symbol}")
+
+    def test_semantic_naming_crosswalk(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(verify_crosswalk(root), [])
 
     def test_documents(self):
         with tempfile.TemporaryDirectory() as temporary:
