@@ -21,7 +21,7 @@ fn fixture() -> PathBuf {
 }
 
 #[test]
-fn b03d_runtime_entry_closes_world_transport_authority_and_reopen() {
+fn admission_runtime_entry_entry_closes_world_transport_authority_and_reopen() {
     let output = unique_path("runtime-entry");
     let summary = run_commit_witness_offline(&output, fixture()).expect("offline B03D runner");
     assert_eq!(summary["status"], "OFFLINE_AUTHORITY_WITNESS_COMMITTED");
@@ -45,7 +45,7 @@ fn b03d_runtime_entry_closes_world_transport_authority_and_reopen() {
 }
 
 #[test]
-fn b03d_mutated_approval_actor_stops_before_runtime_or_transport() {
+fn admission_runtime_entry_mutated_approval_actor_stops_before_runtime_or_transport() {
     let approval = unique_path("mutated-approval.json");
     let output = unique_path("mutated-output");
     let mut value: Value =
