@@ -1071,7 +1071,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn g3_c1_proposal_is_inactive_and_zero_post() {
+    fn controlled_intervention_proposal_is_inactive_and_zero_post() {
         let proposal = follow_up_three_branch_proposal();
         assert_eq!(proposal["status"], "NOT_ACTIVE");
         assert_eq!(proposal["live_release"], false);
