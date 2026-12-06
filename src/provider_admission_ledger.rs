@@ -370,11 +370,7 @@ impl AdmissionLedger {
 
     /// Reserve one slot by comparing runtime facts with the frozen row stored
     /// in the ledger. There is no caller-provided expected identity.
-    pub fn reserve_once(
-        &self,
-        actual: &AdmissionIdentity,
-        now: u64,
-    ) -> Result<AdmissionReceipt> {
+    pub fn reserve_once(&self, actual: &AdmissionIdentity, now: u64) -> Result<AdmissionReceipt> {
         validate_identity(actual)?;
         let digest = identity_digest(actual)?;
         let tx = self
