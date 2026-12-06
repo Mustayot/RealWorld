@@ -988,7 +988,7 @@ fn managed_mock_action_and_summary_groups_use_the_shared_gate() {
     let binding = runtime.run().expect("run");
 
     runtime
-        .create_b_opportunity(
+        .create_decision_opportunity(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             DecisionOpportunitySpec {

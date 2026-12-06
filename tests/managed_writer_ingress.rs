@@ -1525,7 +1525,7 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
     let before = std::fs::read(&path).expect("before bytes");
     let effect = MockEffect::Marker { text: "x".into() };
     assert_code(
-        runtime.create_b_opportunity(
+        runtime.create_decision_opportunity(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             DecisionOpportunitySpec {
@@ -1544,7 +1544,7 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
         "AUTHORITY_REQUIRED",
     );
     assert_code(
-        runtime.propose_b_plan(
+        runtime.propose_goal_plan(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             "opportunity",
@@ -1562,9 +1562,9 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
         ),
         "AUTHORITY_REQUIRED",
     );
-    assert_code(runtime.run_b_autonomy(&binding), "AUTHORITY_REQUIRED");
+    assert_code(runtime.run_mock_autonomy(&binding), "AUTHORITY_REQUIRED");
     assert_code(
-        runtime.replan_b_plan(
+        runtime.replan_goal_plan(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             "plan",
