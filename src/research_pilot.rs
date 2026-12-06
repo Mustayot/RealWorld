@@ -741,7 +741,7 @@ pub fn stable_multi_actor_exp03_ledger_path(frozen_root: &Path) -> Result<PathBu
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MultinpcLedgerSnapshot {
+pub struct MultiActorLedgerSnapshot {
     pub batch_id: String,
     pub max_calls: u64,
     pub reserved: u64,
@@ -945,7 +945,7 @@ impl BoundedMultiActorLedger {
         Ok(())
     }
 
-    pub fn snapshot(&self) -> Result<MultinpcLedgerSnapshot> {
+    pub fn snapshot(&self) -> Result<MultiActorLedgerSnapshot> {
         let connection = self.connection()?;
         let counts = |state: &str| -> Result<u64> {
             connection
@@ -957,7 +957,7 @@ impl BoundedMultiActorLedger {
                 .map(|value: i64| value as u64)
                 .map_err(|_| Error::from_code("RESEARCH_PILOT_LEDGER"))
         };
-        Ok(MultinpcLedgerSnapshot {
+        Ok(MultiActorLedgerSnapshot {
             batch_id: self.batch_id.clone(),
             max_calls: self.max_calls,
             reserved: counts("send_reserved")?,
