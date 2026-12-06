@@ -40,7 +40,8 @@ const LEGACY_WORLD_TABLES: &[&str] = &[
     "branch_provenance",
 ];
 
-const LEGACY_REGISTRY_TABLES: &[&str] = &["registry_meta", "registry_branches", "registry_operations"];
+const LEGACY_REGISTRY_TABLES: &[&str] =
+    &["registry_meta", "registry_branches", "registry_operations"];
 
 const OPEN_WORLD_TABLES: &[&str] = &[
     "open_v1_meta",
