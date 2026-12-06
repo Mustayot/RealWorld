@@ -1,4 +1,4 @@
-//! WP4AB research CLI.  `run-live` is deliberately blocked unless an
+//! Research experiment CLI.  `run-live` is deliberately blocked unless an
 //! explicit approval/profile/study bundle is supplied; it never falls back to
 //! Mock and never probes provider endpoints.
 
@@ -25,7 +25,7 @@ use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
 #[cfg(feature = "research-pilot")]
 use realworld::research_pilot::{
-    BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
+    BoundedMultiActorLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
     authenticated_catalog, inspect_tcp_listener, select_model, stable_ledger_path,
     stable_multi_actor_exp03_ledger_path,
 };
@@ -33,7 +33,7 @@ use realworld::research_pilot::{
 use realworld::research_vertical_slice::run_commit_witness_offline as run_commit_witness_flow;
 #[cfg(feature = "research-pilot")]
 use realworld::research_vertical_slice::{
-    MultinpcProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
+    MultiActorProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
     normalize_model_decision_content_v2, research_world_pack_digest,
     run_offline_vertical_slice_with_options, run_research_vertical_slice_with_provider,
 };
@@ -112,9 +112,9 @@ const LOCK_STUDY_RESEARCH_PILOT_RUN_ID: &str = "G1-S1-REAL-PILOT-06";
 #[cfg(feature = "research-pilot")]
 const LOCK_STUDY_RESEARCH_PILOT_NONCE: &str = "g1-s1-real-pilot-06";
 #[cfg(feature = "research-pilot")]
-const MULTINPC_LIVE_COMPLETION_TOKEN_CEILING: u64 = 8192;
+const MULTI_ACTOR_LIVE_COMPLETION_TOKEN_CEILING: u64 = 8192;
 #[cfg(feature = "research-pilot")]
-const MULTINPC_LIVE_BATCH_ID: &str = "G1-MULTINPC-LIVE-EXP03";
+const MULTI_ACTOR_LIVE_BATCH_ID: &str = "G1-MULTINPC-LIVE-EXP03";
 // Candidate-only offline identity pins supplied by the independent review.
 // These are not an owner freeze and never authorize a Live call.
 const LOCK_STUDY_EXPECTED_FIXTURE_RAW_DIGEST: &str =
@@ -208,13 +208,13 @@ fn main() {
         #[cfg(feature = "research-pilot")]
         "pilot-replay-s1-run06-content" => run_lock_study_run06_content_replay(&flags),
         #[cfg(feature = "research-pilot")]
-        "pilot-preflight-multinpc" => run_multi_actor_offline_preflight(&flags),
+        "pilot-preflight-multi-actor" => run_multi_actor_offline_preflight(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-vertical-slice" => run_multi_actor_vertical_slice(&flags),
+        "run-multi-actor-vertical-slice" => run_multi_actor_vertical_slice(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-vertical-slice-reentry" => run_multi_actor_vertical_slice_reentry(&flags),
+        "run-multi-actor-vertical-slice-reentry" => run_multi_actor_vertical_slice_reentry(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-live-bounded" => run_multi_actor_live_bounded(&flags),
+        "run-multi-actor-live-bounded" => run_multi_actor_live_bounded(&flags),
         "pilot-preflight" => run_pilot_preflight(&flags),
         "pilot-preflight-s1" => run_lock_study_pilot_preflight(&flags),
         "pilot-preflight-s1-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
@@ -2423,7 +2423,7 @@ fn run_multi_actor_vertical_slice_reentry(
 fn run_multi_actor_live_bounded(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
-    const BATCH_ID: &str = MULTINPC_LIVE_BATCH_ID;
+    const BATCH_ID: &str = MULTI_ACTOR_LIVE_BATCH_ID;
     const MAX_CALLS: u64 = 10;
     const APPROVED_MODEL: &str = "cn:deepseek-v4.1-flash";
     const ORIGIN: &str = "http://127.0.0.1:7863";
@@ -2678,7 +2678,7 @@ fn run_multi_actor_live_bounded(
     )
     .map_err(|error| (3, error.code().into()))?;
 
-    let ledger = BoundedMultinpcLedger::open(&ledger_path, BATCH_ID, MAX_CALLS)
+    let ledger = BoundedMultiActorLedger::open(&ledger_path, BATCH_ID, MAX_CALLS)
         .map_err(|error| (3, error.code().into()))?;
     if !ledger
         .is_unused()
@@ -2729,7 +2729,7 @@ fn run_multi_actor_live_bounded(
             "canary": "tick-0/npc-a",
             "binary_sha256": binary_sha256,
             "implementation_manifest_digest": realworld::implementation_manifest::digest(),
-            "completion_token_ceiling": MULTINPC_LIVE_COMPLETION_TOKEN_CEILING,
+            "completion_token_ceiling": MULTI_ACTOR_LIVE_COMPLETION_TOKEN_CEILING,
             "wire_completion_token_field": Value::Null,
             "wire_completion_token_policy": "absent: provider_http accepts only model/messages/stream; approval ceiling is local metadata and response validation does not reject usage above it",
             "credential_value_recorded": false,
@@ -2812,7 +2812,7 @@ fn run_multi_actor_live_bounded(
                 .map(|value| serde_json::to_value(value))
                 .transpose()
                 .map_err(|_| Error::from_code("SERIALIZE_ERROR"))?;
-            Ok(MultinpcProviderExchange {
+            Ok(MultiActorProviderExchange {
                 result,
                 decision_basis: json!({
                     "mode": "live_model_response",
@@ -3108,7 +3108,7 @@ fn research_pilot_multi_actor_profile(model: String) -> ProviderProfile {
     let mut profile = research_pilot_profile(model, Vec::new());
     profile.provider_alias = "workbuddy2api-local-multinpc-bounded".into();
     profile.limits.max_calls = 10;
-    profile.limits.max_completion_tokens = MULTINPC_LIVE_COMPLETION_TOKEN_CEILING;
+    profile.limits.max_completion_tokens = MULTI_ACTOR_LIVE_COMPLETION_TOKEN_CEILING;
     profile
 }
 
@@ -3147,7 +3147,7 @@ fn research_pilot_multi_actor_approval(
 ) -> Result<LiveApproval, (i32, String)> {
     Ok(LiveApproval {
         version: "r1.approval/1".into(),
-        approval_id: MULTINPC_LIVE_BATCH_ID.into(),
+        approval_id: MULTI_ACTOR_LIVE_BATCH_ID.into(),
         stage: "A4".into(),
         implementation_manifest_digest: realworld::implementation_manifest::digest(),
         study_manifest_digest: "sha256:r1-g1-multinpc-live-exp03-bounded".into(),
@@ -3156,7 +3156,7 @@ fn research_pilot_multi_actor_approval(
         allowed_material_digests: vec![material_digest.into()],
         limits: realworld::provider::ApprovalLimits {
             max_calls: 10,
-            max_completion_tokens: MULTINPC_LIVE_COMPLETION_TOKEN_CEILING,
+            max_completion_tokens: MULTI_ACTOR_LIVE_COMPLETION_TOKEN_CEILING,
         },
         valid_until: trusted_unix_seconds()?.saturating_add(600),
         user_authorization_evidence_ref: "sol-g1-v2-receipt-sol-gate-and-exp03-20261123".into(),
