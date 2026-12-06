@@ -105,19 +105,19 @@ here only so the register is complete:
 
 | Test | Reason (inline) |
 | --- | --- |
-| `research_multinpc::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | bounded alternate-model C0 experiment |
-| `research_multinpc::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | bounded user-authorized real C0 experiment |
-| `research_multinpc::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | bounded structured-decision C0 experiment |
-| `research_multinpc::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | bounded user-authorized G2 C1 experiment |
-| `research_multinpc::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | bounded user-authorized G2 C2 experiment |
-| `research_multinpc::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | bounded user-authorized G2 C3 experiment |
-| `research_multinpc::c4_user_authorized_model_belief_proposal_once_records_outcome` | bounded C4 experiment |
-| `research_multinpc::c4b_neutral_counterfactual_behavior_once_records_outcome` | bounded C4-B experiment |
-| `research_multinpc::c4c_matched_source_provenance_belief_once_records_outcome` | bounded C4-C experiment |
-| `research_multinpc::c4d_scored_isomorphic_real_comparison_once_records_outcome` | bounded C4-D experiment |
-| `research_multinpc::c5_new_session_mind_ablation_once_records_outcome` | bounded C5 ablation |
-| `research_multinpc::b03k_tests::c1_recover_captured_response_without_network` | offline recovery of a captured response |
-| `research_multinpc::c5r_recover_auth_stopped_campaign_evidence_without_transport` | offline completion of a stopped campaign |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | bounded alternate-model C0 experiment |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | bounded user-authorized real C0 experiment |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | bounded structured-decision C0 experiment |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | bounded user-authorized G2 C1 experiment |
+| `research_vertical_slice::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | bounded user-authorized G2 C2 experiment |
+| `research_vertical_slice::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | bounded user-authorized G2 C3 experiment |
+| `research_vertical_slice::c4_user_authorized_model_belief_proposal_once_records_outcome` | bounded C4 experiment |
+| `research_vertical_slice::c4b_neutral_counterfactual_behavior_once_records_outcome` | bounded C4-B experiment |
+| `research_vertical_slice::c4c_matched_source_provenance_belief_once_records_outcome` | bounded C4-C experiment |
+| `research_vertical_slice::c4d_scored_isomorphic_real_comparison_once_records_outcome` | bounded C4-D experiment |
+| `research_vertical_slice::c5_new_session_mind_ablation_once_records_outcome` | bounded C5 ablation |
+| `research_vertical_slice::b03k_tests::c1_recover_captured_response_without_network` | offline recovery of a captured response |
+| `research_vertical_slice::c5r_recover_auth_stopped_campaign_evidence_without_transport` | offline completion of a stopped campaign |
 | `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | evidence-only sample generation |
 
 Note: `research_pilot_tests::*` is **not** in this table.  Those cases were
