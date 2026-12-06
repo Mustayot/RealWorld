@@ -1,5 +1,6 @@
 """Positive and negative regression cases for the repository checker."""
 
+import json
 import re
 import subprocess
 import sys
