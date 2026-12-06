@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from compare_regression_runners import nextest_inventory
@@ -91,9 +92,14 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
     }
     errors: list[str] = []
     observed_ids: set[str] = set()
+    skipped_platform_cases: list[str] = []
+    current_platform = "windows" if sys.platform.startswith("win") else "linux"
 
     for case in cases:
         case_id = _case_id(case)
+        if case.get("platform") and case["platform"] != current_platform:
+            skipped_platform_cases.append(case_id)
+            continue
         try:
             suite = _suite_key(case, targets)
         except ValueError as error:
@@ -208,12 +214,24 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
                     "feature_mismatch_count": len(feature_mismatches),
                     "feature_mismatch_case_ids": feature_mismatches,
                     "case_observations": feature_observations,
+                    "skipped_platform_cases": skipped_platform_cases,
                     "extra_cases_are_allowed": True,
                 },
                 indent=2,
             )
             + "\n",
             encoding="utf-8",
+        )
+    for case_id in feature_mismatches:
+        observation = feature_observations[case_id]["observed"]
+        derived = min(
+            (len(item["features"]), item["features"])
+            for item in observation
+        )[1]
+        errors.append(
+            f"feature requirement differs for {case_id}: "
+            f"recorded={feature_observations[case_id]['recorded_required_features']} "
+            f"derived={sorted(_effective_features(set(derived)))}"
         )
     return errors
 
