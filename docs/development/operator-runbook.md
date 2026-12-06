@@ -129,7 +129,7 @@ above).  Adding an `#[ignore]` there would have discarded real coverage.
 
 The offline vertical slice reads the ordered model-context/2 wire. It rebuilds the visible source report from declared sections and history records, and inspects every message for internal protocol text.
 
-    research-experiment run-multinpc-vertical-slice --output <new-directory>
+    research-experiment run-multi-actor-vertical-slice --output <new-directory>
 
 The two ignored operator cases in `tests/authorized_context_semantic_bridge.rs` read
 ordered model-context/2 sections. The G1 position audit uses the operator's
