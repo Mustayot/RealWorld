@@ -224,8 +224,29 @@ navigation names.
 
 The final audit also renamed `MultinpcLedgerSnapshot` to `MultiActorLedgerSnapshot`, `wp3_a1_transition_tests` to `cancellation_replay_tests`, the two residual semantic-bridge test functions, the legacy-open-schema test selector, and the `R1_TABLES`/`r1_database` test helpers to legacy-inventory names. The persisted `r1.open/1.0` schema value and its table contract remain unchanged. The generated admission-canary `route["authority_commit"]` diagnostic field now follows the active `OpenRuntime::authority_commit_witness` method; the registered G2/C1 evidence IDs and protected fixture identities remain unchanged.
 
-The deterministic checker `scripts/verify_semantic_naming_crosswalk.py` validates the complete target/path/module/function mapping against the checked-out Cargo and Rust declarations, recomputes each renamed/unchanged status from the IDs, validates the exact added/removed sets, checks nested modules, verifies feature/CLI retirement and runner metadata, and checks the recorded CI classifications. Run it with `python scripts/verify_semantic_naming_crosswalk.py`; it exits non-zero on drift. The repository test suite invokes the same checker, so future semantic targets require an intentional crosswalk update rather than a silent selector change.
+The final residual selector audit also migrated the active test-navigation names
+`c5_action_comparison_tests` -> `action_comparison_tests`,
+`c5_strict_comparator_*` -> `strict_comparator_*`,
+`c4_belief_proposal_*` -> `belief_proposal_*`, and
+`c4c_authority_*` -> `authority_*`. These were Rust test/module selectors, not
+registered evidence values. The C4/C5 stage labels that remain in serialized
+study IDs, output schemas, approval bindings or evidence filenames are retained
+because the named consumers read those exact values; the source-level test
+selectors no longer require the stage prefix.
+
+The active `source-inventory` flags are now
+`--open-world-db`, `--administration-db` and `--administration-registry`.
+They describe the database responsibilities. The JSON role values
+`r1_primary`, `wp3c_registry`, `wp4a_primary` and `wp4a_registry` remain
+unchanged because they are machine-readable output roles used by the inventory
+consumer and schema-family dispatch; this is a contract value, not an active
+CLI selector. The lock-study commands likewise use
+`pilot-preflight-lock-study`, `pilot-preflight-user-message`,
+`pilot-preflight-live-bridge` and `pilot-replay-locked-content`; their
+registered `G1-S1-*` run and fixture identities remain unchanged.
+
+`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test name, ignored disposition and required feature set. New semantic targets/tests are reported as legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
 
 The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:84dd0d8337cf1a6f4fc0c89e6ebdd3397b3bc9bf658906160903ff64f1c5f470`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
-The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage.
+The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage. Its `after_commit` is the exact source revision for the snapshot; live nextest evidence is generated independently for the final checkout.
