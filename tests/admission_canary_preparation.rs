@@ -723,7 +723,7 @@ fn run_unreachable_counterfactual(root: &Path, primary_body: &[u8]) -> Value {
 
 #[test]
 #[ignore = "operator runbook: needs an operator-designated, still-empty G2_ADMISSION_OUTPUT_ROOT, a 128-bit G2_ADMISSION_NONCE and a G1_STATE_ROOT holding the four real G1 experiment ledgers whose immutability is asserted here. The evidence is produced for an external review of a real canary, so it cannot be synthesized by the test runner; see the F2 closeout notes."]
-fn g2_canary_admission_offline_preparation() {
+fn admission_canary_offline_preparation() {
     let root = output_root();
     assert!(!root.exists(), "fresh admission output root required");
     fs::create_dir_all(root.join("provider_wire")).expect("output root");
