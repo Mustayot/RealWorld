@@ -31,7 +31,7 @@ def _case_id(case: dict[str, object]) -> str:
 
 def _cargo_targets(root: Path) -> set[str]:
     cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    names = {"lib"}
+    names: set[str] = set()
     names.update(item["name"] for item in cargo.get("bin", []))
     names.update(item["name"] for item in cargo.get("test", []))
     return names
