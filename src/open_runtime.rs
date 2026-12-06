@@ -2334,7 +2334,7 @@ impl OpenRuntime {
     /// Re-read the persisted OpenRuntime event/projection after the provider
     /// outcome has been reduced.  The returned witness is the only credential
     /// accepted by the B03D admission ledger for a committed slot.
-    pub fn g2_authority_commit_witness(
+    pub fn authority_commit_witness(
         &self,
         submission: &OpenSubmission,
         ticket: &ProviderCommitTicket,
