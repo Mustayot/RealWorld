@@ -37,12 +37,12 @@ Files covered: 96
       4358  src/bin/crash_probe.rs
      24950  src/bin/managed_transfer.rs
      29109  src/bin/mock_experiment_cli.rs
-      7143  src/bin/offline_admission_runner.rs
+      7133  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    304865  src/bin/research_experiment_cli.rs
+    305104  src/bin/research_experiment_cli.rs
      28597  src/bin/source_inventory.rs
     140658  src/bundle.rs
     276567  src/bundle_import.rs
@@ -55,7 +55,7 @@ Files covered: 96
        691  src/fault.rs
      10866  src/genesis.rs
       6124  src/implementation_manifest.rs
-     12103  src/lib.rs
+     12109  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
       1335  src/mock.rs
@@ -79,7 +79,7 @@ Files covered: 96
      26324  src/open_reducer.rs
      20015  src/open_registry.rs
       1788  src/open_research.rs
-    142618  src/open_runtime.rs
+    142602  src/open_runtime.rs
      11706  src/open_semantics.rs
     175738  src/open_storage.rs
      34321  src/open_study.rs
@@ -94,18 +94,18 @@ Files covered: 96
      69317  src/product_wire.rs
      60100  src/product_world.rs
      48238  src/provider.rs
-     42067  src/provider_admission_ledger.rs
+     42017  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
-     82844  src/provider_http.rs
-     13560  src/provider_live_admission.rs
+     82852  src/provider_http.rs
+     13550  src/provider_live_admission.rs
      16732  src/research_context.rs
      14353  src/research_domain.rs
      97930  src/research_host.rs
       4954  src/research_mind.rs
-    911683  src/research_multinpc.rs
-     45445  src/research_pilot.rs
+     45469  src/research_pilot.rs
       8417  src/research_scheduler.rs
     111968  src/research_store.rs
+    911863  src/research_vertical_slice.rs
      21901  src/retrieval.rs
     214812  src/runtime.rs
      20072  src/scheduler.rs
@@ -115,7 +115,7 @@ Files covered: 96
      20107  src/study_materials.rs
     458490  src/study_runner.rs
      10866  src/summary.rs
-    220880  src/three_branch_study.rs
+    221244  src/three_branch_study.rs
      16138  src/trusted_single_send.rs
      18298  src/view.rs
      13744  src/wire.rs

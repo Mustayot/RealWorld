@@ -5,17 +5,17 @@ use realworld::provider::{
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage,
 };
 use realworld::provider_admission_ledger::{
-    G2AdmissionIdentity, G2AdmissionLedger, G2AuthorityCommitWitness,
+    AdmissionIdentity, AdmissionLedger, AuthorityCommitWitness,
 };
 use realworld::provider_live_admission::{
-    G2AdmissionAttempt, bind_actual_identity, bind_runtime_attempt, invoke_g2_admitted,
+    AdmissionAttempt, bind_actual_identity, bind_runtime_attempt, invoke_admitted_request,
 };
 use realworld::research_context::{AuthoritativePublicSource, ResearchSource};
 use realworld::research_domain::{
     PROVIDER_PROTOCOL_VERSION, ProviderCommitTicket, RESEARCH_PROTOCOL_VERSION, ResearchRole,
 };
 use realworld::research_host::ResearchHost;
-use realworld::research_multinpc::actor_decision_request_with_contract;
+use realworld::research_vertical_slice::actor_decision_request_with_contract;
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, Error, OpenRuntime, OpenSubmission,
     ResearchCommitRequest, ResearchWorldPack, Result, RoleOutput, WorldPackSnapshot, WorldRule,
@@ -94,11 +94,11 @@ impl ModelTransport for WaitTransport {
 
 struct CompletedFlow {
     runtime: OpenRuntime,
-    ledger: G2AdmissionLedger,
-    identity: G2AdmissionIdentity,
+    ledger: AdmissionLedger,
+    identity: AdmissionIdentity,
     ticket: ProviderCommitTicket,
     submission: OpenSubmission,
-    witness: G2AuthorityCommitWitness,
+    witness: AuthorityCommitWitness,
 }
 
 fn now() -> u64 {
@@ -326,11 +326,11 @@ fn run_real_flow() -> Result<CompletedFlow> {
     )?;
     let (permit, context) = prepare_approval(&request, MATERIAL_DIGEST)?;
     let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-    let ledger = G2AdmissionLedger::in_memory()?;
+    let ledger = AdmissionLedger::in_memory()?;
     ledger.freeze_approval(&identity)?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
     let transport = WaitTransport::new();
-    let result = invoke_g2_admitted(
+    let result = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -371,21 +371,21 @@ fn run_real_flow() -> Result<CompletedFlow> {
 
 #[test]
 fn b03d_exposes_runtime_binding_and_authority_witness_apis() {
-    let _witness: Option<G2AuthorityCommitWitness> = None;
-    let _attempt: Option<G2AdmissionAttempt> = None;
+    let _witness: Option<AuthorityCommitWitness> = None;
+    let _attempt: Option<AdmissionAttempt> = None;
     let _commit: fn(
-        &G2AdmissionLedger,
-        &G2AdmissionIdentity,
+        &AdmissionLedger,
+        &AdmissionIdentity,
         &str,
-        &G2AuthorityCommitWitness,
-    ) -> Result<()> = G2AdmissionLedger::commit_success_with_witness;
+        &AuthorityCommitWitness,
+    ) -> Result<()> = AdmissionLedger::commit_success_with_witness;
     let _witness_from_runtime: fn(
         &OpenRuntime,
         &OpenSubmission,
         &ProviderCommitTicket,
-        &G2AdmissionIdentity,
+        &AdmissionIdentity,
         &str,
-    ) -> Result<G2AuthorityCommitWitness> = OpenRuntime::g2_authority_commit_witness;
+    ) -> Result<AuthorityCommitWitness> = OpenRuntime::g2_authority_commit_witness;
     let _runtime_binding = bind_runtime_attempt;
     let _role = ResearchRole::ActorIntent;
     let _model_request: Option<ModelRequest> = None;

@@ -2,7 +2,7 @@
 
 use realworld::provider::{ApprovalLimits, ProviderLimits, ProviderProfile};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
-use realworld::research_multinpc::{prepare_g2_b03g_canary_preflight, run_g2_b03h_c0_dry_run};
+use realworld::research_vertical_slice::{prepare_reopen_canary_preflight, run_external_approval_dry_run};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ fn write_json(path: &Path, value: &Value) {
 fn prepare_canary_base(root: &Path) -> PathBuf {
     let base = root.join("b03g-base");
     fs::create_dir_all(&base).expect("base");
-    prepare_g2_b03g_canary_preflight(
+    prepare_reopen_canary_preflight(
         &base,
         BATCH_ID,
         APPROVAL_ID,
@@ -153,7 +153,7 @@ fn g2_b03h_requires_external_effective_approval() {
     fs::create_dir_all(&root).expect("root");
     let missing = root.join("missing-approval.json");
     assert_code(
-        run_g2_b03h_c0_dry_run(
+        run_external_approval_dry_run(
             root.join("missing"),
             &missing,
             EXE_SHA,
@@ -172,7 +172,7 @@ fn g2_b03h_requires_external_effective_approval() {
     approval["effective"] = json!(false);
     write_json(&pending, &approval);
     assert_code(
-        run_g2_b03h_c0_dry_run(
+        run_external_approval_dry_run(
             root.join("pending"),
             &pending,
             EXE_SHA,
@@ -194,7 +194,7 @@ fn g2_b03h_matching_approval_stops_before_transport() {
     write_json(&approval_path, &external_approval(&base));
 
     let output = root.join("dry-run");
-    let result = run_g2_b03h_c0_dry_run(
+    let result = run_external_approval_dry_run(
         &output,
         &approval_path,
         EXE_SHA,
@@ -250,7 +250,7 @@ fn g2_b03h_negative_bindings_stop_without_ledger_mutation() {
         write_json(&approval_path, &mutated);
         let output = root.join(label);
         assert_code(
-            run_g2_b03h_c0_dry_run(
+            run_external_approval_dry_run(
                 &output,
                 &approval_path,
                 EXE_SHA,
@@ -270,7 +270,7 @@ fn g2_b03h_negative_bindings_stop_without_ledger_mutation() {
     write_json(&approval_path, &approval);
     let output = root.join("source-version-drift");
     assert_code(
-        run_g2_b03h_c0_dry_run(
+        run_external_approval_dry_run(
             &output,
             &approval_path,
             EXE_SHA,

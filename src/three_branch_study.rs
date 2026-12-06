@@ -11,7 +11,7 @@ use crate::provider::{ResponseCaptureSink, TransportResponseCapture};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider_http::{HttpModelTransport, ProviderResponseDiagnostics};
 use crate::research_domain::ResearchRole;
-use crate::research_multinpc::normalize_model_decision_content_v2;
+use crate::research_vertical_slice::normalize_model_decision_content_v2;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
 use crate::{
@@ -33,14 +33,14 @@ use std::path::PathBuf;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const G3_C1_SCHEMA_VERSION: &str = "g3.c1r4.offline-gate/1";
-pub const G3_C1_FIXTURE_ID: &str = "G3-C1R4-OFFLINE-COMMON-CHECKPOINT-20261127";
-pub const G3_C1_BATCH_ID: &str = "G3-C1R4-OFFLINE-BATCH-005";
-pub const G3_C1R2_APPROVED_MODEL: &str = "cn:hy4flash-free";
-const THREE_BRANCH_APPROVED_MODEL: &str = G3_C1R2_APPROVED_MODEL;
+pub const THREE_BRANCH_OFFLINE_SCHEMA_VERSION: &str = "g3.c1r4.offline-gate/1";
+pub const THREE_BRANCH_OFFLINE_FIXTURE_ID: &str = "G3-C1R4-OFFLINE-COMMON-CHECKPOINT-20261127";
+pub const THREE_BRANCH_OFFLINE_BATCH_ID: &str = "G3-C1R4-OFFLINE-BATCH-005";
+pub const THREE_BRANCH_APPROVED_MODEL: &str = "cn:hy4flash-free";
+const THREE_BRANCH_APPROVED_MODEL: &str = THREE_BRANCH_APPROVED_MODEL;
 const THREE_BRANCH_OFFLINE_MODEL: &str = "offline-g3-c1-spy";
 const THREE_BRANCH_MAX_COMPLETION_TOKENS: u64 = 8192;
-pub const G3_C1R4_REAL_BATCH_ID: &str = "G3-C1R4-20261127-FRESH-BATCH-005";
+pub const THREE_BRANCH_LIVE_BATCH_ID: &str = "G3-C1R4-20261127-FRESH-BATCH-005";
 const FRESH_BATCH_MODEL: &str = THREE_BRANCH_APPROVED_MODEL;
 const FRESH_BATCH_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
 const FRESH_BATCH_SLOT_COUNT: u64 = 6;
@@ -1186,7 +1186,7 @@ fn execute_branch(
         &planning,
     )?;
     let mut log = vec![json!({
-        "schema_version": G3_C1_SCHEMA_VERSION,
+        "schema_version": THREE_BRANCH_OFFLINE_SCHEMA_VERSION,
         "branch": branch,
         "binding": binding_value(&binding),
         "checkpoint_state_equal_before_intervention": checkpoint_equal,
@@ -1451,7 +1451,7 @@ pub fn run_three_branch_offline_study(output: impl AsRef<Path>) -> Result<Value>
         &root.join("manifests/common_checkpoint.json"),
         &json!({
             "schema_version": "g3.c1.common-checkpoint/1",
-            "fixture_id": G3_C1_FIXTURE_ID,
+            "fixture_id": THREE_BRANCH_OFFLINE_FIXTURE_ID,
             "checkpoint": checkpoint,
             "common_fixture_oracle": oracle,
             "checkpoint_sqlite_sha256_before_forks": checkpoint_digest,
@@ -1503,9 +1503,9 @@ pub fn run_three_branch_offline_study(output: impl AsRef<Path>) -> Result<Value>
         }),
     )?;
     let manifest = json!({
-        "schema_version": G3_C1_SCHEMA_VERSION,
-        "batch_id": G3_C1_BATCH_ID,
-        "fixture_id": G3_C1_FIXTURE_ID,
+        "schema_version": THREE_BRANCH_OFFLINE_SCHEMA_VERSION,
+        "batch_id": THREE_BRANCH_OFFLINE_BATCH_ID,
+        "fixture_id": THREE_BRANCH_OFFLINE_FIXTURE_ID,
         "execution_mode": "offline",
         "actual_post_count": 0,
         "real_post_limit": 6,
@@ -1537,7 +1537,7 @@ pub fn run_three_branch_offline_study(output: impl AsRef<Path>) -> Result<Value>
 }
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
-pub const G3_C1_REAL_BATCH_ID: &str = G3_C1R4_REAL_BATCH_ID;
+pub const THREE_BRANCH_REAL_BATCH_ID: &str = THREE_BRANCH_LIVE_BATCH_ID;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const RELEASE_BATCH_MODEL: &str = FRESH_BATCH_MODEL;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
@@ -2150,7 +2150,7 @@ fn prior_c1r_ledger_witness(root: &Path) -> Result<Value> {
 fn fresh_batch_study_contract() -> Value {
     json!({
         "study_id": "REALWORLD_R1_G3_C1R4",
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "model": RELEASE_BATCH_MODEL,
         "endpoint": RELEASE_BATCH_ENDPOINT,
         "sampling": {"temperature": 0, "max_tokens": THREE_BRANCH_MAX_COMPLETION_TOKENS},
@@ -2293,7 +2293,7 @@ fn release_material_payload(
     let study = fresh_batch_study_contract();
     let rubric = fresh_batch_rubric();
     Ok(json!({
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "model": RELEASE_BATCH_MODEL,
         "endpoint": RELEASE_BATCH_ENDPOINT,
         "response_alias": RELEASE_BATCH_RESPONSE_ALIAS,
@@ -2315,7 +2315,7 @@ fn release_material_payload(
 }
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
-pub fn write_g3_c1r4_release_envelope(
+pub fn write_three_branch_release_envelope(
     output: impl AsRef<Path>,
     offline_gate: impl AsRef<Path>,
     crosswalk: impl AsRef<Path>,
@@ -2380,7 +2380,7 @@ fn verify_fresh_batch_release_envelope(
             return Err(Error::new("G3_C1R4_RELEASE_MATERIAL_MISMATCH"));
         }
     }
-    if payload["batch_id"] != G3_C1_REAL_BATCH_ID
+    if payload["batch_id"] != THREE_BRANCH_REAL_BATCH_ID
         || payload["model"] != RELEASE_BATCH_MODEL
         || payload["endpoint"] != RELEASE_BATCH_ENDPOINT
         || payload["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
@@ -2404,7 +2404,7 @@ fn read_release_envelope(path: &Path) -> Result<Value> {
 }
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
-pub fn write_g3_c1r4_release_pin(
+pub fn write_three_branch_release_pin(
     envelope_path: impl AsRef<Path>,
     pin_path: impl AsRef<Path>,
 ) -> Result<Value> {
@@ -2417,7 +2417,7 @@ pub fn write_g3_c1r4_release_pin(
     let payload = envelope
         .get("payload")
         .ok_or_else(|| Error::new("G3_C1R4_RELEASE_ENVELOPE_INVALID"))?;
-    if payload["batch_id"] != G3_C1_REAL_BATCH_ID
+    if payload["batch_id"] != THREE_BRANCH_REAL_BATCH_ID
         || payload["model"] != RELEASE_BATCH_MODEL
         || payload["endpoint"] != RELEASE_BATCH_ENDPOINT
         || payload["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
@@ -2433,7 +2433,7 @@ pub fn write_g3_c1r4_release_pin(
         "schema_version": "g3.c1r4.release-pin/1",
         "release_envelope_sha256": file_sha256,
         "release_envelope_payload_sha256": payload_sha256,
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "model": RELEASE_BATCH_MODEL,
         "endpoint": RELEASE_BATCH_ENDPOINT,
         "response_alias": RELEASE_BATCH_RESPONSE_ALIAS,
@@ -2448,7 +2448,7 @@ fn verify_fresh_batch_release_pin(envelope_path: &Path, pin_path: &Path) -> Resu
     let pin: Value = serde_json::from_slice(&fs::read(pin_path).map_err(storage_error)?)
         .map_err(|_| Error::new("G3_C1R4_RELEASE_PIN_INVALID"))?;
     if pin["schema_version"] != "g3.c1r4.release-pin/1"
-        || pin["batch_id"] != G3_C1_REAL_BATCH_ID
+        || pin["batch_id"] != THREE_BRANCH_REAL_BATCH_ID
         || pin["model"] != RELEASE_BATCH_MODEL
         || pin["endpoint"] != RELEASE_BATCH_ENDPOINT
         || pin["response_alias"] != RELEASE_BATCH_RESPONSE_ALIAS
@@ -2619,7 +2619,7 @@ fn real_approval(
 ) -> Result<LiveApproval> {
     Ok(LiveApproval {
         version: "r1.approval/1".into(),
-        approval_id: G3_C1_REAL_BATCH_ID.into(),
+        approval_id: THREE_BRANCH_REAL_BATCH_ID.into(),
         stage: "A3".into(),
         implementation_manifest_digest: crate::implementation_manifest::digest(),
         study_manifest_digest: study_manifest_digest.into(),
@@ -2696,7 +2696,7 @@ fn create_real_branches(root: &Path) -> Result<Vec<ThreeBranchLiveBranch>> {
         &root.join("manifests/common_checkpoint.json"),
         &json!({
             "schema_version": "g3.c1.real-common-checkpoint/1",
-            "fixture_id": G3_C1_FIXTURE_ID,
+            "fixture_id": THREE_BRANCH_OFFLINE_FIXTURE_ID,
             "checkpoint": checkpoint,
             "common_fixture_oracle": oracle,
             "checkpoint_binding": binding_value(&common_binding),
@@ -2744,7 +2744,7 @@ fn create_real_branches(root: &Path) -> Result<Vec<ThreeBranchLiveBranch>> {
             }),
         )?;
         let mut log = vec![json!({
-            "schema_version": G3_C1_SCHEMA_VERSION,
+            "schema_version": THREE_BRANCH_OFFLINE_SCHEMA_VERSION,
             "branch": branch,
             "checkpoint_state_equal_before_intervention": checkpoint_equal,
             "pre_intervention_state_digest": state_digest(&before)?,
@@ -3085,7 +3085,7 @@ fn execute_real_decision(
     };
     let receipt = json!({
         "schema_version": "g3.c1.real-provider-receipt/1",
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "slot": prepared.slot,
         "branch": prepared.branch,
         "window": prepared.window,
@@ -3187,7 +3187,7 @@ fn write_real_wave_freeze(
         &root.join(format!("pre_send_freeze_wave_{wave}.json")),
         &json!({
             "schema_version": "g3.c1.pre-send-freeze/1",
-            "batch_id": G3_C1_REAL_BATCH_ID,
+            "batch_id": THREE_BRANCH_REAL_BATCH_ID,
             "wave": wave,
             "freeze_before_first_post": true,
             "requests": records,
@@ -3227,7 +3227,7 @@ fn real_stop_manifest(
         "status": "STOP_NO_POST_RETRY",
         "stop_code": stop_code,
         "reason": reason,
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "actual_post_count": attempted,
         "retry_permitted": false,
         "redirect_permitted": false,
@@ -3334,7 +3334,7 @@ fn finish_real_reopen_evidence(root: &Path, branch: &Value) -> Result<Value> {
 }
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
-pub fn run_g3_c1_real(
+pub fn run_three_branch_live_batch(
     output: impl AsRef<Path>,
     provider_config: impl AsRef<Path>,
     offline_gate: impl AsRef<Path>,
@@ -3460,7 +3460,7 @@ pub fn run_g3_c1_real(
     let preflight = json!({
         "schema_version": "g3.c1.real-preflight/1",
         "status": if local_gate_ok { "READY_FOR_G3_C1_REAL_BATCH" } else { "STOP_NO_POST" },
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "max_real_posts": RELEASE_BATCH_SLOT_COUNT,
         "wave_order": ["HELP01", "BLOCK01", "CONTROL01", "HELP02", "BLOCK02", "CONTROL02"],
         "concurrency": 1,
@@ -3563,7 +3563,7 @@ pub fn run_g3_c1_real(
     };
     let ledger = ThreeBranchSendLedger::open_new(
         &anchored_ledger_path,
-        G3_C1_REAL_BATCH_ID,
+        THREE_BRANCH_REAL_BATCH_ID,
         RELEASE_BATCH_SLOT_COUNT,
     )?;
     write_json(
@@ -3572,7 +3572,7 @@ pub fn run_g3_c1_real(
             "before": historical_before,
             "prior_c1r_002": prior_ledger_witness,
             "anchored_ledger_path": anchored_ledger_path.display().to_string(),
-            "batch_id": G3_C1_REAL_BATCH_ID
+            "batch_id": THREE_BRANCH_REAL_BATCH_ID
         }),
     )?;
     let mut branches = create_real_branches(&root)?;
@@ -3734,7 +3734,7 @@ pub fn run_g3_c1_real(
     let manifest = json!({
         "schema_version": "g3.c1r.real-manifest/1",
         "status": "G3_C1R_REAL_BATCH_DONE",
-        "batch_id": G3_C1_REAL_BATCH_ID,
+        "batch_id": THREE_BRANCH_REAL_BATCH_ID,
         "actual_post_count": ledger_after["actual_post_count"],
         "real_post_limit": RELEASE_BATCH_SLOT_COUNT,
         "slots": ledger_after["slots"],
@@ -4166,7 +4166,7 @@ mod tests {
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
         let ledger = ThreeBranchSendLedger::open_new(
             &ledger_path,
-            G3_C1R4_REAL_BATCH_ID,
+            THREE_BRANCH_LIVE_BATCH_ID,
             FRESH_BATCH_SLOT_COUNT,
         )
         .expect("ledger");
@@ -4443,7 +4443,7 @@ mod tests {
     #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r3_real_profile_never_uses_test_nonce_for_authentication() {
-        assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
+        assert_eq!(THREE_BRANCH_LIVE_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
         assert_eq!(FRESH_BATCH_MODEL, THREE_BRANCH_APPROVED_MODEL);
         assert!(real_profile(FRESH_BATCH_MODEL).test_permit_nonce.is_none());
     }
@@ -4451,7 +4451,7 @@ mod tests {
     #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
     #[test]
     fn c1r4_fresh_batch_contract_is_exactly_one_8192_token_batch() {
-        assert_eq!(G3_C1R4_REAL_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
+        assert_eq!(THREE_BRANCH_LIVE_BATCH_ID, "G3-C1R4-20261127-FRESH-BATCH-005");
         assert_eq!(THREE_BRANCH_MAX_COMPLETION_TOKENS, 8192);
         let profile = real_profile(FRESH_BATCH_MODEL);
         assert_eq!(profile.provider_alias, "workbuddy2api-local-g3-c1r4");
@@ -4498,7 +4498,7 @@ mod tests {
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
         let ledger = ThreeBranchSendLedger::open_new(
             &ledger_path,
-            G3_C1R4_REAL_BATCH_ID,
+            THREE_BRANCH_LIVE_BATCH_ID,
             FRESH_BATCH_SLOT_COUNT,
         )
         .expect("ledger");
@@ -4674,7 +4674,7 @@ mod tests {
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
         let ledger = ThreeBranchSendLedger::open_new(
             &ledger_path,
-            G3_C1R4_REAL_BATCH_ID,
+            THREE_BRANCH_LIVE_BATCH_ID,
             FRESH_BATCH_SLOT_COUNT,
         )
         .expect("ledger");
@@ -4893,7 +4893,7 @@ mod tests {
             let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
             let ledger = ThreeBranchSendLedger::open_new(
                 &ledger_path,
-                G3_C1R4_REAL_BATCH_ID,
+                THREE_BRANCH_LIVE_BATCH_ID,
                 FRESH_BATCH_SLOT_COUNT,
             )
             .expect("ledger");
@@ -5034,7 +5034,7 @@ mod tests {
         let ledger_path = root.join("state").join("wp4ab_g3_c1r4_real_ledger.sqlite");
         let ledger = ThreeBranchSendLedger::open_new(
             &ledger_path,
-            G3_C1R4_REAL_BATCH_ID,
+            THREE_BRANCH_LIVE_BATCH_ID,
             FRESH_BATCH_SLOT_COUNT,
         )
         .expect("ledger");
@@ -5359,7 +5359,7 @@ mod tests {
         .expect("synthetic local proof");
 
         let mut envelope =
-            write_g3_c1r4_release_envelope(&envelope_path, &offline_gate, &crosswalk, &local_proof)
+            write_three_branch_release_envelope(&envelope_path, &offline_gate, &crosswalk, &local_proof)
                 .expect("current release envelope");
         verify_fresh_batch_release_envelope(
             &envelope_path,
@@ -5379,7 +5379,7 @@ mod tests {
         envelope["envelope_sha256"] =
             json!(digest_value(&envelope["payload"]).expect("prior payload digest"));
         write_json(&envelope_path, &envelope).expect("prior release envelope");
-        write_g3_c1r4_release_pin(&envelope_path, &pin_path).expect("prior pin");
+        write_three_branch_release_pin(&envelope_path, &pin_path).expect("prior pin");
         verify_fresh_batch_release_pin(&envelope_path, &pin_path)
             .expect("pin matches prior release");
 
@@ -5406,7 +5406,7 @@ mod tests {
         let envelope_path = root.join("release.json");
         let pin_path = root.join("release.pin.json");
         let payload = json!({
-            "batch_id": G3_C1R4_REAL_BATCH_ID,
+            "batch_id": THREE_BRANCH_LIVE_BATCH_ID,
             "model": FRESH_BATCH_MODEL,
             "endpoint": FRESH_BATCH_ENDPOINT,
             "response_alias": FRESH_BATCH_RESPONSE_ALIAS
@@ -5420,10 +5420,10 @@ mod tests {
             }),
         )
         .expect("envelope");
-        write_g3_c1r4_release_pin(&envelope_path, &pin_path).expect("pin");
+        write_three_branch_release_pin(&envelope_path, &pin_path).expect("pin");
         verify_fresh_batch_release_pin(&envelope_path, &pin_path).expect("valid pin");
         let edited_payload = json!({
-            "batch_id": G3_C1R4_REAL_BATCH_ID,
+            "batch_id": THREE_BRANCH_LIVE_BATCH_ID,
             "model": FRESH_BATCH_MODEL,
             "endpoint": FRESH_BATCH_ENDPOINT,
             "response_alias": FRESH_BATCH_RESPONSE_ALIAS,

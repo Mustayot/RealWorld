@@ -1,7 +1,7 @@
 use realworld::controlled_intervention_fixture::run_controlled_intervention_fixture;
 
 #[test]
-fn g3_c0_runner_emits_three_branch_offline_evidence() {
+fn controlled_intervention_runner_emits_three_branch_offline_evidence() {
     let root = std::env::temp_dir().join(format!("realworld-g3-c0-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let manifest = run_controlled_intervention_fixture(&root).expect("G3-C0 offline evidence");

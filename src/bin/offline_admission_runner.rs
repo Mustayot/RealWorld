@@ -17,8 +17,8 @@ fn identity(
     batch_id: &str,
     slot: &str,
     nonce: &str,
-) -> realworld::provider_admission_ledger::G2AdmissionIdentity {
-    realworld::provider_admission_ledger::G2AdmissionIdentity {
+) -> realworld::provider_admission_ledger::AdmissionIdentity {
+    realworld::provider_admission_ledger::AdmissionIdentity {
         approval_id: format!("offline-approval-{slot}"),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -52,7 +52,7 @@ fn identity(
 
 #[cfg(feature = "offline-admission")]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use realworld::provider_admission_ledger::G2AdmissionLedger;
+    use realworld::provider_admission_ledger::AdmissionLedger;
     use serde_json::json;
     use std::env;
     use std::fs;
@@ -86,7 +86,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "offline-synthetic-nonce-20261124",
     );
     let stable_ledger_path = output.join("g2_stable_once.sqlite");
-    let stable_ledger = G2AdmissionLedger::open(&stable_ledger_path)?;
+    let stable_ledger = AdmissionLedger::open(&stable_ledger_path)?;
     stable_ledger.freeze_approval(&positive_identity)?;
     let mut forged = positive_identity.clone();
     forged.actor = "npc-forged".into();
@@ -108,7 +108,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "offline-synthetic-nonce-20261124-unknown",
     );
     let unknown_ledger_path = output.join("g2_outcome_unknown.sqlite");
-    let unknown_ledger = G2AdmissionLedger::open(&unknown_ledger_path)?;
+    let unknown_ledger = AdmissionLedger::open(&unknown_ledger_path)?;
     unknown_ledger.freeze_approval(&unknown_identity)?;
     unknown_ledger.reserve_once(&unknown_identity, 4_000_000_000)?;
     unknown_ledger.mark_send_attempted(&unknown_identity)?;

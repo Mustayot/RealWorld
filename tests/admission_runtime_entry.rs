@@ -1,6 +1,6 @@
 #![cfg(feature = "offline-admission")]
 
-use realworld::research_multinpc::run_g2_b03d_offline;
+use realworld::research_vertical_slice::run_commit_witness_offline;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -23,7 +23,7 @@ fn fixture() -> PathBuf {
 #[test]
 fn b03d_runtime_entry_closes_world_transport_authority_and_reopen() {
     let output = unique_path("runtime-entry");
-    let summary = run_g2_b03d_offline(&output, fixture()).expect("offline B03D runner");
+    let summary = run_commit_witness_offline(&output, fixture()).expect("offline B03D runner");
     assert_eq!(summary["status"], "OFFLINE_AUTHORITY_WITNESS_COMMITTED");
     assert_eq!(summary["transport_calls"], 1);
     assert_eq!(summary["external_requests"], 0);
@@ -57,7 +57,7 @@ fn b03d_mutated_approval_actor_stops_before_runtime_or_transport() {
     )
     .expect("write mutated approval");
 
-    let error = run_g2_b03d_offline(&output, approval).expect_err("forged actor must stop");
+    let error = run_commit_witness_offline(&output, approval).expect_err("forged actor must stop");
     assert_eq!(error.code(), "G2_ADMISSION_STOP_SYNTHETIC_APPROVAL_INVALID");
     assert!(!output.join("ledger.sqlite").exists());
 }

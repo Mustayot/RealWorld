@@ -1,8 +1,8 @@
 #![cfg(feature = "offline-admission")]
 
-use realworld::provider_admission_ledger::G2AdmissionIdentity;
-use realworld::research_multinpc::{
-    execute_g2_b03e_offline, freeze_g2_b03e_offline, prepare_g2_b03e_offline,
+use realworld::provider_admission_ledger::AdmissionIdentity;
+use realworld::research_vertical_slice::{
+    execute_admission_offline, freeze_admission_offline, prepare_admission_offline,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -95,7 +95,7 @@ fn approval_template(path: &Path, slot: &str, prior_commit: Option<&str>) {
 fn materialize_identity(template: &Path, candidate: &Path, output: &Path) {
     let mut approval: Value =
         serde_json::from_slice(&fs::read(template).expect("template")).expect("template json");
-    let identity: G2AdmissionIdentity =
+    let identity: AdmissionIdentity =
         serde_json::from_slice(&fs::read(candidate).expect("candidate")).expect("identity");
     approval["identity"] = serde_json::to_value(identity).expect("identity json");
     fs::write(
@@ -112,10 +112,10 @@ fn build_c0(root: &Path) -> (PathBuf, String) {
     let executed = root.join("c0-execute");
     let full = root.join("c0-full.json");
     approval_template(&template, "C0", None);
-    prepare_g2_b03e_offline(&prepared, &template, None).expect("c0 prepare");
+    prepare_admission_offline(&prepared, &template, None).expect("c0 prepare");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    freeze_g2_b03e_offline(&frozen, &prepared, &full, None).expect("c0 freeze");
-    execute_g2_b03e_offline(&executed, &frozen).expect("c0 execute");
+    freeze_admission_offline(&frozen, &prepared, &full, None).expect("c0 freeze");
+    execute_admission_offline(&executed, &frozen).expect("c0 execute");
     let witness: Value =
         serde_json::from_slice(&fs::read(executed.join("authority_witness.json")).unwrap())
             .unwrap();
@@ -142,10 +142,10 @@ fn run_reject_case(
     let frozen = root.join(format!("c1-{label}-frozen"));
     let full = root.join(format!("c1-{label}-full.json"));
     approval_template(&template, "C1", Some(approval_prior));
-    prepare_g2_b03e_offline(&prepared, &template, Some(c0_execute)).expect("c1 prepare");
+    prepare_admission_offline(&prepared, &template, Some(c0_execute)).expect("c1 prepare");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
 
-    let error = freeze_g2_b03e_offline(&frozen, &prepared, &full, Some(&tampered_c0))
+    let error = freeze_admission_offline(&frozen, &prepared, &full, Some(&tampered_c0))
         .expect_err("tampered prior must fail closed");
     assert!(
         error.code().starts_with("G2_ADMISSION_STOP_PRIOR")

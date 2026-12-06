@@ -1,6 +1,6 @@
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::RESEARCH_PROTOCOL_VERSION;
-use realworld::research_multinpc::actor_decision_request_with_contract;
+use realworld::research_vertical_slice::actor_decision_request_with_contract;
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, OpenRuntime, ProviderResult, ProviderUsage,
     ResearchCommitRequest, ResearchHost, ResearchMindUpdate, ResearchRole, ResearchWorldPack,

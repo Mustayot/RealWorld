@@ -9,7 +9,7 @@ use realworld::provider::{
     ProviderProfile, ProviderResult, ProviderUsage,
 };
 #[cfg(feature = "offline-admission")]
-use realworld::provider_admission_ledger::G2AdmissionLedger;
+use realworld::provider_admission_ledger::AdmissionLedger;
 #[cfg(feature = "offline-admission")]
 use realworld::provider_fake::ScriptedProviderTransport;
 use realworld::provider_fake::{FakeHttpResponse, FakeHttpServer};
@@ -18,37 +18,37 @@ use realworld::provider_http::HttpModelTransport;
 use realworld::provider_http::ProviderResponseDiagnostics;
 #[cfg(feature = "offline-admission")]
 use realworld::provider_live_admission::{
-    G2AdmissionAttempt, bind_actual_identity, invoke_g2_admitted,
+    AdmissionAttempt, bind_actual_identity, invoke_admitted_request,
 };
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
 #[cfg(feature = "offline-admission")]
-use realworld::research_multinpc::run_g2_b03d_offline as run_commit_witness_flow;
+use realworld::research_vertical_slice::run_commit_witness_offline as run_commit_witness_flow;
 #[cfg(feature = "research-pilot")]
-use realworld::research_multinpc::{
+use realworld::research_vertical_slice::{
     MultinpcProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
-    multinpc_world_pack_digest, normalize_model_decision_content_v2,
-    run_multinpc_vertical_slice_with_provider, run_offline_vertical_slice_with_options,
+    research_world_pack_digest, normalize_model_decision_content_v2,
+    run_research_vertical_slice_with_provider, run_offline_vertical_slice_with_options,
 };
 #[cfg(feature = "offline-admission")]
-use realworld::research_multinpc::{
-    execute_g2_b03e_offline as execute_g2_b03e_offline_flow,
-    freeze_g2_b03e_offline as freeze_g2_b03e_offline_flow,
-    prepare_g2_b03e_offline as prepare_g2_b03e_offline_flow,
-    prepare_g2_b03f_canary_preflight as prepare_g2_b03f_canary_preflight_flow,
-    prepare_g2_b03g_canary_preflight as prepare_g2_b03g_canary_preflight_flow,
-    run_g2_b03e_offline as run_g2_b03e_offline_flow,
-    run_g2_b03h_c0_dry_run as run_g2_b03h_c0_dry_run_flow,
-    run_g2_b03i_c0_entry_with_metadata as run_g2_b03i_c0_entry_flow,
+use realworld::research_vertical_slice::{
+    execute_admission_offline as execute_admission_offline_flow,
+    freeze_admission_offline as freeze_admission_offline_flow,
+    prepare_admission_offline as prepare_admission_offline_flow,
+    prepare_prior_binding_canary_preflight as prepare_prior_binding_canary_preflight_flow,
+    prepare_reopen_canary_preflight as prepare_reopen_canary_preflight_flow,
+    run_admission_offline as run_admission_offline_flow,
+    run_external_approval_dry_run as run_external_approval_dry_run_flow,
+    run_live_entry_preflight_with_metadata as run_live_entry_preflight_flow,
 };
 #[cfg(feature = "offline-admission")]
-use realworld::research_multinpc::{g2_b03j_measure_local_preflight, run_g2_b03j_c0_entry};
+use realworld::research_vertical_slice::{measure_stable_ledger_local_preflight, run_stable_ledger_entry};
 #[cfg(feature = "research-pilot")]
 use realworld::research_pilot::{
     BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
     authenticated_catalog, inspect_tcp_listener, select_model, stable_ledger_path,
-    stable_multinpc_exp03_ledger_path,
+    stable_multi_actor_exp03_ledger_path,
 };
 use realworld::study_analysis::{
     AnalysisInput, UnverifiedPilotEvidence, VerifiedPilotEvidence, analyze,
@@ -59,10 +59,10 @@ use realworld::study_materials::{export_blind_packets, import_ratings};
 use realworld::study_runner::{
     StudyManifestV2, StudyPlanV2, StudyRunner, mock_study_world_pack, seed_mock_authority_baseline,
 };
-use realworld::three_branch_study::{G3_C1R2_APPROVED_MODEL, run_three_branch_offline_study};
+use realworld::three_branch_study::{THREE_BRANCH_APPROVED_MODEL, run_three_branch_offline_study};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use realworld::three_branch_study::{
-    run_g3_c1_real, write_g3_c1r4_release_envelope, write_g3_c1r4_release_pin,
+    run_three_branch_live_batch, write_three_branch_release_envelope, write_three_branch_release_pin,
 };
 #[cfg(feature = "test-authority")]
 use realworld::trusted_single_send::{
@@ -203,13 +203,13 @@ fn main() {
         #[cfg(feature = "research-pilot")]
         "pilot-replay-s1-run06-content" => run_lock_study_run06_content_replay(&flags),
         #[cfg(feature = "research-pilot")]
-        "pilot-preflight-multinpc" => run_multinpc_offline_preflight(&flags),
+        "pilot-preflight-multinpc" => run_multi_actor_offline_preflight(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-vertical-slice" => run_multinpc_vertical_slice(&flags),
+        "run-multinpc-vertical-slice" => run_multi_actor_vertical_slice(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-vertical-slice-reentry" => run_multinpc_vertical_slice_reentry(&flags),
+        "run-multinpc-vertical-slice-reentry" => run_multi_actor_vertical_slice_reentry(&flags),
         #[cfg(feature = "research-pilot")]
-        "run-multinpc-live-bounded" => run_multinpc_live_bounded(&flags),
+        "run-multinpc-live-bounded" => run_multi_actor_live_bounded(&flags),
         "pilot-preflight" => run_pilot_preflight(&flags),
         "pilot-preflight-s1" => run_lock_study_pilot_preflight(&flags),
         "pilot-preflight-s1-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
@@ -347,7 +347,7 @@ fn prepare_pending_admission_command(
         .get("--approval-file")
         .ok_or((2, "APPROVAL_FILE_REQUIRED".into()))?;
     let base_dir = flags.get("--base-dir").map(PathBuf::from);
-    let result = prepare_g2_b03e_offline_flow(&output, approval_file, base_dir.as_deref())
+    let result = prepare_admission_offline_flow(&output, approval_file, base_dir.as_deref())
         .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
@@ -375,7 +375,7 @@ fn prepare_prior_binding_canary_command(
         .ok_or((2, "APPROVAL_ID_REQUIRED".into()))?;
     let nonce = flags.get("--nonce").ok_or((2, "NONCE_REQUIRED".into()))?;
     let result =
-        prepare_g2_b03f_canary_preflight_flow(&output, fixture_root, batch_id, approval_id, nonce)
+        prepare_prior_binding_canary_preflight_flow(&output, fixture_root, batch_id, approval_id, nonce)
             .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
@@ -407,7 +407,7 @@ fn prepare_reopen_canary_command(
         .get("--binary-sha256")
         .map(String::as_str)
         .unwrap_or("NOT_AVAILABLE");
-    let result = prepare_g2_b03g_canary_preflight_flow(
+    let result = prepare_reopen_canary_preflight_flow(
         &output,
         batch_id,
         approval_id,
@@ -452,7 +452,7 @@ fn run_external_approval_dry_run_command(
         "model_identity": "UNKNOWN_UNVERIFIED",
         "credential_value_included": false,
     });
-    let result = run_g2_b03h_c0_dry_run_flow(
+    let result = run_external_approval_dry_run_flow(
         &output,
         approval_file,
         &executable_sha256,
@@ -534,7 +534,7 @@ fn run_route_preflight_command(
     });
     let approval_file = flags.get("--approval-file").map(PathBuf::from);
     let registration_file = flags.get("--trusted-registration-file").map(PathBuf::from);
-    let result = run_g2_b03i_c0_entry_flow(
+    let result = run_live_entry_preflight_flow(
         &output,
         mode,
         approval_file.as_deref(),
@@ -586,7 +586,7 @@ fn run_stable_ledger_command(
         write_stable_ledger_source_manifest(Path::new(env!("CARGO_MANIFEST_DIR")), &output)?;
     let provider_config = flags.get("--provider-config").map(PathBuf::from);
     let (listener_observation, catalog_observation) = match provider_config.as_deref() {
-        Some(path) => g2_b03j_measure_local_preflight(path).unwrap_or_else(|error| {
+        Some(path) => measure_stable_ledger_local_preflight(path).unwrap_or_else(|error| {
             (
                 json!({
                     "schema_version": "g2.b03j.local-listener-preflight/1",
@@ -639,7 +639,7 @@ fn run_stable_ledger_command(
     };
     let approval_file = flags.get("--approval-file").map(PathBuf::from);
     let registration_file = flags.get("--trusted-registration-file").map(PathBuf::from);
-    let result = run_g2_b03j_c0_entry(
+    let result = run_stable_ledger_entry(
         &output,
         mode,
         approval_file.as_deref(),
@@ -767,7 +767,7 @@ fn dry_run_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
     let relative_paths = [
         "Cargo.lock",
         "src/lib.rs",
-        "src/research_multinpc.rs",
+        "src/research_vertical_slice.rs",
         "src/bin/research_experiment_cli.rs",
         "src/provider_admission_ledger.rs",
         "src/provider_live_admission.rs",
@@ -842,7 +842,7 @@ fn freeze_pending_admission_command(
         .ok_or((2, "APPROVAL_FILE_REQUIRED".into()))?;
     let base_dir = flags.get("--base-dir").map(PathBuf::from);
     let result =
-        freeze_g2_b03e_offline_flow(&output, prepare_dir, approval_file, base_dir.as_deref())
+        freeze_admission_offline_flow(&output, prepare_dir, approval_file, base_dir.as_deref())
             .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
@@ -862,7 +862,7 @@ fn execute_frozen_admission_command(
     let frozen_dir = flags
         .get("--frozen-dir")
         .ok_or((2, "FROZEN_DIR_REQUIRED".into()))?;
-    let result = execute_g2_b03e_offline_flow(&output, frozen_dir)
+    let result = execute_admission_offline_flow(&output, frozen_dir)
         .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
@@ -885,7 +885,7 @@ fn run_prepare_freeze_execute_command(
     let c1_approval_file = flags
         .get("--c1-approval-file")
         .ok_or((2, "C1_APPROVAL_FILE_REQUIRED".into()))?;
-    let result = run_g2_b03e_offline_flow(&output, c0_approval_file, c1_approval_file)
+    let result = run_admission_offline_flow(&output, c0_approval_file, c1_approval_file)
         .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
@@ -963,7 +963,7 @@ fn run_admitted_offline_study(
     let context =
         ProviderInvocationContext::from_trusted_clock(profile, LOCAL_CONFORMANCE_MATERIAL_DIGEST)
             .map_err(|error| (1, error.code().into()))?;
-    let attempt = G2AdmissionAttempt {
+    let attempt = AdmissionAttempt {
         batch_id: "g2-b03c-cli-batch".into(),
         slot: "C0".into(),
         approval_id: "sol-b03c-approval-C0".into(),
@@ -983,7 +983,7 @@ fn run_admitted_offline_study(
     let ledger_path = output.join("g2_live_entry.sqlite");
     let before_path = output.join("g2_live_entry_before.sqlite");
     let after_path = output.join("g2_live_entry_after.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path).map_err(|error| (1, error.code().into()))?;
+    let ledger = AdmissionLedger::open(&ledger_path).map_err(|error| (1, error.code().into()))?;
     let identity = bind_actual_identity(&attempt, &permit, &request, &context)
         .map_err(|error| (1, error.code().into()))?;
     ledger
@@ -995,7 +995,7 @@ fn run_admitted_offline_study(
     drop(ledger);
     fs::copy(&ledger_path, &before_path).map_err(|_| (1, "STORAGE_ERROR".into()))?;
 
-    let ledger = G2AdmissionLedger::open(&ledger_path).map_err(|error| (1, error.code().into()))?;
+    let ledger = AdmissionLedger::open(&ledger_path).map_err(|error| (1, error.code().into()))?;
     let fake_result = ProviderResult::mock(
         &request.request_id,
         &request.request_digest,
@@ -1005,7 +1005,7 @@ fn run_admitted_offline_study(
     )
     .map_err(|error| (1, error.code().into()))?;
     let transport = ScriptedProviderTransport::new(vec![fake_result]);
-    let result = invoke_g2_admitted(
+    let result = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -1032,11 +1032,11 @@ fn run_admitted_offline_study(
     fs::copy(&ledger_path, &after_path).map_err(|_| (1, "STORAGE_ERROR".into()))?;
 
     let negative_ledger =
-        G2AdmissionLedger::in_memory().map_err(|error| (1, error.code().into()))?;
+        AdmissionLedger::in_memory().map_err(|error| (1, error.code().into()))?;
     let mut private_attempt = attempt.clone();
     private_attempt.public_source_ids = vec!["private:secret-memory".into()];
     let negative_transport = ScriptedProviderTransport::new(Vec::new());
-    let private_error = invoke_g2_admitted(
+    let private_error = invoke_admitted_request(
         &negative_ledger,
         &private_attempt,
         &permit,
@@ -2074,7 +2074,7 @@ fn run_lock_study_run06_content_replay(
 }
 
 #[cfg(feature = "research-pilot")]
-fn run_multinpc_offline_preflight(
+fn run_multi_actor_offline_preflight(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -2371,7 +2371,7 @@ fn run_multinpc_offline_preflight(
 }
 
 #[cfg(feature = "research-pilot")]
-fn run_multinpc_vertical_slice(
+fn run_multi_actor_vertical_slice(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
@@ -2391,7 +2391,7 @@ fn run_multinpc_vertical_slice(
 }
 
 #[cfg(feature = "research-pilot")]
-fn run_multinpc_vertical_slice_reentry(
+fn run_multi_actor_vertical_slice_reentry(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     let output = flags.get("--output").ok_or((2, "INVALID_SCHEMA".into()))?;
@@ -2411,7 +2411,7 @@ fn run_multinpc_vertical_slice_reentry(
 }
 
 #[cfg(feature = "research-pilot")]
-fn run_multinpc_live_bounded(
+fn run_multi_actor_live_bounded(
     flags: &BTreeMap<String, String>,
 ) -> Result<(i32, String), (i32, String)> {
     const BATCH_ID: &str = MULTINPC_LIVE_BATCH_ID;
@@ -2452,7 +2452,7 @@ fn run_multinpc_live_bounded(
         ));
     }
 
-    let ledger_path = stable_multinpc_exp03_ledger_path(frozen_root_path)
+    let ledger_path = stable_multi_actor_exp03_ledger_path(frozen_root_path)
         .map_err(|error| (3, error.code().into()))?;
     if let Some(requested_ledger) = flags.get("--ledger")
         && Path::new(requested_ledger) != ledger_path
@@ -2653,9 +2653,9 @@ fn run_multinpc_live_bounded(
         ));
     }
 
-    let pack_digest = multinpc_world_pack_digest().map_err(|error| (3, error.code().into()))?;
-    let profile = research_pilot_multinpc_profile(selected_model.clone());
-    let approval = research_pilot_multinpc_approval(&profile, &pack_digest)?;
+    let pack_digest = research_world_pack_digest().map_err(|error| (3, error.code().into()))?;
+    let profile = research_pilot_multi_actor_profile(selected_model.clone());
+    let approval = research_pilot_multi_actor_approval(&profile, &pack_digest)?;
     let review_refs = approval.review_attestation_refs.clone();
     let review_catalog = ReviewCatalog {
         review_refs: review_refs.clone(),
@@ -2736,7 +2736,7 @@ fn run_multinpc_live_bounded(
     let live_ledger = ledger.clone();
     let post_attempts = Arc::new(AtomicUsize::new(0));
     let model_attempts = Arc::clone(&post_attempts);
-    let summary = match run_multinpc_vertical_slice_with_provider(
+    let summary = match run_research_vertical_slice_with_provider(
         &output,
         OfflineVerticalSliceOptions::default(),
         move |step, actor, pending, request, reservation, host| {
@@ -2782,7 +2782,7 @@ fn run_multinpc_live_bounded(
                 .as_ref()
                 .map(|value| value.model_identity_status.clone())
                 .unwrap_or_else(|| "EXACT".into());
-            let ledger_state = multinpc_live_response_state(&result, &pending.job_id);
+            let ledger_state = multi_actor_live_response_state(&result, &pending.job_id);
             let usage_json = serde_json::to_string(&result.usage)
                 .map_err(|_| Error::from_code("SERIALIZE_ERROR"))?;
             if let Err(error) = live_ledger.mark_response(
@@ -2935,10 +2935,10 @@ fn prepare_three_branch_release_command(
     let pin_output = flags
         .get("--pin-output")
         .ok_or((2, "G3_C1R4_RELEASE_PIN_OUTPUT_REQUIRED".into()))?;
-    let envelope = write_g3_c1r4_release_envelope(output, offline_gate, crosswalk, local_proof)
+    let envelope = write_three_branch_release_envelope(output, offline_gate, crosswalk, local_proof)
         .map_err(|error| (1, error.code().into()))?;
     let pin =
-        write_g3_c1r4_release_pin(output, pin_output).map_err(|error| (1, error.code().into()))?;
+        write_three_branch_release_pin(output, pin_output).map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
         format!(
@@ -2984,11 +2984,11 @@ fn run_three_branch_batch_command(
     let model = flags
         .get("--model")
         .map(String::as_str)
-        .unwrap_or(G3_C1R2_APPROVED_MODEL);
-    if model != G3_C1R2_APPROVED_MODEL {
+        .unwrap_or(THREE_BRANCH_APPROVED_MODEL);
+    if model != THREE_BRANCH_APPROVED_MODEL {
         return Err((2, "G3_C1R_MODEL_AUTHORIZATION_MISMATCH".into()));
     }
-    let manifest = run_g3_c1_real(
+    let manifest = run_three_branch_live_batch(
         &output,
         config,
         offline_gate,
@@ -3015,7 +3015,7 @@ fn run_three_branch_batch_command(
 }
 
 #[cfg(feature = "research-pilot")]
-fn multinpc_live_response_state(result: &ProviderResult, job_id: &str) -> &'static str {
+fn multi_actor_live_response_state(result: &ProviderResult, job_id: &str) -> &'static str {
     if normalize_model_decision_content_v2(&result.content_bytes, ResearchRole::ActorIntent, job_id)
         .is_ok()
     {
@@ -3094,7 +3094,7 @@ fn research_pilot_profile(model: String, _allowed_model_ids: Vec<String>) -> Pro
 }
 
 #[cfg(feature = "research-pilot")]
-fn research_pilot_multinpc_profile(model: String) -> ProviderProfile {
+fn research_pilot_multi_actor_profile(model: String) -> ProviderProfile {
     let mut profile = research_pilot_profile(model, Vec::new());
     profile.provider_alias = "workbuddy2api-local-multinpc-bounded".into();
     profile.limits.max_calls = 10;
@@ -3131,7 +3131,7 @@ fn research_pilot_approval(
 }
 
 #[cfg(feature = "research-pilot")]
-fn research_pilot_multinpc_approval(
+fn research_pilot_multi_actor_approval(
     profile: &ProviderProfile,
     material_digest: &str,
 ) -> Result<LiveApproval, (i32, String)> {

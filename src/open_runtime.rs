@@ -17,7 +17,7 @@ use crate::open_trusted::{
     TrustedDispatchSetSeal, TrustedReadOnlyResult,
 };
 use crate::open_wire::{OpenCandidateKind, OpenProposal, OpenProposalDraft};
-use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AuthorityCommitWitness};
+use crate::provider_admission_ledger::{AdmissionIdentity, AuthorityCommitWitness};
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::{PendingCall, ProviderCommitTicket, ResearchRole};
 use crate::research_host::ResearchHost;
@@ -2338,9 +2338,9 @@ impl OpenRuntime {
         &self,
         submission: &OpenSubmission,
         ticket: &ProviderCommitTicket,
-        identity: &G2AdmissionIdentity,
+        identity: &AdmissionIdentity,
         response_digest: &str,
-    ) -> Result<G2AuthorityCommitWitness> {
+    ) -> Result<AuthorityCommitWitness> {
         let stop = || Error::new("G2_ADMISSION_STOP_AUTHORITY_WITNESS_MISMATCH");
         if !is_sha256_digest(response_digest)
             || ticket.call_id != identity.call_id
@@ -2387,7 +2387,7 @@ impl OpenRuntime {
         {
             return Err(stop());
         }
-        G2AuthorityCommitWitness::from_runtime_facts(
+        AuthorityCommitWitness::from_runtime_facts(
             &identity.batch_id,
             &identity.slot,
             &ticket.call_id,
@@ -2412,9 +2412,9 @@ impl OpenRuntime {
         &self,
         submission: &OpenSubmission,
         ticket: &ProviderCommitTicket,
-        identity: &G2AdmissionIdentity,
+        identity: &AdmissionIdentity,
         response_digest: &str,
-    ) -> Result<G2AuthorityCommitWitness> {
+    ) -> Result<AuthorityCommitWitness> {
         let stop = || Error::new("G2_ADMISSION_STOP_AUTHORITY_WITNESS_MISMATCH");
         if !is_sha256_digest(response_digest)
             || ticket.call_id != identity.call_id
@@ -2461,7 +2461,7 @@ impl OpenRuntime {
         {
             return Err(stop());
         }
-        G2AuthorityCommitWitness::from_runtime_facts(
+        AuthorityCommitWitness::from_runtime_facts(
             &identity.batch_id,
             &identity.slot,
             &ticket.call_id,

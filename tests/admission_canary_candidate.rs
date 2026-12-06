@@ -1,6 +1,6 @@
 #![cfg(feature = "offline-admission")]
 
-use realworld::research_multinpc::prepare_g2_b03g_canary_preflight;
+use realworld::research_vertical_slice::prepare_reopen_canary_preflight;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ fn read_json(path: PathBuf) -> Value {
 fn g2_b03g_candidate_is_real_g2_c0_and_stops_before_post() {
     let root = test_root("g2-b03g-candidate");
     fs::create_dir_all(&root).expect("root");
-    let result = prepare_g2_b03g_canary_preflight(
+    let result = prepare_reopen_canary_preflight(
         &root,
         "G2-B03G-C0-20261124",
         "SOL-G2-B03G-OFFLINE-PENDING",

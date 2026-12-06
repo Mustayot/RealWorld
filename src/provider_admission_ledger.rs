@@ -12,10 +12,10 @@ use std::path::Path;
 
 use crate::{Error, Result, canonical_json};
 
-pub const G2_ADMISSION_SCHEMA_VERSION: &str = "g2.admission.frozen-transport-ledger/2";
+pub const ADMISSION_LEDGER_SCHEMA_VERSION: &str = "g2.admission.frozen-transport-ledger/2";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct G2AdmissionIdentity {
+pub struct AdmissionIdentity {
     pub approval_id: String,
     pub approval_digest: String,
     pub approval_expires_at: u64,
@@ -45,7 +45,7 @@ pub struct G2AdmissionIdentity {
 /// are intentionally private: callers cannot mint a witness in the public
 /// API or replace the persisted authority facts with a caller-supplied hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct G2AuthorityCommitWitness {
+pub struct AuthorityCommitWitness {
     batch_id: String,
     slot: String,
     call_id: String,
@@ -63,7 +63,7 @@ pub struct G2AuthorityCommitWitness {
     authority_digest: String,
 }
 
-impl G2AuthorityCommitWitness {
+impl AuthorityCommitWitness {
     pub fn authority_digest(&self) -> &str {
         &self.authority_digest
     }
@@ -175,7 +175,7 @@ impl G2AuthorityCommitWitness {
 
     fn validate_for_identity(
         &self,
-        identity: &G2AdmissionIdentity,
+        identity: &AdmissionIdentity,
         response_digest: &str,
     ) -> Result<()> {
         validate_digest(response_digest)?;
@@ -198,7 +198,7 @@ impl G2AuthorityCommitWitness {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct G2AdmissionReceipt {
+pub struct AdmissionReceipt {
     pub batch_id: String,
     pub slot: String,
     pub state: String,
@@ -207,15 +207,15 @@ pub struct G2AdmissionReceipt {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum G2AdmissionFaultPoint {
+pub enum AdmissionFaultPoint {
     AfterSlotUpdateBeforeBatchUpdate,
 }
 
-pub struct G2AdmissionLedger {
+pub struct AdmissionLedger {
     connection: Connection,
 }
 
-impl G2AdmissionLedger {
+impl AdmissionLedger {
     pub fn in_memory() -> Result<Self> {
         let connection = Connection::open_in_memory()
             .map_err(|_| Error::new("G2_ADMISSION_LEDGER_OPEN_FAILED"))?;
@@ -320,7 +320,7 @@ impl G2AdmissionLedger {
     /// feature is the only supported way to create synthetic approvals in
     /// this package; the runtime path only reads rows already present.
     #[cfg(feature = "offline-admission")]
-    pub fn freeze_approval(&self, identity: &G2AdmissionIdentity) -> Result<()> {
+    pub fn freeze_approval(&self, identity: &AdmissionIdentity) -> Result<()> {
         validate_identity(identity)?;
         let digest = identity_digest(identity)?;
         let tx = self
@@ -343,7 +343,7 @@ impl G2AdmissionLedger {
             tx.execute(
                 "INSERT INTO g2_admission_meta(batch_id,nonce,state,schema_version,real_http_post_count)
                  VALUES (?1,?2,'PREPARED_FROZEN',?3,0)",
-                params![identity.batch_id, identity.nonce, G2_ADMISSION_SCHEMA_VERSION],
+                params![identity.batch_id, identity.nonce, ADMISSION_LEDGER_SCHEMA_VERSION],
             )
             .map_err(|_| Error::new("G2_ADMISSION_LEDGER_WRITE_FAILED"))?;
         }
@@ -372,9 +372,9 @@ impl G2AdmissionLedger {
     /// in the ledger. There is no caller-provided expected identity.
     pub fn reserve_once(
         &self,
-        actual: &G2AdmissionIdentity,
+        actual: &AdmissionIdentity,
         now: u64,
-    ) -> Result<G2AdmissionReceipt> {
+    ) -> Result<AdmissionReceipt> {
         validate_identity(actual)?;
         let digest = identity_digest(actual)?;
         let tx = self
@@ -476,7 +476,7 @@ impl G2AdmissionLedger {
         .map_err(|_| Error::new("G2_ADMISSION_LEDGER_WRITE_FAILED"))?;
         tx.commit()
             .map_err(|_| Error::new("G2_ADMISSION_LEDGER_TRANSACTION_FAILED"))?;
-        Ok(G2AdmissionReceipt {
+        Ok(AdmissionReceipt {
             batch_id: actual.batch_id.clone(),
             slot: actual.slot.clone(),
             state: "RESERVED".into(),
@@ -485,7 +485,7 @@ impl G2AdmissionLedger {
         })
     }
 
-    pub fn mark_send_attempted(&self, identity: &G2AdmissionIdentity) -> Result<()> {
+    pub fn mark_send_attempted(&self, identity: &AdmissionIdentity) -> Result<()> {
         validate_identity(identity)?;
         let digest = identity_digest(identity)?;
         let tx = self
@@ -515,7 +515,7 @@ impl G2AdmissionLedger {
     /// Ordinary offline/Spy transports do not call this method, so their
     /// negative evidence remains at zero while the live Ledger still reports
     /// the exact one-shot C0 attempt count.
-    pub fn record_real_http_post(&self, identity: &G2AdmissionIdentity) -> Result<()> {
+    pub fn record_real_http_post(&self, identity: &AdmissionIdentity) -> Result<()> {
         validate_identity(identity)?;
         let digest = identity_digest(identity)?;
         let changed = self
@@ -537,8 +537,8 @@ impl G2AdmissionLedger {
 
     pub fn mark_outcome_unknown(
         &self,
-        identity: &G2AdmissionIdentity,
-        fault: Option<G2AdmissionFaultPoint>,
+        identity: &AdmissionIdentity,
+        fault: Option<AdmissionFaultPoint>,
     ) -> Result<()> {
         validate_identity(identity)?;
         let digest = identity_digest(identity)?;
@@ -572,7 +572,7 @@ impl G2AdmissionLedger {
         if changed != 1 {
             return Err(Error::new("G2_ADMISSION_STOP_SLOT_NOT_RESERVED"));
         }
-        if fault == Some(G2AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate) {
+        if fault == Some(AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate) {
             return Err(Error::new("G2_ADMISSION_SIMULATED_CRASH"));
         }
         tx.execute(
@@ -591,7 +591,7 @@ impl G2AdmissionLedger {
 
     pub fn commit_success(
         &self,
-        _identity: &G2AdmissionIdentity,
+        _identity: &AdmissionIdentity,
         _response_digest: &str,
         _world_commit_digest: &str,
     ) -> Result<()> {
@@ -600,9 +600,9 @@ impl G2AdmissionLedger {
 
     pub fn commit_success_with_witness(
         &self,
-        identity: &G2AdmissionIdentity,
+        identity: &AdmissionIdentity,
         response_digest: &str,
-        witness: &G2AuthorityCommitWitness,
+        witness: &AuthorityCommitWitness,
     ) -> Result<()> {
         validate_identity(identity)?;
         validate_digest(response_digest)?;
@@ -671,7 +671,7 @@ impl G2AdmissionLedger {
     /// explicit C1 review.
     pub fn commit_no_world_effect(
         &self,
-        identity: &G2AdmissionIdentity,
+        identity: &AdmissionIdentity,
         response_digest: &str,
     ) -> Result<()> {
         validate_identity(identity)?;
@@ -835,7 +835,7 @@ impl G2AdmissionLedger {
 #[cfg(feature = "offline-admission")]
 fn insert_approval(
     tx: &rusqlite::Transaction<'_>,
-    identity: &G2AdmissionIdentity,
+    identity: &AdmissionIdentity,
     digest: &str,
 ) -> Result<()> {
     tx.execute(
@@ -875,8 +875,8 @@ fn insert_approval(
     Ok(())
 }
 
-fn identity_from_row(row: &Row<'_>) -> rusqlite::Result<G2AdmissionIdentity> {
-    Ok(G2AdmissionIdentity {
+fn identity_from_row(row: &Row<'_>) -> rusqlite::Result<AdmissionIdentity> {
+    Ok(AdmissionIdentity {
         approval_id: row.get(0)?,
         approval_digest: row.get(1)?,
         approval_expires_at: row.get::<_, i64>(2)? as u64,
@@ -902,7 +902,7 @@ fn identity_from_row(row: &Row<'_>) -> rusqlite::Result<G2AdmissionIdentity> {
     })
 }
 
-fn validate_identity(identity: &G2AdmissionIdentity) -> Result<()> {
+fn validate_identity(identity: &AdmissionIdentity) -> Result<()> {
     let required = [
         identity.approval_id.as_str(),
         identity.approval_digest.as_str(),
@@ -968,7 +968,7 @@ fn validate_digest(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn identity_digest(identity: &G2AdmissionIdentity) -> Result<String> {
+fn identity_digest(identity: &AdmissionIdentity) -> Result<String> {
     let bytes = serde_json::to_vec(identity)
         .map_err(|_| Error::new("G2_ADMISSION_IDENTITY_SERIALIZE_FAILED"))?;
     Ok(format!(
@@ -981,8 +981,8 @@ fn identity_digest(identity: &G2AdmissionIdentity) -> Result<String> {
 mod b03k_tests {
     use super::*;
 
-    fn identity() -> G2AdmissionIdentity {
-        G2AdmissionIdentity {
+    fn identity() -> AdmissionIdentity {
+        AdmissionIdentity {
             approval_id: "b03k-approval".into(),
             approval_digest:
                 "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
@@ -1016,7 +1016,7 @@ mod b03k_tests {
 
     #[test]
     fn no_world_effect_is_terminal_and_requires_c1_review() {
-        let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+        let ledger = AdmissionLedger::in_memory().expect("ledger");
         let identity = identity();
         ledger.freeze_approval(&identity).expect("freeze");
         ledger.reserve_once(&identity, 1).expect("reserve");

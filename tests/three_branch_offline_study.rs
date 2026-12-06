@@ -1,7 +1,7 @@
 use realworld::three_branch_study::run_three_branch_offline_study;
 
 #[test]
-fn g3_c1_offline_gate_emits_matched_three_branch_evidence() {
+fn three_branch_offline_gate_emits_matched_evidence() {
     let root = std::env::temp_dir().join(format!(
         "realworld-g3-c1-offline-test-{}",
         std::process::id()

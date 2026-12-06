@@ -1,7 +1,7 @@
 #![cfg(feature = "offline-admission")]
 
 use realworld::provider_admission_ledger::{
-    G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger,
+    AdmissionFaultPoint, AdmissionIdentity, AdmissionLedger,
 };
 use std::path::PathBuf;
 
@@ -11,8 +11,8 @@ fn identity(
     slot: &str,
     prior_slot: Option<&str>,
     prior_commit_digest: Option<&str>,
-) -> G2AdmissionIdentity {
-    G2AdmissionIdentity {
+) -> AdmissionIdentity {
+    AdmissionIdentity {
         approval_id: format!("approval-{slot}"),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -52,7 +52,7 @@ fn temp_db(label: &str) -> PathBuf {
 
 #[test]
 fn simultaneous_caller_mutation_cannot_authorize_against_frozen_approval() {
-    let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+    let ledger = AdmissionLedger::in_memory().expect("ledger");
     let approved = identity("C0", None, None);
     ledger.freeze_approval(&approved).expect("freeze");
 
@@ -69,7 +69,7 @@ fn simultaneous_caller_mutation_cannot_authorize_against_frozen_approval() {
 
 #[test]
 fn prior_slot_commit_is_required_before_next_slot_reservation() {
-    let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+    let ledger = AdmissionLedger::in_memory().expect("ledger");
     let first = identity("C0", None, None);
     let second = identity(
         "C1",
@@ -105,7 +105,7 @@ fn prior_slot_commit_is_required_before_next_slot_reservation() {
 
 #[test]
 fn unknown_in_one_slot_freezes_the_entire_batch() {
-    let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+    let ledger = AdmissionLedger::in_memory().expect("ledger");
     let first = identity("C0", None, None);
     let second = identity(
         "C1",
@@ -134,7 +134,7 @@ fn crash_between_unknown_updates_reopens_fail_closed() {
         Some("sha256:1111111111111111111111111111111111111111111111111111111111111111"),
     );
     {
-        let ledger = G2AdmissionLedger::open(&path).expect("ledger");
+        let ledger = AdmissionLedger::open(&path).expect("ledger");
         ledger.freeze_approval(&first).expect("freeze first");
         ledger.freeze_approval(&second).expect("freeze second");
         ledger.reserve_once(&first, NOW).expect("reserve first");
@@ -142,12 +142,12 @@ fn crash_between_unknown_updates_reopens_fail_closed() {
         let error = ledger
             .mark_outcome_unknown(
                 &first,
-                Some(G2AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate),
+                Some(AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate),
             )
             .expect_err("injected crash must surface");
         assert_eq!(error.code(), "G2_ADMISSION_SIMULATED_CRASH");
     }
-    let reopened = G2AdmissionLedger::open(&path).expect("reopen");
+    let reopened = AdmissionLedger::open(&path).expect("reopen");
     assert_eq!(
         reopened.state(&first.batch_id).expect("state"),
         "OUTCOME_UNKNOWN"
