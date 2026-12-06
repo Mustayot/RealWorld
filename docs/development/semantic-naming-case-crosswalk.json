@@ -1,7 +1,7 @@
 {
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
-  "after_commit": "31b8e23b725250cb9d6524cf77db89625db5a3fb",
+  "after_commit": "e2bfc234d5d523424182db604d5f3283f3fb31f8",
   "source": "Machine-generated from Cargo.toml target declarations and Rust #[test]/#[ignore] declarations at both commits. Case IDs are target::module::function; no total-only or hand-inferred equivalence is used.",
   "execution_matrix": [
     {
@@ -26161,7 +26161,7 @@
   },
   "comparison": {
     "method": "Match every baseline declaration by mapped target, mapped source path, module and explicit renamed-function table; any unmatched declaration is reported in removed_cases and any unmatched post-migration declaration in added_cases.",
-    "expected": "No removed coverage. Four added/renamed identities are reported below; the offline runner report assertion is the only additive case.",
+    "expected": "No removed coverage. The one additive runner-identity assertion is reported in added_cases; all other declarations are matched by target, path, module and explicit function mapping.",
     "removed_cases": [],
     "added_cases": [
       "admission_identity_and_reuse|tests/admission_identity_and_reuse.rs||offline_runner_report_uses_semantic_identity"
