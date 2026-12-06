@@ -72,7 +72,7 @@ pub mod research_domain;
 pub mod research_host;
 pub mod research_mind;
 pub mod research_multinpc;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 pub mod research_pilot;
 pub mod research_scheduler;
 pub(crate) mod research_store;
@@ -95,11 +95,7 @@ pub use authority_registry::{
     SourcePauseProbe, SourceSealReceipt, TransferBinding, TransferEvidence, TransferGrant,
     TransferOperationRecord, TransferPhase, TransitionReceipt, TransitionRequest, WriterControl,
 };
-pub use autonomy_requests::{BAutonomyReport, BOpportunitySpec, BPlanSpec, BPlanStep};
-pub use autonomy_requests::{
-    BAutonomyReport as AutonomyReport, BOpportunitySpec as DecisionOpportunitySpec,
-    BPlanSpec as GoalPlanSpec, BPlanStep as GoalPlanStep,
-};
+pub use autonomy_requests::{AutonomyReport, DecisionOpportunitySpec, GoalPlanSpec, GoalPlanStep};
 pub use domain::SummaryRecord;
 pub use mind::{MindInput, MindReceiptInput};
 pub use mock::{MockEffect, MockScenario, MockTaskSpec, TickOutcome};
