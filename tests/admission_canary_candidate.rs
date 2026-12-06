@@ -22,7 +22,7 @@ fn read_json(path: PathBuf) -> Value {
 }
 
 #[test]
-fn g2_b03g_candidate_is_real_g2_c0_and_stops_before_post() {
+fn admission_canary_candidate_is_real_g2_c0_and_stops_before_post() {
     let root = test_root("g2-b03g-candidate");
     fs::create_dir_all(&root).expect("root");
     let result = prepare_reopen_canary_preflight(
