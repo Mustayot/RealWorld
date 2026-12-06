@@ -974,7 +974,7 @@ fn identity_digest(identity: &AdmissionIdentity) -> Result<String> {
 }
 
 #[cfg(all(test, feature = "offline-admission"))]
-mod b03k_tests {
+mod admission_contract_tests {
     use super::*;
 
     fn identity() -> AdmissionIdentity {
