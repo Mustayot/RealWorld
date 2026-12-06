@@ -61,7 +61,9 @@ use realworld::study_materials::{export_blind_packets, import_ratings};
 use realworld::study_runner::{
     StudyManifestV2, StudyPlanV2, StudyRunner, mock_study_world_pack, seed_mock_authority_baseline,
 };
-use realworld::three_branch_study::{THREE_BRANCH_REGISTERED_MODEL, run_three_branch_offline_study};
+use realworld::three_branch_study::{
+    THREE_BRANCH_REGISTERED_MODEL, run_three_branch_offline_study,
+};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use realworld::three_branch_study::{
     run_three_branch_live_batch, write_three_branch_release_envelope,
