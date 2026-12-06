@@ -679,7 +679,7 @@ fn s05_unknown_schema_succeeds_without_semantic_inference() {
 }
 
 #[test]
-fn s06_wp3c_registry_is_derived_from_r1_path() {
+fn s06_wp3c_registry_is_derived_from_open_world_path() {
     let temp = TempDir::new("s06");
     let database_path = temp.join("world.sqlite");
     let registry_path = derived_registry_path(&database_path);
@@ -711,18 +711,18 @@ fn s07_missing_derived_registry_is_absent_without_creation() {
 #[test]
 fn s08_wp4a_open_registry_is_classified() {
     let temp = TempDir::new("s08");
-    let r1_path = temp.join("r1.sqlite");
+    let open_world_path = temp.join("r1.sqlite");
     let database_path = temp.join("open.sqlite");
     let registry_path = temp.join("open-registry.sqlite");
-    legacy_world_database(&r1_path, "wp3c.protocol/0.1");
+    legacy_world_database(&open_world_path, "wp3c.protocol/0.1");
     open_world_database(&database_path);
     registry_database(&registry_path, true);
-    let r1_path_text = r1_path.to_string_lossy().into_owned();
+    let open_world_path_text = open_world_path.to_string_lossy().into_owned();
     let database_path_text = database_path.to_string_lossy().into_owned();
     let registry_path_text = registry_path.to_string_lossy().into_owned();
     let payload = assert_success(&run_inventory(&[
         "--open-world-db",
-        &r1_path_text,
+        &open_world_path_text,
         "--administration-db",
         &database_path_text,
         "--administration-registry",
@@ -881,10 +881,10 @@ fn s18_missing_required_or_explicit_database_is_unavailable() {
     let r1 = temp.join("r1.sqlite");
     let open = temp.join("open.sqlite");
     legacy_world_database(&r1, "wp3c.protocol/0.1");
-    let r1_path = r1.to_string_lossy().into_owned();
+    let open_world_path = r1.to_string_lossy().into_owned();
     let open_path = open.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--open-world-db", &r1_path, "--administration-db", &open_path]),
+        &run_inventory(&["--open-world-db", &open_world_path, "--administration-db", &open_path]),
         6,
         "INPUT_UNAVAILABLE",
     );
@@ -1154,27 +1154,27 @@ fn s31_argument_parser_matrix_is_fail_closed() {
 #[test]
 fn dyn12_all_present_database_families_remain_unchanged() {
     let temp = TempDir::new("dyn12");
-    let r1_path = temp.join("r1.sqlite");
-    let r1_registry_path = derived_registry_path(&r1_path);
+    let open_world_path = temp.join("r1.sqlite");
+    let r1_registry_path = derived_registry_path(&open_world_path);
     let wp4a_path = temp.join("open.sqlite");
-    let wp4a_registry_path = temp.join("open-registry.sqlite");
-    legacy_world_database(&r1_path, "wp3c.protocol/0.1");
+    let administration_registry_path = temp.join("open-registry.sqlite");
+    legacy_world_database(&open_world_path, "wp3c.protocol/0.1");
     registry_database(&r1_registry_path, false);
     open_world_database(&wp4a_path);
-    registry_database(&wp4a_registry_path, true);
+    registry_database(&administration_registry_path, true);
     let paths = [
-        r1_path.clone(),
+        open_world_path.clone(),
         r1_registry_path.clone(),
         wp4a_path.clone(),
-        wp4a_registry_path.clone(),
+        administration_registry_path.clone(),
     ];
     let before = paths
         .iter()
         .map(|path| (path.clone(), file_family_snapshot(path)))
         .collect::<BTreeMap<_, _>>();
-    let r1_text = r1_path.to_string_lossy().into_owned();
+    let r1_text = open_world_path.to_string_lossy().into_owned();
     let wp4a_text = wp4a_path.to_string_lossy().into_owned();
-    let registry_text = wp4a_registry_path.to_string_lossy().into_owned();
+    let registry_text = administration_registry_path.to_string_lossy().into_owned();
     let payload = assert_success(&run_inventory(&[
         "--open-world-db",
         &r1_text,

@@ -201,7 +201,7 @@ fn run_inventory_internal(
     }
     reject_duplicate_paths(&paths)?;
 
-    let r1 = prepare_required("r1_primary", r1_path)?;
+    let r1 = prepare_required("r1_primary", open_world_path)?;
     let wp3c_registry = prepare_optional("wp3c_registry", administration_registry_path)?;
     let administration_database = match arguments.administration_db {
         Some(path) => Some(prepare_required("wp4a_primary", path)?),
@@ -746,7 +746,7 @@ fn exit_with_failure(failure: Failure) -> ! {
 
 fn print_help() {
     println!(
-        "Usage: source-inventory --r1-db <EXISTING_SQLITE_FILE> [--administration_database-db <EXISTING_SQLITE_FILE>] [--administration_database-registry <EXISTING_SQLITE_FILE>]"
+        "Usage: source-inventory --open-world-db <EXISTING_SQLITE_FILE> [--administration-db <EXISTING_SQLITE_FILE>] [--administration-registry <EXISTING_SQLITE_FILE>]"
     );
 }
 
@@ -790,7 +790,7 @@ mod tests {
         let result = run_inventory_internal(
             Arguments {
                 open_world_db: Some(primary),
-                wp4a_db: None,
+                administration_db: None,
                 administration_registry_database: None,
             },
             Some(&hook),
