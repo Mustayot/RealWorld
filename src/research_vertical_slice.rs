@@ -7440,7 +7440,7 @@ pub fn run_commit_witness_offline(
         boundary_negative_case(
             "missing_persisted_event",
             runtime
-                .g2_authority_commit_witness(
+                .authority_commit_witness(
                     &OpenSubmission {
                         job_id: submission.job_id.clone(),
                         status: submission.status,
@@ -7455,7 +7455,7 @@ pub fn run_commit_witness_offline(
         boundary_negative_case(
             "head_drift",
             runtime
-                .g2_authority_commit_witness(
+                .authority_commit_witness(
                     &submission,
                     &ticket,
                     &AdmissionIdentity {
