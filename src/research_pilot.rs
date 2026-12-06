@@ -751,13 +751,13 @@ pub struct MultinpcLedgerSnapshot {
 }
 
 #[derive(Debug, Clone)]
-pub struct BoundedMultinpcLedger {
+pub struct BoundedMultiActorLedger {
     path: PathBuf,
     batch_id: String,
     max_calls: u64,
 }
 
-impl BoundedMultinpcLedger {
+impl BoundedMultiActorLedger {
     pub fn open(
         path: impl Into<PathBuf>,
         batch_id: impl Into<String>,
@@ -992,7 +992,7 @@ fn unix_seconds() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, parse_netstat_listeners,
+        BoundedMultiActorLedger, OneShotLedger, WorkBuddyConfig, parse_netstat_listeners,
         select_model, stable_ledger_path, stable_multi_actor_exp02_ledger_path,
         stable_multi_actor_exp03_ledger_path,
     };
@@ -1055,10 +1055,10 @@ mod tests {
                 .expect("clock")
                 .as_nanos()
         ));
-        let exp02 = BoundedMultinpcLedger::open(&path, "G1-MULTINPC-LIVE-EXP02", 10)
+        let exp02 = BoundedMultiActorLedger::open(&path, "G1-MULTINPC-LIVE-EXP02", 10)
             .expect("seed exp02 ledger identity");
         assert!(exp02.is_unused().expect("exp02 unused"));
-        let error = BoundedMultinpcLedger::open(&path, "G1-MULTINPC-LIVE-EXP03", 10)
+        let error = BoundedMultiActorLedger::open(&path, "G1-MULTINPC-LIVE-EXP03", 10)
             .expect_err("foreign batch must be rejected");
         assert_eq!(error.code(), "RESEARCH_PILOT_LEDGER_IDENTITY_CONFLICT");
         let _ = std::fs::remove_file(path);
