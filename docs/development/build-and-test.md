@@ -81,7 +81,7 @@ Interpretation:
   Closeout measured only the empty set and this two-feature combination.
   **`research-pilot` alone was not retested** (historical measurements
   indicate it is insufficient for `--all-targets`: some G2 paths depend
-  on `G2AdmissionLedger::freeze_approval` gated by `offline-admission`).
+  on `AdmissionLedger::freeze_approval` gated by `offline-admission`).
   Use both features for research capability.
 - Later baseline pass-count difference: 122 (719 − 597). Earlier tag
   difference: 123 (697 − 574). Do not mix them.
