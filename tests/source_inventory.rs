@@ -615,7 +615,7 @@ fn s01_r1_wp3c_primary_is_inventoried_completely() {
     let database_path = temp.join("r1.sqlite");
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let path = database_path.to_string_lossy().into_owned();
-    let output = run_inventory(&["--r1-db", &path]);
+    let output = run_inventory(&["--open-world-db", &path]);
     let payload = assert_success(&output);
     assert_present_database(
         database(&payload, "r1_primary"),
@@ -631,7 +631,7 @@ fn s02_r1_legacy_schema_is_classified() {
     let database_path = temp.join("legacy.sqlite");
     legacy_world_database(&database_path, "wp3.protocol/0.1");
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(
         database(&payload, "r1_primary"),
         "R1_LEGACY",
@@ -645,7 +645,7 @@ fn s03_wp4a_primary_is_classified() {
     let database_path = temp.join("open.sqlite");
     open_world_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(
         database(&payload, "r1_primary"),
         "WP4A_OPEN",
@@ -660,7 +660,7 @@ fn s04_mixed_r1_wp4a_is_classified() {
     let database_path = temp.join("mixed.sqlite");
     mixed_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(
         database(&payload, "r1_primary"),
         "MIXED_R1_WP4A",
@@ -674,7 +674,7 @@ fn s05_unknown_schema_succeeds_without_semantic_inference() {
     let database_path = temp.join("unknown.sqlite");
     unknown_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(database(&payload, "r1_primary"), "UNKNOWN", None);
 }
 
@@ -686,7 +686,7 @@ fn s06_wp3c_registry_is_derived_from_r1_path() {
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     registry_database(&registry_path, false);
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(
         database(&payload, "wp3c_registry"),
         "WP3C_REGISTRY",
@@ -703,7 +703,7 @@ fn s07_missing_derived_registry_is_absent_without_creation() {
     let registry_path = derived_registry_path(&database_path);
     assert!(!registry_path.exists());
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_absent_database(database(&payload, "wp3c_registry"), "ABSENT");
     assert!(!registry_path.exists());
 }
@@ -721,11 +721,11 @@ fn s08_wp4a_open_registry_is_classified() {
     let database_path_text = database_path.to_string_lossy().into_owned();
     let registry_path_text = registry_path.to_string_lossy().into_owned();
     let payload = assert_success(&run_inventory(&[
-        "--r1-db",
+        "--open-world-db",
         &r1_path_text,
-        "--wp4a-db",
+        "--administration-db",
         &database_path_text,
-        "--wp4a-registry",
+        "--administration-registry",
         &registry_path_text,
     ]));
     assert_present_database(
@@ -745,7 +745,7 @@ fn s09_unsupplied_wp4a_objects_have_fixed_shapes() {
     let database_path = temp.join("r1.sqlite");
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_absent_database(database(&payload, "wp4a_primary"), "NOT_SUPPLIED");
     assert_absent_database(database(&payload, "wp4a_registry"), "NOT_SUPPLIED");
 }
@@ -761,9 +761,9 @@ fn s10_registry_without_wp4a_primary_is_argument_error() {
     let registry_path_text = registry_path.to_string_lossy().into_owned();
     assert_failure(
         &run_inventory(&[
-            "--r1-db",
+            "--open-world-db",
             &database_path_text,
-            "--wp4a-registry",
+            "--administration-registry",
             &registry_path_text,
         ]),
         2,
@@ -778,7 +778,7 @@ fn s11_duplicate_database_paths_are_rejected() {
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path, "--wp4a-db", &path]),
+        &run_inventory(&["--open-world-db", &path, "--administration-db", &path]),
         2,
         "DUPLICATE_DATABASE_PATH",
     );
@@ -795,7 +795,7 @@ fn s12_primary_symlink_is_rejected() {
         return;
     }
     let path = link.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--r1-db", &path]), 4, "SYMLINK_REJECTED");
+    assert_failure(&run_inventory(&["--open-world-db", &path]), 4, "SYMLINK_REJECTED");
 }
 
 #[test]
@@ -810,7 +810,7 @@ fn s13_sidecar_symlink_is_rejected() {
         return;
     }
     let path = database_path.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--r1-db", &path]), 4, "SYMLINK_REJECTED");
+    assert_failure(&run_inventory(&["--open-world-db", &path]), 4, "SYMLINK_REJECTED");
 }
 
 #[test]
@@ -822,7 +822,7 @@ fn s14_journal_sidecar_is_uncertain_before_open() {
         .expect("journal sidecar should be writable");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         6,
         "SOURCE_FILE_FAMILY_UNCERTAIN",
     );
@@ -836,7 +836,7 @@ fn s15_wal_sidecar_is_uncertain_before_open() {
     fs::write(sidecar_path(&database_path, "wal"), b"wal").expect("wal sidecar should be writable");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         6,
         "SOURCE_FILE_FAMILY_UNCERTAIN",
     );
@@ -850,7 +850,7 @@ fn s16_shm_sidecar_is_uncertain_before_open() {
     fs::write(sidecar_path(&database_path, "shm"), b"shm").expect("shm sidecar should be writable");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         6,
         "SOURCE_FILE_FAMILY_UNCERTAIN",
     );
@@ -865,7 +865,7 @@ fn s17_wal_and_shm_together_are_uncertain() {
     fs::write(sidecar_path(&database_path, "shm"), b"shm").expect("shm should be writable");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         6,
         "SOURCE_FILE_FAMILY_UNCERTAIN",
     );
@@ -876,7 +876,7 @@ fn s18_missing_required_or_explicit_database_is_unavailable() {
     let temp = TempDir::new("s18");
     let missing = temp.join("missing.sqlite");
     let path = missing.to_string_lossy().into_owned();
-    assert_failure(&run_inventory(&["--r1-db", &path]), 6, "INPUT_UNAVAILABLE");
+    assert_failure(&run_inventory(&["--open-world-db", &path]), 6, "INPUT_UNAVAILABLE");
 
     let r1 = temp.join("r1.sqlite");
     let open = temp.join("open.sqlite");
@@ -884,7 +884,7 @@ fn s18_missing_required_or_explicit_database_is_unavailable() {
     let r1_path = r1.to_string_lossy().into_owned();
     let open_path = open.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &r1_path, "--wp4a-db", &open_path]),
+        &run_inventory(&["--open-world-db", &r1_path, "--administration-db", &open_path]),
         6,
         "INPUT_UNAVAILABLE",
     );
@@ -897,7 +897,7 @@ fn s19_invalid_sqlite_is_read_only_open_failure() {
     fs::write(&database_path, b"not a sqlite database").expect("invalid database should write");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         3,
         "SQLITE_READ_ONLY_OPEN_FAILED",
     );
@@ -910,7 +910,7 @@ fn s20_relative_path_from_external_cwd_is_supported_without_path_leak() {
     fs::create_dir(&cwd).expect("external cwd should be creatable");
     let database_path = temp.join("r1.sqlite");
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
-    let output = run_inventory_in(&["--r1-db", "../r1.sqlite"], &cwd);
+    let output = run_inventory_in(&["--open-world-db", "../r1.sqlite"], &cwd);
     let payload = assert_success(&output);
     assert_present_database(
         database(&payload, "r1_primary"),
@@ -934,7 +934,7 @@ fn s21_tables_and_columns_are_sorted_deterministically() {
         None,
     );
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     let names = database(&payload, "r1_primary")["tables"]
         .as_array()
         .unwrap()
@@ -963,7 +963,7 @@ fn s22_private_sentinel_never_reaches_output() {
         Some(sentinel),
     );
     let path = database_path.to_string_lossy().into_owned();
-    let output = run_inventory(&["--r1-db", &path]);
+    let output = run_inventory(&["--open-world-db", &path]);
     assert_success(&output);
     assert_no_sensitive_output(&output, &[sentinel]);
 }
@@ -976,7 +976,7 @@ fn s23_repeated_inventory_is_byte_identical() {
     let path = database_path.to_string_lossy().into_owned();
     let outputs = (0..3)
         .map(|_| {
-            let output = run_inventory(&["--r1-db", &path]);
+            let output = run_inventory(&["--open-world-db", &path]);
             assert_success(&output);
             output.stdout
         })
@@ -991,7 +991,7 @@ fn s24_file_family_is_unchanged_before_and_after_inventory() {
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let before = file_family_snapshot(&database_path);
     let path = database_path.to_string_lossy().into_owned();
-    assert_success(&run_inventory(&["--r1-db", &path]));
+    assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_eq!(file_family_snapshot(&database_path), before);
 }
 
@@ -1000,7 +1000,7 @@ fn s25_failure_output_has_only_contract_fields() {
     let temp = TempDir::new("s25");
     let missing = temp.join("missing.sqlite");
     let path = missing.to_string_lossy().into_owned();
-    let output = run_inventory(&["--r1-db", &path]);
+    let output = run_inventory(&["--open-world-db", &path]);
     let payload = assert_failure(&output, 6, "INPUT_UNAVAILABLE");
     assert_no_sensitive_output(&output, &[&path]);
     assert_eq!(payload["databases"].as_array().unwrap().len(), 0);
@@ -1021,7 +1021,7 @@ fn s26_wal_mode_header_is_rejected_without_side_effects() {
     eprintln!("S26 before sidecars=wal:false,shm:false,journal:false");
     let path = database_path.to_string_lossy().into_owned();
     assert_failure(
-        &run_inventory(&["--r1-db", &path]),
+        &run_inventory(&["--open-world-db", &path]),
         6,
         "SOURCE_FILE_FAMILY_UNCERTAIN",
     );
@@ -1046,7 +1046,7 @@ fn s28_column_metadata_matches_table_info_exactly() {
     let database_path = temp.join("fidelity.sqlite");
     fidelity_database(&database_path);
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_columns_exact(
         database(&payload, "r1_primary"),
         "column_fidelity_single",
@@ -1104,7 +1104,7 @@ fn s29_unknown_registry_version_is_preserved() {
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     registry_database_version(&registry_path, false, "future.registry/9.9");
     let path = database_path.to_string_lossy().into_owned();
-    let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+    let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
     assert_present_database(
         database(&payload, "wp3c_registry"),
         "UNKNOWN_REGISTRY",
@@ -1131,7 +1131,7 @@ fn s30_all_legacy_versions_remain_r1_legacy() {
         let database_path = temp.path.join(format!("legacy-{index}.sqlite"));
         legacy_world_database(&database_path, version);
         let path = database_path.to_string_lossy().into_owned();
-        let payload = assert_success(&run_inventory(&["--r1-db", &path]));
+        let payload = assert_success(&run_inventory(&["--open-world-db", &path]));
         assert_present_database(database(&payload, "r1_primary"), "R1_LEGACY", Some(version));
     }
 }
@@ -1143,12 +1143,12 @@ fn s31_argument_parser_matrix_is_fail_closed() {
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let path = database_path.to_string_lossy().into_owned();
     assert_argument_error(&["--unknown", "value"]);
-    assert_argument_error(&["--r1-db", &path, "--r1-db", &path]);
-    assert_argument_error(&["--r1-db", &path, "--wp4a-db", &path, "--wp4a-db", &path]);
-    assert_argument_error(&["--r1-db"]);
-    assert_argument_error(&["--r1-db", &path, "--wp4a-db"]);
-    assert_argument_error(&["--help", "--r1-db", &path]);
-    assert_argument_error(&["--r1-db", ""]);
+    assert_argument_error(&["--open-world-db", &path, "--open-world-db", &path]);
+    assert_argument_error(&["--open-world-db", &path, "--administration-db", &path, "--administration-db", &path]);
+    assert_argument_error(&["--open-world-db"]);
+    assert_argument_error(&["--open-world-db", &path, "--administration-db"]);
+    assert_argument_error(&["--help", "--open-world-db", &path]);
+    assert_argument_error(&["--open-world-db", ""]);
 }
 
 #[test]
@@ -1176,11 +1176,11 @@ fn dyn12_all_present_database_families_remain_unchanged() {
     let wp4a_text = wp4a_path.to_string_lossy().into_owned();
     let registry_text = wp4a_registry_path.to_string_lossy().into_owned();
     let payload = assert_success(&run_inventory(&[
-        "--r1-db",
+        "--open-world-db",
         &r1_text,
-        "--wp4a-db",
+        "--administration-db",
         &wp4a_text,
-        "--wp4a-registry",
+        "--administration-registry",
         &registry_text,
     ]));
     for role in [
@@ -1211,7 +1211,7 @@ fn dyn02_wp4a_three_runs_are_identical() {
     let path = database_path.to_string_lossy().into_owned();
     let outputs = (0..3)
         .map(|_| {
-            let output = run_inventory(&["--r1-db", &path]);
+            let output = run_inventory(&["--open-world-db", &path]);
             assert_success(&output);
             output.stdout
         })
@@ -1232,7 +1232,7 @@ fn dyn04_relative_path_from_external_cwd_does_not_write_cwd() {
     let database_path = temp.join("r1.sqlite");
     legacy_world_database(&database_path, "wp3c.protocol/0.1");
     let before = fs::read_dir(&cwd).unwrap().count();
-    let output = run_inventory_in(&["--r1-db", "../r1.sqlite"], &cwd);
+    let output = run_inventory_in(&["--open-world-db", "../r1.sqlite"], &cwd);
     assert_success(&output);
     assert_eq!(fs::read_dir(&cwd).unwrap().count(), before);
 }
@@ -1274,7 +1274,7 @@ fn dyn07_hot_sidecars_fail_closed() {
             .expect("sidecar should be writable");
         let path = database_path.to_string_lossy().into_owned();
         assert_failure(
-            &run_inventory(&["--r1-db", &path]),
+            &run_inventory(&["--open-world-db", &path]),
             6,
             "SOURCE_FILE_FAMILY_UNCERTAIN",
         );

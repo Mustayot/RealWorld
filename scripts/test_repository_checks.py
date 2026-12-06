@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
-from verify_semantic_naming_crosswalk import CROSSWALK, verify_crosswalk
+from verify_semantic_naming_crosswalk import (\n    CROSSWALK, _cargo_targets, _target_contract_errors, verify_crosswalk,\n)
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -45,6 +45,21 @@ class RepositoryChecks(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             for symbol in retired_symbols:
                 self.assertNotIn(symbol, text, f"retired engineering name in {path}: {symbol}")
+
+    def test_semantic_target_guard_allows_future_semantic_targets(self):
+        root = Path(__file__).resolve().parents[1]
+        crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
+        targets = _cargo_targets(root)
+        future = dict(targets)
+        future["future-semantic-test"] = {
+            "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
+        }
+        self.assertEqual(_target_contract_errors(future, crosswalk), [])
+        resurrected = dict(targets)
+        resurrected["g2_b03_future"] = {
+            "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
+        }
+        self.assertTrue(_target_contract_errors(resurrected, crosswalk))
 
     def test_semantic_naming_crosswalk(self):
         root = Path(__file__).resolve().parents[1]

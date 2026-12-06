@@ -76,9 +76,9 @@ const SOURCE_FILE_FAMILY_CHANGED: Failure = Failure {
 
 #[derive(Default)]
 struct Arguments {
-    r1_db: Option<PathBuf>,
-    wp4a_db: Option<PathBuf>,
-    wp4a_registry: Option<PathBuf>,
+    open_world_db: Option<PathBuf>,
+    administration_db: Option<PathBuf>,
+    administration_registry: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,9 +158,9 @@ fn parse_arguments() -> Result<Option<Arguments>, Failure> {
     while index < raw.len() {
         let flag = raw[index].as_os_str();
         let target = match flag.to_str() {
-            Some("--r1-db") => &mut arguments.r1_db,
-            Some("--wp4a-db") => &mut arguments.wp4a_db,
-            Some("--wp4a-registry") => &mut arguments.wp4a_registry,
+            Some("--open-world-db") => &mut arguments.open_world_db,
+            Some("--administration-db") => &mut arguments.administration_db,
+            Some("--administration-registry") => &mut arguments.administration_registry,
             _ => return Err(ARGUMENT_ERROR),
         };
         if target.is_some() || index + 1 >= raw.len() || raw[index + 1].is_empty() {
@@ -170,8 +170,8 @@ fn parse_arguments() -> Result<Option<Arguments>, Failure> {
         index += 2;
     }
 
-    if arguments.r1_db.is_none()
-        || (arguments.wp4a_registry.is_some() && arguments.wp4a_db.is_none())
+    if arguments.open_world_db.is_none()
+        || (arguments.administration_registry.is_some() && arguments.administration_db.is_none())
     {
         return Err(ARGUMENT_ERROR);
     }
@@ -186,37 +186,37 @@ fn run_inventory_internal(
     arguments: Arguments,
     test_hook: Option<&dyn Fn()>,
 ) -> Result<Value, Failure> {
-    let r1_path = arguments.r1_db.expect("validated r1 path");
-    let administration_registry_path = derive_registry_path(&r1_path);
+    let open_world_path = arguments.open_world_db.expect("validated open-world path");
+    let administration_registry_path = derive_registry_path(&open_world_path);
 
     let mut paths = vec![
-        ("r1_primary", r1_path.clone()),
+        ("r1_primary", open_world_path.clone()),
         ("wp3c_registry", administration_registry_path.clone()),
     ];
-    if let Some(path) = arguments.wp4a_db.clone() {
+    if let Some(path) = arguments.administration_db.clone() {
         paths.push(("wp4a_primary", path));
     }
-    if let Some(path) = arguments.wp4a_registry.clone() {
+    if let Some(path) = arguments.administration_registry.clone() {
         paths.push(("wp4a_registry", path));
     }
     reject_duplicate_paths(&paths)?;
 
     let r1 = prepare_required("r1_primary", r1_path)?;
     let wp3c_registry = prepare_optional("wp3c_registry", administration_registry_path)?;
-    let wp4a = match arguments.wp4a_db {
+    let administration_database = match arguments.administration_db {
         Some(path) => Some(prepare_required("wp4a_primary", path)?),
         None => None,
     };
-    let wp4a_registry = match arguments.wp4a_registry {
+    let administration_registry_database = match arguments.administration_registry {
         Some(path) => Some(prepare_required("wp4a_registry", path)?),
         None => None,
     };
 
     let mut prepared_databases = vec![r1, wp3c_registry];
-    if let Some(prepared) = wp4a {
+    if let Some(prepared) = administration_database {
         prepared_databases.push(prepared);
     }
-    if let Some(prepared) = wp4a_registry {
+    if let Some(prepared) = administration_registry_database {
         prepared_databases.push(prepared);
     }
     let mut inventories = Vec::new();
@@ -746,7 +746,7 @@ fn exit_with_failure(failure: Failure) -> ! {
 
 fn print_help() {
     println!(
-        "Usage: source-inventory --r1-db <EXISTING_SQLITE_FILE> [--wp4a-db <EXISTING_SQLITE_FILE>] [--wp4a-registry <EXISTING_SQLITE_FILE>]"
+        "Usage: source-inventory --r1-db <EXISTING_SQLITE_FILE> [--administration_database-db <EXISTING_SQLITE_FILE>] [--administration_database-registry <EXISTING_SQLITE_FILE>]"
     );
 }
 
@@ -762,7 +762,7 @@ mod tests {
             .expect("test clock should be after epoch")
             .as_nanos();
         let directory = std::env::temp_dir().join(format!(
-            "wp5b1a-remediation-{label}-{}-{nonce}",
+            "source-inventory-remediation-{label}-{}-{nonce}",
             std::process::id()
         ));
         fs::create_dir_all(&directory).expect("test directory should be creatable");
@@ -789,9 +789,9 @@ mod tests {
         };
         let result = run_inventory_internal(
             Arguments {
-                r1_db: Some(primary),
+                open_world_db: Some(primary),
                 wp4a_db: None,
-                wp4a_registry: None,
+                administration_registry_database: None,
             },
             Some(&hook),
         );

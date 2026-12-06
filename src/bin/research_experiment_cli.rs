@@ -204,9 +204,9 @@ fn main() {
         #[cfg(feature = "research-pilot")]
         "run-lock-study-research-once" => run_lock_study_research_once(&flags),
         #[cfg(feature = "research-pilot")]
-        "pilot-preflight-s1-user-message" => run_lock_study_user_message_preflight(&flags),
+        "pilot-preflight-user-message" => run_lock_study_user_message_preflight(&flags),
         #[cfg(feature = "research-pilot")]
-        "pilot-replay-s1-run06-content" => run_lock_study_run06_content_replay(&flags),
+        "pilot-replay-locked-content" => run_lock_study_run06_content_replay(&flags),
         #[cfg(feature = "research-pilot")]
         "pilot-preflight-multi-actor" => run_multi_actor_offline_preflight(&flags),
         #[cfg(feature = "research-pilot")]
@@ -216,8 +216,8 @@ fn main() {
         #[cfg(feature = "research-pilot")]
         "run-multi-actor-live-bounded" => run_multi_actor_live_bounded(&flags),
         "pilot-preflight" => run_pilot_preflight(&flags),
-        "pilot-preflight-s1" => run_lock_study_pilot_preflight(&flags),
-        "pilot-preflight-s1-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
+        "pilot-preflight-lock-study" => run_lock_study_pilot_preflight(&flags),
+        "pilot-preflight-live-bridge" => run_lock_study_live_bridge_preflight(&flags),
         "analyze" => analyze_command(&flags),
         "verify-evidence" => verify(&flags),
         "checkpoint"

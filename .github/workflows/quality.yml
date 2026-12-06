@@ -192,6 +192,10 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           cargo nextest list --locked --offline --lib --bins --tests --profile ci --message-format json @flags > target/nextest-inventory.json
+      - name: Verify semantic naming against nextest discovery
+        if: matrix.name == 'linux-research'
+        timeout-minutes: 20
+        run: python scripts/verify_semantic_naming_discovery.py --report target/semantic-naming-discovery.json
       - name: Run ordinary offline tests
         timeout-minutes: 45
         shell: pwsh
@@ -253,6 +257,7 @@ jobs:
           path: |
             target/cargo-timings/cargo-timing-*.html
             target/nextest-inventory.json
+            target/semantic-naming-discovery.json
             target/nextest/ci/junit.xml
             target/nextest/ci-fault/junit.xml
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}

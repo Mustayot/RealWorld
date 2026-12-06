@@ -295,7 +295,7 @@ fn compare_paired_ablation_actions(on: &[&Value], off: &[&Value]) -> Value {
 }
 
 #[cfg(test)]
-mod c5_action_comparison_tests {
+mod action_comparison_tests {
     use super::*;
 
     fn cell(label: &str, action: Value) -> Value {
@@ -306,7 +306,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_action_comparison_distinguishes_kind_and_parameters() {
+    fn action_comparison_distinguishes_kind_and_parameters() {
         let wait = cell(
             "accepted",
             json!({
@@ -346,7 +346,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_action_comparison_returns_null_for_missing_or_incomplete_cells() {
+    fn action_comparison_returns_null_for_missing_or_incomplete_cells() {
         let missing = json!({"action_oracle": {"label": "accepted"}});
         let incomplete = json!({"canonical_action": {"kind": "act"}});
         let comparison = compare_ablation_actions(&missing, &incomplete);
@@ -356,7 +356,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions() {
+    fn strict_comparator_rejects_invalid_required_fields_and_unknown_actions() {
         let invalid_cases = [
             json!({
                 "kind": "act",
@@ -378,7 +378,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions() {
+    fn strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions() {
         let interact_without_arguments = cell(
             "accepted",
             json!({
@@ -438,7 +438,7 @@ const NPC_DECISION_TASK_SCHEMA: &str = "g2.npc-decision-task/1";
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation() {
+fn belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation() {
     let receipts = vec![
         ModelBeliefReceiptEvidence {
             receipt_id: "receipt-authority-8".into(),
@@ -788,7 +788,7 @@ fn c4c_payload_claim_cannot_promote_utterance_to_authority() {
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
+fn authority_requires_typed_fact_assert_and_legal_subject() {
     let event = matched_source_belief_test_event(
         "fact_assert",
         json!({
@@ -852,7 +852,7 @@ fn c4_receipt_selection_requires_current_branch_event_reference() {
 
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
+fn authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
     let receipts = vec![
         OpenVisibilityReceipt {
             receipt_id: "receipt-c2-authority".into(),
@@ -8491,7 +8491,7 @@ pub fn prepare_reopen_canary_preflight(
             "admission_gate": "invoke_g2_admitted",
             "transport": "HttpModelTransport::invoke",
             "transport_constructed": http_transport_constructed,
-            "authority_commit": "OpenRuntime::authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+            "authority_commit": "OpenRuntime::authority_commit_witness -> AdmissionLedger::commit_success_with_witness",
             "no_bypass": true,
             "no_refreeze_during_execute": true,
             "dry_run_stops_before_gate": true,
@@ -8932,7 +8932,7 @@ pub fn run_external_approval_dry_run(
         "transport_calls": 0,
         "stop_before_http_invoke": true,
         "next_real_boundary": "invoke_g2_admitted -> HttpModelTransport::invoke",
-        "authority_commit_boundary": "OpenRuntime::authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+        "authority_commit_boundary": "OpenRuntime::authority_commit_witness -> AdmissionLedger::commit_success_with_witness",
         "listener_observation": listener_observation,
         "catalog_observation": catalog_observation,
         "credential_reference": candidate.profile.credential_env_name,
@@ -11577,7 +11577,7 @@ fn run_frozen_call_fault_matrix(
         "schema_version": "g2.b03e.same-entry-fault-matrix/1",
         "status": "ALL_CASES_STOPPED",
         "scope": "offline-synthetic-only",
-        "source": "same-run B03E prepare/freeze/execute and production G2AdmissionLedger",
+        "source": "same-run B03E prepare/freeze/execute and production AdmissionLedger",
         "c0_approval_bytes": c0_approval_bytes.len(),
         "c0_approval_sha256": digest_bytes(c0_approval_bytes),
         "transport_calls_total": 0,
