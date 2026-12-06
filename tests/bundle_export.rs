@@ -1491,8 +1491,7 @@ fn branch_operations_are_unknown_critical_and_provenance_is_unsupported_profile(
         let source = temp.join("world.sqlite");
         let output = temp.join("bundle");
         drop(
-            Runtime::create_c_scenario(&source, 0, MockScenario::default())
-                .expect("wp3c fixture"),
+            Runtime::create_c_scenario(&source, 0, MockScenario::default()).expect("wp3c fixture"),
         );
         let sql = format!("INSERT INTO {table} (id, json) VALUES (?1, ?2)");
         let connection = Connection::open(&source).expect("open fixture");
