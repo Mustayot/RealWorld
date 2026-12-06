@@ -129,27 +129,27 @@ failure), **UNRESOLVED** (no conclusion).
 
 | Case | Requirement |
 | --- | --- |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
-| `research_vertical_slice::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
-| `research_vertical_slice::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
-| `research_vertical_slice::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
+| `research_vertical_slice::admission_contract_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
+| `research_vertical_slice::admission_contract_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
 | `research_vertical_slice::c4_user_authorized_model_belief_proposal_once_records_outcome` | Bounded C4 |
 | `research_vertical_slice::c4b_neutral_counterfactual_behavior_once_records_outcome` | Bounded C4-B |
 | `research_vertical_slice::c4c_matched_source_provenance_belief_once_records_outcome` | Bounded C4-C |
 | `research_vertical_slice::c4d_scored_isomorphic_real_comparison_once_records_outcome` | Bounded C4-D |
 | `research_vertical_slice::c5_new_session_mind_ablation_once_records_outcome` | Bounded C5 ablation |
-| `research_vertical_slice::b03k_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
+| `research_vertical_slice::admission_contract_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
 | `research_vertical_slice::c5r_recover_auth_stopped_campaign_evidence_without_transport` | Offline completion of stopped batch evidence |
 
 Four integration cases:
 
 | Case | Requirement |
 | --- | --- |
-| `admission_canary_preparation::g2_canary_admission_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
-| `authorized_context_semantic_bridge::g2_offline_hardening_b1_b3_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
-| `authorized_context_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
+| `admission_canary_preparation::admission_canary_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
+| `authorized_context_semantic_bridge::offline_hardening_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
+| `authorized_context_semantic_bridge::semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
 | `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | Generates a sample only, no assertions |
 
 - Inventory: `docs/development/operator-runbook.md` includes each manual
