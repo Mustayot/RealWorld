@@ -129,19 +129,19 @@ failure), **UNRESOLVED** (no conclusion).
 
 | Case | Requirement |
 | --- | --- |
-| `research_multinpc::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
-| `research_multinpc::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
-| `research_multinpc::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
-| `research_multinpc::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
-| `research_multinpc::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
-| `research_multinpc::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
-| `research_multinpc::c4_user_authorized_model_belief_proposal_once_records_outcome` | Bounded C4 |
-| `research_multinpc::c4b_neutral_counterfactual_behavior_once_records_outcome` | Bounded C4-B |
-| `research_multinpc::c4c_matched_source_provenance_belief_once_records_outcome` | Bounded C4-C |
-| `research_multinpc::c4d_scored_isomorphic_real_comparison_once_records_outcome` | Bounded C4-D |
-| `research_multinpc::c5_new_session_mind_ablation_once_records_outcome` | Bounded C5 ablation |
-| `research_multinpc::b03k_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
-| `research_multinpc::c5r_recover_auth_stopped_campaign_evidence_without_transport` | Offline completion of stopped batch evidence |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
+| `research_vertical_slice::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
+| `research_vertical_slice::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
+| `research_vertical_slice::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
+| `research_vertical_slice::c4_user_authorized_model_belief_proposal_once_records_outcome` | Bounded C4 |
+| `research_vertical_slice::c4b_neutral_counterfactual_behavior_once_records_outcome` | Bounded C4-B |
+| `research_vertical_slice::c4c_matched_source_provenance_belief_once_records_outcome` | Bounded C4-C |
+| `research_vertical_slice::c4d_scored_isomorphic_real_comparison_once_records_outcome` | Bounded C4-D |
+| `research_vertical_slice::c5_new_session_mind_ablation_once_records_outcome` | Bounded C5 ablation |
+| `research_vertical_slice::b03k_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
+| `research_vertical_slice::c5r_recover_auth_stopped_campaign_evidence_without_transport` | Offline completion of stopped batch evidence |
 
 Four integration cases:
 
@@ -202,9 +202,9 @@ Four integration cases:
 
 | Location | Prior symptom | Status |
 | --- | --- | --- |
-| `causal_planned_kind` in `src/research_multinpc.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
-| `visible_source_report_from_provider` in `src/research_multinpc.rs` | Same | FIXED (reconstructs wire source surface) |
-| `provider_contract_report` in `src/research_multinpc.rs` | Scans first user message only | FIXED (scans all message sections) |
+| `causal_planned_kind` in `src/research_vertical_slice.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
+| `visible_source_report_from_provider` in `src/research_vertical_slice.rs` | Same | FIXED (reconstructs wire source surface) |
+| `provider_contract_report` in `src/research_vertical_slice.rs` | Scans first user message only | FIXED (scans all message sections) |
 | Audit in two evidence cases in `tests/authorized_context_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
