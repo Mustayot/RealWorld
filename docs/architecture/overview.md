@@ -94,7 +94,7 @@ Mind request (role + job + material digest)
    ▼
 ProviderPermit and admission ledger (record before send)
    │  src/provider.rs  ProviderPermit::authorize_for_call
-   │  src/provider_admission_ledger.rs  G2AdmissionLedger (research path)
+   │  src/provider_admission_ledger.rs  AdmissionLedger (research path)
    ▼
 Model transport (sole exit; fail closed, no retry)
    │  src/provider_http.rs  HttpModelTransport::invoke_with_response_capture
@@ -248,7 +248,7 @@ recovery, then reports `mode: REPLAY`, `live_posts: 0`.
 | `OpenChange` / `OpenProposal` / `OpenDisposition` | `src/open_wire.rs` | Draft semantic changes and disposition (`propose` / `clarify` / `reject`); schema defined by `OPEN_SCHEMA_VERSION` |
 | `AdmissionDecision` / `ValidatedOpenChanges` | `src/open_semantics.rs` | Admission decision (ready / clarification / rejudge / rejection / pause) and validated change set; stable rejection codes |
 | `ResearchRecord` / `ResearchHead` / `ProviderCommitTicket` | `src/research_domain.rs` | Append-only host records, head digest and ticket binding provider output to one world commit |
-| `G2AdmissionIdentity` / `G2AuthorityCommitWitness` | `src/provider_admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
+| `AdmissionIdentity` / `AuthorityCommitWitness` | `src/provider_admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
 | `ProviderPermit` / `LiveApproval` | `src/provider.rs` | Single-call authorization bound to role, material digest, job, request digest and expiry |
 | `TransferGrant` / `WriterControl` / `DestinationOffer` / `TransferPhase` | `src/authority_registry.rs` | Managed-transfer authorization, writer control, destination offer and phase state machine |
 | `TrustedDispatchSetSeal` / `DependencyCertificate` | `src/open_trusted.rs` | Trusted dispatch-set seal and dependency certificate establishing ordered processing of the same candidates |
