@@ -617,7 +617,7 @@ fn legacy_schema_is_rejected_before_bundle_publication() {
 }
 
 #[test]
-fn wp4a_schema_is_rejected_before_bundle_publication() {
+fn legacy_open_schema_is_rejected_before_bundle_publication() {
     let temp = TempDir::new("wp4a-schema");
     let source = temp.join("open.sqlite");
     let output = temp.join("bundle");
