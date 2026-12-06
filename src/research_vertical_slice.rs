@@ -37,9 +37,7 @@ use crate::provider::{
     TransportResponseCapture,
 };
 #[cfg(feature = "offline-admission")]
-use crate::provider_admission_ledger::{
-    AdmissionFaultPoint, AdmissionIdentity, AdmissionLedger,
-};
+use crate::provider_admission_ledger::{AdmissionFaultPoint, AdmissionIdentity, AdmissionLedger};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider_http::HttpModelTransport;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
@@ -8607,7 +8605,10 @@ fn valid_external_approval_sha256(value: &str) -> bool {
 }
 
 #[cfg(feature = "offline-admission")]
-fn validate_effective_dry_run_approval(approval: &ExternalAdmissionApproval, now: u64) -> Result<()> {
+fn validate_effective_dry_run_approval(
+    approval: &ExternalAdmissionApproval,
+    now: u64,
+) -> Result<()> {
     if approval.schema_version != "g2.b03h.external-effective-approval/1"
         || approval.approval_state != "EFFECTIVE"
         || !approval.effective
@@ -11271,8 +11272,8 @@ fn run_frozen_call_fault_matrix(
         approval.identity.prior_commit_digest = Some(forged_prior);
         let approval_file = case_dir.join("mutated_approval.json");
         write_frozen_call_approval(&approval_file, &approval)?;
-        let result =
-            prepare_admission_offline(&prepared, &approval_file, Some(c0_execute)).and_then(|_| {
+        let result = prepare_admission_offline(&prepared, &approval_file, Some(c0_execute))
+            .and_then(|_| {
                 freeze_admission_offline(
                     case_dir.join("frozen"),
                     &prepared,
@@ -14604,7 +14605,9 @@ pub fn validate_stable_ledger_readonly_preflight(
 }
 
 #[cfg(feature = "offline-admission")]
-fn stable_ledger_registration_payload(registration: &StableLedgerTrustedRegistration) -> Result<Vec<u8>> {
+fn stable_ledger_registration_payload(
+    registration: &StableLedgerTrustedRegistration,
+) -> Result<Vec<u8>> {
     let mut value =
         serde_json::to_value(registration).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let object = value
@@ -15553,8 +15556,7 @@ pub fn run_stable_ledger_entry_with_path(
             true,
         );
     }
-    if approval.ledger_id != STABLE_LEDGER_ID || approval.ledger_path_sha256 != ledger_path_sha256
-    {
+    if approval.ledger_id != STABLE_LEDGER_ID || approval.ledger_path_sha256 != ledger_path_sha256 {
         return stable_ledger_stop(
             &output,
             normalized_route,
