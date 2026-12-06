@@ -196,7 +196,7 @@ additive declaration is the semantic runner-report regression case.
 
 ## Follow-up audit at PR #50 head
 
-The follow-up audit was performed against commit `ed38113b350ed0e2251e995e54d0787dd003320a` and continued on the PR branch. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
+The follow-up audit started from commit `ed38113b350ed0e2251e995e54d0787dd003320a` and the final active-source audit was completed at source revision `b541d786c2fd0507185723e063944578f8eb4cd4`. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
 
 | Retired engineering identifier | Canonical identifier | Contract treatment |
 | --- | --- | --- |
@@ -222,6 +222,10 @@ strings, error codes, evidence filenames, registered study IDs, and the
 as protocol, evidence, or registered study identities rather than source
 navigation names.
 
-The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:3e8c6d71b756bd46f050f1408b2fcb8da1e5751a5d82a5a263c24ee71b28f1f2`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
+The final audit also renamed `MultinpcLedgerSnapshot` to `MultiActorLedgerSnapshot`, `wp3_a1_transition_tests` to `cancellation_replay_tests`, the two residual semantic-bridge test functions, the legacy-open-schema test selector, and the `R1_TABLES`/`r1_database` test helpers to legacy-inventory names. The persisted `r1.open/1.0` schema value and its table contract remain unchanged.
+
+The deterministic checker `scripts/verify_semantic_naming_crosswalk.py` validates the complete target/path/module/function mapping against the checked-out Cargo and Rust declarations, recomputes each renamed/unchanged status from the IDs, validates the exact added/removed sets, checks nested modules, verifies feature/CLI retirement and runner metadata, and checks the recorded CI classifications. Run it with `python scripts/verify_semantic_naming_crosswalk.py`; it exits non-zero on drift. The repository test suite invokes the same checker, so future semantic targets require an intentional crosswalk update rather than a silent selector change.
+
+The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:9721e8be7e5a6be23922f6b46e05983f8ed098dc7a10c5bb067e7a0c4d5d2abf`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
 The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage.
