@@ -1,24 +1,52 @@
 {
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
-  "after_commit": "e2bfc234d5d523424182db604d5f3283f3fb31f8",
-  "source": "Machine-generated from Cargo.toml target declarations and Rust #[test]/#[ignore] declarations at both commits. Case IDs are target::module::function; no total-only or hand-inferred equivalence is used.",
+  "after_commit": "e2c65c8007667b3e0b50785ca1a8d5ec79d012df",
+  "source": "Machine-generated/validated from Cargo and Rust declarations. Static case IDs are target|path|module|function; execution_matrix records the exact CI runner/filter and partition summaries. The baseline/current run IDs are evidence, not a permanent target allow-list.",
   "execution_matrix": [
     {
       "id": "windows-default-nextest-ci",
       "platform": "windows-latest",
       "runner": "cargo-nextest 0.9.152",
       "features": [],
-      "filter": "ordinary",
+      "filter": "ordinary (two disjoint hash partitions)",
       "before": {
-        "ordinary": 716,
+        "ordinary": 712,
         "ignored": 4,
-        "source": "recorded baseline inventory"
+        "operator_only": 3,
+        "source": "CI #142 / run 47539206318; Rust (default) + default-shard-2"
       },
       "after": {
         "ordinary": 712,
         "ignored": 4,
-        "source": "PR #50 run 155; Rust (default) and default-shard-2"
+        "operator_only": 3,
+        "source": "CI #189 / run 47616239533; Rust (default) + default-shard-2"
+      },
+      "nextest_skipped_per_partition": {
+        "before": [
+          {
+            "partition": "hash:1/2",
+            "tests_run": 356,
+            "skipped": 360
+          },
+          {
+            "partition": "hash:2/2",
+            "tests_run": 356,
+            "skipped": 360
+          }
+        ],
+        "after": [
+          {
+            "partition": "hash:1/2",
+            "tests_run": 364,
+            "skipped": 352
+          },
+          {
+            "partition": "hash:2/2",
+            "tests_run": 348,
+            "skipped": 368
+          }
+        ]
       }
     },
     {
@@ -28,14 +56,16 @@
       "features": [],
       "filter": "ordinary",
       "before": {
-        "ordinary": null,
-        "ignored": null,
-        "source": "NOT_RECORDED"
+        "ordinary": 715,
+        "ignored": 4,
+        "operator_only": 3,
+        "source": "CI #142 / run 47539206318; Rust (linux-default)"
       },
       "after": {
         "ordinary": 715,
         "ignored": 4,
-        "source": "PR #50 run 155; Rust (linux-default)"
+        "operator_only": 3,
+        "source": "CI #189 / run 47616239533; Rust (linux-default)"
       }
     },
     {
@@ -46,16 +76,44 @@
         "research-pilot",
         "offline-admission"
       ],
-      "filter": "ordinary",
+      "filter": "ordinary (two disjoint hash partitions)",
       "before": {
-        "ordinary": 861,
+        "ordinary": 844,
         "ignored": 17,
-        "source": "recorded baseline inventory"
+        "operator_only": 11,
+        "source": "CI #142 / run 47539206318; Rust (research) + research-shard-2"
       },
       "after": {
         "ordinary": 845,
         "ignored": 17,
-        "source": "PR #50 run 155; Rust (research) and research-shard-2"
+        "operator_only": 11,
+        "source": "CI #189 / run 47616239533; Rust (research) + research-shard-2"
+      },
+      "nextest_skipped_per_partition": {
+        "before": [
+          {
+            "partition": "hash:1/2",
+            "tests_run": 425,
+            "skipped": 436
+          },
+          {
+            "partition": "hash:2/2",
+            "tests_run": 419,
+            "skipped": 442
+          }
+        ],
+        "after": [
+          {
+            "partition": "hash:1/2",
+            "tests_run": 430,
+            "skipped": 432
+          },
+          {
+            "partition": "hash:2/2",
+            "tests_run": 415,
+            "skipped": 447
+          }
+        ]
       }
     },
     {
@@ -68,14 +126,16 @@
       ],
       "filter": "ordinary",
       "before": {
-        "ordinary": null,
-        "ignored": null,
-        "source": "NOT_RECORDED"
+        "ordinary": 847,
+        "ignored": 17,
+        "operator_only": 11,
+        "source": "CI #142 / run 47539206318; Rust (linux-research)"
       },
       "after": {
         "ordinary": 848,
         "ignored": 17,
-        "source": "PR #50 run 155; Linux research coverage and Rust (linux-research)"
+        "operator_only": 11,
+        "source": "CI #189 / run 47616239533; Rust (linux-research)"
       }
     }
   ],
@@ -11044,11 +11104,11 @@
           "required_features": []
         },
         {
-          "id": "lib|src/controlled_intervention_fixture.rs|tests|g3_c1_proposal_is_inactive_and_zero_post",
+          "id": "lib|src/controlled_intervention_fixture.rs|tests|controlled_intervention_proposal_is_inactive_and_zero_post",
           "target": "lib",
           "path": "src/controlled_intervention_fixture.rs",
           "module": "tests",
-          "name": "g3_c1_proposal_is_inactive_and_zero_post",
+          "name": "controlled_intervention_proposal_is_inactive_and_zero_post",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -12309,10 +12369,10 @@
           "required_features": []
         },
         {
-          "id": "lib|src/provider_admission_ledger.rs|b03k_tests|no_world_effect_is_terminal_and_requires_c1_review",
+          "id": "lib|src/provider_admission_ledger.rs|admission_contract_tests|no_world_effect_is_terminal_and_requires_c1_review",
           "target": "lib",
           "path": "src/provider_admission_ledger.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "no_world_effect_is_terminal_and_requires_c1_review",
           "ignored": false,
           "operator_only": false,
@@ -13968,11 +14028,11 @@
           "required_features": []
         },
         {
-          "id": "admission_canary_candidate|tests/admission_canary_candidate.rs||g2_b03g_candidate_is_real_g2_c0_and_stops_before_post",
+          "id": "admission_canary_candidate|tests/admission_canary_candidate.rs||admission_canary_candidate_is_real_g2_c0_and_stops_before_post",
           "target": "admission_canary_candidate",
           "path": "tests/admission_canary_candidate.rs",
           "module": "",
-          "name": "g2_b03g_candidate_is_real_g2_c0_and_stops_before_post",
+          "name": "admission_canary_candidate_is_real_g2_c0_and_stops_before_post",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -13981,22 +14041,22 @@
           ]
         },
         {
-          "id": "admission_canary_preparation|tests/admission_canary_preparation.rs||g2_canary_admission_offline_preparation",
+          "id": "admission_canary_preparation|tests/admission_canary_preparation.rs||admission_canary_offline_preparation",
           "target": "admission_canary_preparation",
           "path": "tests/admission_canary_preparation.rs",
           "module": "",
-          "name": "g2_canary_admission_offline_preparation",
+          "name": "admission_canary_offline_preparation",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "operator runbook: needs an operator-designated, still-empty G2_ADMISSION_OUTPUT_ROOT, a 128-bit G2_ADMISSION_NONCE and a G1_STATE_ROOT holding the four real G1 experiment ledgers whose immutability is asserted here. The evidence is produced for an external review of a real canary, so it cannot be synthesized by the test runner; see the F2 closeout notes.",
           "required_features": []
         },
         {
-          "id": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_exposes_runtime_binding_and_authority_witness_apis",
+          "id": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_exposes_runtime_binding_and_authority_witness_apis",
           "target": "admission_commit_witness",
           "path": "tests/admission_commit_witness.rs",
           "module": "",
-          "name": "b03d_exposes_runtime_binding_and_authority_witness_apis",
+          "name": "admission_commit_witness_exposes_runtime_binding_and_authority_witness_apis",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14005,11 +14065,11 @@
           ]
         },
         {
-          "id": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_real_open_event_witness_commits_and_unlocks_c1",
+          "id": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_real_open_event_witness_commits_and_unlocks_c1",
           "target": "admission_commit_witness",
           "path": "tests/admission_commit_witness.rs",
           "module": "",
-          "name": "b03d_real_open_event_witness_commits_and_unlocks_c1",
+          "name": "admission_commit_witness_real_open_event_witness_commits_and_unlocks_c1",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14018,11 +14078,11 @@
           ]
         },
         {
-          "id": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_digest_only_and_forged_or_drifted_witnesses_stop",
+          "id": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop",
           "target": "admission_commit_witness",
           "path": "tests/admission_commit_witness.rs",
           "module": "",
-          "name": "b03d_digest_only_and_forged_or_drifted_witnesses_stop",
+          "name": "admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14031,11 +14091,11 @@
           ]
         },
         {
-          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_requires_external_effective_approval",
+          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_requires_external_effective_approval",
           "target": "admission_external_approval_dry_run",
           "path": "tests/admission_external_approval_dry_run.rs",
           "module": "",
-          "name": "g2_b03h_requires_external_effective_approval",
+          "name": "admission_external_approval_requires_external_effective_approval",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14044,11 +14104,11 @@
           ]
         },
         {
-          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_matching_approval_stops_before_transport",
+          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_matching_approval_stops_before_transport",
           "target": "admission_external_approval_dry_run",
           "path": "tests/admission_external_approval_dry_run.rs",
           "module": "",
-          "name": "g2_b03h_matching_approval_stops_before_transport",
+          "name": "admission_external_approval_matching_approval_stops_before_transport",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14057,11 +14117,11 @@
           ]
         },
         {
-          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_negative_bindings_stop_without_ledger_mutation",
+          "id": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_negative_bindings_stop_without_ledger_mutation",
           "target": "admission_external_approval_dry_run",
           "path": "tests/admission_external_approval_dry_run.rs",
           "module": "",
-          "name": "g2_b03h_negative_bindings_stop_without_ledger_mutation",
+          "name": "admission_external_approval_negative_bindings_stop_without_ledger_mutation",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14183,11 +14243,11 @@
           ]
         },
         {
-          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_missing_live_approval_stops_with_candidate_manifest",
+          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_missing_live_approval_stops_with_candidate_manifest",
           "target": "admission_live_entry_preflight",
           "path": "tests/admission_live_entry_preflight.rs",
           "module": "",
-          "name": "g2_b03i_missing_live_approval_stops_with_candidate_manifest",
+          "name": "admission_live_entry_missing_live_approval_stops_with_candidate_manifest",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14196,11 +14256,11 @@
           ]
         },
         {
-          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_rejects_b03h_synthetic_live_approval",
+          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_rejects_b03h_synthetic_live_approval",
           "target": "admission_live_entry_preflight",
           "path": "tests/admission_live_entry_preflight.rs",
           "module": "",
-          "name": "g2_b03i_rejects_b03h_synthetic_live_approval",
+          "name": "admission_live_entry_rejects_b03h_synthetic_live_approval",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14209,11 +14269,11 @@
           ]
         },
         {
-          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
+          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
           "target": "admission_live_entry_preflight",
           "path": "tests/admission_live_entry_preflight.rs",
           "module": "",
-          "name": "g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
+          "name": "admission_live_entry_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14222,11 +14282,11 @@
           ]
         },
         {
-          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_full_source_or_exe_drift_stops",
+          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_full_source_or_exe_drift_stops",
           "target": "admission_live_entry_preflight",
           "path": "tests/admission_live_entry_preflight.rs",
           "module": "",
-          "name": "g2_b03i_full_source_or_exe_drift_stops",
+          "name": "admission_live_entry_full_source_or_exe_drift_stops",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14235,11 +14295,11 @@
           ]
         },
         {
-          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_same_entry_negative_matrix_records_zero_transport",
+          "id": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_same_entry_negative_matrix_records_zero_transport",
           "target": "admission_live_entry_preflight",
           "path": "tests/admission_live_entry_preflight.rs",
           "module": "",
-          "name": "g2_b03i_same_entry_negative_matrix_records_zero_transport",
+          "name": "admission_live_entry_same_entry_negative_matrix_records_zero_transport",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14313,11 +14373,11 @@
           ]
         },
         {
-          "id": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block",
+          "id": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||admission_reopen_recovery_faults_measure_actual_c0_retry_and_next_slot_block",
           "target": "admission_reopen_recovery",
           "path": "tests/admission_reopen_recovery.rs",
           "module": "",
-          "name": "b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block",
+          "name": "admission_reopen_recovery_faults_measure_actual_c0_retry_and_next_slot_block",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14326,11 +14386,11 @@
           ]
         },
         {
-          "id": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
+          "id": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||admission_reopen_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
           "target": "admission_reopen_recovery",
           "path": "tests/admission_reopen_recovery.rs",
           "module": "",
-          "name": "b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
+          "name": "admission_reopen_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14339,11 +14399,11 @@
           ]
         },
         {
-          "id": "admission_runtime_entry|tests/admission_runtime_entry.rs||b03d_runtime_entry_closes_world_transport_authority_and_reopen",
+          "id": "admission_runtime_entry|tests/admission_runtime_entry.rs||admission_runtime_entry_entry_closes_world_transport_authority_and_reopen",
           "target": "admission_runtime_entry",
           "path": "tests/admission_runtime_entry.rs",
           "module": "",
-          "name": "b03d_runtime_entry_closes_world_transport_authority_and_reopen",
+          "name": "admission_runtime_entry_entry_closes_world_transport_authority_and_reopen",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -14352,11 +14412,11 @@
           ]
         },
         {
-          "id": "admission_runtime_entry|tests/admission_runtime_entry.rs||b03d_mutated_approval_actor_stops_before_runtime_or_transport",
+          "id": "admission_runtime_entry|tests/admission_runtime_entry.rs||admission_runtime_entry_mutated_approval_actor_stops_before_runtime_or_transport",
           "target": "admission_runtime_entry",
           "path": "tests/admission_runtime_entry.rs",
           "module": "",
-          "name": "b03d_mutated_approval_actor_stops_before_runtime_or_transport",
+          "name": "admission_runtime_entry_mutated_approval_actor_stops_before_runtime_or_transport",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -15075,11 +15135,11 @@
           "required_features": []
         },
         {
-          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_hardening_b1_b3_evidence",
+          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||offline_hardening_evidence",
           "target": "authorized_context_semantic_bridge",
           "path": "tests/authorized_context_semantic_bridge.rs",
           "module": "",
-          "name": "g2_offline_hardening_b1_b3_evidence",
+          "name": "offline_hardening_evidence",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "operator runbook: needs an operator-designated, still-empty G2_HARDENING_OUTPUT_ROOT (the offline test writes review evidence there and asserts the root is fresh). No model authorization or network access is used.",
@@ -15108,11 +15168,11 @@
           "required_features": []
         },
         {
-          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_semantic_bridge_and_g1_audit",
+          "id": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||semantic_bridge_and_g1_audit",
           "target": "authorized_context_semantic_bridge",
           "path": "tests/authorized_context_semantic_bridge.rs",
           "module": "",
-          "name": "g2_offline_semantic_bridge_and_g1_audit",
+          "name": "semantic_bridge_and_g1_audit",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "operator runbook: needs an operator-designated, still-empty G2_OUTPUT_ROOT and the original read-only G1_EXP04_OPEN_DB; the offline test writes review evidence and asserts the root is fresh. No model authorization or network access is used.",
@@ -21028,11 +21088,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_label_variant_requires_exact_config_and_approval_binding",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_label_variant_requires_exact_config_and_approval_binding",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_label_variant_requires_exact_config_and_approval_binding",
+          "module": "admission_contract_tests",
+          "name": "admission_label_variant_requires_exact_config_and_approval_binding",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21042,11 +21102,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_structured_contract_requires_json_only_final_message",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_structured_contract_requires_json_only_final_message",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_structured_contract_requires_json_only_final_message",
+          "module": "admission_contract_tests",
+          "name": "admission_structured_contract_requires_json_only_final_message",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21056,11 +21116,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
+          "module": "admission_contract_tests",
+          "name": "admission_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21070,10 +21130,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_decision_task_uses_persisted_projection_current_position_and_routes",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_decision_task_uses_persisted_projection_current_position_and_routes",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_decision_task_uses_persisted_projection_current_position_and_routes",
           "ignored": false,
           "operator_only": false,
@@ -21084,10 +21144,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_decision_task_fails_closed_on_conflicting_projection_positions",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_decision_task_fails_closed_on_conflicting_projection_positions",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_decision_task_fails_closed_on_conflicting_projection_positions",
           "ignored": false,
           "operator_only": false,
@@ -21098,10 +21158,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_same_position_move_is_rejected_or_records_no_effect",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_same_position_move_is_rejected_or_records_no_effect",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_same_position_move_is_rejected_or_records_no_effect",
           "ignored": false,
           "operator_only": false,
@@ -21112,10 +21172,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_move_retires_previous_position_fact_for_next_projection_binding",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_move_retires_previous_position_fact_for_next_projection_binding",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_move_retires_previous_position_fact_for_next_projection_binding",
           "ignored": false,
           "operator_only": false,
@@ -21126,11 +21186,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
+          "module": "admission_contract_tests",
+          "name": "admission_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21140,11 +21200,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_rejects_missing_authorized_sources",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_rejects_missing_authorized_sources",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_npc_decision_task_rejects_missing_authorized_sources",
+          "module": "admission_contract_tests",
+          "name": "admission_npc_decision_task_rejects_missing_authorized_sources",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21154,11 +21214,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_pack_rule_is_scoped_to_npc_b",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b",
+          "module": "admission_contract_tests",
+          "name": "admission_npc_decision_task_pack_rule_is_scoped_to_npc_b",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21168,11 +21228,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_next_c0_model_selection_requires_explicit_catalog_choice",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_next_c0_model_selection_requires_explicit_catalog_choice",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_next_c0_model_selection_requires_explicit_catalog_choice",
+          "module": "admission_contract_tests",
+          "name": "admission_next_c0_model_selection_requires_explicit_catalog_choice",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21182,11 +21242,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_local_config_never_self_asserts_provider_catalog",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_local_config_never_self_asserts_provider_catalog",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_local_config_never_self_asserts_provider_catalog",
+          "module": "admission_contract_tests",
+          "name": "admission_local_config_never_self_asserts_provider_catalog",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21196,11 +21256,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_same_entry_accepts_v2_act_through_derived_bridge",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_same_entry_accepts_v2_act_through_derived_bridge",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_same_entry_accepts_v2_act_through_derived_bridge",
+          "module": "admission_contract_tests",
+          "name": "admission_same_entry_accepts_v2_act_through_derived_bridge",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21210,11 +21270,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_idle_is_consumed_without_world_effect_or_c1_unlock",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_idle_is_consumed_without_world_effect_or_c1_unlock",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_idle_is_consumed_without_world_effect_or_c1_unlock",
+          "module": "admission_contract_tests",
+          "name": "admission_idle_is_consumed_without_world_effect_or_c1_unlock",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21224,11 +21284,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_exact_label_variant_is_explicitly_bound_and_marked_unverified",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified",
+          "module": "admission_contract_tests",
+          "name": "admission_exact_label_variant_is_explicitly_bound_and_marked_unverified",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21238,11 +21298,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_invalid_action_discriminator_stops_without_retry",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_invalid_action_discriminator_stops_without_retry",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_invalid_action_discriminator_stops_without_retry",
+          "module": "admission_contract_tests",
+          "name": "admission_invalid_action_discriminator_stops_without_retry",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21252,11 +21312,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_http200_invalid_json_is_captured_and_frozen",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_http200_invalid_json_is_captured_and_frozen",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_http200_invalid_json_is_captured_and_frozen",
+          "module": "admission_contract_tests",
+          "name": "admission_http200_invalid_json_is_captured_and_frozen",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -21266,11 +21326,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_real_c0_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_real_c0_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_user_authorized_real_c0_once_records_outcome",
+          "module": "admission_contract_tests",
+          "name": "admission_user_authorized_real_c0_once_records_outcome",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "one bounded user-authorized real C0 experiment; run explicitly with environment paths",
@@ -21280,11 +21340,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_structured_c0_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_structured_c0_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_user_authorized_structured_c0_once_records_outcome",
+          "module": "admission_contract_tests",
+          "name": "admission_user_authorized_structured_c0_once_records_outcome",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "one bounded fresh structured-decision C0 experiment; run explicitly with environment paths",
@@ -21294,11 +21354,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_next_c0_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_next_c0_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
-          "name": "b03k_user_authorized_next_c0_once_records_outcome",
+          "module": "admission_contract_tests",
+          "name": "admission_user_authorized_next_c0_once_records_outcome",
           "ignored": true,
           "operator_only": true,
           "ignore_reason": "one bounded fresh alternate-model C0 experiment; run explicitly with preflight and environment paths",
@@ -21308,10 +21368,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c1_placeholder_destination_is_rejected_by_authority",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_placeholder_destination_is_rejected_by_authority",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c1_placeholder_destination_is_rejected_by_authority",
           "ignored": false,
           "operator_only": false,
@@ -21322,10 +21382,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
           "ignored": false,
           "operator_only": false,
@@ -21336,10 +21396,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
           "ignored": false,
           "operator_only": false,
@@ -21350,10 +21410,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c2_user_authorized_current_state_correction_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_user_authorized_current_state_correction_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c2_user_authorized_current_state_correction_once_records_outcome",
           "ignored": true,
           "operator_only": true,
@@ -21364,10 +21424,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c3_user_authorized_belief_correction_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c3_user_authorized_belief_correction_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c3_user_authorized_belief_correction_once_records_outcome",
           "ignored": true,
           "operator_only": true,
@@ -21378,10 +21438,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c1_user_authorized_secret_propagation_once_records_outcome",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_user_authorized_secret_propagation_once_records_outcome",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c1_user_authorized_secret_propagation_once_records_outcome",
           "ignored": true,
           "operator_only": true,
@@ -21392,10 +21452,10 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|b03k_tests|c1_recover_captured_response_without_network",
+          "id": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_recover_captured_response_without_network",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "b03k_tests",
+          "module": "admission_contract_tests",
           "name": "c1_recover_captured_response_without_network",
           "ignored": true,
           "operator_only": false,
@@ -21794,7 +21854,7 @@
     },
     {
       "before": "lib|src/controlled_intervention_fixture.rs|tests|g3_c1_proposal_is_inactive_and_zero_post",
-      "after": "lib|src/controlled_intervention_fixture.rs|tests|g3_c1_proposal_is_inactive_and_zero_post",
+      "after": "lib|src/controlled_intervention_fixture.rs|tests|controlled_intervention_proposal_is_inactive_and_zero_post",
       "status": "unchanged"
     },
     {
@@ -22369,7 +22429,7 @@
     },
     {
       "before": "lib|src/provider_admission_ledger.rs|b03k_tests|no_world_effect_is_terminal_and_requires_c1_review",
-      "after": "lib|src/provider_admission_ledger.rs|b03k_tests|no_world_effect_is_terminal_and_requires_c1_review",
+      "after": "lib|src/provider_admission_ledger.rs|admission_contract_tests|no_world_effect_is_terminal_and_requires_c1_review",
       "status": "unchanged"
     },
     {
@@ -22679,137 +22739,137 @@
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_label_variant_requires_exact_config_and_approval_binding",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_label_variant_requires_exact_config_and_approval_binding",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_label_variant_requires_exact_config_and_approval_binding",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_structured_contract_requires_json_only_final_message",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_structured_contract_requires_json_only_final_message",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_structured_contract_requires_json_only_final_message",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_requires_authorized_goal_and_opportunity_sources",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_decision_task_uses_persisted_projection_current_position_and_routes",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_decision_task_uses_persisted_projection_current_position_and_routes",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_decision_task_uses_persisted_projection_current_position_and_routes",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_decision_task_fails_closed_on_conflicting_projection_positions",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_decision_task_fails_closed_on_conflicting_projection_positions",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_decision_task_fails_closed_on_conflicting_projection_positions",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_same_position_move_is_rejected_or_records_no_effect",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_same_position_move_is_rejected_or_records_no_effect",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_same_position_move_is_rejected_or_records_no_effect",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_move_retires_previous_position_fact_for_next_projection_binding",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_move_retires_previous_position_fact_for_next_projection_binding",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_move_retires_previous_position_fact_for_next_projection_binding",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_npc_decision_task_rejects_missing_authorized_sources",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_rejects_missing_authorized_sources",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_rejects_missing_authorized_sources",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_npc_decision_task_pack_rule_is_scoped_to_npc_b",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_next_c0_model_selection_requires_explicit_catalog_choice",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_next_c0_model_selection_requires_explicit_catalog_choice",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_next_c0_model_selection_requires_explicit_catalog_choice",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_local_config_never_self_asserts_provider_catalog",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_local_config_never_self_asserts_provider_catalog",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_local_config_never_self_asserts_provider_catalog",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_same_entry_accepts_v2_act_through_derived_bridge",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_same_entry_accepts_v2_act_through_derived_bridge",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_same_entry_accepts_v2_act_through_derived_bridge",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_idle_is_consumed_without_world_effect_or_c1_unlock",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_idle_is_consumed_without_world_effect_or_c1_unlock",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_idle_is_consumed_without_world_effect_or_c1_unlock",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_exact_label_variant_is_explicitly_bound_and_marked_unverified",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_invalid_action_discriminator_stops_without_retry",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_invalid_action_discriminator_stops_without_retry",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_invalid_action_discriminator_stops_without_retry",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_http200_invalid_json_is_captured_and_frozen",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_http200_invalid_json_is_captured_and_frozen",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_http200_invalid_json_is_captured_and_frozen",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_user_authorized_real_c0_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_real_c0_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_real_c0_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_user_authorized_structured_c0_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_structured_c0_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_structured_c0_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|b03k_user_authorized_next_c0_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|b03k_user_authorized_next_c0_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|admission_user_authorized_next_c0_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c1_placeholder_destination_is_rejected_by_authority",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c1_placeholder_destination_is_rejected_by_authority",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_placeholder_destination_is_rejected_by_authority",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_c1_source_summary_handles_redacted_oracle_for_synthetic_v2_shapes",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_offline_correction_spy_preserves_testimony_and_two_legal_choices",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c2_user_authorized_current_state_correction_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c2_user_authorized_current_state_correction_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c2_user_authorized_current_state_correction_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c3_user_authorized_belief_correction_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c3_user_authorized_belief_correction_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c3_user_authorized_belief_correction_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c1_user_authorized_secret_propagation_once_records_outcome",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c1_user_authorized_secret_propagation_once_records_outcome",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_user_authorized_secret_propagation_once_records_outcome",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|b03k_tests|c1_recover_captured_response_without_network",
-      "after": "lib|src/research_vertical_slice.rs|b03k_tests|c1_recover_captured_response_without_network",
+      "after": "lib|src/research_vertical_slice.rs|admission_contract_tests|c1_recover_captured_response_without_network",
       "status": "renamed"
     },
     {
@@ -23369,42 +23429,42 @@
     },
     {
       "before": "g2_b03g_candidate|tests/admission_canary_candidate.rs||g2_b03g_candidate_is_real_g2_c0_and_stops_before_post",
-      "after": "admission_canary_candidate|tests/admission_canary_candidate.rs||g2_b03g_candidate_is_real_g2_c0_and_stops_before_post",
+      "after": "admission_canary_candidate|tests/admission_canary_candidate.rs||admission_canary_candidate_is_real_g2_c0_and_stops_before_post",
       "status": "renamed"
     },
     {
       "before": "g2_canary_admission|tests/admission_canary_preparation.rs||g2_canary_admission_offline_preparation",
-      "after": "admission_canary_preparation|tests/admission_canary_preparation.rs||g2_canary_admission_offline_preparation",
+      "after": "admission_canary_preparation|tests/admission_canary_preparation.rs||admission_canary_offline_preparation",
       "status": "renamed"
     },
     {
       "before": "g2_b03d_authority|tests/admission_commit_witness.rs||b03d_exposes_runtime_binding_and_authority_witness_apis",
-      "after": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_exposes_runtime_binding_and_authority_witness_apis",
+      "after": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_exposes_runtime_binding_and_authority_witness_apis",
       "status": "renamed"
     },
     {
       "before": "g2_b03d_authority|tests/admission_commit_witness.rs||b03d_real_open_event_witness_commits_and_unlocks_c1",
-      "after": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_real_open_event_witness_commits_and_unlocks_c1",
+      "after": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_real_open_event_witness_commits_and_unlocks_c1",
       "status": "renamed"
     },
     {
       "before": "g2_b03d_authority|tests/admission_commit_witness.rs||b03d_digest_only_and_forged_or_drifted_witnesses_stop",
-      "after": "admission_commit_witness|tests/admission_commit_witness.rs||b03d_digest_only_and_forged_or_drifted_witnesses_stop",
+      "after": "admission_commit_witness|tests/admission_commit_witness.rs||admission_commit_witness_digest_only_and_forged_or_drifted_witnesses_stop",
       "status": "renamed"
     },
     {
       "before": "g2_b03h_execution|tests/admission_external_approval_dry_run.rs||g2_b03h_requires_external_effective_approval",
-      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_requires_external_effective_approval",
+      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_requires_external_effective_approval",
       "status": "renamed"
     },
     {
       "before": "g2_b03h_execution|tests/admission_external_approval_dry_run.rs||g2_b03h_matching_approval_stops_before_transport",
-      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_matching_approval_stops_before_transport",
+      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_matching_approval_stops_before_transport",
       "status": "renamed"
     },
     {
       "before": "g2_b03h_execution|tests/admission_external_approval_dry_run.rs||g2_b03h_negative_bindings_stop_without_ledger_mutation",
-      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||g2_b03h_negative_bindings_stop_without_ledger_mutation",
+      "after": "admission_external_approval_dry_run|tests/admission_external_approval_dry_run.rs||admission_external_approval_negative_bindings_stop_without_ledger_mutation",
       "status": "renamed"
     },
     {
@@ -23449,27 +23509,27 @@
     },
     {
       "before": "g2_b03i_entry|tests/admission_live_entry_preflight.rs||g2_b03i_missing_live_approval_stops_with_candidate_manifest",
-      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_missing_live_approval_stops_with_candidate_manifest",
+      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_missing_live_approval_stops_with_candidate_manifest",
       "status": "renamed"
     },
     {
       "before": "g2_b03i_entry|tests/admission_live_entry_preflight.rs||g2_b03i_rejects_b03h_synthetic_live_approval",
-      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_rejects_b03h_synthetic_live_approval",
+      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_rejects_b03h_synthetic_live_approval",
       "status": "renamed"
     },
     {
       "before": "g2_b03i_entry|tests/admission_live_entry_preflight.rs||g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
-      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
+      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_spy_dry_run_blocks_send_fence_with_zero_spy_calls",
       "status": "renamed"
     },
     {
       "before": "g2_b03i_entry|tests/admission_live_entry_preflight.rs||g2_b03i_full_source_or_exe_drift_stops",
-      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_full_source_or_exe_drift_stops",
+      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_full_source_or_exe_drift_stops",
       "status": "renamed"
     },
     {
       "before": "g2_b03i_entry|tests/admission_live_entry_preflight.rs||g2_b03i_same_entry_negative_matrix_records_zero_transport",
-      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||g2_b03i_same_entry_negative_matrix_records_zero_transport",
+      "after": "admission_live_entry_preflight|tests/admission_live_entry_preflight.rs||admission_live_entry_same_entry_negative_matrix_records_zero_transport",
       "status": "renamed"
     },
     {
@@ -23499,22 +23559,22 @@
     },
     {
       "before": "g2_b03g_recovery|tests/admission_reopen_recovery.rs||b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block",
-      "after": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block",
+      "after": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||admission_reopen_recovery_faults_measure_actual_c0_retry_and_next_slot_block",
       "status": "renamed"
     },
     {
       "before": "g2_b03g_recovery|tests/admission_reopen_recovery.rs||b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
-      "after": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
+      "after": "admission_reopen_recovery|tests/admission_reopen_recovery.rs||admission_reopen_ledger_only_world_commit_corruption_stops_c1_before_new_ledger",
       "status": "renamed"
     },
     {
       "before": "g2_b03d_runtime_entry|tests/admission_runtime_entry.rs||b03d_runtime_entry_closes_world_transport_authority_and_reopen",
-      "after": "admission_runtime_entry|tests/admission_runtime_entry.rs||b03d_runtime_entry_closes_world_transport_authority_and_reopen",
+      "after": "admission_runtime_entry|tests/admission_runtime_entry.rs||admission_runtime_entry_entry_closes_world_transport_authority_and_reopen",
       "status": "renamed"
     },
     {
       "before": "g2_b03d_runtime_entry|tests/admission_runtime_entry.rs||b03d_mutated_approval_actor_stops_before_runtime_or_transport",
-      "after": "admission_runtime_entry|tests/admission_runtime_entry.rs||b03d_mutated_approval_actor_stops_before_runtime_or_transport",
+      "after": "admission_runtime_entry|tests/admission_runtime_entry.rs||admission_runtime_entry_mutated_approval_actor_stops_before_runtime_or_transport",
       "status": "renamed"
     },
     {
@@ -23829,7 +23889,7 @@
     },
     {
       "before": "g2_offline_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_hardening_b1_b3_evidence",
-      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_hardening_b1_b3_evidence",
+      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||offline_hardening_evidence",
       "status": "renamed"
     },
     {
@@ -23844,7 +23904,7 @@
     },
     {
       "before": "g2_offline_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_semantic_bridge_and_g1_audit",
-      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||g2_offline_semantic_bridge_and_g1_audit",
+      "after": "authorized_context_semantic_bridge|tests/authorized_context_semantic_bridge.rs||semantic_bridge_and_g1_audit",
       "status": "renamed"
     },
     {
@@ -26161,7 +26221,7 @@
   },
   "comparison": {
     "method": "Match every baseline declaration by mapped target, mapped source path, module and explicit renamed-function table; any unmatched declaration is reported in removed_cases and any unmatched post-migration declaration in added_cases.",
-    "expected": "No removed coverage. The one additive runner-identity assertion is reported in added_cases; all other declarations are matched by target, path, module and explicit function mapping.",
+    "expected": "No removed coverage. All baseline declarations map one-to-one by target, source path, module and function after the explicit semantic rename table; the only additive declaration is the runner-identity regression case.",
     "removed_cases": [],
     "added_cases": [
       "admission_identity_and_reuse|tests/admission_identity_and_reuse.rs||offline_runner_report_uses_semantic_identity"
