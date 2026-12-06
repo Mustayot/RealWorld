@@ -44,11 +44,11 @@ Files covered: 96
       2694  src/bin/research_cli.rs
     305210  src/bin/research_experiment_cli.rs
      28597  src/bin/source_inventory.rs
-      7977  src/bundle_import_unix_tests.rs
+    140658  src/bundle.rs
     276567  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
       5967  src/bundle_import/staged_verification_reads.rs
-    140658  src/bundle.rs
+      7977  src/bundle_import_unix_tests.rs
      39688  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     118324  src/evidence_verifier.rs
@@ -58,18 +58,18 @@ Files covered: 96
      12109  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
-    125686  src/mock_runtime.rs
       1335  src/mock.rs
+    125686  src/mock_runtime.rs
      11832  src/observation.rs
     107082  src/open_action_evaluation.rs
-     29675  src/open_context_envelope.rs
       6690  src/open_context.rs
+     29675  src/open_context_envelope.rs
       6336  src/open_domain.rs
+     13265  src/open_execution.rs
       3946  src/open_execution_mock.rs
       2093  src/open_execution_prompt.rs
      13803  src/open_execution_runtime.rs
      84859  src/open_execution_storage.rs
-     13265  src/open_execution.rs
       1712  src/open_gateway.rs
       5600  src/open_jobs.rs
       4613  src/open_migration.rs
@@ -93,11 +93,11 @@ Files covered: 96
      26831  src/product_view.rs
      69317  src/product_wire.rs
      60100  src/product_world.rs
+     48238  src/provider.rs
      42000  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
      82852  src/provider_http.rs
      13550  src/provider_live_admission.rs
-     48238  src/provider.rs
      16732  src/research_context.rs
      14353  src/research_domain.rs
      97930  src/research_host.rs
