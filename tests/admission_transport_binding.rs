@@ -1,12 +1,12 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::g2_admission::G2AdmissionLedger;
-use realworld::g2_live_admission::{
-    G2AdmissionAttempt, bind_actual_identity, digest_public_sources, invoke_g2_admitted,
-};
 use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ModelTransport, ProviderInvocationContext,
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation, ProviderUsage,
+};
+use realworld::provider_admission_ledger::AdmissionLedger;
+use realworld::provider_live_admission::{
+    AdmissionAttempt, bind_actual_identity, digest_public_sources, invoke_admitted_request,
 };
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
 use realworld::{Error, Result, canonical_json};
@@ -137,8 +137,8 @@ fn permit(profile: &ProviderProfile, request: &ModelRequest, valid_until: u64) -
     .expect("permit")
 }
 
-fn attempt(source_ids: Vec<String>) -> G2AdmissionAttempt {
-    G2AdmissionAttempt {
+fn attempt(source_ids: Vec<String>) -> AdmissionAttempt {
+    AdmissionAttempt {
         batch_id: "g2-b03c-live-batch".into(),
         slot: "C0".into(),
         approval_id: "sol-b03c-approval-C0".into(),
@@ -160,8 +160,8 @@ fn attempt(source_ids: Vec<String>) -> G2AdmissionAttempt {
 fn prepared_until(
     valid_until: u64,
 ) -> (
-    G2AdmissionLedger,
-    G2AdmissionAttempt,
+    AdmissionLedger,
+    AdmissionAttempt,
     ProviderPermit,
     ModelRequest,
     ProviderInvocationContext,
@@ -172,15 +172,15 @@ fn prepared_until(
     let context =
         ProviderInvocationContext::from_trusted_clock(profile, MATERIAL).expect("context");
     let attempt = attempt(vec!["public:scoped_memory:npc-a".into()]);
-    let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+    let ledger = AdmissionLedger::in_memory().expect("ledger");
     let identity = bind_actual_identity(&attempt, &permit, &request, &context).expect("identity");
     ledger.freeze_approval(&identity).expect("freeze");
     (ledger, attempt, permit, request, context)
 }
 
 fn prepared() -> (
-    G2AdmissionLedger,
-    G2AdmissionAttempt,
+    AdmissionLedger,
+    AdmissionAttempt,
     ProviderPermit,
     ModelRequest,
     ProviderInvocationContext,
@@ -193,7 +193,7 @@ fn approved_request_reaches_the_same_transport_seam_with_real_body_digest() {
     let (ledger, attempt, permit, request, context) = prepared();
     let spy = SpyTransport::new(false);
     let cancel = CancellationToken::new();
-    invoke_g2_admitted(
+    invoke_admitted_request(
         &ledger, &attempt, &permit, &request, &context, &spy, &cancel,
     )
     .expect("approved request");
@@ -218,7 +218,7 @@ fn approved_request_reaches_the_same_transport_seam_with_real_body_digest() {
 
 #[test]
 fn forged_runtime_facts_and_private_sources_stop_before_transport() {
-    let mutations: [fn(&mut G2AdmissionAttempt); 13] = [
+    let mutations: [fn(&mut AdmissionAttempt); 13] = [
         |attempt| attempt.batch_id.push_str("-forged"),
         |attempt| attempt.slot.push_str("-forged"),
         |attempt| attempt.approval_id.push_str("-forged"),
@@ -248,7 +248,7 @@ fn forged_runtime_facts_and_private_sources_stop_before_transport() {
         let (ledger, mut attempt, permit, request, context) = prepared();
         mutate(&mut attempt);
         let spy = SpyTransport::new(false);
-        let error = invoke_g2_admitted(
+        let error = invoke_admitted_request(
             &ledger,
             &attempt,
             &permit,
@@ -269,7 +269,7 @@ fn request_body_profile_or_role_mismatch_stops_before_transport() {
     let mut forged_request = request();
     forged_request.body[0] ^= 1;
     let spy = SpyTransport::new(false);
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -289,7 +289,7 @@ fn call_id_model_endpoint_and_role_mismatch_stop_before_transport() {
     let mut forged_call = request.clone();
     forged_call.request_id = "call-forged".into();
     let spy = SpyTransport::new(false);
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -305,7 +305,7 @@ fn call_id_model_endpoint_and_role_mismatch_stop_before_transport() {
     let (ledger, attempt, permit, request, context) = prepared();
     let mut forged_model = request.clone();
     forged_model.model = "other-model".into();
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -320,7 +320,7 @@ fn call_id_model_endpoint_and_role_mismatch_stop_before_transport() {
     let (ledger, attempt, permit, request, context) = prepared();
     let mut forged_role = request.clone();
     forged_role.role = ResearchRole::WorldProposer;
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -338,7 +338,7 @@ fn call_id_model_endpoint_and_role_mismatch_stop_before_transport() {
         MATERIAL,
     )
     .expect("changed context");
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -355,7 +355,7 @@ fn call_id_model_endpoint_and_role_mismatch_stop_before_transport() {
 fn uncertain_transport_freezes_and_reopen_prevents_retry() {
     let (ledger, attempt, permit, request, context) = prepared();
     let spy = Arc::new(SpyTransport::new(true));
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -370,7 +370,7 @@ fn uncertain_transport_freezes_and_reopen_prevents_retry() {
         ledger.state(&attempt.batch_id).expect("state"),
         "OUTCOME_UNKNOWN"
     );
-    let retry = invoke_g2_admitted(
+    let retry = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -389,7 +389,7 @@ fn expired_approval_stops_before_transport() {
     let (ledger, attempt, permit, request, context) = prepared_until(now() + 1);
     std::thread::sleep(Duration::from_millis(1_200));
     let spy = SpyTransport::new(false);
-    let error = invoke_g2_admitted(
+    let error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,

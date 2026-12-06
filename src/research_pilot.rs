@@ -1,11 +1,11 @@
 //! Research-only provider authentication and one-shot state.
 //!
-//! This module is compiled only for the explicitly named `r1-research-pilot`
+//! This module is compiled only for the explicitly named `research-pilot`
 //! feature. It keeps the WorkBuddy API credential in memory, records only
 //! non-secret catalog metadata, and uses a durable SQLite lease so a second
 //! run cannot silently reuse the same research authorization.
 
-#![cfg(feature = "r1-research-pilot")]
+#![cfg(feature = "research-pilot")]
 
 use crate::provider_http::ProviderResponseDiagnostics;
 use crate::{Error, Result};
@@ -704,7 +704,7 @@ impl OneShotLedger {
     }
 }
 
-pub fn stable_multinpc_live_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
+pub fn stable_multi_actor_live_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
     let g1_root = frozen_root
         .parent()
         .and_then(Path::parent)
@@ -716,7 +716,7 @@ pub fn stable_multinpc_live_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
     Ok(g1_root.join("state").join("g1-multinpc-live-exp01.sqlite"))
 }
 
-pub fn stable_multinpc_exp02_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
+pub fn stable_multi_actor_exp02_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
     let g1_root = frozen_root
         .parent()
         .and_then(Path::parent)
@@ -728,7 +728,7 @@ pub fn stable_multinpc_exp02_ledger_path(frozen_root: &Path) -> Result<PathBuf> 
     Ok(g1_root.join("state").join("g1-multinpc-live-exp02.sqlite"))
 }
 
-pub fn stable_multinpc_exp03_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
+pub fn stable_multi_actor_exp03_ledger_path(frozen_root: &Path) -> Result<PathBuf> {
     let g1_root = frozen_root
         .parent()
         .and_then(Path::parent)
@@ -741,7 +741,7 @@ pub fn stable_multinpc_exp03_ledger_path(frozen_root: &Path) -> Result<PathBuf> 
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MultinpcLedgerSnapshot {
+pub struct MultiActorLedgerSnapshot {
     pub batch_id: String,
     pub max_calls: u64,
     pub reserved: u64,
@@ -751,13 +751,13 @@ pub struct MultinpcLedgerSnapshot {
 }
 
 #[derive(Debug, Clone)]
-pub struct BoundedMultinpcLedger {
+pub struct BoundedMultiActorLedger {
     path: PathBuf,
     batch_id: String,
     max_calls: u64,
 }
 
-impl BoundedMultinpcLedger {
+impl BoundedMultiActorLedger {
     pub fn open(
         path: impl Into<PathBuf>,
         batch_id: impl Into<String>,
@@ -945,7 +945,7 @@ impl BoundedMultinpcLedger {
         Ok(())
     }
 
-    pub fn snapshot(&self) -> Result<MultinpcLedgerSnapshot> {
+    pub fn snapshot(&self) -> Result<MultiActorLedgerSnapshot> {
         let connection = self.connection()?;
         let counts = |state: &str| -> Result<u64> {
             connection
@@ -957,7 +957,7 @@ impl BoundedMultinpcLedger {
                 .map(|value: i64| value as u64)
                 .map_err(|_| Error::from_code("RESEARCH_PILOT_LEDGER"))
         };
-        Ok(MultinpcLedgerSnapshot {
+        Ok(MultiActorLedgerSnapshot {
             batch_id: self.batch_id.clone(),
             max_calls: self.max_calls,
             reserved: counts("send_reserved")?,
@@ -992,9 +992,9 @@ fn unix_seconds() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, parse_netstat_listeners,
-        select_model, stable_ledger_path, stable_multinpc_exp02_ledger_path,
-        stable_multinpc_exp03_ledger_path,
+        BoundedMultiActorLedger, OneShotLedger, WorkBuddyConfig, parse_netstat_listeners,
+        select_model, stable_ledger_path, stable_multi_actor_exp02_ledger_path,
+        stable_multi_actor_exp03_ledger_path,
     };
     use std::path::PathBuf;
 
@@ -1038,15 +1038,15 @@ mod tests {
     #[test]
     fn exp03_ledger_path_is_distinct_from_consumed_exp02_path() {
         let frozen_root = PathBuf::from("r1/G1/source/wp4a-fixed-candidate/core");
-        let exp02 = stable_multinpc_exp02_ledger_path(&frozen_root).expect("exp02 path");
-        let exp03 = stable_multinpc_exp03_ledger_path(&frozen_root).expect("exp03 path");
+        let exp02 = stable_multi_actor_exp02_ledger_path(&frozen_root).expect("exp02 path");
+        let exp03 = stable_multi_actor_exp03_ledger_path(&frozen_root).expect("exp03 path");
         assert!(exp02.ends_with("state/g1-multinpc-live-exp02.sqlite"));
         assert!(exp03.ends_with("state/g1-multinpc-live-exp03.sqlite"));
         assert_ne!(exp02, exp03);
     }
 
     #[test]
-    fn bounded_multinpc_ledger_rejects_foreign_batch_identity() {
+    fn bounded_multi_actor_ledger_rejects_foreign_batch_identity() {
         let path = std::env::temp_dir().join(format!(
             "realworld-multinpc-identity-{}-{}.sqlite",
             std::process::id(),
@@ -1055,10 +1055,10 @@ mod tests {
                 .expect("clock")
                 .as_nanos()
         ));
-        let exp02 = BoundedMultinpcLedger::open(&path, "G1-MULTINPC-LIVE-EXP02", 10)
+        let exp02 = BoundedMultiActorLedger::open(&path, "G1-MULTINPC-LIVE-EXP02", 10)
             .expect("seed exp02 ledger identity");
         assert!(exp02.is_unused().expect("exp02 unused"));
-        let error = BoundedMultinpcLedger::open(&path, "G1-MULTINPC-LIVE-EXP03", 10)
+        let error = BoundedMultiActorLedger::open(&path, "G1-MULTINPC-LIVE-EXP03", 10)
             .expect_err("foreign batch must be rejected");
         assert_eq!(error.code(), "RESEARCH_PILOT_LEDGER_IDENTITY_CONFLICT");
         let _ = std::fs::remove_file(path);

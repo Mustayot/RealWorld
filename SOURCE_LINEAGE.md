@@ -25,41 +25,41 @@ Files covered: 96
 
 ```text
      70288  src/action.rs
-     22806  src/actor_request.rs
-     14269  src/actor_response.rs
+     22791  src/actor_request.rs
+     14271  src/actor_response.rs
      14926  src/authority_fence.rs
     137694  src/authority_registry.rs
-      1070  src/autonomy_requests.rs
+      1088  src/autonomy_requests.rs
       1833  src/bin/bundle_export.rs
-     25385  src/bin/bundle_format_guard.rs
+     25387  src/bin/bundle_format_guard.rs
       1701  src/bin/bundle_stage_import.rs
-       554  src/bin/controlled_intervention_cli.rs
+       610  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
-     24962  src/bin/managed_transfer.rs
+     24950  src/bin/managed_transfer.rs
      29109  src/bin/mock_experiment_cli.rs
-      7146  src/bin/offline_admission_runner.rs
+      7133  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    304983  src/bin/research_experiment_cli.rs
-     28604  src/bin/source_inventory.rs
+    305210  src/bin/research_experiment_cli.rs
+     28939  src/bin/source_inventory.rs
     140658  src/bundle.rs
     276567  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
       5967  src/bundle_import/staged_verification_reads.rs
       7977  src/bundle_import_unix_tests.rs
-     39652  src/controlled_intervention_fixture.rs
+     39688  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     118324  src/evidence_verifier.rs
        691  src/fault.rs
      10866  src/genesis.rs
       6124  src/implementation_manifest.rs
-     12703  src/lib.rs
+     12109  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
       1335  src/mock.rs
-    128287  src/mock_runtime.rs
+    125686  src/mock_runtime.rs
      11832  src/observation.rs
     107082  src/open_action_evaluation.rs
       6690  src/open_context.rs
@@ -79,14 +79,14 @@ Files covered: 96
      26324  src/open_reducer.rs
      20015  src/open_registry.rs
       1788  src/open_research.rs
-    142618  src/open_runtime.rs
+    142599  src/open_runtime.rs
      11706  src/open_semantics.rs
     175738  src/open_storage.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
-     24774  src/product_actor_step.rs
-    141975  src/product_demo.rs
+     24780  src/product_actor_step.rs
+    141983  src/product_demo.rs
      30552  src/product_demo/player_input.rs
      39427  src/product_demo/session_lifecycle.rs
      30808  src/product_mind.rs
@@ -94,20 +94,20 @@ Files covered: 96
      69317  src/product_wire.rs
      60100  src/product_world.rs
      48238  src/provider.rs
-     42076  src/provider_admission_ledger.rs
+     42000  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
-     82847  src/provider_http.rs
-     13572  src/provider_live_admission.rs
+     82852  src/provider_http.rs
+     13550  src/provider_live_admission.rs
      16732  src/research_context.rs
      14353  src/research_domain.rs
      97930  src/research_host.rs
       4954  src/research_mind.rs
-    913108  src/research_multinpc.rs
-     45451  src/research_pilot.rs
+     45485  src/research_pilot.rs
       8417  src/research_scheduler.rs
     111968  src/research_store.rs
+    911855  src/research_vertical_slice.rs
      21901  src/retrieval.rs
-    214812  src/runtime.rs
+    214816  src/runtime.rs
      20072  src/scheduler.rs
      44707  src/storage.rs
     101481  src/study_analysis.rs
@@ -115,7 +115,7 @@ Files covered: 96
      20107  src/study_materials.rs
     458490  src/study_runner.rs
      10866  src/summary.rs
-    221341  src/three_branch_study.rs
+    221355  src/three_branch_study.rs
      16138  src/trusted_single_send.rs
      18298  src/view.rs
      13744  src/wire.rs

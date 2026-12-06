@@ -67,10 +67,10 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 | --- | --- |
 | 默认 feature 集可编译 | `cargo check --all-targets`，0 error |
 | 离线测试全通过 | `cargo test`，597 passed / 0 failed / 4 ignored |
-| 完整研究 feature 集可编译并通过 | `cargo test --features r1-research-pilot,g2-admission-offline`，719 passed / 0 failed / 17 ignored |
+| 完整研究 feature 集可编译并通过 | `cargo test --features research-pilot,offline-admission`，719 passed / 0 failed / 17 ignored |
 | 格式检查通过 | `cargo fmt --check` 通过 |
-| 无 lint 错误 | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`，0 error，约 419 条既有 style warning |
-| release 构建产出预期可执行文件 | `cargo build --release --features r1-research-pilot,g2-admission-offline`，历史 Windows 构建，15 个可执行文件；各快照尺寸见构建文档 |
+| 无 lint 错误 | `cargo clippy --all-targets --features research-pilot,offline-admission`，0 error，约 419 条既有 style warning |
+| release 构建产出预期可执行文件 | `cargo build --release --features research-pilot,offline-admission`，历史 Windows 构建，15 个可执行文件；各快照尺寸见构建文档 |
 | 产品离线链路可用 | `init` → `play`（`/look`、`/say`、`/wait`、`/status`、`/pause`、`/quit`）→ `replay`；一次 `/wait` 每 NPC 各产生一条事件（共 5 条） |
 
 命令原文与复现条件见 [docs/development/build-and-test.md](../development/build-and-test.md)。
@@ -107,7 +107,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ```powershell
 # 1. 构建产品可执行文件
-cargo build --release --features r1-research-pilot,g2-admission-offline
+cargo build --release --features research-pilot,offline-admission
 
 # 2. 新建会话（写入 open.sqlite、research.sqlite 与会话文件）
 target\release\realworld_demo.exe init --session local-run\session-1
@@ -173,8 +173,8 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 cargo fmt --check
 cargo check --all-targets
 cargo test
-cargo test --features r1-research-pilot,g2-admission-offline
-cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+cargo test --features research-pilot,offline-admission
+cargo clippy --all-targets --features research-pilot,offline-admission
 ```
 
 feature 矩阵、每个 target 的编译门控表、以及如何单独跑一组测试，见 [docs/development/build-and-test.md](../development/build-and-test.md)。文档规范见 [docs/development/documentation-style.md](../development/documentation-style.md)。

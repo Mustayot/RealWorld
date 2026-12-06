@@ -895,7 +895,7 @@ fn follow_up_three_branch_proposal() -> Value {
     })
 }
 
-pub fn run_g3_c0_offline(output: impl AsRef<Path>) -> Result<Value> {
+pub fn run_controlled_intervention_fixture(output: impl AsRef<Path>) -> Result<Value> {
     let root = output.as_ref().to_path_buf();
     if root.exists() {
         return Err(Error::new("ALREADY_EXISTS"));
@@ -1071,7 +1071,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn g3_c1_proposal_is_inactive_and_zero_post() {
+    fn controlled_intervention_proposal_is_inactive_and_zero_post() {
         let proposal = follow_up_three_branch_proposal();
         assert_eq!(proposal["status"], "NOT_ACTIVE");
         assert_eq!(proposal["live_release"], false);

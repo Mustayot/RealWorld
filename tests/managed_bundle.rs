@@ -130,8 +130,8 @@ fn managed_fixture_inner(
 ) -> ManagedFixture {
     let root = FixtureRoot(temporary_root(label));
     let world = root.0.join("world.sqlite");
-    let runtime =
-        Runtime::create_wp3_c_scenario(&world, 17, MockScenario::default()).expect("world fixture");
+    let runtime = Runtime::create_administration_scenario(&world, 17, MockScenario::default())
+        .expect("world fixture");
     let state = runtime
         .debug_state(&AuthContext::Administrator)
         .expect("world identity");
@@ -380,7 +380,7 @@ fn legacy_export_rejects_exact_managed_meta_triplet() {
     let root = temporary_root("legacy-characterization");
     let source = root.join("world.sqlite");
     let output = root.join("bundle");
-    let runtime = Runtime::create_wp3_c_scenario(&source, 17, MockScenario::default())
+    let runtime = Runtime::create_administration_scenario(&source, 17, MockScenario::default())
         .expect("world fixture");
     let state = runtime
         .debug_state(&AuthContext::Administrator)

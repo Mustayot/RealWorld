@@ -18,8 +18,8 @@ use std::path::{Component, Path, PathBuf};
 const HELP: &str = r#"RealWorld R1 managed transfer CLI
 
 用法：
-  r1_managed_transfer --help
-  r1_managed_transfer transfer --source-db <EXISTING_DB> --source-authority-root <ROOT>
+  managed-transfer --help
+  managed-transfer transfer --source-db <EXISTING_DB> --source-authority-root <ROOT>
       --source-device-instance <ID> --destination-authority-root <ROOT>
       --destination-device-instance <ID> --world-id <ID> --branch-id <ID>
       --candidate-dir <NEW_DIRECTORY> --target-dir <NEW_DIRECTORY>
@@ -28,9 +28,9 @@ const HELP: &str = r#"RealWorld R1 managed transfer CLI
       --prepare-operation-id <ID> --stage-operation-id <ID>
       --activation-operation-id <ID> --expected-probe-operation-id <ID>
       --release-operation-id <ID>
-  r1_managed_transfer continue --target-db <EXISTING_DB> --authority-root <ROOT>
+  managed-transfer continue --target-db <EXISTING_DB> --authority-root <ROOT>
       --device-instance <ID> --world-id <ID> --branch-id <ID> [--max-ticks <1..32>]
-  r1_managed_transfer status --world-db <EXISTING_DB> --authority-root <ROOT>
+  managed-transfer status --world-db <EXISTING_DB> --authority-root <ROOT>
       --device-instance <ID> --world-id <ID> --branch-id <ID>
 
 transfer is the only managed write path. It calls the existing trusted APIs in

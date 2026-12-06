@@ -1,8 +1,8 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::g2_admission::G2AdmissionIdentity;
-use realworld::research_multinpc::{
-    execute_g2_b03e_offline, freeze_g2_b03e_offline, prepare_g2_b03e_offline,
+use realworld::provider_admission_ledger::AdmissionIdentity;
+use realworld::research_vertical_slice::{
+    execute_admission_offline, freeze_admission_offline, prepare_admission_offline,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -77,7 +77,7 @@ fn approval_template(
 fn materialize_identity(template: &Path, candidate: &Path, output: &Path) {
     let mut approval: Value =
         serde_json::from_slice(&fs::read(template).expect("template")).expect("template json");
-    let identity: G2AdmissionIdentity =
+    let identity: AdmissionIdentity =
         serde_json::from_slice(&fs::read(candidate).expect("candidate")).expect("identity");
     approval["identity"] = serde_json::to_value(identity).expect("identity json");
     fs::write(
@@ -98,7 +98,7 @@ fn prepare_has_no_ledger_or_transport_and_freeze_is_separate() {
     let full = root.join("c0-full.json");
     approval_template(&template, "C0", None, None);
 
-    let prepared_result = prepare_g2_b03e_offline(&prepared, &template, None).expect("prepare");
+    let prepared_result = prepare_admission_offline(&prepared, &template, None).expect("prepare");
     assert_eq!(prepared_result["status"], "CANDIDATE_PREPARED");
     assert!(prepared.join("candidate_identity.json").exists());
     assert!(prepared.join("open.sqlite").exists());
@@ -107,12 +107,12 @@ fn prepare_has_no_ledger_or_transport_and_freeze_is_separate() {
     assert_eq!(prepared_result["transport_calls"], 0);
 
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    let frozen_result = freeze_g2_b03e_offline(&frozen, &prepared, &full, None).expect("freeze");
+    let frozen_result = freeze_admission_offline(&frozen, &prepared, &full, None).expect("freeze");
     assert_eq!(frozen_result["status"], "FROZEN_IMPORTED");
     assert!(frozen.join("ledger.sqlite").exists());
     assert_eq!(frozen_result["transport_calls"], 0);
 
-    let executed_result = execute_g2_b03e_offline(&executed, &frozen).expect("execute");
+    let executed_result = execute_admission_offline(&executed, &frozen).expect("execute");
     assert_eq!(executed_result["status"], "OFFLINE_B03E_SLOT_COMMITTED");
     assert_eq!(executed_result["transport_calls"], 1);
     assert_eq!(executed_result["real_http_post_count"], 0);
@@ -131,14 +131,14 @@ fn c1_uses_a_fresh_head_call_and_real_prior_commit() {
     let c0_executed = root.join("c0-execute");
     let c0_full = root.join("c0-full.json");
     approval_template(&c0_template, "C0", None, None);
-    prepare_g2_b03e_offline(&c0_prepared, &c0_template, None).expect("c0 prepare");
+    prepare_admission_offline(&c0_prepared, &c0_template, None).expect("c0 prepare");
     materialize_identity(
         &c0_template,
         &c0_prepared.join("candidate_identity.json"),
         &c0_full,
     );
-    freeze_g2_b03e_offline(&c0_frozen, &c0_prepared, &c0_full, None).expect("c0 freeze");
-    let c0_result = execute_g2_b03e_offline(&c0_executed, &c0_frozen).expect("c0 execute");
+    freeze_admission_offline(&c0_frozen, &c0_prepared, &c0_full, None).expect("c0 freeze");
+    let c0_result = execute_admission_offline(&c0_executed, &c0_frozen).expect("c0 execute");
     let c0_witness: Value =
         serde_json::from_slice(&fs::read(c0_executed.join("authority_witness.json")).unwrap())
             .unwrap();
@@ -150,15 +150,15 @@ fn c1_uses_a_fresh_head_call_and_real_prior_commit() {
     let c1_executed = root.join("c1-execute");
     let c1_full = root.join("c1-full.json");
     approval_template(&c1_template, "C1", Some("C0"), Some(prior_commit));
-    prepare_g2_b03e_offline(&c1_prepared, &c1_template, Some(&c0_executed)).expect("c1 prepare");
+    prepare_admission_offline(&c1_prepared, &c1_template, Some(&c0_executed)).expect("c1 prepare");
     materialize_identity(
         &c1_template,
         &c1_prepared.join("candidate_identity.json"),
         &c1_full,
     );
-    freeze_g2_b03e_offline(&c1_frozen, &c1_prepared, &c1_full, Some(&c0_executed))
+    freeze_admission_offline(&c1_frozen, &c1_prepared, &c1_full, Some(&c0_executed))
         .expect("c1 freeze");
-    let c1_result = execute_g2_b03e_offline(&c1_executed, &c1_frozen).expect("c1 execute");
+    let c1_result = execute_admission_offline(&c1_executed, &c1_frozen).expect("c1 execute");
 
     assert_eq!(c0_result["slot"], "C0");
     assert_eq!(c1_result["slot"], "C1");

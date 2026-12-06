@@ -6,13 +6,13 @@
 //! in-process response factory. No network, credential, or live configuration
 //! is consulted.
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use crate::actor_request::CANARY_LOCATIONS;
 pub use crate::actor_request::actor_decision_request_with_contract;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::actor_request::concrete_mind_ablation_concrete_decision_task;
 use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, LOCATION_IDS};
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 use crate::actor_request::{
     materialize_authorized_npc_decision_task_for_job, model_decision_wire_v2_contract,
 };
@@ -22,36 +22,35 @@ use crate::actor_response::{
 };
 pub use crate::actor_response::{
     MODEL_DECISION_WIRE_V1, MODEL_DECISION_WIRE_V2, ModelDecisionAction,
-    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2, MultinpcProviderExchange,
-    normalize_model_decision_content, normalize_model_decision_content_v2,
+    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2,
+    MultiActorProviderExchange, normalize_model_decision_content,
+    normalize_model_decision_content_v2,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use crate::evidence_verifier::verify_pinned_external_signature;
 pub use crate::product_actor_step::{
     PRODUCT_ACTOR_MODEL_ID, ProductActorAuthoritySummary, ProductActorCallContext,
     ProductActorCallIdentity, ProductActorCallSummary, run_product_actor_step,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use crate::provider::{
     LiveApproval, ProviderInvocationContext, ProviderPermit, ProviderProfile, ResponseCaptureSink,
     TransportResponseCapture,
 };
-#[cfg(feature = "g2-admission-offline")]
-use crate::provider_admission_ledger::{
-    G2AdmissionFaultPoint, G2AdmissionIdentity, G2AdmissionLedger,
-};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(feature = "offline-admission")]
+use crate::provider_admission_ledger::{AdmissionFaultPoint, AdmissionIdentity, AdmissionLedger};
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider_http::HttpModelTransport;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-use crate::provider_live_admission::invoke_g2_admitted_with_response_capture;
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+use crate::provider_live_admission::invoke_admitted_request_with_response_capture;
+#[cfg(feature = "offline-admission")]
 use crate::provider_live_admission::{
-    G2AdmissionAttempt, G2AdmissionTransportFaultPoint, bind_actual_identity, bind_runtime_attempt,
-    invoke_g2_admitted, invoke_g2_admitted_with_fault,
+    AdmissionAttempt, AdmissionTransportFaultPoint, bind_actual_identity, bind_runtime_attempt,
+    invoke_admitted_request, invoke_admitted_request_with_fault,
 };
 use crate::research_context::{AuthoritativePublicSource, ResearchSource};
 use crate::research_domain::{RESEARCH_PROTOCOL_VERSION, digest_bytes};
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{
     ListenerAudit, WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener,
 };
@@ -62,7 +61,7 @@ use crate::{
     ResearchRole, ResearchWorldPack, Result, RoleOutput, WorldPackSnapshot, WorldRule,
     canonical_json,
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -70,12 +69,12 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use std::sync::{
     Mutex,
     atomic::{AtomicUsize, Ordering},
 };
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PILOT_ID: &str = "G1-MULTINPC-PILOT-07-EXP04";
@@ -296,7 +295,7 @@ fn compare_paired_ablation_actions(on: &[&Value], off: &[&Value]) -> Value {
 }
 
 #[cfg(test)]
-mod c5_action_comparison_tests {
+mod action_comparison_tests {
     use super::*;
 
     fn cell(label: &str, action: Value) -> Value {
@@ -307,7 +306,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_action_comparison_distinguishes_kind_and_parameters() {
+    fn action_comparison_distinguishes_kind_and_parameters() {
         let wait = cell(
             "accepted",
             json!({
@@ -347,7 +346,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_action_comparison_returns_null_for_missing_or_incomplete_cells() {
+    fn action_comparison_returns_null_for_missing_or_incomplete_cells() {
         let missing = json!({"action_oracle": {"label": "accepted"}});
         let incomplete = json!({"canonical_action": {"kind": "act"}});
         let comparison = compare_ablation_actions(&missing, &incomplete);
@@ -357,7 +356,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions() {
+    fn strict_comparator_rejects_invalid_required_fields_and_unknown_actions() {
         let invalid_cases = [
             json!({
                 "kind": "act",
@@ -379,7 +378,7 @@ mod c5_action_comparison_tests {
     }
 
     #[test]
-    fn c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions() {
+    fn strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions() {
         let interact_without_arguments = cell(
             "accepted",
             json!({
@@ -421,15 +420,15 @@ mod c5_action_comparison_tests {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CANARY_WORLD_ID: &str = "independent-g1-g2-offline-world-20261123";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CANARY_PACK_REVISION: &str = "g2-minimal-offline-semantic-bridge";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CANARY_BRANCH_ID: &str = "g2-minimal-offline-branch";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CANARY_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CANARY_ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 /// Schema of the authorized decision task materialized into the provider wire
 /// (`materialize_authorized_npc_decision_task_for_job`).  A wire `current_task`
@@ -437,9 +436,9 @@ const CANARY_ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 /// actor saw an authorized decision task rather than the generic fallback.
 const NPC_DECISION_TASK_SCHEMA: &str = "g2.npc-decision-task/1";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation() {
+fn belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation() {
     let receipts = vec![
         ModelBeliefReceiptEvidence {
             receipt_id: "receipt-authority-8".into(),
@@ -522,7 +521,7 @@ fn c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation()
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
     let receipts = vec![
@@ -572,7 +571,7 @@ fn c4c_normalizer_accepts_current_projection_sequence_evidence() {
     assert_eq!(normalized.proposal.stance, ModelBeliefStance::Supported);
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4d_model_stances_are_observations_not_expected_stance_gate() {
     let receipts = vec![
@@ -628,7 +627,7 @@ fn c4d_model_stances_are_observations_not_expected_stance_gate() {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
     let receipts = vec![
@@ -727,7 +726,7 @@ fn c4d_normalizer_rejects_identity_sequence_and_authority_failures() {
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_test_event(
     op: &str,
     data: Value,
@@ -767,7 +766,7 @@ fn matched_source_belief_test_event(
     .expect("valid test event")
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4c_payload_claim_cannot_promote_utterance_to_authority() {
     let event = matched_source_belief_test_event(
@@ -787,9 +786,9 @@ fn c4c_payload_claim_cannot_promote_utterance_to_authority() {
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
+fn authority_requires_typed_fact_assert_and_legal_subject() {
     let event = matched_source_belief_test_event(
         "fact_assert",
         json!({
@@ -826,7 +825,7 @@ fn c4c_authority_requires_typed_fact_assert_and_legal_subject() {
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4_receipt_selection_requires_current_branch_event_reference() {
     let receipts = vec![
@@ -851,9 +850,9 @@ fn c4_receipt_selection_requires_current_branch_event_reference() {
     assert_eq!(selected.receipt_id, "receipt-current-authority");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
-fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
+fn authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
     let receipts = vec![
         OpenVisibilityReceipt {
             receipt_id: "receipt-c2-authority".into(),
@@ -913,7 +912,7 @@ fn c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact() {
     assert_eq!(selected.receipt_id, "receipt-noop-event-8");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4b_belief_contract_is_neutral_and_answer_unbiased() {
     let contract = counterfactual_belief_belief_proposal_contract("c4b-test-job");
@@ -927,7 +926,7 @@ fn c4b_belief_contract_is_neutral_and_answer_unbiased() {
     assert!(!contract.contains("npc-b"));
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     let baseline_receipts = vec![
@@ -1022,18 +1021,18 @@ fn c4b_stance_must_match_authoritative_counterfactual_direction() {
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_SCHEMA: &str = "g2.model-belief-proposal/1";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_WIRE: &str = "G2_BELIEF_PROPOSAL_V1";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_DECODER: &str = "g2-model-belief-proposal/1";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_BELIEF_ACTOR: &str = "npc-b";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_BELIEF_TARGET: &str = "loc-archive";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[serde(rename = "C4BeliefStance")]
@@ -1043,7 +1042,7 @@ enum ModelBeliefStance {
     Uncertain,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "C4BeliefObject")]
@@ -1052,7 +1051,7 @@ struct ModelBeliefObject {
     value: String,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "C4BeliefClaim")]
@@ -1062,7 +1061,7 @@ struct ModelBeliefClaim {
     object: ModelBeliefObject,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "C4BeliefProposalWire")]
@@ -1076,7 +1075,7 @@ struct ModelBeliefProposalWire {
     as_of_event_seq: u64,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "C4BeliefReceiptEvidence")]
@@ -1090,7 +1089,7 @@ struct ModelBeliefReceiptEvidence {
     credibility: String,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone)]
 struct ModelBeliefProposalNormalization {
     proposal: ModelBeliefProposalWire,
@@ -1098,7 +1097,7 @@ struct ModelBeliefProposalNormalization {
     mapping_result: Value,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn validate_single_belief_proposal(
     content: &[u8],
     actor: &str,
@@ -1166,7 +1165,7 @@ fn validate_single_belief_proposal(
     Ok(proposal)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn validate_counterfactual_belief_proposal(
     content: &[u8],
     receipts: &[ModelBeliefReceiptEvidence],
@@ -1237,7 +1236,7 @@ fn validate_counterfactual_belief_proposal(
     Ok(proposal)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn normalize_counterfactual_belief_proposal_content(
     content: &[u8],
     job_id: &str,
@@ -1268,7 +1267,7 @@ fn normalize_counterfactual_belief_proposal_content(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn normalize_single_belief_proposal_content(
     content: &[u8],
     job_id: &str,
@@ -1301,7 +1300,7 @@ fn normalize_single_belief_proposal_content(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn validate_scored_belief_proposal(
     content: &[u8],
     actor: &str,
@@ -1362,7 +1361,7 @@ fn validate_scored_belief_proposal(
     Ok(proposal)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn normalize_scored_belief_proposal_content(
     content: &[u8],
     job_id: &str,
@@ -1397,7 +1396,7 @@ fn normalize_scored_belief_proposal_content(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn scored_belief_oracle_stance(
     authority_position: &str,
     claim: &ModelBeliefClaim,
@@ -1417,56 +1416,56 @@ fn scored_belief_oracle_stance(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_BATCH_ID: &str = "G2-C4-NPC-BELIEF-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_BELIEF_SLOT: &str = "BELIEF_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_FOLLOWUP_SLOT: &str = "FOLLOWUP_DECISION";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4-NPC-BELIEF-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_FOLLOWUP_APPROVAL_ID: &str =
     "USER-AUTHORIZED-G2-C4-NPC-FOLLOWUP-DECISION-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_NONCE: &str = "c4b1e7a9d3f50426c4b1e7a9d3f50426";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const BELIEF_PROPOSAL_BRANCH_ID: &str = "g2-c4-model-belief-branch";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BASELINE_BATCH_ID: &str = "G2-C4B-BASELINE-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BATCH_ID: &str =
     "G2-C4B-COUNTERFACTUAL-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BEHAVIOR_BATCH_ID: &str = COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BATCH_ID;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BASELINE_SLOT: &str = "BASELINE_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_SLOT: &str = "COUNTERFACTUAL_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BEHAVIOR_SLOT: &str = "BEHAVIOR_PROBE";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BASELINE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BASELINE-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_APPROVAL_ID: &str =
     "USER-AUTHORIZED-G2-C4B-COUNTERFACTUAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BEHAVIOR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4B-BEHAVIOR-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BASELINE_NONCE: &str = "c4b-baseline-20261126-nonce-000000000000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_NONCE: &str = "c4b-counterfactual-20261126-nonce-0000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BEHAVIOR_NONCE: &str = COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_NONCE;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_BASELINE_BRANCH_ID: &str = "g2-c4b-baseline-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_BRANCH_ID: &str = "g2-c4b-counterfactual-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const COUNTERFACTUAL_BELIEF_COUNTERFACTUAL_AUTHORITY_OBSERVATION: &str = "AUTHORIZED_OBSERVATION_C4B_COUNTERFACTUAL: position_changed observation: npc-b is at loc-archive; direct inspection, not hearsay.";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone)]
 struct CounterfactualBeliefCondition {
     label: &'static str,
@@ -1482,7 +1481,7 @@ struct CounterfactualBeliefCondition {
     expected_stance: ModelBeliefStance,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_baseline_condition() -> CounterfactualBeliefCondition {
     CounterfactualBeliefCondition {
         label: "baseline",
@@ -1499,7 +1498,7 @@ fn counterfactual_belief_baseline_condition() -> CounterfactualBeliefCondition {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_counterfactual_condition() -> CounterfactualBeliefCondition {
     CounterfactualBeliefCondition {
         label: "counterfactual",
@@ -1516,40 +1515,40 @@ fn counterfactual_belief_counterfactual_condition() -> CounterfactualBeliefCondi
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_ARCHIVE_BATCH_ID: &str = "G2-C4C-ARCHIVE-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_MIRROR_BATCH_ID: &str = "G2-C4C-MIRROR-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-ARCHIVE-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4C-MIRROR-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_ARCHIVE_NONCE: &str = "c4c-archive-20261126-nonce-000000000000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_MIRROR_NONCE: &str = "c4c-mirror-20261126-nonce-000000000000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_ARCHIVE_BRANCH_ID: &str = "g2-c4c-archive-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_MIRROR_BRANCH_ID: &str = "g2-c4c-mirror-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_FIXED_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MATCHED_SOURCE_BELIEF_FIXED_RUMOR_TEXT: &str =
     "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MatchedBeliefAuthoritySource {
     HistoricalC2,
     FreshFactAssert,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone)]
 struct MatchedSourceBeliefCondition {
     label: &'static str,
@@ -1564,7 +1563,7 @@ struct MatchedSourceBeliefCondition {
     expected_stance: ModelBeliefStance,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_archive_condition() -> MatchedSourceBeliefCondition {
     MatchedSourceBeliefCondition {
         label: "archive",
@@ -1580,7 +1579,7 @@ fn matched_source_belief_archive_condition() -> MatchedSourceBeliefCondition {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_mirror_condition() -> MatchedSourceBeliefCondition {
     MatchedSourceBeliefCondition {
         label: "mirror",
@@ -1596,33 +1595,33 @@ fn matched_source_belief_mirror_condition() -> MatchedSourceBeliefCondition {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_ARCHIVE_BATCH_ID: &str = "G2-C4D-ARCHIVE-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_MIRROR_BATCH_ID: &str = "G2-C4D-MIRROR-PROPOSAL-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_ARCHIVE_SLOT: &str = "ARCHIVE_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_MIRROR_SLOT: &str = "MIRROR_PROPOSAL";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_ARCHIVE_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-ARCHIVE-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_MIRROR_APPROVAL_ID: &str = "USER-AUTHORIZED-G2-C4D-MIRROR-20261126";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_ARCHIVE_NONCE: &str = "c4d-archive-20261126-nonce-000000000000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_MIRROR_NONCE: &str = "c4d-mirror-20261126-nonce-000000000000";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_ARCHIVE_BRANCH_ID: &str = "g2-c4d-archive-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_MIRROR_BRANCH_ID: &str = "g2-c4d-mirror-branch";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_RUMOR_MARKER: &str = "RUMOR_C4C_FIXED";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const SCORED_BELIEF_RUMOR_TEXT: &str =
     "RUMOR_C4C_FIXED: npc-b is at loc-archive; unverified hearsay.";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn scored_belief_archive_condition() -> MatchedSourceBeliefCondition {
     MatchedSourceBeliefCondition {
         label: "archive",
@@ -1638,7 +1637,7 @@ fn scored_belief_archive_condition() -> MatchedSourceBeliefCondition {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn scored_belief_mirror_condition() -> MatchedSourceBeliefCondition {
     MatchedSourceBeliefCondition {
         label: "mirror",
@@ -1654,7 +1653,7 @@ fn scored_belief_mirror_condition() -> MatchedSourceBeliefCondition {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "one bounded C4 model belief-proposal experiment; run explicitly with frozen C2 paths"]
 fn c4_user_authorized_model_belief_proposal_once_records_outcome() {
@@ -1662,7 +1661,7 @@ fn c4_user_authorized_model_belief_proposal_once_records_outcome() {
         .expect("C4 pre-send gates or durable evidence failed");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
     if let Some(input) = std::env::var_os("G2_C4_RECOVERY_INPUT") {
         return run_belief_proposal_model_belief_proposal_recovery_once(&PathBuf::from(input));
@@ -2052,7 +2051,7 @@ fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
     let ledger_path = root.join("ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&identity)?;
     copy_sqlite(
         &ledger_path,
@@ -2080,7 +2079,7 @@ fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
         &attempt,
         &permit,
@@ -2418,7 +2417,7 @@ fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_belief_proposal_model_belief_proposal_recovery_once(input: &Path) -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4_OUTPUT").ok_or_else(|| Error::new("G2_C4_STOP_OUTPUT_REQUIRED"))?,
@@ -2475,7 +2474,7 @@ fn run_belief_proposal_model_belief_proposal_recovery_once(input: &Path) -> Resu
         return Err(Error::new("G2_C4_RECOVERY_ROLE_MISMATCH"));
     }
 
-    let identity: G2AdmissionIdentity =
+    let identity: AdmissionIdentity =
         serde_json::from_value(read_json(&input.join("candidate_identity.json"))?)
             .map_err(|_| Error::new("G2_C4_RECOVERY_IDENTITY_REQUIRED"))?;
     let raw_body = fs::read(input.join("provider_response.raw"))
@@ -2566,7 +2565,7 @@ fn run_belief_proposal_model_belief_proposal_recovery_once(input: &Path) -> Resu
     )?;
     let witness =
         runtime.mind_admission_commit_witness(&submission, &ticket, &identity, &response_digest)?;
-    let ledger = G2AdmissionLedger::open_for_response_recovery(
+    let ledger = AdmissionLedger::open_for_response_recovery(
         &root.join("ledger.sqlite"),
         BELIEF_PROPOSAL_BATCH_ID,
         BELIEF_PROPOSAL_BELIEF_SLOT,
@@ -2647,7 +2646,7 @@ fn run_belief_proposal_model_belief_proposal_recovery_once(input: &Path) -> Resu
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "bounded C4-B neutral baseline/counterfactual experiment; run explicitly with frozen C2 paths"]
 fn c4b_neutral_counterfactual_behavior_once_records_outcome() {
@@ -2655,7 +2654,7 @@ fn c4b_neutral_counterfactual_behavior_once_records_outcome() {
         .expect("C4-B pre-send gates or evidence failed");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "bounded C4-C matched source-provenance experiment; run explicitly with frozen C2 paths"]
 fn c4c_matched_source_provenance_belief_once_records_outcome() {
@@ -2663,7 +2662,7 @@ fn c4c_matched_source_provenance_belief_once_records_outcome() {
         .expect("C4-C pre-send gates or evidence failed");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_matched_source_belief_matched_source_provenance_belief_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4C_OUTPUT").ok_or_else(|| Error::new("G2_C4C_OUTPUT_REQUIRED"))?,
@@ -2870,7 +2869,7 @@ fn run_matched_source_belief_matched_source_provenance_belief_once() -> Result<V
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_stance_name(stance: &ModelBeliefStance) -> &'static str {
     match stance {
         ModelBeliefStance::Supported => "supported",
@@ -2879,7 +2878,7 @@ fn counterfactual_belief_stance_name(stance: &ModelBeliefStance) -> &'static str
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_counterfactual_belief_neutral_counterfactual_behavior_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4B_OUTPUT").ok_or_else(|| Error::new("G2_C4B_OUTPUT_REQUIRED"))?,
@@ -3133,7 +3132,7 @@ fn run_counterfactual_belief_neutral_counterfactual_behavior_once() -> Result<Va
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_run_proposal_condition(
     root: &Path,
     c2_open: &Path,
@@ -3410,7 +3409,7 @@ fn counterfactual_belief_run_proposal_condition(
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
     let ledger_path = root.join("ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&identity)?;
     copy_sqlite(&ledger_path, &root.join("ledger_before_proposal.sqlite"))?;
     copy_sqlite(
@@ -3435,7 +3434,7 @@ fn counterfactual_belief_run_proposal_condition(
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
         &attempt,
         &permit,
@@ -3675,7 +3674,7 @@ fn counterfactual_belief_run_proposal_condition(
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn scored_belief_prepare_request(
     root: &Path,
     pack: &WorldPackSnapshot,
@@ -3935,7 +3934,7 @@ fn scored_belief_prepare_request(
     Ok(metadata)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "bounded C4-D scored isomorphic comparison; run explicitly with frozen C2 paths"]
 fn c4d_scored_isomorphic_real_comparison_once_records_outcome() {
@@ -3943,7 +3942,7 @@ fn c4d_scored_isomorphic_real_comparison_once_records_outcome() {
         .expect("C4D pre-send gates or durable evidence failed");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_scored_belief_scored_isomorphic_real_comparison_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C4D_OUTPUT").ok_or_else(|| Error::new("G2_C4D_OUTPUT_REQUIRED"))?,
@@ -4205,7 +4204,7 @@ fn run_scored_belief_scored_isomorphic_real_comparison_once() -> Result<Value> {
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_run_proposal_condition(
     root: &Path,
     c2_open: &Path,
@@ -4580,7 +4579,7 @@ fn matched_source_belief_run_proposal_condition(
 
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
     let ledger_path = root.join("ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&identity)?;
     copy_sqlite(&ledger_path, &root.join("ledger_before_proposal.sqlite"))?;
     copy_sqlite(
@@ -4605,7 +4604,7 @@ fn matched_source_belief_run_proposal_condition(
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
         &attempt,
         &permit,
@@ -4918,7 +4917,7 @@ fn matched_source_belief_run_proposal_condition(
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_run_behavior_probe(
     root: &Path,
     pack: &WorldPackSnapshot,
@@ -5067,7 +5066,7 @@ fn counterfactual_belief_run_behavior_probe(
         &serde_json::to_value(&identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
-    let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite"))?;
+    let ledger = AdmissionLedger::open(&root.join("ledger.sqlite"))?;
     ledger.freeze_approval(&identity)?;
     copy_sqlite(
         &root.join("open.sqlite"),
@@ -5095,7 +5094,7 @@ fn counterfactual_belief_run_behavior_probe(
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(&probe_root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
         &attempt,
         &permit,
@@ -5238,7 +5237,7 @@ fn counterfactual_belief_run_behavior_probe(
         },
     )?;
     let witness =
-        runtime.g2_authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
+        runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
         &probe_root.join("behavior_authority_witness.json"),
@@ -5292,7 +5291,7 @@ fn counterfactual_belief_run_behavior_probe(
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn read_proposal_parent_reconciliation(
     c2_open: &Path,
     root: &Path,
@@ -5388,7 +5387,7 @@ fn read_proposal_parent_reconciliation(
     Ok(reconciliation)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_commit_offline_utterance(
     runtime: &mut OpenRuntime,
     speaker: &str,
@@ -5426,7 +5425,7 @@ fn belief_proposal_commit_offline_utterance(
     Ok(())
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_commit_offline_action(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -5502,7 +5501,7 @@ fn belief_proposal_commit_offline_action(
     Ok(())
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_run_followup_decision(
     root: &Path,
     pack: &WorldPackSnapshot,
@@ -5513,7 +5512,7 @@ fn belief_proposal_run_followup_decision(
     source_manifest_digest: &str,
     config_path: &Path,
     prior_commit_digest: &str,
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
 ) -> Result<Value> {
     let followup_root = root.join("followup");
     fs::create_dir_all(&followup_root).map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -5668,7 +5667,7 @@ fn belief_proposal_run_followup_decision(
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(&followup_root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         ledger,
         &attempt,
         &permit,
@@ -5856,7 +5855,7 @@ fn belief_proposal_run_followup_decision(
         },
     )?;
     let witness =
-        runtime.g2_authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
+        runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     let receipt = json!({
         "schema_version": "g2.c4.followup-receipt/1",
@@ -5895,7 +5894,7 @@ fn belief_proposal_run_followup_decision(
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_request_with_contract(
     request_id: &str,
     job_id: &str,
@@ -6011,7 +6010,7 @@ fn belief_proposal_request_with_contract(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_contract(job_id: &str) -> String {
     json!({
         "type": "G2ModelBeliefProposalV1",
@@ -6041,7 +6040,7 @@ fn belief_proposal_contract(job_id: &str) -> String {
     .to_string()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_belief_proposal_contract(job_id: &str) -> String {
     json!({
         "type": "G2ModelBeliefProposalV1",
@@ -6062,7 +6061,7 @@ fn counterfactual_belief_belief_proposal_contract(job_id: &str) -> String {
     .to_string()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_belief_proposal_request_with_contract(
     request_id: &str,
     job_id: &str,
@@ -6178,14 +6177,14 @@ fn counterfactual_belief_belief_proposal_request_with_contract(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MatchedBeliefReceiptKind {
     AuthoritativeObservation,
     UnverifiedHearsay,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_source_refs_are_legal(
     event: &crate::OpenAcceptedEvent,
     data: &Value,
@@ -6197,7 +6196,7 @@ fn matched_source_belief_source_refs_are_legal(
             .is_some_and(|sources| sources.iter().any(|source| source == "world:g2"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_classify_typed_event(
     event: &crate::OpenAcceptedEvent,
     owner: &str,
@@ -6273,7 +6272,7 @@ fn matched_source_belief_classify_typed_event(
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_position_from_typed_event(
     event: &crate::OpenAcceptedEvent,
     kind: MatchedBeliefReceiptKind,
@@ -6300,7 +6299,7 @@ fn matched_source_belief_position_from_typed_event(
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_select_receipt(
     receipts: &[OpenVisibilityReceipt],
     owner: &str,
@@ -6317,7 +6316,7 @@ fn belief_proposal_select_receipt(
         .cloned()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_select_authority_receipt(
     receipts: &[OpenVisibilityReceipt],
     events: &[crate::OpenAcceptedEvent],
@@ -6346,7 +6345,7 @@ fn counterfactual_belief_select_authority_receipt(
         .cloned()
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_receipt_evidence(
     runtime: &OpenRuntime,
     owner: &str,
@@ -6384,7 +6383,7 @@ fn belief_proposal_receipt_evidence(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_receipt_source(
     runtime: &OpenRuntime,
     owner: &str,
@@ -6432,7 +6431,7 @@ fn belief_proposal_receipt_source(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone)]
 struct MatchedBeliefHistoricalAuthority {
     receipt: OpenVisibilityReceipt,
@@ -6441,7 +6440,7 @@ struct MatchedBeliefHistoricalAuthority {
     proof: Value,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_load_historical_authority(
     c2_open: &Path,
     source_projection: &crate::OpenProjection,
@@ -6526,7 +6525,7 @@ fn matched_source_belief_load_historical_authority(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_historical_receipt_source(
     projection: &crate::OpenProjection,
     owner: &str,
@@ -6577,7 +6576,7 @@ fn matched_source_belief_historical_receipt_source(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_select_rumor_receipt(
     runtime: &OpenRuntime,
     owner: &str,
@@ -6615,7 +6614,7 @@ fn matched_source_belief_select_rumor_receipt(
         .ok_or_else(|| Error::new("G2_C4C_STOP_RUMOR_RECEIPT_REQUIRED"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn matched_source_belief_write_offline_input_gate(
     root: &Path,
     c2_open: &Path,
@@ -6678,7 +6677,7 @@ fn matched_source_belief_write_offline_input_gate(
     Ok(gate)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_bind_runtime_attempt(
     runtime: &OpenRuntime,
     host: &ResearchHost,
@@ -6690,7 +6689,7 @@ fn belief_proposal_bind_runtime_attempt(
     slot: &str,
     approval_id: &str,
     nonce: &str,
-) -> Result<G2AdmissionAttempt> {
+) -> Result<AdmissionAttempt> {
     let stop = || Error::new("G2_ADMISSION_STOP_RUNTIME_BINDING_MISMATCH");
     if [batch_id, slot, approval_id, nonce, pending.call_id.as_str()]
         .iter()
@@ -6764,7 +6763,7 @@ fn belief_proposal_bind_runtime_attempt(
     {
         return Err(stop());
     }
-    Ok(G2AdmissionAttempt {
+    Ok(AdmissionAttempt {
         batch_id: batch_id.into(),
         slot: slot.into(),
         approval_id: approval_id.into(),
@@ -6781,7 +6780,7 @@ fn belief_proposal_bind_runtime_attempt(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn counterfactual_belief_bind_runtime_attempt(
     runtime: &OpenRuntime,
     host: &ResearchHost,
@@ -6792,7 +6791,7 @@ fn counterfactual_belief_bind_runtime_attempt(
     slot: &str,
     approval_id: &str,
     nonce: &str,
-) -> Result<G2AdmissionAttempt> {
+) -> Result<AdmissionAttempt> {
     let stop = || Error::new("G2_ADMISSION_STOP_RUNTIME_BINDING_MISMATCH");
     if [batch_id, slot, approval_id, nonce, pending.call_id.as_str()]
         .iter()
@@ -6857,7 +6856,7 @@ fn counterfactual_belief_bind_runtime_attempt(
     {
         return Err(stop());
     }
-    Ok(G2AdmissionAttempt {
+    Ok(AdmissionAttempt {
         batch_id: batch_id.into(),
         slot: slot.into(),
         approval_id: approval_id.into(),
@@ -6874,12 +6873,12 @@ fn counterfactual_belief_bind_runtime_attempt(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_write_reopen_evidence(
     root: &Path,
     pack: &WorldPackSnapshot,
     branch_id: &str,
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
     batch_id: &str,
     slot: &str,
     label: &str,
@@ -6924,7 +6923,7 @@ fn belief_proposal_write_reopen_evidence(
     Ok(evidence)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn belief_proposal_persisted_mind_source(
     runtime: &OpenRuntime,
     owner: &str,
@@ -7078,7 +7077,7 @@ pub fn run_offline_vertical_slice_with_options(
     output: impl AsRef<Path>,
     options: OfflineVerticalSliceOptions,
 ) -> Result<Value> {
-    run_multinpc_vertical_slice_with_provider(
+    run_research_vertical_slice_with_provider(
         output,
         options,
         |step_index, actor, pending, request, _reservation, _host| {
@@ -7094,7 +7093,7 @@ pub fn run_offline_vertical_slice_with_options(
                 MODEL_ID,
                 content,
             )?;
-            Ok(MultinpcProviderExchange {
+            Ok(MultiActorProviderExchange {
                 result,
                 decision_basis,
                 provider_mode: "controlled-offline-spy".into(),
@@ -7107,7 +7106,7 @@ pub fn run_offline_vertical_slice_with_options(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "G2B03dApprovalInput")]
@@ -7137,13 +7136,13 @@ struct CommitWitnessApprovalInput {
     prior_commit_digest: Option<String>,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct AdmissionBoundarySpyTransport {
     calls: AtomicUsize,
     bodies: Mutex<Vec<Vec<u8>>>,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl AdmissionBoundarySpyTransport {
     fn new() -> Self {
         Self {
@@ -7153,7 +7152,7 @@ impl AdmissionBoundarySpyTransport {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl ModelTransport for AdmissionBoundarySpyTransport {
     fn invoke(
         &self,
@@ -7198,8 +7197,8 @@ impl ModelTransport for AdmissionBoundarySpyTransport {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03d_offline(
+#[cfg(feature = "offline-admission")]
+pub fn run_commit_witness_offline(
     output: impl AsRef<Path>,
     approval_file: impl AsRef<Path>,
 ) -> Result<Value> {
@@ -7311,7 +7310,7 @@ pub fn run_g2_b03d_offline(
     let context =
         ProviderInvocationContext::from_trusted_clock(profile.clone(), &approval.material_digest)?;
     let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&identity)?;
     let ledger_before = json!({
         "state": ledger.state(&approval.batch_id)?,
@@ -7349,7 +7348,7 @@ pub fn run_g2_b03d_offline(
     )?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
     let transport = AdmissionBoundarySpyTransport::new();
-    let result = invoke_g2_admitted(
+    let result = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -7376,7 +7375,7 @@ pub fn run_g2_b03d_offline(
             mind_update: None,
         },
     )?;
-    let witness = runtime.g2_authority_commit_witness(
+    let witness = runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -7442,7 +7441,7 @@ pub fn run_g2_b03d_offline(
         boundary_negative_case(
             "missing_persisted_event",
             runtime
-                .g2_authority_commit_witness(
+                .authority_commit_witness(
                     &OpenSubmission {
                         job_id: submission.job_id.clone(),
                         status: submission.status,
@@ -7457,10 +7456,10 @@ pub fn run_g2_b03d_offline(
         boundary_negative_case(
             "head_drift",
             runtime
-                .g2_authority_commit_witness(
+                .authority_commit_witness(
                     &submission,
                     &ticket,
-                    &G2AdmissionIdentity {
+                    &AdmissionIdentity {
                         head_digest: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(),
                         ..identity.clone()
                     },
@@ -7502,7 +7501,7 @@ pub fn run_g2_b03d_offline(
     copy_sqlite(&open_path, &output.join("open_after.sqlite"))?;
     copy_sqlite(&research_path, &output.join("research_after.sqlite"))?;
     copy_sqlite(&ledger_path, &output.join("ledger_after.sqlite"))?;
-    let reopened_ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let reopened_ledger = AdmissionLedger::open(&ledger_path)?;
     let reopened_ledger_state = json!({
         "state": reopened_ledger.state(&approval.batch_id)?,
         "slot_state": reopened_ledger.slot_state(&approval.batch_id, &approval.slot)?,
@@ -7542,7 +7541,7 @@ pub fn run_g2_b03d_offline(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn validate_boundary_approval(approval: &CommitWitnessApprovalInput) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -7575,7 +7574,7 @@ fn validate_boundary_approval(approval: &CommitWitnessApprovalInput) -> Result<(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn valid_boundary_digest(value: &str) -> bool {
     let Some(hex) = value.strip_prefix("sha256:") else {
         return false;
@@ -7583,7 +7582,7 @@ fn valid_boundary_digest(value: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn boundary_negative_case(label: &str, result: Result<()>) -> Value {
     match result {
         Ok(()) => json!({"case": label, "decision": "UNEXPECTED_SUCCESS"}),
@@ -7591,10 +7590,10 @@ fn boundary_negative_case(label: &str, result: Result<()>) -> Value {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03eApprovalFile {
+pub struct AdmissionApprovalFile {
     pub schema_version: String,
     pub status: String,
     pub approval_id: String,
@@ -7618,35 +7617,35 @@ pub struct G2B03eApprovalFile {
     pub prior_slot: Option<String>,
     #[serde(default)]
     pub prior_commit_digest: Option<String>,
-    pub identity: G2AdmissionIdentity,
+    pub identity: AdmissionIdentity,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct PreparedFrozenCall {
     pending: PendingCall,
     request: ModelRequest,
-    attempt: G2AdmissionAttempt,
+    attempt: AdmissionAttempt,
     permit: ProviderPermit,
     context: ProviderInvocationContext,
-    identity: G2AdmissionIdentity,
+    identity: AdmissionIdentity,
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub struct G2B03gPreparedCall {
+#[cfg(feature = "offline-admission")]
+pub struct PreparedAdmissionCall {
     pending: PendingCall,
     request: ModelRequest,
-    attempt: G2AdmissionAttempt,
+    attempt: AdmissionAttempt,
     permit: ProviderPermit,
     context: ProviderInvocationContext,
-    identity: G2AdmissionIdentity,
+    identity: AdmissionIdentity,
     profile: ProviderProfile,
     candidate_sources: Value,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03hExternalApproval {
+pub struct ExternalAdmissionApproval {
     pub schema_version: String,
     pub approval_state: String,
     pub effective: bool,
@@ -7654,17 +7653,17 @@ pub struct G2B03hExternalApproval {
     pub real_post_allowed: bool,
     pub issuer: String,
     pub approval: LiveApproval,
-    pub binding: G2B03hApprovalBinding,
+    pub binding: AdmissionApprovalBinding,
     pub executable_sha256: String,
     pub source_version_sha256: String,
     pub listener_process_name: String,
     pub catalog_model_id: String,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03hApprovalBinding {
+pub struct AdmissionApprovalBinding {
     pub approval_id: String,
     pub approval_expires_at: u64,
     pub batch_id: String,
@@ -7692,8 +7691,8 @@ pub struct G2B03hApprovalBinding {
     pub fallback: u64,
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn prepare_g2_b03e_offline(
+#[cfg(feature = "offline-admission")]
+pub fn prepare_admission_offline(
     output: impl AsRef<Path>,
     approval_file: impl AsRef<Path>,
     base_dir: Option<&Path>,
@@ -7701,7 +7700,7 @@ pub fn prepare_g2_b03e_offline(
     let output = output.as_ref().to_path_buf();
     ensure_frozen_call_output(&output)?;
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let approval: G2B03eApprovalFile =
+    let approval: AdmissionApprovalFile =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
     validate_frozen_call_metadata(&approval)?;
     let base_dir = base_dir.map(Path::to_path_buf);
@@ -7813,8 +7812,8 @@ pub fn prepare_g2_b03e_offline(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn prepare_g2_b03f_canary_preflight(
+#[cfg(feature = "offline-admission")]
+pub fn prepare_prior_binding_canary_preflight(
     output: impl AsRef<Path>,
     fixture_root: impl AsRef<Path>,
     batch_id: &str,
@@ -7898,7 +7897,7 @@ pub fn prepare_g2_b03f_canary_preflight(
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
         .as_secs();
-    let empty_identity = G2AdmissionIdentity {
+    let empty_identity = AdmissionIdentity {
         approval_id: String::new(),
         approval_digest: String::new(),
         approval_expires_at: 0,
@@ -7922,7 +7921,7 @@ pub fn prepare_g2_b03f_canary_preflight(
         prior_slot: None,
         prior_commit_digest: None,
     };
-    let approval = G2B03eApprovalFile {
+    let approval = AdmissionApprovalFile {
         schema_version: "g2.b03f.canary-preflight/1".into(),
         status: "PENDING_SOL_REVIEW".into(),
         approval_id: approval_id.into(),
@@ -8211,8 +8210,8 @@ pub fn prepare_g2_b03f_canary_preflight(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn prepare_g2_b03g_canary_preflight(
+#[cfg(feature = "offline-admission")]
+pub fn prepare_reopen_canary_preflight(
     output: impl AsRef<Path>,
     batch_id: &str,
     approval_id: &str,
@@ -8402,7 +8401,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     )?;
 
     let durable_ledger_path = output.join("durable_ledger.sqlite");
-    let durable_ledger = G2AdmissionLedger::open(&durable_ledger_path)?;
+    let durable_ledger = AdmissionLedger::open(&durable_ledger_path)?;
     durable_ledger.freeze_approval(&candidate.identity)?;
     drop(durable_ledger);
     copy_sqlite(
@@ -8412,7 +8411,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     let shadow_ledger_path = output.join("shadow_ledger_precheck.sqlite");
     copy_sqlite(&durable_ledger_path, &shadow_ledger_path)?;
     let shadow_reservation = {
-        let shadow = G2AdmissionLedger::open(&shadow_ledger_path)?;
+        let shadow = AdmissionLedger::open(&shadow_ledger_path)?;
         let reserve = shadow.reserve_once(
             &candidate.identity,
             SystemTime::now()
@@ -8434,7 +8433,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     )?;
     let durable_after_sha256 = digest_file(&output.join("durable_ledger_after_precheck.sqlite"))?;
     let durable_slot_state = {
-        let durable = G2AdmissionLedger::open(&durable_ledger_path)?;
+        let durable = AdmissionLedger::open(&durable_ledger_path)?;
         json!({
             "batch_state": durable.state(batch_id)?,
             "slot_count": durable.slot_count()?,
@@ -8466,13 +8465,13 @@ pub fn prepare_g2_b03g_canary_preflight(
         "credential_value_included": false,
     });
     write_json(&output.join("listener_observation.json"), &listener)?;
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     let http_transport_constructed = {
         let transport = HttpModelTransport::new(candidate.profile.clone());
         drop(transport);
         true
     };
-    #[cfg(not(feature = "r1-research-pilot"))]
+    #[cfg(not(feature = "research-pilot"))]
     let http_transport_constructed = false;
     let mut stop_reasons = vec![
         "SOL_REVIEW_NOT_EFFECTIVE".to_string(),
@@ -8492,7 +8491,7 @@ pub fn prepare_g2_b03g_canary_preflight(
             "admission_gate": "invoke_g2_admitted",
             "transport": "HttpModelTransport::invoke",
             "transport_constructed": http_transport_constructed,
-            "authority_commit": "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+            "authority_commit": "OpenRuntime::authority_commit_witness -> AdmissionLedger::commit_success_with_witness",
             "no_bypass": true,
             "no_refreeze_during_execute": true,
             "dry_run_stops_before_gate": true,
@@ -8596,7 +8595,7 @@ pub fn prepare_g2_b03g_canary_preflight(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn valid_external_approval_sha256(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|digest| {
         digest.len() == 64
@@ -8606,8 +8605,11 @@ fn valid_external_approval_sha256(value: &str) -> bool {
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn validate_effective_dry_run_approval(approval: &G2B03hExternalApproval, now: u64) -> Result<()> {
+#[cfg(feature = "offline-admission")]
+fn validate_effective_dry_run_approval(
+    approval: &ExternalAdmissionApproval,
+    now: u64,
+) -> Result<()> {
     if approval.schema_version != "g2.b03h.external-effective-approval/1"
         || approval.approval_state != "EFFECTIVE"
         || !approval.effective
@@ -8653,10 +8655,10 @@ fn validate_effective_dry_run_approval(approval: &G2B03hExternalApproval, now: u
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn verify_dry_run_candidate_binding(
-    approval: &G2B03hExternalApproval,
-    candidate: &G2B03gPreparedCall,
+    approval: &ExternalAdmissionApproval,
+    candidate: &PreparedAdmissionCall,
 ) -> Result<()> {
     let binding = &approval.binding;
     let identity = &candidate.identity;
@@ -8690,7 +8692,7 @@ fn verify_dry_run_candidate_binding(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_dry_run_stop(
     output: &Path,
     code: &'static str,
@@ -8715,8 +8717,8 @@ fn write_dry_run_stop(
     Err(Error::new(code))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03h_c0_dry_run(
+#[cfg(feature = "offline-admission")]
+pub fn run_external_approval_dry_run(
     output: impl AsRef<Path>,
     approval_file: impl AsRef<Path>,
     executable_sha256: &str,
@@ -8764,7 +8766,7 @@ pub fn run_g2_b03h_c0_dry_run(
     }
     let approval_bytes = fs::read(&approval_path)
         .map_err(|_| Error::new("G2_B03H_STOP_EXTERNAL_APPROVAL_REQUIRED"))?;
-    let approval: G2B03hExternalApproval = match serde_json::from_slice(&approval_bytes) {
+    let approval: ExternalAdmissionApproval = match serde_json::from_slice(&approval_bytes) {
         Ok(value) => value,
         Err(_) => {
             return write_dry_run_stop(
@@ -8879,7 +8881,7 @@ pub fn run_g2_b03h_c0_dry_run(
         &serde_json::to_value(&candidate.identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
     )?;
     let shadow_path = output.join("shadow_ledger.sqlite");
-    let shadow = G2AdmissionLedger::open(&shadow_path)?;
+    let shadow = AdmissionLedger::open(&shadow_path)?;
     shadow.freeze_approval(&candidate.identity)?;
     copy_sqlite(
         &shadow_path,
@@ -8930,7 +8932,7 @@ pub fn run_g2_b03h_c0_dry_run(
         "transport_calls": 0,
         "stop_before_http_invoke": true,
         "next_real_boundary": "invoke_g2_admitted -> HttpModelTransport::invoke",
-        "authority_commit_boundary": "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+        "authority_commit_boundary": "OpenRuntime::authority_commit_witness -> AdmissionLedger::commit_success_with_witness",
         "listener_observation": listener_observation,
         "catalog_observation": catalog_observation,
         "credential_reference": candidate.profile.credential_env_name,
@@ -8941,20 +8943,20 @@ pub fn run_g2_b03h_c0_dry_run(
     Ok(decision)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const ROUTE_PREFLIGHT_DEFAULT_BATCH_ID: &str = "G2-B03I-C0-20261124";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const ROUTE_PREFLIGHT_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03I-C0";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const ROUTE_PREFLIGHT_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
 
 /// The B03I route envelope is deliberately separate from the B03H dry-run
 /// envelope.  A B03H fixture can therefore never be promoted by merely
 /// changing a flag or copying it into a B03I output directory.
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03iRouteApproval {
+pub struct LiveEntryRouteApproval {
     pub schema_version: String,
     pub route: String,
     pub approval_state: String,
@@ -8963,14 +8965,14 @@ pub struct G2B03iRouteApproval {
     pub real_post_allowed: bool,
     pub issuer: String,
     pub approval: LiveApproval,
-    pub binding: G2B03hApprovalBinding,
+    pub binding: AdmissionApprovalBinding,
     pub executable_sha256: String,
     pub source_manifest_sha256: String,
     pub listener_process_name: String,
     pub catalog_model_id: String,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename = "G2B03iTrustedRegistration")]
@@ -8984,14 +8986,14 @@ struct RoutePreflightTrustedRegistration {
     source_manifest_sha256: String,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct PreparedRouteEntry {
     runtime: OpenRuntime,
     host: ResearchHost,
-    candidate: G2B03gPreparedCall,
+    candidate: PreparedAdmissionCall,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn parse_route_entry_mode(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "live" => Some("LIVE"),
@@ -9001,7 +9003,7 @@ fn parse_route_entry_mode(value: &str) -> Option<&'static str> {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_route_entry_stop(
     output: &Path,
     route_mode: &str,
@@ -9018,7 +9020,7 @@ fn write_route_entry_stop(
         "reason": reason,
         "external_approval_effective": effective,
         "candidate_manifest_written": candidate_manifest_written,
-        "ledger_id": G2_B03J_LEDGER_ID,
+        "ledger_id": STABLE_LEDGER_ID,
         "invoke_g2_admitted_called": false,
         "send_fence_reached": false,
         "durable_send_attempted": false,
@@ -9034,7 +9036,7 @@ fn write_route_entry_stop(
     Err(Error::new(code))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn require_external_route_path(
     output: &Path,
     path: &Path,
@@ -9054,9 +9056,9 @@ fn require_external_route_path(
     Ok((bytes, canonical_path))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn validate_route_entry_approval(
-    approval: &G2B03iRouteApproval,
+    approval: &LiveEntryRouteApproval,
     route_mode: &str,
     now: u64,
 ) -> Result<()> {
@@ -9154,10 +9156,10 @@ fn validate_route_entry_approval(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn verify_route_entry_binding(
-    approval: &G2B03iRouteApproval,
-    candidate: &G2B03gPreparedCall,
+    approval: &LiveEntryRouteApproval,
+    candidate: &PreparedAdmissionCall,
 ) -> Result<()> {
     let binding = &approval.binding;
     let identity = &candidate.identity;
@@ -9191,11 +9193,11 @@ fn verify_route_entry_binding(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn verify_route_entry_preflight(
     listener_observation: &Value,
     catalog_observation: &Value,
-    approval: &G2B03iRouteApproval,
+    approval: &LiveEntryRouteApproval,
     profile: &ProviderProfile,
 ) -> bool {
     let listener_verified = listener_observation
@@ -9248,12 +9250,12 @@ fn verify_route_entry_preflight(
     listener_verified && catalog_verified
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn verify_route_entry_registration(
     output: &Path,
     registration_path: &Path,
     approval_bytes: &[u8],
-    approval: &G2B03iRouteApproval,
+    approval: &LiveEntryRouteApproval,
     executable_sha256: &str,
     source_manifest_sha256: &str,
 ) -> Result<()> {
@@ -9278,7 +9280,7 @@ fn verify_route_entry_registration(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn prepare_route_entry_candidate(
     output: &Path,
     batch_id: &str,
@@ -9409,7 +9411,7 @@ fn prepare_route_entry_candidate(
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn ensure_route_entry_output(path: &Path) -> Result<()> {
     if path.exists() {
         let has_unexpected_entry = fs::read_dir(path)
@@ -9423,7 +9425,7 @@ fn ensure_route_entry_output(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_route_entry_preflight(
     output: &Path,
     executable_sha256: &str,
@@ -9446,12 +9448,12 @@ fn write_route_entry_preflight(
 }
 
 /// Shared B03I route entry.  It is the only B03I function that can hand a
-/// prepared candidate to the existing `execute_g2_b03g_http_entry` seam.
+/// prepared candidate to the existing `execute_reopen_canary_http_entry` seam.
 /// The default public wrapper is intentionally metadata-free for library
 /// callers; the CLI uses the extended function below to freeze explicit
 /// candidate metadata before an external approval is accepted.
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03i_c0_entry(
+#[cfg(feature = "offline-admission")]
+pub fn run_live_entry_preflight(
     output: impl AsRef<Path>,
     route_mode: &str,
     approval_file: Option<&Path>,
@@ -9462,7 +9464,7 @@ pub fn run_g2_b03i_c0_entry(
     catalog_observation: Value,
     live_post_requested: bool,
 ) -> Result<Value> {
-    run_g2_b03i_c0_entry_with_metadata(
+    run_live_entry_preflight_with_metadata(
         output,
         route_mode,
         approval_file,
@@ -9478,8 +9480,8 @@ pub fn run_g2_b03i_c0_entry(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03i_c0_entry_with_metadata(
+#[cfg(feature = "offline-admission")]
+pub fn run_live_entry_preflight_with_metadata(
     output: impl AsRef<Path>,
     route_mode: &str,
     approval_file: Option<&Path>,
@@ -9532,7 +9534,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         ) {
             Ok((bytes, _)) => {
                 approval_bytes = Some(bytes.clone());
-                approval = serde_json::from_slice::<G2B03iRouteApproval>(&bytes).ok();
+                approval = serde_json::from_slice::<LiveEntryRouteApproval>(&bytes).ok();
             }
             Err(error) => {
                 let code = error.code();
@@ -9687,7 +9689,7 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
 
     if normalized_route != "LIVE" {
         let shadow_path = output.join("shadow_ledger.sqlite");
-        let shadow = G2AdmissionLedger::open(&shadow_path)?;
+        let shadow = AdmissionLedger::open(&shadow_path)?;
         shadow.freeze_approval(&prepared.candidate.identity)?;
         copy_sqlite(
             &shadow_path,
@@ -9746,13 +9748,13 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
         );
     }
     let ledger_path = output.join("durable_ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&prepared.candidate.identity)?;
     copy_sqlite(
         &ledger_path,
         &output.join("durable_ledger_before_entry.sqlite"),
     )?;
-    let result = execute_g2_b03g_http_entry(
+    let result = execute_reopen_canary_http_entry(
         &ledger,
         &mut prepared.runtime,
         &mut prepared.host,
@@ -9765,22 +9767,22 @@ pub fn run_g2_b03i_c0_entry_with_metadata(
     result
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[allow(dead_code)]
 #[allow(unused_variables)]
-pub fn execute_g2_b03g_http_entry(
-    ledger: &G2AdmissionLedger,
+pub fn execute_reopen_canary_http_entry(
+    ledger: &AdmissionLedger,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
-    candidate: G2B03gPreparedCall,
+    candidate: PreparedAdmissionCall,
 ) -> Result<Value> {
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     let transport = HttpModelTransport::new(candidate.profile.clone());
-    #[cfg(not(feature = "r1-research-pilot"))]
+    #[cfg(not(feature = "research-pilot"))]
     return Err(Error::new("STOP_NO_POST"));
-    #[cfg(feature = "r1-research-pilot")]
+    #[cfg(feature = "research-pilot")]
     {
-        let result = invoke_g2_admitted(
+        let result = invoke_admitted_request(
             ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -9806,7 +9808,7 @@ pub fn execute_g2_b03g_http_entry(
                 mind_update: None,
             },
         )?;
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -9825,7 +9827,7 @@ pub fn execute_g2_b03g_http_entry(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn open_semantic_bridge_runtime(
     output: &Path,
     phase: &str,
@@ -9856,7 +9858,7 @@ fn open_semantic_bridge_runtime(
     Ok((runtime, host, pack))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn build_semantic_bridge_world_pack(
     include_decision_task: bool,
 ) -> Result<(ResearchWorldPack, WorldPackSnapshot)> {
@@ -9913,7 +9915,7 @@ fn build_semantic_bridge_world_pack(
     Ok((research_pack, pack))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn seed_semantic_bridge_runtime(
     runtime: &mut OpenRuntime,
     pack: &WorldPackSnapshot,
@@ -9987,7 +9989,7 @@ fn seed_semantic_bridge_runtime(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn commit_semantic_bridge_action(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -10056,7 +10058,7 @@ fn commit_semantic_bridge_action(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn build_semantic_bridge_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -10065,7 +10067,7 @@ fn build_semantic_bridge_candidate(
     approval_id: &str,
     nonce: &str,
     external_approval: Option<&LiveApproval>,
-) -> Result<G2B03gPreparedCall> {
+) -> Result<PreparedAdmissionCall> {
     let projection = runtime.projection()?;
     let view = build_view(host, &projection, "b03g-c0", "npc-b")?;
     let authoritative_source = actor_view_source(&projection, &view, "npc-b", "b03g-c0")?;
@@ -10161,7 +10163,7 @@ fn build_semantic_bridge_candidate(
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
         envelope["context"]["visible_sources"].clone()
     };
-    Ok(G2B03gPreparedCall {
+    Ok(PreparedAdmissionCall {
         pending,
         request,
         attempt,
@@ -10173,7 +10175,7 @@ fn build_semantic_bridge_candidate(
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn semantic_bridge_provider_profile() -> Result<ProviderProfile> {
     Ok(ProviderProfile {
         version: crate::research_domain::PROVIDER_PROTOCOL_VERSION.into(),
@@ -10190,7 +10192,7 @@ fn semantic_bridge_provider_profile() -> Result<ProviderProfile> {
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn semantic_bridge_receipt_source(
     runtime: &OpenRuntime,
     owner: &str,
@@ -10238,7 +10240,7 @@ fn semantic_bridge_receipt_source(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn belief_correction_receipt_source(
     runtime: &OpenRuntime,
     owner: &str,
@@ -10286,7 +10288,7 @@ fn belief_correction_receipt_source(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn semantic_bridge_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Result<Value> {
     // Two independent inputs on purpose:
     //   * `envelope_bytes` is the host-side research envelope the runtime prepared
@@ -10370,7 +10372,7 @@ fn semantic_bridge_source_oracle(envelope_bytes: &[u8], wire_body: &[u8]) -> Res
 ///
 /// Only the presence of the materialized task object is inferred here; the
 /// caller still decides which source references it must contain.
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn wire_decision_task(wire_body: &[u8]) -> Result<Option<Value>> {
     let body: Value = serde_json::from_slice(wire_body).map_err(|_| Error::new("CORRUPT_STATE"))?;
     let messages = body
@@ -10395,8 +10397,8 @@ fn wire_decision_task(wire_body: &[u8]) -> Result<Option<Value>> {
     Ok(None)
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn freeze_g2_b03e_offline(
+#[cfg(feature = "offline-admission")]
+pub fn freeze_admission_offline(
     output: impl AsRef<Path>,
     prepare_dir: impl AsRef<Path>,
     approval_file: impl AsRef<Path>,
@@ -10410,10 +10412,10 @@ pub fn freeze_g2_b03e_offline(
         return Err(Error::new("G2_B03E_STOP_PREPARE_REQUIRED"));
     }
     let approval_bytes = fs::read(approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let approval: G2B03eApprovalFile =
+    let approval: AdmissionApprovalFile =
         serde_json::from_slice(&approval_bytes).map_err(|_| Error::new("INVALID_SCHEMA"))?;
     validate_frozen_call_metadata(&approval)?;
-    let candidate: G2AdmissionIdentity = serde_json::from_slice(
+    let candidate: AdmissionIdentity = serde_json::from_slice(
         &fs::read(prepare_dir.join("candidate_identity.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
     )
@@ -10489,7 +10491,7 @@ pub fn freeze_g2_b03e_offline(
         .map_err(|_| Error::new("G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED"))?;
     }
     let ledger_path = output.join("ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     ledger.freeze_approval(&candidate)?;
     write_json(
         &output.join("ledger_after_freeze.json"),
@@ -10530,19 +10532,19 @@ pub fn freeze_g2_b03e_offline(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn execute_g2_b03e_offline(
+#[cfg(feature = "offline-admission")]
+pub fn execute_admission_offline(
     output: impl AsRef<Path>,
     frozen_dir: impl AsRef<Path>,
 ) -> Result<Value> {
-    execute_g2_b03e_offline_with_fault(output, frozen_dir, None)
+    execute_admission_offline_with_fault(output, frozen_dir, None)
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn execute_g2_b03e_offline_with_fault(
+#[cfg(feature = "offline-admission")]
+pub fn execute_admission_offline_with_fault(
     output: impl AsRef<Path>,
     frozen_dir: impl AsRef<Path>,
-    fault: Option<G2AdmissionTransportFaultPoint>,
+    fault: Option<AdmissionTransportFaultPoint>,
 ) -> Result<Value> {
     let output = output.as_ref().to_path_buf();
     ensure_frozen_call_output(&output)?;
@@ -10551,13 +10553,13 @@ pub fn execute_g2_b03e_offline_with_fault(
     if freeze_manifest["status"] != "FROZEN_IMPORTED" {
         return Err(Error::new("G2_B03E_STOP_FROZEN_IMPORT_REQUIRED"));
     }
-    let approval: G2B03eApprovalFile = serde_json::from_slice(
+    let approval: AdmissionApprovalFile = serde_json::from_slice(
         &fs::read(frozen_dir.join("approval_input.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
     )
     .map_err(|_| Error::new("INVALID_SCHEMA"))?;
     validate_frozen_call_metadata(&approval)?;
-    let frozen_identity: G2AdmissionIdentity = serde_json::from_slice(
+    let frozen_identity: AdmissionIdentity = serde_json::from_slice(
         &fs::read(frozen_dir.join("frozen_identity.json"))
             .map_err(|_| Error::new("STORAGE_ERROR"))?,
     )
@@ -10640,7 +10642,7 @@ pub fn execute_g2_b03e_offline_with_fault(
         &output.join("research_before.sqlite"),
     )?;
     let ledger_path = output.join("ledger.sqlite");
-    let ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let ledger = AdmissionLedger::open(&ledger_path)?;
     let ledger_before = json!({
         "state": ledger.state(&approval.batch_id)?,
         "slot_state": "NOT_RESERVED",
@@ -10657,9 +10659,9 @@ pub fn execute_g2_b03e_offline_with_fault(
     )?;
     let admission_result = match fault {
         Some(
-            G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy
-            | G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
-        ) => invoke_g2_admitted_with_fault(
+            AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy
+            | AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
+        ) => invoke_admitted_request_with_fault(
             &ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -10669,7 +10671,7 @@ pub fn execute_g2_b03e_offline_with_fault(
             &CancellationToken::new(),
             fault.expect("fault point"),
         ),
-        _ => invoke_g2_admitted(
+        _ => invoke_admitted_request(
             &ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -10685,8 +10687,8 @@ pub fn execute_g2_b03e_offline_with_fault(
             let is_transport_fault = matches!(
                 fault,
                 Some(
-                    G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy
-                        | G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore
+                    AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy
+                        | AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore
                 )
             );
             if is_transport_fault {
@@ -10737,13 +10739,13 @@ pub fn execute_g2_b03e_offline_with_fault(
     if identity != frozen_identity {
         return Err(Error::new("G2_ADMISSION_STOP_FROZEN_IDENTITY_MISMATCH"));
     }
-    let witness = runtime.g2_authority_commit_witness(
+    let witness = runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
         &outcome.response_digest,
     )?;
-    if fault == Some(G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit) {
+    if fault == Some(AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit) {
         let error = Error::new("G2_B03F_SIMULATED_CRASH_AFTER_WORLD_COMMIT");
         let error_code = error.code().to_string();
         drop(ledger);
@@ -10753,7 +10755,7 @@ pub fn execute_g2_b03e_offline_with_fault(
             &output,
             &approval,
             &transport,
-            G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
+            AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
             &error_code,
             &pack,
         )?;
@@ -10832,7 +10834,7 @@ pub fn execute_g2_b03e_offline_with_fault(
         &output.join("ledger.sqlite"),
         &output.join("ledger_after.sqlite"),
     )?;
-    let reopened_ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let reopened_ledger = AdmissionLedger::open(&ledger_path)?;
     let reopened_runtime =
         OpenRuntime::open_with_branch(&output.join("open.sqlite"), pack, &approval.branch_id)?;
     let research_connection = rusqlite::Connection::open(output.join("research.sqlite"))
@@ -10871,22 +10873,22 @@ pub fn execute_g2_b03e_offline_with_fault(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn transport_fault_name(fault: G2AdmissionTransportFaultPoint) -> &'static str {
+#[cfg(feature = "offline-admission")]
+fn transport_fault_name(fault: AdmissionTransportFaultPoint) -> &'static str {
     match fault {
-        G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy => {
+        AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy => {
             "after_send_attempted_before_spy"
         }
-        G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore => {
+        AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore => {
             "after_spy_before_research_store"
         }
-        G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit => {
+        AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit => {
             "after_world_commit_before_ledger_commit"
         }
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn transport_fault_open_event_count(path: &Path) -> Result<u64> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -10896,7 +10898,7 @@ fn transport_fault_open_event_count(path: &Path) -> Result<u64> {
     Ok(count as u64)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn transport_fault_ledger_snapshot(path: &Path, batch_id: &str, slot: &str) -> Result<Value> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -10928,7 +10930,7 @@ fn transport_fault_ledger_snapshot(path: &Path, batch_id: &str, slot: &str) -> R
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn transport_fault_research_snapshot(path: &Path, call_id: &str) -> Result<Value> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -10972,12 +10974,12 @@ fn transport_fault_research_snapshot(path: &Path, call_id: &str) -> Result<Value
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn record_transport_fault_evidence(
     output: &Path,
-    approval: &G2B03eApprovalFile,
+    approval: &AdmissionApprovalFile,
     transport: &FrozenCallSpyTransport,
-    fault: G2AdmissionTransportFaultPoint,
+    fault: AdmissionTransportFaultPoint,
     error_code: &str,
     pack: &WorldPackSnapshot,
 ) -> Result<()> {
@@ -11005,7 +11007,7 @@ fn record_transport_fault_evidence(
         .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?
         .len();
 
-    let reopened_ledger = G2AdmissionLedger::open(&ledger_path)?;
+    let reopened_ledger = AdmissionLedger::open(&ledger_path)?;
     let reopened_ledger_state = reopened_ledger.state(&approval.batch_id)?;
     let reopened_slot_state = reopened_ledger.slot_state(&approval.batch_id, &approval.slot)?;
     let reopened_slot_count = reopened_ledger.slot_count()?;
@@ -11083,8 +11085,8 @@ fn record_transport_fault_evidence(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03e_offline(
+#[cfg(feature = "offline-admission")]
+pub fn run_admission_offline(
     output: impl AsRef<Path>,
     c0_approval_file: impl AsRef<Path>,
     c1_approval_file: impl AsRef<Path>,
@@ -11100,20 +11102,20 @@ pub fn run_g2_b03e_offline(
     let c1_prepare = output.join("c1_prepare");
     let c1_frozen = output.join("c1_frozen");
     let c1_execute = output.join("c1_execute");
-    let c0 = prepare_g2_b03e_offline(&c0_prepare, &c0_approval_file, None::<&Path>)?;
+    let c0 = prepare_admission_offline(&c0_prepare, &c0_approval_file, None::<&Path>)?;
     let c0_full = fs::read(&c0_approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let c0_frozen_result =
-        freeze_g2_b03e_offline(&c0_frozen, &c0_prepare, &c0_approval_file, None::<&Path>)?;
-    let c0_execution = execute_g2_b03e_offline(&c0_execute, &c0_frozen)?;
+        freeze_admission_offline(&c0_frozen, &c0_prepare, &c0_approval_file, None::<&Path>)?;
+    let c0_execution = execute_admission_offline(&c0_execute, &c0_frozen)?;
     let c0_witness: Value = read_json(&c0_execute.join("authority_witness.json"))?;
-    let c1 = prepare_g2_b03e_offline(&c1_prepare, &c1_approval_file, Some(&c0_execute))?;
-    let c1_frozen_result = freeze_g2_b03e_offline(
+    let c1 = prepare_admission_offline(&c1_prepare, &c1_approval_file, Some(&c0_execute))?;
+    let c1_frozen_result = freeze_admission_offline(
         &c1_frozen,
         &c1_prepare,
         &c1_approval_file,
         Some(&c0_execute),
     )?;
-    let c1_execution = execute_g2_b03e_offline(&c1_execute, &c1_frozen)?;
+    let c1_execution = execute_admission_offline(&c1_execute, &c1_frozen)?;
     let c1_approval_bytes = fs::read(&c1_approval_file).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let fault_matrix = run_frozen_call_fault_matrix(
         &output,
@@ -11173,7 +11175,7 @@ pub fn run_g2_b03e_offline(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run_frozen_call_fault_matrix(
     output: &Path,
     c0_prepare: &Path,
@@ -11198,7 +11200,7 @@ fn run_frozen_call_fault_matrix(
             "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into();
         let approval_file = case_dir.join("mutated_approval.json");
         write_frozen_call_approval(&approval_file, &approval)?;
-        let result = freeze_g2_b03e_offline(
+        let result = freeze_admission_offline(
             case_dir.join("frozen"),
             c0_prepare,
             &approval_file,
@@ -11233,7 +11235,7 @@ fn run_frozen_call_fault_matrix(
         provider_request.extend_from_slice(b"\n");
         fs::write(prepared.join("provider_request.json"), provider_request)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let result = freeze_g2_b03e_offline(
+        let result = freeze_admission_offline(
             case_dir.join("frozen"),
             &prepared,
             c0_approval_file,
@@ -11271,9 +11273,9 @@ fn run_frozen_call_fault_matrix(
         approval.identity.prior_commit_digest = Some(forged_prior);
         let approval_file = case_dir.join("mutated_approval.json");
         write_frozen_call_approval(&approval_file, &approval)?;
-        let result =
-            prepare_g2_b03e_offline(&prepared, &approval_file, Some(c0_execute)).and_then(|_| {
-                freeze_g2_b03e_offline(
+        let result = prepare_admission_offline(&prepared, &approval_file, Some(c0_execute))
+            .and_then(|_| {
+                freeze_admission_offline(
                     case_dir.join("frozen"),
                     &prepared,
                     &approval_file,
@@ -11302,7 +11304,7 @@ fn run_frozen_call_fault_matrix(
     {
         let case_dir = faults.join("c1_bypass_without_c0");
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let result = freeze_g2_b03e_offline(
+        let result = freeze_admission_offline(
             case_dir.join("frozen"),
             c1_prepare,
             c1_approval_file,
@@ -11340,7 +11342,7 @@ fn run_frozen_call_fault_matrix(
             serde_json::to_vec_pretty(&identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let result = freeze_g2_b03e_offline(
+        let result = freeze_admission_offline(
             case_dir.join("frozen"),
             &prepared,
             c1_approval_file,
@@ -11372,14 +11374,14 @@ fn run_frozen_call_fault_matrix(
         copy_sqlite(&c0_execute.join("ledger.sqlite"), &ledger_path)?;
         let mut identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
         identity.nonce = "g2-b03e-old-nonce-reuse".into();
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         let result = ledger.reserve_once(&identity, 1).map(|_| ());
         let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
-        let reopened = G2AdmissionLedger::open(&ledger_path)?;
+        let reopened = AdmissionLedger::open(&ledger_path)?;
         let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let reopen_verified = reopen["slot_state"] == "COMMITTED";
@@ -11405,14 +11407,14 @@ fn run_frozen_call_fault_matrix(
         let ledger_path = case_dir.join("ledger.sqlite");
         copy_sqlite(&c1_execute.join("ledger.sqlite"), &ledger_path)?;
         let identity = read_admission_identity(&c1_execute.join("frozen_identity.json"))?;
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
         let result = ledger.reserve_once(&identity, 1).map(|_| ());
         let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
-        let reopened = G2AdmissionLedger::open(&ledger_path)?;
+        let reopened = AdmissionLedger::open(&ledger_path)?;
         let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let reopen_verified = reopen["slot_state"] == "COMMITTED";
@@ -11437,7 +11439,7 @@ fn run_frozen_call_fault_matrix(
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
         let identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&identity)?;
         let before = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_before.sqlite"))?;
@@ -11447,7 +11449,7 @@ fn run_frozen_call_fault_matrix(
         let after = frozen_call_ledger_snapshot(&ledger, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after.sqlite"))?;
         drop(ledger);
-        let reopened = G2AdmissionLedger::open(&ledger_path)?;
+        let reopened = AdmissionLedger::open(&ledger_path)?;
         let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let result = reopened.reserve_once(&identity, 2).map(|_| ());
@@ -11474,7 +11476,7 @@ fn run_frozen_call_fault_matrix(
         fs::create_dir_all(&case_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
         let ledger_path = case_dir.join("ledger.sqlite");
         let identity = read_admission_identity(&c0_execute.join("frozen_identity.json"))?;
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&identity)?;
         ledger.reserve_once(&identity, 1)?;
         ledger.mark_send_attempted(&identity)?;
@@ -11483,12 +11485,12 @@ fn run_frozen_call_fault_matrix(
         let crash_result = ledger
             .mark_outcome_unknown(
                 &identity,
-                Some(G2AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate),
+                Some(AdmissionFaultPoint::AfterSlotUpdateBeforeBatchUpdate),
             )
             .map(|_| ());
         copy_sqlite(&ledger_path, &case_dir.join("ledger_after_crash.sqlite"))?;
         drop(ledger);
-        let reopened = G2AdmissionLedger::open(&ledger_path)?;
+        let reopened = AdmissionLedger::open(&ledger_path)?;
         let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let retry_result = reopened.reserve_once(&identity, 2).map(|_| ());
@@ -11528,7 +11530,7 @@ fn run_frozen_call_fault_matrix(
         let ledger_path = case_dir.join("ledger.sqlite");
         let identity = read_admission_identity(&c1_execute.join("frozen_identity.json"))?;
         copy_sqlite(&c0_execute.join("ledger.sqlite"), &ledger_path)?;
-        let frozen_ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let frozen_ledger = AdmissionLedger::open(&ledger_path)?;
         frozen_ledger.freeze_approval(&identity)?;
         frozen_ledger.reserve_once(&identity, 1)?;
         frozen_ledger.mark_send_attempted(&identity)?;
@@ -11544,7 +11546,7 @@ fn run_frozen_call_fault_matrix(
             &c1_execute.join("research_after.sqlite"),
             &case_dir.join("world_research_after.sqlite"),
         )?;
-        let reopened = G2AdmissionLedger::open(&ledger_path)?;
+        let reopened = AdmissionLedger::open(&ledger_path)?;
         let reopen = frozen_call_ledger_snapshot(&reopened, &identity.batch_id, &identity.slot)?;
         copy_sqlite(&ledger_path, &case_dir.join("ledger_reopen.sqlite"))?;
         let result = reopened.reserve_once(&identity, 2).map(|_| ());
@@ -11575,7 +11577,7 @@ fn run_frozen_call_fault_matrix(
         "schema_version": "g2.b03e.same-entry-fault-matrix/1",
         "status": "ALL_CASES_STOPPED",
         "scope": "offline-synthetic-only",
-        "source": "same-run B03E prepare/freeze/execute and production G2AdmissionLedger",
+        "source": "same-run B03E prepare/freeze/execute and production AdmissionLedger",
         "c0_approval_bytes": c0_approval_bytes.len(),
         "c0_approval_sha256": digest_bytes(c0_approval_bytes),
         "transport_calls_total": 0,
@@ -11587,7 +11589,7 @@ fn run_frozen_call_fault_matrix(
     Ok(matrix)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn record_frozen_call_fault_case(
     case_dir: &Path,
     case: &str,
@@ -11624,7 +11626,7 @@ fn record_frozen_call_fault_case(
     Ok(row)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn copy_frozen_call_phase_files(source: &Path, destination: &Path) -> Result<()> {
     fs::create_dir_all(destination).map_err(|_| Error::new("STORAGE_ERROR"))?;
     for entry in fs::read_dir(source).map_err(|_| Error::new("STORAGE_ERROR"))? {
@@ -11639,20 +11641,20 @@ fn copy_frozen_call_phase_files(source: &Path, destination: &Path) -> Result<()>
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn read_admission_identity(path: &Path) -> Result<G2AdmissionIdentity> {
+#[cfg(feature = "offline-admission")]
+fn read_admission_identity(path: &Path) -> Result<AdmissionIdentity> {
     serde_json::from_slice(&fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?)
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn read_frozen_call_approval(path: &Path) -> Result<G2B03eApprovalFile> {
+#[cfg(feature = "offline-admission")]
+fn read_frozen_call_approval(path: &Path) -> Result<AdmissionApprovalFile> {
     serde_json::from_slice(&fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?)
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn write_frozen_call_approval(path: &Path, approval: &G2B03eApprovalFile) -> Result<()> {
+#[cfg(feature = "offline-admission")]
+fn write_frozen_call_approval(path: &Path, approval: &AdmissionApprovalFile) -> Result<()> {
     fs::write(
         path,
         serde_json::to_vec_pretty(approval).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
@@ -11660,7 +11662,7 @@ fn write_frozen_call_approval(path: &Path, approval: &G2B03eApprovalFile) -> Res
     .map_err(|_| Error::new("STORAGE_ERROR"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn frozen_call_file_snapshot(path: &Path) -> Result<Value> {
     if !path.exists() {
         return Ok(json!({"present": false}));
@@ -11673,9 +11675,9 @@ fn frozen_call_file_snapshot(path: &Path) -> Result<Value> {
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn frozen_call_ledger_snapshot(
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
     batch_id: &str,
     slot: &str,
 ) -> Result<Value> {
@@ -11688,13 +11690,13 @@ fn frozen_call_ledger_snapshot(
     }))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct FrozenCallSpyTransport {
     calls: AtomicUsize,
     bodies: Mutex<Vec<Vec<u8>>>,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl FrozenCallSpyTransport {
     fn new() -> Self {
         Self {
@@ -11704,7 +11706,7 @@ impl FrozenCallSpyTransport {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl ModelTransport for FrozenCallSpyTransport {
     fn invoke(
         &self,
@@ -11750,7 +11752,7 @@ impl ModelTransport for FrozenCallSpyTransport {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn ensure_frozen_call_output(path: &Path) -> Result<()> {
     if path.exists()
         && fs::read_dir(path)
@@ -11763,23 +11765,23 @@ fn ensure_frozen_call_output(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn read_json(path: &Path) -> Result<Value> {
     serde_json::from_slice(&fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?)
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn digest_file(path: &Path) -> Result<String> {
     Ok(digest_bytes(
         &fs::read(path).map_err(|_| Error::new("STORAGE_ERROR"))?,
     ))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn open_frozen_call_runtime(
     output: &Path,
-    approval: &G2B03eApprovalFile,
+    approval: &AdmissionApprovalFile,
     base_dir: Option<&Path>,
     phase: &str,
 ) -> Result<(OpenRuntime, ResearchHost, WorldPackSnapshot)> {
@@ -11813,10 +11815,10 @@ fn open_frozen_call_runtime(
     Ok((runtime, host, pack))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn open_frozen_call_execution_runtime(
     output: &Path,
-    approval: &G2B03eApprovalFile,
+    approval: &AdmissionApprovalFile,
     base_paths: Option<(&Path, &Path)>,
 ) -> Result<(OpenRuntime, ResearchHost, WorldPackSnapshot)> {
     let (research_pack, pack) = build_world_pack()?;
@@ -11847,7 +11849,7 @@ fn open_frozen_call_execution_runtime(
     Ok((runtime, host, pack))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn synchronize_frozen_call_runtime_epoch(
     runtime: &mut OpenRuntime,
     host: &ResearchHost,
@@ -11866,11 +11868,11 @@ fn synchronize_frozen_call_runtime_epoch(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn build_frozen_call_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
-    approval: &G2B03eApprovalFile,
+    approval: &AdmissionApprovalFile,
 ) -> Result<PreparedFrozenCall> {
     let before_projection = runtime.projection()?;
     let tick = format!("b03e-{}", approval.slot.to_ascii_lowercase());
@@ -11952,8 +11954,8 @@ fn build_frozen_call_candidate(
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn frozen_call_provider_profile(approval: &G2B03eApprovalFile) -> Result<ProviderProfile> {
+#[cfg(feature = "offline-admission")]
+fn frozen_call_provider_profile(approval: &AdmissionApprovalFile) -> Result<ProviderProfile> {
     Ok(ProviderProfile {
         version: crate::research_domain::PROVIDER_PROTOCOL_VERSION.into(),
         provider_alias: approval.provider_alias.clone(),
@@ -11969,8 +11971,8 @@ fn frozen_call_provider_profile(approval: &G2B03eApprovalFile) -> Result<Provide
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn validate_frozen_call_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
+#[cfg(feature = "offline-admission")]
+fn validate_frozen_call_metadata(approval: &AdmissionApprovalFile) -> Result<()> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::new("G2_ADMISSION_CLOCK_UNAVAILABLE"))?
@@ -12008,10 +12010,10 @@ fn validate_frozen_call_metadata(approval: &G2B03eApprovalFile) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn verify_frozen_call_prior_execution(
     base_dir: &Path,
-    approval: &G2B03eApprovalFile,
+    approval: &AdmissionApprovalFile,
 ) -> Result<()> {
     let stop = || Error::new("G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED");
     let prior_commit_digest = approval
@@ -12078,7 +12080,7 @@ fn verify_frozen_call_prior_execution(
         return Err(stop());
     }
 
-    let frozen_identity: G2AdmissionIdentity = serde_json::from_slice(
+    let frozen_identity: AdmissionIdentity = serde_json::from_slice(
         &fs::read(base_dir.join("frozen_identity.json")).map_err(|_| stop())?,
     )
     .map_err(|_| stop())?;
@@ -12094,7 +12096,7 @@ fn verify_frozen_call_prior_execution(
         return Err(stop());
     }
 
-    let ledger = G2AdmissionLedger::open(&base_dir.join("ledger.sqlite"))?;
+    let ledger = AdmissionLedger::open(&base_dir.join("ledger.sqlite"))?;
     if ledger.slot_state(&approval.batch_id, "C0")? != "COMMITTED"
         || ledger
             .world_commit_digest(&approval.batch_id, "C0")?
@@ -12297,7 +12299,7 @@ mod product_actor_step_tests {
                         PRODUCT_ACTOR_MODEL_ID,
                         content,
                     )?;
-                    Ok(MultinpcProviderExchange {
+                    Ok(MultiActorProviderExchange {
                         result,
                         decision_basis: Value::Null,
                         provider_mode: "offline-test".into(),
@@ -12422,7 +12424,7 @@ mod product_actor_step_tests {
                         PRODUCT_ACTOR_MODEL_ID,
                         content,
                     )?;
-                    Ok(MultinpcProviderExchange {
+                    Ok(MultiActorProviderExchange {
                         result,
                         decision_basis: Value::Null,
                         provider_mode: "offline-test".into(),
@@ -12681,7 +12683,7 @@ mod offline_vertical_slice_wire_tests {
     }
 }
 
-pub fn run_multinpc_vertical_slice_with_provider<F>(
+pub fn run_research_vertical_slice_with_provider<F>(
     output: impl AsRef<Path>,
     options: OfflineVerticalSliceOptions,
     mut provider: F,
@@ -12694,7 +12696,7 @@ where
         &ModelRequest,
         &ProviderSendReservation,
         &mut ResearchHost,
-    ) -> Result<MultinpcProviderExchange>,
+    ) -> Result<MultiActorProviderExchange>,
 {
     let output = output.as_ref().to_path_buf();
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -13344,11 +13346,11 @@ where
     Ok(summary)
 }
 
-pub fn multinpc_world_pack_digest() -> Result<String> {
+pub fn research_world_pack_digest() -> Result<String> {
     Ok(build_world_pack()?.1.digest)
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 fn materialize_authorized_npc_decision_task(envelope: &mut Value) -> Result<()> {
     materialize_authorized_npc_decision_task_for_job(envelope, "g2-c2-strict-task")
 }
@@ -14375,31 +14377,31 @@ fn copy_sqlite(source: &Path, destination: &Path) -> Result<()> {
 // reuse the B03G world/candidate and existing G2 admission primitives rather
 // than introducing another framework or Ledger family.
 
-#[cfg(feature = "g2-admission-offline")]
-pub const G2_B03J_LEDGER_ID: &str = "G2-B03J-C0-STABLE-LEDGER";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
+pub const STABLE_LEDGER_ID: &str = "G2-B03J-C0-STABLE-LEDGER";
+#[cfg(feature = "offline-admission")]
 const STABLE_LEDGER_DEFAULT_BATCH_ID: &str = "G2-B03J-C0-20261124";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const STABLE_LEDGER_DEFAULT_APPROVAL_ID: &str = "SOL-G2-B03J-C0";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const STABLE_LEDGER_DEFAULT_NONCE: &str = "0123456789abcdef0123456789abcdef";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const STABLE_LEDGER_LIVE_APPROVAL_SCHEMA: &str = "g2.b03j.live-approval/1";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const STABLE_LEDGER_SPY_APPROVAL_SCHEMA: &str = "g2.b03j.spy-approval/1";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CAPTURE_KNOWN_REQUEST_MODEL_ALIAS: &str = "cn:deepseek-v4.1-flash";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS: &str = "deepseek-v4.1-flash";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS: &str = "cn:hy4flash-free";
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 const CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS: &str = "hy4-flash-free";
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03jRouteApproval {
+pub struct StableLedgerRouteApproval {
     pub schema_version: String,
     pub route: String,
     pub approval_state: String,
@@ -14408,7 +14410,7 @@ pub struct G2B03jRouteApproval {
     pub real_post_allowed: bool,
     pub issuer: String,
     pub approval: LiveApproval,
-    pub binding: G2B03hApprovalBinding,
+    pub binding: AdmissionApprovalBinding,
     pub executable_sha256: String,
     pub source_manifest_sha256: String,
     pub listener_process_name: String,
@@ -14419,10 +14421,10 @@ pub struct G2B03jRouteApproval {
     pub approved_response_model_alias: Option<String>,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct G2B03jTrustedRegistration {
+pub struct StableLedgerTrustedRegistration {
     pub schema_version: String,
     pub status: String,
     pub attestor_key_id: String,
@@ -14447,18 +14449,18 @@ pub struct G2B03jTrustedRegistration {
     pub signature_hex: String,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct PreparedStableLedgerEntry {
     runtime: OpenRuntime,
     host: ResearchHost,
-    candidate: G2B03gPreparedCall,
+    candidate: PreparedAdmissionCall,
 }
 
 /// The production B03J Ledger path is derived from the immutable workpackage
 /// root, not from an evidence output directory. Path discovery is read-only.
 /// The entry point retains the original stable ledger path and owns creation.
-#[cfg(feature = "g2-admission-offline")]
-pub fn g2_b03j_stable_ledger_path() -> Result<PathBuf> {
+#[cfg(feature = "offline-admission")]
+pub fn stable_ledger_path() -> Result<PathBuf> {
     let source_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let workpackage_root = source_root
         .parent()
@@ -14467,7 +14469,7 @@ pub fn g2_b03j_stable_ledger_path() -> Result<PathBuf> {
     Ok(workpackage_root.join("state").join("g2-b03j-c0.sqlite"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_path_digest(path: &Path) -> Result<String> {
     let canonical = if path.exists() {
         path.canonicalize()
@@ -14486,7 +14488,7 @@ fn stable_ledger_path_digest(path: &Path) -> Result<String> {
     Ok(digest_bytes(canonical.to_string_lossy().as_bytes()))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn parse_stable_ledger_route_mode(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "live" => Some("LIVE"),
@@ -14496,7 +14498,7 @@ fn parse_stable_ledger_route_mode(value: &str) -> Option<&'static str> {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn is_stable_ledger_measurement_source(value: &Value) -> bool {
     matches!(
         value.get("measurement_source").and_then(Value::as_str),
@@ -14509,8 +14511,8 @@ fn is_stable_ledger_measurement_source(value: &Value) -> bool {
 /// Validate only read-only, measured facts.  A JSON field saying `VERIFIED`
 /// is insufficient without an allowed measurement source and a concrete OS
 /// listener/catalog observation.
-#[cfg(feature = "g2-admission-offline")]
-pub fn validate_g2_b03j_readonly_preflight(
+#[cfg(feature = "offline-admission")]
+pub fn validate_stable_ledger_readonly_preflight(
     listener_observation: &Value,
     catalog_observation: &Value,
     expected_process_name: &str,
@@ -14603,8 +14605,10 @@ pub fn validate_g2_b03j_readonly_preflight(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
-fn stable_ledger_registration_payload(registration: &G2B03jTrustedRegistration) -> Result<Vec<u8>> {
+#[cfg(feature = "offline-admission")]
+fn stable_ledger_registration_payload(
+    registration: &StableLedgerTrustedRegistration,
+) -> Result<Vec<u8>> {
     let mut value =
         serde_json::to_value(registration).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     let object = value
@@ -14618,8 +14622,8 @@ fn stable_ledger_registration_payload(registration: &G2B03jTrustedRegistration) 
 /// The caller still must compare the registration's world/head/epoch/provider
 /// fields with the freshly derived candidate; this function intentionally
 /// accepts only facts available before candidate binding.
-#[cfg(feature = "g2-admission-offline")]
-pub fn verify_g2_b03j_external_registration(
+#[cfg(feature = "offline-admission")]
+pub fn verify_stable_ledger_external_registration(
     registration_bytes: &[u8],
     approval_bytes: &[u8],
     executable_sha256: &str,
@@ -14627,7 +14631,7 @@ pub fn verify_g2_b03j_external_registration(
     ledger_id: &str,
     ledger_path_sha256: &str,
 ) -> Result<()> {
-    let registration: G2B03jTrustedRegistration = serde_json::from_slice(registration_bytes)
+    let registration: StableLedgerTrustedRegistration = serde_json::from_slice(registration_bytes)
         .map_err(|_| Error::new("G2_B03J_STOP_EXTERNAL_REGISTRATION_REJECTED"))?;
     if registration.schema_version != "g2.b03j.external-sol-registration/1"
         || registration.status != "EXTERNAL_SOL_SIGNED"
@@ -14652,7 +14656,7 @@ pub fn verify_g2_b03j_external_registration(
     .map_err(|_| Error::new("G2_B03J_STOP_EXTERNAL_REGISTRATION_REJECTED"))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_provider_profile(endpoint_url: &str, model_id: &str) -> Result<ProviderProfile> {
     if endpoint_url.trim().is_empty() || model_id.trim().is_empty() {
         return Err(Error::new("G2_B03J_STOP_PROVIDER_PROFILE_UNVERIFIED"));
@@ -14678,7 +14682,7 @@ fn stable_ledger_provider_profile(endpoint_url: &str, model_id: &str) -> Result<
     Ok(profile)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_profile_from_catalog(catalog_observation: &Value) -> Result<ProviderProfile> {
     let endpoint = catalog_observation
         .get("endpoint_url")
@@ -14691,7 +14695,7 @@ fn stable_ledger_profile_from_catalog(catalog_observation: &Value) -> Result<Pro
     stable_ledger_provider_profile(endpoint, model)
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_pending_approval(
     profile: &ProviderProfile,
     pack_digest: &str,
@@ -14717,7 +14721,7 @@ fn stable_ledger_pending_approval(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn build_stable_ledger_candidate(
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
@@ -14727,7 +14731,7 @@ fn build_stable_ledger_candidate(
     nonce: &str,
     external_approval: Option<&LiveApproval>,
     profile: ProviderProfile,
-) -> Result<G2B03gPreparedCall> {
+) -> Result<PreparedAdmissionCall> {
     let projection = runtime.projection()?;
     let view = build_view(host, &projection, "b03j-c0", "npc-b")?;
     let authoritative_source = actor_view_source(&projection, &view, "npc-b", "b03j-c0")?;
@@ -14796,7 +14800,7 @@ fn build_stable_ledger_candidate(
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
         envelope["context"]["visible_sources"].clone()
     };
-    Ok(G2B03gPreparedCall {
+    Ok(PreparedAdmissionCall {
         pending,
         request,
         attempt,
@@ -14808,7 +14812,7 @@ fn build_stable_ledger_candidate(
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn prepare_stable_ledger_candidate(
     output: &Path,
     batch_id: &str,
@@ -14925,7 +14929,7 @@ fn prepare_stable_ledger_candidate(
             "entry": "run_g2_b03j_c0_entry",
             "stage": "A3",
             "route_contract": "LIVE requires a cryptographically registered external Sol C0 approval; SPY/dry-run stops before SEND_ATTEMPTED",
-            "ledger_id": G2_B03J_LEDGER_ID,
+            "ledger_id": STABLE_LEDGER_ID,
             "batch_id": candidate.identity.batch_id,
             "approval_id": candidate.identity.approval_id,
             "slot": candidate.identity.slot,
@@ -14958,7 +14962,7 @@ fn prepare_stable_ledger_candidate(
     })
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_external_path(
     output: &Path,
     path: &Path,
@@ -14978,9 +14982,9 @@ fn stable_ledger_external_path(
     Ok((bytes, canonical_path))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn validate_stable_ledger_route_approval(
-    approval: &G2B03jRouteApproval,
+    approval: &StableLedgerRouteApproval,
     route_mode: &str,
     now: u64,
 ) -> Result<()> {
@@ -15019,7 +15023,7 @@ fn validate_stable_ledger_route_approval(
             .approved_response_model_alias
             .as_deref()
             .is_some_and(|alias| alias != CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS)
-        || approval.ledger_id != G2_B03J_LEDGER_ID
+        || approval.ledger_id != STABLE_LEDGER_ID
         || !valid_external_approval_sha256(&approval.ledger_path_sha256)
         || approval.binding.slot != "C0"
         || approval.binding.serial != 1
@@ -15078,10 +15082,10 @@ fn validate_stable_ledger_route_approval(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_binding_matches(
-    approval: &G2B03jRouteApproval,
-    candidate: &G2B03gPreparedCall,
+    approval: &StableLedgerRouteApproval,
+    candidate: &PreparedAdmissionCall,
 ) -> Result<()> {
     let binding = &approval.binding;
     let identity = &candidate.identity;
@@ -15116,13 +15120,13 @@ fn stable_ledger_binding_matches(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_registration_matches(
     output: &Path,
     registration_path: &Path,
     approval_bytes: &[u8],
-    approval: &G2B03jRouteApproval,
-    candidate: &G2B03gPreparedCall,
+    approval: &StableLedgerRouteApproval,
+    candidate: &PreparedAdmissionCall,
     executable_sha256: &str,
     source_manifest_sha256: &str,
     ledger_path: &Path,
@@ -15133,15 +15137,15 @@ fn stable_ledger_registration_matches(
         "G2_B03J_STOP_EXTERNAL_REGISTRATION_REQUIRED",
     )?;
     let ledger_path_sha256 = stable_ledger_path_digest(ledger_path)?;
-    verify_g2_b03j_external_registration(
+    verify_stable_ledger_external_registration(
         &registration_bytes,
         approval_bytes,
         executable_sha256,
         source_manifest_sha256,
-        G2_B03J_LEDGER_ID,
+        STABLE_LEDGER_ID,
         &ledger_path_sha256,
     )?;
-    let registration: G2B03jTrustedRegistration = serde_json::from_slice(&registration_bytes)
+    let registration: StableLedgerTrustedRegistration = serde_json::from_slice(&registration_bytes)
         .map_err(|_| Error::new("G2_B03J_STOP_EXTERNAL_REGISTRATION_REJECTED"))?;
     if registration.approval_id != candidate.identity.approval_id
         || registration.batch_id != candidate.identity.batch_id
@@ -15162,7 +15166,7 @@ fn stable_ledger_registration_matches(
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn stable_ledger_stop(
     output: &Path,
     route_mode: &str,
@@ -15196,7 +15200,7 @@ fn stable_ledger_stop(
     Err(Error::new(code))
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn ensure_stable_ledger_output(path: &Path) -> Result<()> {
     if path.exists() {
         let has_unexpected_entry = fs::read_dir(path)
@@ -15210,7 +15214,7 @@ fn ensure_stable_ledger_output(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn write_stable_ledger_local_preflight(
     output: &Path,
     executable_sha256: &str,
@@ -15238,12 +15242,12 @@ fn write_stable_ledger_local_preflight(
 /// provider socket or probing a catalog endpoint.  The config's credential is
 /// deliberately not read here; it is resolved only after the live approval,
 /// registration, and all measured gates pass.
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-pub fn g2_b03j_measure_local_preflight(config_path: &Path) -> Result<(Value, Value)> {
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+pub fn measure_stable_ledger_local_preflight(config_path: &Path) -> Result<(Value, Value)> {
     measure_local_preflight(config_path, inspect_tcp_listener)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn measure_local_preflight(
     config_path: &Path,
     inspect_listener: impl FnOnce(u16) -> Result<ListenerAudit>,
@@ -15354,16 +15358,16 @@ fn measure_local_preflight(
     Ok((listener_observation, catalog_observation))
 }
 
-#[cfg(all(feature = "g2-admission-offline", not(feature = "r1-research-pilot")))]
-pub fn g2_b03j_measure_local_preflight(_config_path: &Path) -> Result<(Value, Value)> {
+#[cfg(all(feature = "offline-admission", not(feature = "research-pilot")))]
+pub fn measure_stable_ledger_local_preflight(_config_path: &Path) -> Result<(Value, Value)> {
     Err(Error::new("G2_B03J_STOP_PREFLIGHT_UNAVAILABLE"))
 }
 
 /// Shared B03J route.  The production wrapper always selects the fixed
 /// workpackage Ledger; the explicit-path sibling is test-only/injected and is
 /// not used by the CLI.
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03j_c0_entry(
+#[cfg(feature = "offline-admission")]
+pub fn run_stable_ledger_entry(
     output: impl AsRef<Path>,
     route_mode: &str,
     approval_file: Option<&Path>,
@@ -15375,8 +15379,8 @@ pub fn run_g2_b03j_c0_entry(
     live_post_requested: bool,
     provider_config: Option<&Path>,
 ) -> Result<Value> {
-    let ledger_path = g2_b03j_stable_ledger_path()?;
-    run_g2_b03j_c0_entry_with_ledger_path(
+    let ledger_path = stable_ledger_path()?;
+    run_stable_ledger_entry_with_path(
         output,
         route_mode,
         approval_file,
@@ -15391,8 +15395,8 @@ pub fn run_g2_b03j_c0_entry(
     )
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn run_g2_b03j_c0_entry_with_ledger_path(
+#[cfg(feature = "offline-admission")]
+pub fn run_stable_ledger_entry_with_path(
     output: impl AsRef<Path>,
     route_mode: &str,
     approval_file: Option<&Path>,
@@ -15437,7 +15441,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         &output.join("b03j_ledger_binding.json"),
         &json!({
             "schema_version": "g2.b03j.stable-ledger-binding/1",
-            "ledger_id": G2_B03J_LEDGER_ID,
+            "ledger_id": STABLE_LEDGER_ID,
             "ledger_path": ledger_path,
             "ledger_path_sha256": ledger_path_sha256,
             "ledger_exists_before_entry": ledger_path.exists(),
@@ -15460,7 +15464,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         ) {
             Ok((bytes, _)) => {
                 approval_bytes = Some(bytes.clone());
-                approval = serde_json::from_slice::<G2B03jRouteApproval>(&bytes).ok();
+                approval = serde_json::from_slice::<StableLedgerRouteApproval>(&bytes).ok();
             }
             Err(error) => {
                 let code = error.code();
@@ -15553,8 +15557,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             true,
         );
     }
-    if approval.ledger_id != G2_B03J_LEDGER_ID || approval.ledger_path_sha256 != ledger_path_sha256
-    {
+    if approval.ledger_id != STABLE_LEDGER_ID || approval.ledger_path_sha256 != ledger_path_sha256 {
         return stable_ledger_stop(
             &output,
             normalized_route,
@@ -15602,7 +15605,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             true,
         );
     }
-    if let Err(error) = validate_g2_b03j_readonly_preflight(
+    if let Err(error) = validate_stable_ledger_readonly_preflight(
         &listener_observation,
         &catalog_observation,
         &approval.listener_process_name,
@@ -15635,7 +15638,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     .map_err(|_| Error::new("STORAGE_ERROR"))?;
     if normalized_route != "LIVE" {
         let shadow_path = output.join("shadow_ledger.sqlite");
-        let shadow = G2AdmissionLedger::open(&shadow_path)?;
+        let shadow = AdmissionLedger::open(&shadow_path)?;
         shadow.freeze_approval(&prepared.candidate.identity)?;
         copy_sqlite(
             &shadow_path,
@@ -15656,7 +15659,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
             "batch_id": prepared.candidate.identity.batch_id,
             "slot": prepared.candidate.identity.slot,
             "nonce": prepared.candidate.identity.nonce,
-            "ledger_id": G2_B03J_LEDGER_ID,
+            "ledger_id": STABLE_LEDGER_ID,
             "shadow_ledger_reserved": true,
             "shadow_reservation_state": reservation.state,
             "invoke_g2_admitted_called": false,
@@ -15705,7 +15708,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
         fs::create_dir_all(parent)
             .map_err(|_| Error::new("G2_B03J_STOP_STABLE_LEDGER_PATH_UNAVAILABLE"))?;
     }
-    let ledger = G2AdmissionLedger::open(ledger_path)?;
+    let ledger = AdmissionLedger::open(ledger_path)?;
     ledger.freeze_approval(&prepared.candidate.identity)?;
     copy_sqlite(
         ledger_path,
@@ -15727,7 +15730,7 @@ pub fn run_g2_b03j_c0_entry_with_ledger_path(
     result
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 struct StableLedgerFileResponseCaptureSink {
     output: PathBuf,
     capture_written: bool,
@@ -15735,7 +15738,7 @@ struct StableLedgerFileResponseCaptureSink {
     last_capture: Option<TransportResponseCapture>,
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl StableLedgerFileResponseCaptureSink {
     fn new(output: &Path) -> Self {
         Self {
@@ -15764,7 +15767,7 @@ impl StableLedgerFileResponseCaptureSink {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 impl ResponseCaptureSink for StableLedgerFileResponseCaptureSink {
     fn capture_response_body(&mut self, capture: &TransportResponseCapture) -> Result<()> {
         self.last_capture = Some(capture.clone());
@@ -15807,7 +15810,7 @@ impl ResponseCaptureSink for StableLedgerFileResponseCaptureSink {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn captured_source_summary(sources: &Value) -> Result<Value> {
     let entries = sources
         .as_array()
@@ -15847,12 +15850,12 @@ fn captured_source_summary(sources: &Value) -> Result<Value> {
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-fn captured_identity_summary(identity: &G2AdmissionIdentity) -> Result<Value> {
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+fn captured_identity_summary(identity: &AdmissionIdentity) -> Result<Value> {
     serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn capture_response_into_research_store(
     host: &mut ResearchHost,
     sink: &StableLedgerFileResponseCaptureSink,
@@ -15867,7 +15870,7 @@ fn capture_response_into_research_store(
     Ok(())
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn capture_label_variant_config(
     config_path: &Path,
     requested_model: &str,
@@ -15902,10 +15905,10 @@ fn capture_label_variant_config(
     Ok(true)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn write_captured_semantic_failure(
     output: &Path,
-    candidate: &G2B03gPreparedCall,
+    candidate: &PreparedAdmissionCall,
     error: &Error,
     response_digest: &str,
     content_digest: &str,
@@ -15929,12 +15932,12 @@ fn write_captured_semantic_failure(
     )
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn process_captured_admission_result(
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
-    candidate: &G2B03gPreparedCall,
+    candidate: &PreparedAdmissionCall,
     result: ProviderResult,
     output: &Path,
 ) -> Result<Value> {
@@ -16080,7 +16083,7 @@ fn process_captured_admission_result(
                 mind_update: None,
             },
         )?;
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -16140,12 +16143,12 @@ fn process_captured_admission_result(
     result
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn execute_stable_ledger_http_entry(
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
     runtime: &mut OpenRuntime,
     host: &mut ResearchHost,
-    candidate: G2B03gPreparedCall,
+    candidate: PreparedAdmissionCall,
     output: &Path,
     provider_config: &Path,
     approved_response_model_alias: Option<&str>,
@@ -16177,7 +16180,7 @@ fn execute_stable_ledger_http_entry(
         HttpModelTransport::new_with_credential(candidate.profile.clone(), credential)
     };
     let mut sink = StableLedgerFileResponseCaptureSink::new(output);
-    let result = match invoke_g2_admitted_with_response_capture(
+    let result = match invoke_admitted_request_with_response_capture(
         ledger,
         &candidate.attempt,
         &candidate.permit,
@@ -16216,12 +16219,12 @@ fn execute_stable_ledger_http_entry(
     process_captured_admission_result(ledger, runtime, host, &candidate, result, output)
 }
 
-#[cfg(all(feature = "g2-admission-offline", not(feature = "r1-research-pilot")))]
+#[cfg(all(feature = "offline-admission", not(feature = "research-pilot")))]
 fn execute_stable_ledger_http_entry(
-    _ledger: &G2AdmissionLedger,
+    _ledger: &AdmissionLedger,
     _runtime: &mut OpenRuntime,
     _host: &mut ResearchHost,
-    _candidate: G2B03gPreparedCall,
+    _candidate: PreparedAdmissionCall,
     _output: &Path,
     _provider_config: &Path,
     _approved_response_model_alias: Option<&str>,
@@ -16229,18 +16232,18 @@ fn execute_stable_ledger_http_entry(
     Err(Error::new("G2_B03J_STOP_LIVE_PROVIDER_UNAVAILABLE"))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MIND_ABLATION_ACTOR: &str = "npc-b";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MIND_ABLATION_CHECKPOINT_ID: &str = "G2_C5S_C4D_READ_ONLY_FORK";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MIND_ABLATION_REVIEW_REF: &str = "SOL_C5R_VERDICT_C5S_TO_LUNA_2026";
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MIND_ABLATION_RESPONSE_ALIAS: &str = CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS;
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 const MIND_ABLATION_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[derive(Debug, Clone, Copy)]
 struct MindAblationCondition {
     label: &'static str,
@@ -16254,7 +16257,7 @@ struct MindAblationCondition {
     nonce: &'static str,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_conditions() -> [MindAblationCondition; 4] {
     [
         MindAblationCondition {
@@ -16304,7 +16307,7 @@ fn mind_ablation_conditions() -> [MindAblationCondition; 4] {
     ]
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_neutral_behavior_task_gate(
     system_contract: &str,
     decision_task: &Value,
@@ -16341,7 +16344,7 @@ fn mind_ablation_neutral_behavior_task_gate(
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn concrete_mind_ablation_concrete_decision_task_gate(task: &Value) -> Result<Value> {
     let alternatives = task
         .get("legal_alternatives")
@@ -16384,7 +16387,7 @@ fn concrete_mind_ablation_concrete_decision_task_gate(task: &Value) -> Result<Va
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_source_partition_summary(sources: &Value) -> Result<Value> {
     let entries = sources
         .as_array()
@@ -16425,7 +16428,7 @@ fn mind_ablation_source_partition_summary(sources: &Value) -> Result<Value> {
     }))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_action_oracle_label(kind: &str, authority_status: &str) -> &'static str {
     match (kind, authority_status) {
         ("act", "accepted") => "accepted",
@@ -16435,7 +16438,7 @@ fn mind_ablation_action_oracle_label(kind: &str, authority_status: &str) -> &'st
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn concrete_mind_ablation_mind_source_use_label(
     condition: MindAblationCondition,
     action_intent: Option<&ActionIntent>,
@@ -16500,7 +16503,7 @@ fn concrete_mind_ablation_mind_source_use_label(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_campaign_stop_reason(result: &Value) -> Option<&'static str> {
     let status = result
         .get("status")
@@ -16521,7 +16524,7 @@ fn mind_ablation_campaign_stop_reason(result: &Value) -> Option<&'static str> {
     }
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 struct MindAblationPreparedCell {
     condition: MindAblationCondition,
     root: PathBuf,
@@ -16530,11 +16533,11 @@ struct MindAblationPreparedCell {
     pending: PendingCall,
     request: ModelRequest,
     authoritative_source: AuthoritativePublicSource,
-    attempt: G2AdmissionAttempt,
+    attempt: AdmissionAttempt,
     permit: ProviderPermit,
     context: ProviderInvocationContext,
-    identity: G2AdmissionIdentity,
-    ledger: G2AdmissionLedger,
+    identity: AdmissionIdentity,
+    ledger: AdmissionLedger,
     source_summary: Value,
     neutral_gate: Value,
     concrete_gate: Value,
@@ -16545,7 +16548,7 @@ struct MindAblationPreparedCell {
     parent_mind_content_sha256: String,
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_read_parent_state(parent_open: &Path) -> Result<(crate::OpenProjection, Value)> {
     let connection = Connection::open_with_flags(parent_open, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| Error::new("G2_C5_PARENT_OPEN_REQUIRED"))?;
@@ -16576,7 +16579,7 @@ fn mind_ablation_read_parent_state(parent_open: &Path) -> Result<(crate::OpenPro
     Ok((projection, mind))
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_rehydrate_mind(
     root: &Path,
     runtime: &mut OpenRuntime,
@@ -16706,7 +16709,7 @@ fn mind_ablation_rehydrate_mind(
     Ok(persisted)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_prepare_cell(
     root: &Path,
     pack: &WorldPackSnapshot,
@@ -16869,7 +16872,7 @@ fn mind_ablation_prepare_cell(
     let context = ProviderInvocationContext::from_trusted_clock(profile, &pack.digest)?;
     let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
     host.reserve_provider_send_with_body(&pending.call_id, &request.request_digest, &request.body)?;
-    let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite"))?;
+    let ledger = AdmissionLedger::open(&root.join("ledger.sqlite"))?;
     ledger.freeze_approval(&identity)?;
     write_json(
         &root.join("candidate_identity.json"),
@@ -16919,12 +16922,12 @@ fn mind_ablation_prepare_cell(
     })
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_write_reopen_evidence(
     root: &Path,
     pack: &WorldPackSnapshot,
     condition: MindAblationCondition,
-    ledger: &G2AdmissionLedger,
+    ledger: &AdmissionLedger,
     status: &str,
 ) -> Result<Value> {
     let reopened_runtime =
@@ -16969,12 +16972,12 @@ fn mind_ablation_write_reopen_evidence(
     Ok(evidence)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_write_cell_result(root: &Path, result: &Value) -> Result<()> {
     write_json(&root.join("c5_cell_result.json"), result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_mark_not_attempted_cell(
     cell: MindAblationPreparedCell,
     pack: &WorldPackSnapshot,
@@ -17031,7 +17034,7 @@ fn mind_ablation_mark_not_attempted_cell(
     Ok(result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn mind_ablation_execute_cell(
     cell: MindAblationPreparedCell,
     pack: &WorldPackSnapshot,
@@ -17086,7 +17089,7 @@ fn mind_ablation_execute_cell(
         MIND_ABLATION_RESPONSE_ALIAS,
     );
     let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
-    let transport_result = invoke_g2_admitted_with_response_capture(
+    let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
         &attempt,
         &permit,
@@ -17376,7 +17379,7 @@ fn mind_ablation_execute_cell(
             return Ok(failure);
         }
     };
-    let witness = match runtime.g2_authority_commit_witness(
+    let witness = match runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -17467,7 +17470,7 @@ fn mind_ablation_execute_cell(
     Ok(final_result)
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "bounded C5 new-session mind ON/OFF ablation; run explicitly with C4D inputs and loopback provider"]
 fn c5_new_session_mind_ablation_once_records_outcome() {
@@ -17475,7 +17478,7 @@ fn c5_new_session_mind_ablation_once_records_outcome() {
         .expect("C5 pre-send gates or durable evidence failed");
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 fn run_mind_ablation_new_session_mind_ablation_once() -> Result<Value> {
     let root = PathBuf::from(
         std::env::var_os("G2_C5_OUTPUT").ok_or_else(|| Error::new("G2_C5_OUTPUT_REQUIRED"))?,
@@ -17790,7 +17793,7 @@ fn run_mind_ablation_new_session_mind_ablation_once() -> Result<Value> {
     Ok(final_result)
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c5s_conditions_use_a_fresh_batch_and_never_reuse_c5r_identifiers() {
     assert_eq!(MIND_ABLATION_CHECKPOINT_ID, "G2_C5S_C4D_READ_ONLY_FORK");
@@ -17814,7 +17817,7 @@ fn c5s_conditions_use_a_fresh_batch_and_never_reuse_c5r_identifiers() {
     }
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c5_neutral_behavior_gate_rejects_answer_leaking_contract() {
     let neutral = mind_ablation_neutral_behavior_task_gate(
@@ -17835,7 +17838,7 @@ fn c5_neutral_behavior_gate_rejects_answer_leaking_contract() {
     assert_eq!(leaking.code(), "G2_C5_NEUTRAL_TASK_LEAK");
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c5_source_partition_and_action_oracle_are_explicit() {
     let summary = mind_ablation_source_partition_summary(&json!([
@@ -17863,7 +17866,7 @@ fn c5_source_partition_and_action_oracle_are_explicit() {
     );
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c5r_concrete_task_materializes_legal_alternatives_and_nonforced_mind_rubric() {
     let task = concrete_mind_ablation_concrete_decision_task(
@@ -17897,7 +17900,7 @@ fn c5r_concrete_task_materializes_legal_alternatives_and_nonforced_mind_rubric()
     );
 }
 
-#[cfg(all(feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 fn c5r_auth_rejection_stops_the_whole_campaign() {
     assert_eq!(
@@ -17923,7 +17926,7 @@ fn c5r_auth_rejection_stops_the_whole_campaign() {
     );
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 #[test]
 #[ignore = "offline completion of the already-stopped C5R auth campaign; no transport"]
 fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
@@ -17966,7 +17969,7 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
             })
             .cloned()
             .expect("manifest cell");
-        let ledger = G2AdmissionLedger::open(&cell_root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&cell_root.join("ledger.sqlite")).expect("ledger");
         let reopen = mind_ablation_write_reopen_evidence(
             &cell_root,
             &pack,
@@ -18067,8 +18070,8 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
     write_json(&root.join("c5_result.json"), &final_result).expect("campaign result");
 }
 
-#[cfg(all(test, feature = "g2-admission-offline", feature = "r1-research-pilot"))]
-mod b03k_tests {
+#[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
+mod admission_contract_tests {
     use super::*;
     use crate::provider_fake::{FakeHttpResponse, FakeHttpServer, HttpFault};
     use rusqlite::Connection;
@@ -18127,7 +18130,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_label_variant_requires_exact_config_and_approval_binding() {
+    fn admission_label_variant_requires_exact_config_and_approval_binding() {
         let root = test_root("label-variant");
         let config = root.join("provider-config.json");
         fs::write(
@@ -18178,7 +18181,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_structured_contract_requires_json_only_final_message() {
+    fn admission_structured_contract_requires_json_only_final_message() {
         let contract = model_decision_wire_v2_contract("g2-b03k-structured-contract-test");
         let contract_json: Value = serde_json::from_str(&contract).expect("contract JSON");
         assert!(contract.contains("message.content must be exactly one JSON object"));
@@ -18223,7 +18226,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources() {
+    fn admission_npc_decision_task_requires_authorized_goal_and_opportunity_sources() {
         let mut envelope = json!({
             "context": {
                 "principal": "npc-b",
@@ -18550,7 +18553,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers() {
+    fn admission_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers() {
         let role = ResearchRole::ActorIntent;
         for (content, expected_kind) in [
             (r#"{"kind":"idle"}"#, "idle"),
@@ -18585,7 +18588,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_rejects_missing_authorized_sources() {
+    fn admission_npc_decision_task_rejects_missing_authorized_sources() {
         let mut envelope = json!({
             "context": {
                 "principal": "npc-b",
@@ -18604,7 +18607,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b() {
+    fn admission_npc_decision_task_pack_rule_is_scoped_to_npc_b() {
         let (_, pack) = build_semantic_bridge_world_pack(true).expect("decision-task pack");
         let goal = pack
             .rules
@@ -18615,7 +18618,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_next_c0_model_selection_requires_explicit_catalog_choice() {
+    fn admission_next_c0_model_selection_requires_explicit_catalog_choice() {
         let catalog = json!({
             "source": "authenticated_catalog_preflight",
             "model_ids": [
@@ -18686,7 +18689,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_local_config_never_self_asserts_provider_catalog() {
+    fn admission_local_config_never_self_asserts_provider_catalog() {
         let root = test_root("catalog-provenance");
         let config = root.join("provider-config.json");
         fs::write(
@@ -18736,7 +18739,7 @@ mod b03k_tests {
         )
         .expect("candidate");
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path).expect("ledger open");
+        let ledger = AdmissionLedger::open(&ledger_path).expect("ledger open");
         ledger
             .freeze_approval(&entry.candidate.identity)
             .expect("freeze approval");
@@ -18793,7 +18796,7 @@ mod b03k_tests {
         )
         .expect("label variant candidate");
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path).expect("ledger open");
+        let ledger = AdmissionLedger::open(&ledger_path).expect("ledger open");
         ledger
             .freeze_approval(&entry.candidate.identity)
             .expect("freeze approval");
@@ -18837,14 +18840,14 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_same_entry_accepts_v2_act_through_derived_bridge() {
+    fn admission_same_entry_accepts_v2_act_through_derived_bridge() {
         let content = r#"{"kind":"act","action":{"kind":"WAIT","duration_ms":1}}"#;
         let (root, result, request_count) =
             run_case("act", Ok(FakeHttpResponse::json(response_for(content))));
         let result = result.expect("V2 act must be admitted");
         assert_eq!(result["status"], "C0_COMMITTED");
         assert_eq!(request_count, 1);
-        let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
         assert_eq!(
             ledger.slot_state("b03k-test-batch", "C0").unwrap(),
             "COMMITTED"
@@ -18868,7 +18871,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_idle_is_consumed_without_world_effect_or_c1_unlock() {
+    fn admission_idle_is_consumed_without_world_effect_or_c1_unlock() {
         let (root, result, request_count) = run_case(
             "idle",
             Ok(FakeHttpResponse::json(response_for(r#"{"kind":"idle"}"#))),
@@ -18876,7 +18879,7 @@ mod b03k_tests {
         let result = result.expect("idle is a valid semantic observation");
         assert_eq!(result["status"], "C0_SEMANTIC_NO_WORLD_EFFECT");
         assert_eq!(request_count, 1);
-        let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
         assert_eq!(
             ledger.slot_state("b03k-test-batch", "C0").unwrap(),
             "NO_WORLD_EFFECT"
@@ -18905,7 +18908,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified() {
+    fn admission_exact_label_variant_is_explicitly_bound_and_marked_unverified() {
         let (root, result, request_count) = run_label_variant_case(
             "label-variant-entry",
             Ok(FakeHttpResponse::json(response_for_model(
@@ -18926,7 +18929,7 @@ mod b03k_tests {
         );
         assert_eq!(receipt["model_identity_status"], "LABEL_VARIANT_UNVERIFIED");
         assert_eq!(receipt["world_effect_applied"], false);
-        let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
         assert_eq!(
             ledger.state("b03k-label-variant-batch").unwrap(),
             "C1_REVIEW_REQUIRED"
@@ -18944,7 +18947,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_invalid_action_discriminator_stops_without_retry() {
+    fn admission_invalid_action_discriminator_stops_without_retry() {
         let content = r#"{"kind":"act","action":{"tag":"MOVE","destination_id":"loc-mirror"}}"#;
         let (root, result, request_count) = run_case(
             "invalid-tag",
@@ -18953,7 +18956,7 @@ mod b03k_tests {
         let error = result.expect_err("unknown action discriminator must stop");
         assert_eq!(error.code(), "INVALID_SCHEMA");
         assert_eq!(request_count, 1);
-        let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
         assert_eq!(
             ledger.slot_state("b03k-test-batch", "C0").unwrap(),
             "OUTCOME_UNKNOWN"
@@ -18968,13 +18971,13 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_http200_invalid_json_is_captured_and_frozen() {
+    fn admission_http200_invalid_json_is_captured_and_frozen() {
         let (root, result, request_count) =
             run_case("http200-invalid-json", Err(HttpFault::InvalidJson));
         let error = result.expect_err("invalid outer response must stop");
         assert_eq!(error.code(), "INVALID_PROVIDER_RESPONSE");
         assert_eq!(request_count, 1);
-        let ledger = G2AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
+        let ledger = AdmissionLedger::open(&root.join("ledger.sqlite")).expect("ledger");
         assert_eq!(
             ledger.slot_state("b03k-test-batch", "C0").unwrap(),
             "OUTCOME_UNKNOWN"
@@ -18990,7 +18993,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded user-authorized real C0 experiment; run explicitly with environment paths"]
-    fn b03k_user_authorized_real_c0_once_records_outcome() {
+    fn admission_user_authorized_real_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_REAL_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_REAL_C0_CONFIG must name the existing WorkBuddy2API config");
@@ -19035,7 +19038,7 @@ mod b03k_tests {
         )
         .expect("real C0 candidate");
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path).expect("real C0 ledger");
+        let ledger = AdmissionLedger::open(&ledger_path).expect("real C0 ledger");
         ledger
             .freeze_approval(&entry.candidate.identity)
             .expect("freeze user-authorized C0 envelope");
@@ -19093,7 +19096,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded fresh structured-decision C0 experiment; run explicitly with environment paths"]
-    fn b03k_user_authorized_structured_c0_once_records_outcome() {
+    fn admission_user_authorized_structured_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_STRUCTURED_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_STRUCTURED_C0_CONFIG must name the temporary alias-enabled config");
@@ -19147,7 +19150,7 @@ mod b03k_tests {
         )
         .expect("structured C0 candidate");
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path).expect("structured C0 ledger");
+        let ledger = AdmissionLedger::open(&ledger_path).expect("structured C0 ledger");
         ledger
             .freeze_approval(&entry.candidate.identity)
             .expect("freeze fresh structured C0 envelope");
@@ -19214,7 +19217,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded fresh alternate-model C0 experiment; run explicitly with preflight and environment paths"]
-    fn b03k_user_authorized_next_c0_once_records_outcome() {
+    fn admission_user_authorized_next_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_NEXT_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_NEXT_C0_CONFIG must name the existing WorkBuddy2API config");
@@ -19309,7 +19312,7 @@ mod b03k_tests {
         )
         .expect("alternate C0 candidate");
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path).expect("alternate C0 ledger");
+        let ledger = AdmissionLedger::open(&ledger_path).expect("alternate C0 ledger");
         ledger
             .freeze_approval(&entry.candidate.identity)
             .expect("freeze fresh alternate C0 envelope");
@@ -19747,7 +19750,7 @@ mod b03k_tests {
     fn current_state_correction_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
-        ledger: &G2AdmissionLedger,
+        ledger: &AdmissionLedger,
         batch_id: &str,
         slot: &str,
     ) -> Result<()> {
@@ -20192,7 +20195,7 @@ mod b03k_tests {
         )?;
         let context = ProviderInvocationContext::from_trusted_clock(profile.clone(), &pack.digest)?;
         let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-        let candidate = G2B03gPreparedCall {
+        let candidate = PreparedAdmissionCall {
             pending,
             request,
             attempt,
@@ -20235,7 +20238,7 @@ mod b03k_tests {
             &candidate.request.body,
         )?;
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&candidate.identity)?;
         copy_sqlite(&ledger_path, &root.join("ledger_before_c2.sqlite"))?;
         copy_sqlite(
@@ -20261,7 +20264,7 @@ mod b03k_tests {
             response_model_alias,
         );
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
-        let transport_result = invoke_g2_admitted_with_response_capture(
+        let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -20456,7 +20459,7 @@ mod b03k_tests {
                 return Ok(failure);
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -20754,7 +20757,7 @@ mod b03k_tests {
     fn belief_correction_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
-        ledger: &G2AdmissionLedger,
+        ledger: &AdmissionLedger,
         batch_id: &str,
         slot: &str,
     ) -> Result<()> {
@@ -21221,7 +21224,7 @@ mod b03k_tests {
         )?;
         let context = ProviderInvocationContext::from_trusted_clock(profile.clone(), &pack.digest)?;
         let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-        let candidate = G2B03gPreparedCall {
+        let candidate = PreparedAdmissionCall {
             pending,
             request,
             attempt,
@@ -21265,7 +21268,7 @@ mod b03k_tests {
             &candidate.request.body,
         )?;
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&candidate.identity)?;
         copy_sqlite(&ledger_path, &root.join("ledger_before_c3.sqlite"))?;
         copy_sqlite(
@@ -21291,7 +21294,7 @@ mod b03k_tests {
             response_model_alias,
         );
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
-        let transport_result = invoke_g2_admitted_with_response_capture(
+        let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -21493,7 +21496,7 @@ mod b03k_tests {
                 return Ok(failure);
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -21544,7 +21547,7 @@ mod b03k_tests {
     fn secret_propagation_write_reopen_evidence(
         root: &Path,
         pack: &WorldPackSnapshot,
-        ledger: &G2AdmissionLedger,
+        ledger: &AdmissionLedger,
         batch_id: &str,
         slot: &str,
     ) -> Result<()> {
@@ -21950,7 +21953,7 @@ mod b03k_tests {
         )?;
         let context = ProviderInvocationContext::from_trusted_clock(profile.clone(), &pack.digest)?;
         let identity = bind_actual_identity(&attempt, &permit, &request, &context)?;
-        let candidate = G2B03gPreparedCall {
+        let candidate = PreparedAdmissionCall {
             pending,
             request,
             attempt,
@@ -21990,7 +21993,7 @@ mod b03k_tests {
             &candidate.request.body,
         )?;
         let ledger_path = root.join("ledger.sqlite");
-        let ledger = G2AdmissionLedger::open(&ledger_path)?;
+        let ledger = AdmissionLedger::open(&ledger_path)?;
         ledger.freeze_approval(&candidate.identity)?;
         copy_sqlite(&ledger_path, &root.join("ledger_before_c1.sqlite"))?;
         copy_sqlite(
@@ -22016,7 +22019,7 @@ mod b03k_tests {
             response_model_alias,
         );
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
-        let transport_result = invoke_g2_admitted_with_response_capture(
+        let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,
             &candidate.attempt,
             &candidate.permit,
@@ -22194,7 +22197,7 @@ mod b03k_tests {
                 }));
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -22410,7 +22413,7 @@ mod b03k_tests {
                 mind_update: None,
             },
         )?;
-        let identity: G2AdmissionIdentity = serde_json::from_slice(
+        let identity: AdmissionIdentity = serde_json::from_slice(
             &fs::read(root.join("candidate_identity.json"))
                 .map_err(|_| Error::new("G2_C1_RECOVERY_EVIDENCE_REQUIRED"))?,
         )
@@ -22421,13 +22424,9 @@ mod b03k_tests {
         {
             return Err(Error::new("G2_C1_RECOVERY_IDENTITY_MISMATCH"));
         }
-        let witness = runtime.g2_authority_commit_witness(
-            &submission,
-            &ticket,
-            &identity,
-            &response_digest,
-        )?;
-        let ledger = G2AdmissionLedger::open(&recovery.join("ledger.sqlite"))?;
+        let witness =
+            runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
+        let ledger = AdmissionLedger::open(&recovery.join("ledger.sqlite"))?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::new("G2_C1_RECOVERY_CLOCK"))?

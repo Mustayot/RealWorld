@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn inspect(root: &Path) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_wp4ab_crash_probe"))
+    let output = Command::new(env!("CARGO_BIN_EXE_open-execution-crash-probe"))
         .arg("inspect")
         .arg("--output")
         .arg(root)
@@ -41,7 +41,7 @@ fn verify_recovery(
     ));
     fs::create_dir(&root).expect("create isolated probe directory");
 
-    let crash = Command::new(env!("CARGO_BIN_EXE_wp4ab_crash_probe"))
+    let crash = Command::new(env!("CARGO_BIN_EXE_open-execution-crash-probe"))
         .args(["crash", "--fault", fault, "--output"])
         .arg(&root)
         .output_bounded()

@@ -1,10 +1,10 @@
-#[cfg(not(feature = "g2-admission-offline"))]
+#[cfg(not(feature = "offline-admission"))]
 fn main() {
     eprintln!("G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED");
     std::process::exit(2);
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
@@ -12,13 +12,13 @@ fn main() {
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn identity(
     batch_id: &str,
     slot: &str,
     nonce: &str,
-) -> realworld::provider_admission_ledger::G2AdmissionIdentity {
-    realworld::provider_admission_ledger::G2AdmissionIdentity {
+) -> realworld::provider_admission_ledger::AdmissionIdentity {
+    realworld::provider_admission_ledger::AdmissionIdentity {
         approval_id: format!("offline-approval-{slot}"),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -50,9 +50,9 @@ fn identity(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use realworld::provider_admission_ledger::G2AdmissionLedger;
+    use realworld::provider_admission_ledger::AdmissionLedger;
     use serde_json::json;
     use std::env;
     use std::fs;
@@ -64,7 +64,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--output" => output = args.next().map(PathBuf::from),
             "--help" | "-h" => {
-                println!("usage: wp4ab_g2_admission --output <fresh-directory>");
+                println!("usage: offline-admission-runner --output <fresh-directory>");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -86,7 +86,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "offline-synthetic-nonce-20261124",
     );
     let stable_ledger_path = output.join("g2_stable_once.sqlite");
-    let stable_ledger = G2AdmissionLedger::open(&stable_ledger_path)?;
+    let stable_ledger = AdmissionLedger::open(&stable_ledger_path)?;
     stable_ledger.freeze_approval(&positive_identity)?;
     let mut forged = positive_identity.clone();
     forged.actor = "npc-forged".into();
@@ -108,7 +108,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "offline-synthetic-nonce-20261124-unknown",
     );
     let unknown_ledger_path = output.join("g2_outcome_unknown.sqlite");
-    let unknown_ledger = G2AdmissionLedger::open(&unknown_ledger_path)?;
+    let unknown_ledger = AdmissionLedger::open(&unknown_ledger_path)?;
     unknown_ledger.freeze_approval(&unknown_identity)?;
     unknown_ledger.reserve_once(&unknown_identity, 4_000_000_000)?;
     unknown_ledger.mark_send_attempted(&unknown_identity)?;
@@ -121,8 +121,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let report = json!({
         "schema": "g2.admission.offline-runner/2",
-        "runner": "wp4ab_g2_admission",
-        "feature": "g2-admission-offline",
+        "runner": "offline-admission-runner",
+        "feature": "offline-admission",
         "approval_effective": false,
         "live_authorization_effective": false,
         "status": "G2_LIVE_POST_NOT_AUTHORIZED",

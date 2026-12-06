@@ -1,6 +1,6 @@
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::RESEARCH_PROTOCOL_VERSION;
-use realworld::research_multinpc::actor_decision_request_with_contract;
+use realworld::research_vertical_slice::actor_decision_request_with_contract;
 use realworld::{
     Action, ActionIntent, ActionStep, AuthContext, ModelRequest, OpenAcceptedEvent, OpenProjection,
     OpenRuntime, ProviderResult, ProviderUsage, ResearchCommitRequest, ResearchHost,
@@ -1179,7 +1179,7 @@ fn private_marker(actor: &str) -> String {
 
 #[test]
 #[ignore = "operator runbook: needs an operator-designated, still-empty G2_HARDENING_OUTPUT_ROOT (the offline test writes review evidence there and asserts the root is fresh). No model authorization or network access is used."]
-fn g2_offline_hardening_b1_b3_evidence() {
+fn offline_hardening_evidence() {
     let root = hardening_output_root();
     assert!(!root.exists(), "fresh G2 hardening output root required");
     fs::create_dir_all(&root).expect("hardening output root");
@@ -1629,7 +1629,7 @@ fn run_private_leak_oracle(root: &Path, research_pack: ResearchWorldPack) {
 }
 
 #[test]
-fn g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call() {
+fn preparation_rejects_extra_fields_and_unproven_heads_before_pending_call() {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -1962,7 +1962,7 @@ fn g2_b2_preparation_rejects_extra_fields_and_unproven_heads_before_pending_call
 }
 
 #[test]
-fn g2_scoped_sources_must_match_current_persisted_open_state() {
+fn scoped_sources_must_match_current_persisted_open_state() {
     let (research_pack, pack) = build_pack("UNREACHABLE_SECRET_BASE");
     let mut runtime =
         OpenRuntime::new_in_memory_with_branch(pack.clone(), BRANCH_ID).expect("runtime");
@@ -2126,7 +2126,7 @@ fn g2_scoped_sources_must_match_current_persisted_open_state() {
 
 #[test]
 #[ignore = "operator runbook: needs an operator-designated, still-empty G2_OUTPUT_ROOT and the original read-only G1_EXP04_OPEN_DB; the offline test writes review evidence and asserts the root is fresh. No model authorization or network access is used."]
-fn g2_offline_semantic_bridge_and_g1_audit() {
+fn semantic_bridge_and_g1_audit() {
     let root = output_root();
     assert!(!root.exists(), "fresh G2 output root required");
     fs::create_dir_all(&root).expect("G2 output root");

@@ -82,10 +82,10 @@ platform and scope:
 | --- | --- |
 | The default feature set compiles | `cargo check --all-targets`, 0 errors |
 | The offline test suite passes | `cargo test`, 597 passed / 0 failed / 4 ignored |
-| The full research feature set compiles and passes | `cargo test --features r1-research-pilot,g2-admission-offline`, 719 passed / 0 failed / 17 ignored |
+| The full research feature set compiles and passes | `cargo test --features research-pilot,offline-admission`, 719 passed / 0 failed / 17 ignored |
 | Formatting is clean | `cargo fmt --check` passes |
-| No lint errors | `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`, 0 errors, ~419 pre-existing style warnings |
-| The release build produces the expected executables | `cargo build --release --features r1-research-pilot,g2-admission-offline`, historical Windows build, 15 executables; sizes by snapshot in the build document |
+| No lint errors | `cargo clippy --all-targets --features research-pilot,offline-admission`, 0 errors, ~419 pre-existing style warnings |
+| The release build produces the expected executables | `cargo build --release --features research-pilot,offline-admission`, historical Windows build, 15 executables; sizes by snapshot in the build document |
 | The offline product loop works | `init` → `play` (`/look`, `/say`, `/wait`, `/status`, `/pause`, `/quit`) → `replay`; one `/wait` round emits one event per NPC (5) |
 
 Reproduction details and the exact commands are in
@@ -129,7 +129,7 @@ present.
 
 ```powershell
 # 1. Build the product binaries
-cargo build --release --features r1-research-pilot,g2-admission-offline
+cargo build --release --features research-pilot,offline-admission
 
 # 2. Create a session (writes open.sqlite, research.sqlite, session files)
 target\release\realworld_demo.exe init --session local-run\session-1
@@ -218,8 +218,8 @@ before drawing conclusions from this codebase. The short version:
 cargo fmt --check
 cargo check --all-targets
 cargo test
-cargo test --features r1-research-pilot,g2-admission-offline
-cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline
+cargo test --features research-pilot,offline-admission
+cargo clippy --all-targets --features research-pilot,offline-admission
 ```
 
 The feature matrix, the per-target gating table, and how to run a single group of

@@ -1,16 +1,72 @@
 """Positive and negative regression cases for the repository checker."""
 
+import json
 import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
+from verify_semantic_naming_crosswalk import (
+    CROSSWALK, _cargo_targets, _target_contract_errors, verify_crosswalk,
+)
 
 
 class RepositoryChecks(unittest.TestCase):
+    def test_semantic_cargo_target_names(self):
+        root = Path(__file__).resolve().parents[1]
+        cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        targets = cargo.get("bin", []) + cargo.get("test", [])
+        names = [target["name"] for target in targets]
+        self.assertEqual(len(names), len(set(names)), "duplicate Cargo target name")
+        paths = [target["path"] for target in targets]
+        self.assertEqual(len(paths), len(set(paths)), "duplicate Cargo target path")
+        for target in targets:
+            self.assertTrue((root / target["path"]).is_file(), target["path"])
+            self.assertRegex(target["name"], r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
+        crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
+        retired_target_names = {item["before"] for item in crosswalk["target_mappings"]}
+        self.assertTrue(retired_target_names.isdisjoint(names))
+
+        # Feature spellings are checked as active Cargo/config interfaces below.
+        # They are deliberately excluded from this Rust-symbol scan because the
+        # protected admission fixtures retain the historical spelling in their
+        # registered world, pack, and branch identities.
+        retired_symbols = (
+            "BOpportunitySpec", "BPlanStep", "BPlanSpec", "BAutonomyReport",
+            "create_wp3_a1_scenario", "create_wp3_a2_scenario", "create_wp3_a3_scenario",
+            "create_wp3_b_scenario", "create_wp3_c_scenario", "create_b_opportunity",
+            "propose_b_plan", "run_b_autonomy", "replan_b_plan",
+            "run_g3_c0_offline", "run_g3_c1_offline",
+        )
+        active_files = list((root / "src").rglob("*.rs")) + list((root / "tests").glob("*.rs"))
+        for path in active_files:
+            text = path.read_text(encoding="utf-8")
+            for symbol in retired_symbols:
+                self.assertNotIn(symbol, text, f"retired engineering name in {path}: {symbol}")
+
+    def test_semantic_target_guard_allows_future_semantic_targets(self):
+        root = Path(__file__).resolve().parents[1]
+        crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
+        targets = _cargo_targets(root)
+        future = dict(targets)
+        future["future-semantic-test"] = {
+            "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
+        }
+        self.assertEqual(_target_contract_errors(future, crosswalk), [])
+        resurrected = dict(targets)
+        resurrected["g2_admission_runner"] = {
+            "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
+        }
+        self.assertTrue(_target_contract_errors(resurrected, crosswalk))
+
+    def test_semantic_naming_crosswalk(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(verify_crosswalk(root), [])
+
     def test_documents(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

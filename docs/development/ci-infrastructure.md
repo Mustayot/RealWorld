@@ -135,7 +135,7 @@ cargo fetch --locked
 cargo install cargo-llvm-cov --version 0.9.3 --locked
 rustup component add llvm-tools-preview
 cargo llvm-cov nextest --locked --offline --lib --bins --tests \
-  --features r1-research-pilot,g2-admission-offline \
+  --features research-pilot,offline-admission \
   --profile ci --test-threads 4 --no-tests fail --no-report
 cargo llvm-cov report --ignore-filename-regex '(^|/)(tests|target)/|(^|/)build\.rs$' --fail-under-lines 55
 cargo test --locked --offline --test mock_execution_recovery

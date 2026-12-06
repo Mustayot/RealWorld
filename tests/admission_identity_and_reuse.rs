@@ -1,11 +1,11 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
+use realworld::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
 
 const NOW: u64 = 4_000_000_000;
 
-fn identity(slot: &str) -> G2AdmissionIdentity {
-    G2AdmissionIdentity {
+fn identity(slot: &str) -> AdmissionIdentity {
+    AdmissionIdentity {
         approval_id: format!("approval-{slot}"),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -40,7 +40,7 @@ fn identity(slot: &str) -> G2AdmissionIdentity {
 #[test]
 fn every_runtime_identity_field_is_checked_against_frozen_approval() {
     let base = identity("C0");
-    let mutations: [(&str, Box<dyn Fn(&mut G2AdmissionIdentity)>); 12] = [
+    let mutations: [(&str, Box<dyn Fn(&mut AdmissionIdentity)>); 12] = [
         (
             "approval_id",
             Box::new(|value| value.approval_id.push_str("-forged")),
@@ -100,7 +100,7 @@ fn every_runtime_identity_field_is_checked_against_frozen_approval() {
         ("nonce", Box::new(|value| value.nonce.push_str("-forged"))),
     ];
     for (field, mutate) in mutations {
-        let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+        let ledger = AdmissionLedger::in_memory().expect("ledger");
         ledger.freeze_approval(&base).expect("freeze");
         let mut forged = base.clone();
         mutate(&mut forged);
@@ -113,7 +113,7 @@ fn every_runtime_identity_field_is_checked_against_frozen_approval() {
 #[test]
 fn stable_once_blocks_duplicate_and_outcome_unknown_reuse() {
     let expected = identity("C0");
-    let ledger = G2AdmissionLedger::in_memory().expect("ledger");
+    let ledger = AdmissionLedger::in_memory().expect("ledger");
     ledger.freeze_approval(&expected).expect("freeze");
     let receipt = ledger
         .reserve_once(&expected, NOW)
@@ -134,4 +134,30 @@ fn stable_once_blocks_duplicate_and_outcome_unknown_reuse() {
         .expect_err("unknown outcome must stop reuse");
     assert_eq!(retry.code(), "G2_ADMISSION_STOP_BATCH_FROZEN");
     assert_eq!(ledger.real_http_post_count().expect("post count"), 0);
+}
+
+#[test]
+fn offline_runner_report_uses_semantic_identity() {
+    let root = std::env::temp_dir().join(format!(
+        "realworld-offline-admission-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_offline-admission-runner"))
+        .args(["--output", root.to_str().expect("temporary path")])
+        .output()
+        .expect("run offline admission runner");
+    assert!(
+        output.status.success(),
+        "runner failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("G2_ADMISSION_OFFLINE_REPORT.json")).expect("runner report"),
+    )
+    .expect("runner report JSON");
+    assert_eq!(report["schema"], "g2.admission.offline-runner/2");
+    assert_eq!(report["runner"], "offline-admission-runner");
+    assert_eq!(report["feature"], "offline-admission");
+    let _ = std::fs::remove_dir_all(root);
 }

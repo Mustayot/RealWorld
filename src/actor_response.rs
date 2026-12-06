@@ -355,7 +355,7 @@ pub fn normalize_model_decision_content_v2(
 }
 
 #[derive(Debug, Clone)]
-pub struct MultinpcProviderExchange {
+pub struct MultiActorProviderExchange {
     pub result: ProviderResult,
     pub decision_basis: Value,
     pub provider_mode: String,

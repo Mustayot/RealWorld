@@ -1,8 +1,10 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::provider::{ApprovalLimits, ProviderLimits, ProviderProfile};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
-use realworld::research_multinpc::{prepare_g2_b03g_canary_preflight, run_g2_b03i_c0_entry};
+use realworld::research_vertical_slice::{
+    prepare_reopen_canary_preflight, run_live_entry_preflight,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,7 +52,7 @@ fn write_json(path: &Path, value: &Value) {
 fn prepare_base(root: &Path) -> PathBuf {
     let base = root.join("candidate-base");
     fs::create_dir_all(&base).expect("base");
-    prepare_g2_b03g_canary_preflight(
+    prepare_reopen_canary_preflight(
         &base,
         BATCH_ID,
         APPROVAL_ID,
@@ -153,12 +155,12 @@ fn assert_code(result: realworld::Result<Value>, expected: &str) {
 }
 
 #[test]
-fn g2_b03i_missing_live_approval_stops_with_candidate_manifest() {
+fn admission_live_entry_missing_live_approval_stops_with_candidate_manifest() {
     let root = test_root("g2-b03i-missing-live-approval");
     fs::create_dir_all(&root).expect("root");
     let output = root.join("missing-live");
     assert_code(
-        run_g2_b03i_c0_entry(
+        run_live_entry_preflight(
             &output,
             "live",
             None,
@@ -179,7 +181,7 @@ fn g2_b03i_missing_live_approval_stops_with_candidate_manifest() {
 }
 
 #[test]
-fn g2_b03i_rejects_b03h_synthetic_live_approval() {
+fn admission_live_entry_rejects_b03h_synthetic_live_approval() {
     let root = test_root("g2-b03i-rejects-b03h-synthetic");
     fs::create_dir_all(&root).expect("root");
     let approval = root.join("b03h-synthetic.json");
@@ -195,7 +197,7 @@ fn g2_b03i_rejects_b03h_synthetic_live_approval() {
         }),
     );
     assert_code(
-        run_g2_b03i_c0_entry(
+        run_live_entry_preflight(
             root.join("rejected"),
             "live",
             Some(&approval),
@@ -211,7 +213,7 @@ fn g2_b03i_rejects_b03h_synthetic_live_approval() {
 }
 
 #[test]
-fn g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
+fn admission_live_entry_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
     let root = std::env::var_os("B03I_SPY_OUTPUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| test_root("g2-b03i-spy-dry-run"));
@@ -220,7 +222,7 @@ fn g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
     let approval_path = root.join("spy-approval.json");
     write_json(&approval_path, &spy_approval(&base, EXE_SHA, SOURCE_SHA));
     let output = root.join("spy-run");
-    let result = run_g2_b03i_c0_entry(
+    let result = run_live_entry_preflight(
         &output,
         "spy",
         Some(&approval_path),
@@ -241,14 +243,14 @@ fn g2_b03i_spy_dry_run_blocks_send_fence_with_zero_spy_calls() {
 }
 
 #[test]
-fn g2_b03i_full_source_or_exe_drift_stops() {
+fn admission_live_entry_full_source_or_exe_drift_stops() {
     let root = test_root("g2-b03i-version-drift");
     fs::create_dir_all(&root).expect("root");
     let base = prepare_base(&root);
     let approval_path = root.join("spy-approval.json");
     write_json(&approval_path, &spy_approval(&base, EXE_SHA, SOURCE_SHA));
     assert_code(
-        run_g2_b03i_c0_entry(
+        run_live_entry_preflight(
             root.join("exe-drift"),
             "spy",
             Some(&approval_path),
@@ -282,7 +284,7 @@ fn matrix_spy_case(
     let approval_path = case_root.join("approval.json");
     write_json(&approval_path, &approval);
     let output = case_root.join("output");
-    let result = run_g2_b03i_c0_entry(
+    let result = run_live_entry_preflight(
         &output,
         "spy",
         Some(&approval_path),
@@ -312,7 +314,7 @@ fn matrix_spy_case(
 }
 
 #[test]
-fn g2_b03i_same_entry_negative_matrix_records_zero_transport() {
+fn admission_live_entry_same_entry_negative_matrix_records_zero_transport() {
     let matrix_root = std::env::var_os("B03I_MATRIX_OUTPUT")
         .map(PathBuf::from)
         .unwrap_or_else(|| test_root("g2-b03i-negative-matrix"));
@@ -322,7 +324,7 @@ fn g2_b03i_same_entry_negative_matrix_records_zero_transport() {
     let missing_root = matrix_root.join("missing-live-approval");
     fs::create_dir_all(&missing_root).expect("missing root");
     let missing_output = missing_root.join("output");
-    let missing_result = run_g2_b03i_c0_entry(
+    let missing_result = run_live_entry_preflight(
         &missing_output,
         "live",
         None,

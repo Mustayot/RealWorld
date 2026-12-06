@@ -18,7 +18,7 @@ Do not place source or evidence files in a RealWorld session directory.
 ## 1. Build
 
 ```powershell
-cargo build --release --features r1-research-pilot,g2-admission-offline
+cargo build --release --features research-pilot,offline-admission
 ```
 
 Historical Windows builds produced 15 executables. See
@@ -173,7 +173,7 @@ session directory at a time.
 cargo fmt --check
 cargo check --all-targets
 cargo test
-cargo test --features r1-research-pilot,g2-admission-offline
+cargo test --features research-pilot,offline-admission
 ```
 
 On baseline `df7b9e4`, `cargo test` recorded 597 passed / 0 failed / 4 ignored;
