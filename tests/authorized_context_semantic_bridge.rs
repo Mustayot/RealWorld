@@ -1179,7 +1179,7 @@ fn private_marker(actor: &str) -> String {
 
 #[test]
 #[ignore = "operator runbook: needs an operator-designated, still-empty G2_HARDENING_OUTPUT_ROOT (the offline test writes review evidence there and asserts the root is fresh). No model authorization or network access is used."]
-fn g2_offline_hardening_b1_b3_evidence() {
+fn offline_hardening_evidence() {
     let root = hardening_output_root();
     assert!(!root.exists(), "fresh G2 hardening output root required");
     fs::create_dir_all(&root).expect("hardening output root");
@@ -2126,7 +2126,7 @@ fn g2_scoped_sources_must_match_current_persisted_open_state() {
 
 #[test]
 #[ignore = "operator runbook: needs an operator-designated, still-empty G2_OUTPUT_ROOT and the original read-only G1_EXP04_OPEN_DB; the offline test writes review evidence and asserts the root is fresh. No model authorization or network access is used."]
-fn g2_offline_semantic_bridge_and_g1_audit() {
+fn semantic_bridge_and_g1_audit() {
     let root = output_root();
     assert!(!root.exists(), "fresh G2 output root required");
     fs::create_dir_all(&root).expect("G2 output root");
