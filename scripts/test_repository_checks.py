@@ -58,7 +58,7 @@ class RepositoryChecks(unittest.TestCase):
         }
         self.assertEqual(_target_contract_errors(future, crosswalk), [])
         resurrected = dict(targets)
-        resurrected["g2_b03_future"] = {
+        resurrected["g2_admission_runner"] = {
             "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
         }
         self.assertTrue(_target_contract_errors(resurrected, crosswalk))
