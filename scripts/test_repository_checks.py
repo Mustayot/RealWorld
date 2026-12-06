@@ -10,7 +10,9 @@ import unittest
 from pathlib import Path
 
 from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
-from verify_semantic_naming_crosswalk import (\n    CROSSWALK, _cargo_targets, _target_contract_errors, verify_crosswalk,\n)
+from verify_semantic_naming_crosswalk import (
+    CROSSWALK, _cargo_targets, _target_contract_errors, verify_crosswalk,
+)
 
 
 class RepositoryChecks(unittest.TestCase):
