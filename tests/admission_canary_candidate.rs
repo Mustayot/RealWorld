@@ -76,7 +76,7 @@ fn admission_canary_candidate_is_real_g2_c0_and_stops_before_post() {
     assert_eq!(route["transport"], "HttpModelTransport::invoke");
     assert_eq!(
         route["authority_commit"],
-        "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness"
+        "OpenRuntime::authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness"
     );
     assert_eq!(route["status"], "STOP_NO_POST");
     assert_eq!(route["credential_value_included"], false);
