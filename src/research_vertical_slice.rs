@@ -22424,12 +22424,8 @@ mod admission_contract_tests {
         {
             return Err(Error::new("G2_C1_RECOVERY_IDENTITY_MISMATCH"));
         }
-        let witness = runtime.authority_commit_witness(
-            &submission,
-            &ticket,
-            &identity,
-            &response_digest,
-        )?;
+        let witness =
+            runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
         let ledger = AdmissionLedger::open(&recovery.join("ledger.sqlite"))?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
