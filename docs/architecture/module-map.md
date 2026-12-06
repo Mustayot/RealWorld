@@ -192,7 +192,7 @@ active module imports are semantic: use `provider_admission_ledger`,
 `provider_live_admission`, `controlled_intervention_fixture` and
 `three_branch_study`. The repository checker excludes frozen fixtures, not
 active research source paths. The private autonomy and administration modules
-have semantic names; their existing public root re-exports are unchanged.
+have semantic names; obsolete stage-labelled aliases and wrappers are removed from the public root surface.
 
 ### Compatibility names and registered identities
 
@@ -200,8 +200,8 @@ have semantic names; their existing public root re-exports are unchanged.
 | --- | --- |
 | Pinned historical workflow selectors such as `g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger` | The G3 diagnostic and regression jobs overlay a specific historical revision and intentionally address its historical source path. These are not current-module compatibility exports. |
 | Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Current Rust imports use the semantic module names listed above. |
-| `WP*_*_VERSION`, `create_c_scenario`, `create_wp3_*_scenario`, `B*Spec` and `AutonomyReport` | Protocol version constants and exported Runtime methods or request types. The semantic constructors and request re-exports use the same implementation and types. |
-| AdmissionIdentity, AdmissionLedger, admission preparation/transport entry points, three-branch study entry points and EXP02/EXP03 pilot ledger selectors | Existing Rust callers and specific approval/registration schemas, release envelopes and one-time ledger locations. Internal handlers use names such as commit witness, external approval dry run, stable ledger and three-branch batch. |
+| `WP*_*_VERSION` and versioned `wp*.protocol/*` values | Persisted protocol/version contracts. The former `create_wp3_*`, `B*Spec`, `AutonomyReport` and `create_c_scenario` engineering names are retired; `create_administration_scenario` and semantic request types are canonical. |
+| AdmissionIdentity, AdmissionLedger, `authority_commit_witness`, admission preparation/transport entry points, three-branch study entry points and EXP02/EXP03 pilot ledger selectors | Active semantic Rust APIs plus specific approval/registration schemas, release envelopes and one-time ledger locations. Registered EXP/G2/G3 values remain unchanged. |
 | Numbered test cohorts, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer matrices | Stable harness-qualified case identities and fixture or evidence crosswalks. Runner and subprocess selectors still resolve to the original cases. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
 | Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
