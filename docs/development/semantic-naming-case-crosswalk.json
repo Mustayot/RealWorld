@@ -1,7 +1,7 @@
 {
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
-  "after_commit": "2c57bccb343afb0287966ed7571bdbb9d5608fdb",
+  "after_commit": "790d6c09e787e2cea6d24002449d5c947ced81ca",
   "source": "Machine-generated from Cargo.toml target declarations and Rust #[test]/#[ignore] declarations at both commits. Case IDs are target::module::function; no total-only or hand-inferred equivalence is used.",
   "execution_matrix": [
     {
