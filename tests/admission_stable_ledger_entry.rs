@@ -2,7 +2,7 @@
 
 use realworld::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
 use realworld::research_vertical_slice::{
-    stable_ledger_path, run_stable_ledger_entry_with_path,
+    run_stable_ledger_entry_with_path, stable_ledger_path,
     validate_stable_ledger_readonly_preflight, verify_stable_ledger_external_registration,
 };
 use serde_json::{Value, json};
