@@ -141,7 +141,7 @@
   ],
   "static_declaration_inventory": {
     "before": {
-      "count": 894,
+      "count": 892,
       "ignored": 19,
       "operator_only": 13,
       "cases": [
@@ -5454,7 +5454,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "windows"
         },
         {
           "id": "bounded_child|tests/bounded_child.rs|descendants|descendant_does_not_escape_after_direct_child_exits",
@@ -5465,7 +5466,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "windows"
         },
         {
           "id": "wp5b2a_export|tests/bundle_export.rs||frozen_empty_json_digest_vectors_are_exact",
@@ -7330,19 +7332,6 @@
           ]
         },
         {
-          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||grant_binding_tamper_case",
-          "target": "wp5b4c2c3_registry_stage_binding",
-          "path": "tests/managed_registry_stage_binding.rs",
-          "module": "",
-          "name": "grant_binding_tamper_case",
-          "ignored": false,
-          "operator_only": false,
-          "ignore_reason": "",
-          "required_features": [
-            "fault-injection"
-          ]
-        },
-        {
           "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s06_source_state_receipt_and_root_mismatches_are_rejected",
           "target": "wp5b4c2c3_registry_stage_binding",
           "path": "tests/managed_registry_stage_binding.rs",
@@ -7387,19 +7376,6 @@
           "path": "tests/managed_registry_stage_binding.rs",
           "module": "",
           "name": "s09_prepared_stage_file_set_and_sidecars_are_strict",
-          "ignored": false,
-          "operator_only": false,
-          "ignore_reason": "",
-          "required_features": [
-            "fault-injection"
-          ]
-        },
-        {
-          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||staged_material_tamper_case",
-          "target": "wp5b4c2c3_registry_stage_binding",
-          "path": "tests/managed_registry_stage_binding.rs",
-          "module": "",
-          "name": "staged_material_tamper_case",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -10798,7 +10774,7 @@
       ]
     },
     "after": {
-      "count": 895,
+      "count": 893,
       "ignored": 19,
       "operator_only": 13,
       "cases": [
@@ -12425,9 +12401,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|would_block_retries_until_bytes_arrive_and_eof_ends_the_read",
@@ -12438,9 +12412,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|response_cap_and_cancellation_keep_their_error_codes",
@@ -12451,9 +12423,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|request_send_accounts_for_every_reported_byte",
@@ -12464,9 +12434,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|request_send_stops_at_the_deadline_and_keeps_its_error_codes",
@@ -12477,9 +12445,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|partial_progress_cannot_extend_the_send_past_the_deadline",
@@ -12490,9 +12456,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|completed_send_past_the_deadline_is_not_reported_as_success",
@@ -12503,9 +12467,7 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
-            "live-model"
-          ]
+          "required_features": []
         },
         {
           "id": "lib|src/provider_http.rs|cache_usage_tests|rejects_escaped_duplicate_keys_and_invalid_completion_content",
@@ -15244,7 +15206,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "windows"
         },
         {
           "id": "bounded_child|tests/bounded_child.rs|descendants|descendant_does_not_escape_after_direct_child_exits",
@@ -15255,7 +15218,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "windows"
         },
         {
           "id": "bundle_export|tests/bundle_export.rs||frozen_empty_json_digest_vectors_are_exact",
@@ -17120,19 +17084,6 @@
           ]
         },
         {
-          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||grant_binding_tamper_case",
-          "target": "managed_registry_stage_binding",
-          "path": "tests/managed_registry_stage_binding.rs",
-          "module": "",
-          "name": "grant_binding_tamper_case",
-          "ignored": false,
-          "operator_only": false,
-          "ignore_reason": "",
-          "required_features": [
-            "fault-injection"
-          ]
-        },
-        {
           "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s06_source_state_receipt_and_root_mismatches_are_rejected",
           "target": "managed_registry_stage_binding",
           "path": "tests/managed_registry_stage_binding.rs",
@@ -17177,19 +17128,6 @@
           "path": "tests/managed_registry_stage_binding.rs",
           "module": "",
           "name": "s09_prepared_stage_file_set_and_sidecars_are_strict",
-          "ignored": false,
-          "operator_only": false,
-          "ignore_reason": "",
-          "required_features": [
-            "fault-injection"
-          ]
-        },
-        {
-          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||staged_material_tamper_case",
-          "target": "managed_registry_stage_binding",
-          "path": "tests/managed_registry_stage_binding.rs",
-          "module": "",
-          "name": "staged_material_tamper_case",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20183,7 +20121,7 @@
           "target": "source_inventory",
           "path": "tests/source_inventory.rs",
           "module": "",
-          "name": "s06_wp3c_registry_is_derived_from_r1_path",
+          "name": "s06_wp3c_registry_is_derived_from_open_world_path",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -24765,11 +24703,6 @@
       "status": "renamed"
     },
     {
-      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||grant_binding_tamper_case",
-      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||grant_binding_tamper_case",
-      "status": "renamed"
-    },
-    {
       "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s06_source_state_receipt_and_root_mismatches_are_rejected",
       "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s06_source_state_receipt_and_root_mismatches_are_rejected",
       "status": "renamed"
@@ -24787,11 +24720,6 @@
     {
       "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s09_prepared_stage_file_set_and_sidecars_are_strict",
       "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s09_prepared_stage_file_set_and_sidecars_are_strict",
-      "status": "renamed"
-    },
-    {
-      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||staged_material_tamper_case",
-      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||staged_material_tamper_case",
       "status": "renamed"
     },
     {
@@ -26021,7 +25949,7 @@
     },
     {
       "before": "wp5b1a_source_inventory|tests/source_inventory.rs||s06_wp3c_registry_is_derived_from_r1_path",
-      "after": "source_inventory|tests/source_inventory.rs||s06_wp3c_registry_is_derived_from_r1_path",
+      "after": "source_inventory|tests/source_inventory.rs||s06_wp3c_registry_is_derived_from_open_world_path",
       "status": "renamed"
     },
     {

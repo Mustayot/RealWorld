@@ -189,10 +189,7 @@ machine-readable details. The ordinary nextest totals are:
 
 Windows partition summaries are preserved separately because nextest's
 `skipped` count includes tests assigned to the other hash partition and is
-not an ignored-test count. The static declaration inventory remains
-894 -> 895, with 19 ignored and 13 operator-only declarations across all
-feature-gated declarations. No baseline declaration was removed; the sole
-additive declaration is the semantic runner-report regression case.
+not an ignored-test count. The generated test inventory is 892 -> 893 after excluding two helper functions that were never Rust tests, with 19 ignored and 13 operator-only declarations across all feature-gated declarations. No baseline test coverage was removed; the sole additive declaration is the semantic runner-report regression case.
 
 ## Follow-up audit at PR #50 head
 
@@ -245,7 +242,7 @@ CLI selector. The lock-study commands likewise use
 `pilot-preflight-live-bridge` and `pilot-replay-locked-content`; their
 registered `G1-S1-*` run and fixture identities remain unchanged.
 
-`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test name, ignored disposition and required feature set. New semantic targets/tests are reported as legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
+`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test identity, ignored disposition, platform applicability and feature configuration. New semantic targets/tests are reported as legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
 
 The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:9c624f4f8622ac409c45028ac0119826cc089d9b5f9b32d8bb377192bb55f790`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
