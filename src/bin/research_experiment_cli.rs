@@ -23,13 +23,19 @@ use realworld::provider_live_admission::{
 use realworld::research_context::ResearchSource;
 use realworld::research_domain::ResearchWorldPack;
 use realworld::research_host::ResearchHost;
+#[cfg(feature = "research-pilot")]
+use realworld::research_pilot::{
+    BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
+    authenticated_catalog, inspect_tcp_listener, select_model, stable_ledger_path,
+    stable_multi_actor_exp03_ledger_path,
+};
 #[cfg(feature = "offline-admission")]
 use realworld::research_vertical_slice::run_commit_witness_offline as run_commit_witness_flow;
 #[cfg(feature = "research-pilot")]
 use realworld::research_vertical_slice::{
     MultinpcProviderExchange, OfflineCutPoint, OfflineVerticalSliceOptions,
-    research_world_pack_digest, normalize_model_decision_content_v2,
-    run_research_vertical_slice_with_provider, run_offline_vertical_slice_with_options,
+    normalize_model_decision_content_v2, research_world_pack_digest,
+    run_offline_vertical_slice_with_options, run_research_vertical_slice_with_provider,
 };
 #[cfg(feature = "offline-admission")]
 use realworld::research_vertical_slice::{
@@ -43,12 +49,8 @@ use realworld::research_vertical_slice::{
     run_live_entry_preflight_with_metadata as run_live_entry_preflight_flow,
 };
 #[cfg(feature = "offline-admission")]
-use realworld::research_vertical_slice::{measure_stable_ledger_local_preflight, run_stable_ledger_entry};
-#[cfg(feature = "research-pilot")]
-use realworld::research_pilot::{
-    BoundedMultinpcLedger, OneShotLedger, WorkBuddyConfig, assess_local_listener_risk,
-    authenticated_catalog, inspect_tcp_listener, select_model, stable_ledger_path,
-    stable_multi_actor_exp03_ledger_path,
+use realworld::research_vertical_slice::{
+    measure_stable_ledger_local_preflight, run_stable_ledger_entry,
 };
 use realworld::study_analysis::{
     AnalysisInput, UnverifiedPilotEvidence, VerifiedPilotEvidence, analyze,
@@ -62,7 +64,8 @@ use realworld::study_runner::{
 use realworld::three_branch_study::{THREE_BRANCH_APPROVED_MODEL, run_three_branch_offline_study};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use realworld::three_branch_study::{
-    run_three_branch_live_batch, write_three_branch_release_envelope, write_three_branch_release_pin,
+    run_three_branch_live_batch, write_three_branch_release_envelope,
+    write_three_branch_release_pin,
 };
 #[cfg(feature = "test-authority")]
 use realworld::trusted_single_send::{
@@ -374,9 +377,14 @@ fn prepare_prior_binding_canary_command(
         .get("--approval-id")
         .ok_or((2, "APPROVAL_ID_REQUIRED".into()))?;
     let nonce = flags.get("--nonce").ok_or((2, "NONCE_REQUIRED".into()))?;
-    let result =
-        prepare_prior_binding_canary_preflight_flow(&output, fixture_root, batch_id, approval_id, nonce)
-            .map_err(|error| (1, error.code().into()))?;
+    let result = prepare_prior_binding_canary_preflight_flow(
+        &output,
+        fixture_root,
+        batch_id,
+        approval_id,
+        nonce,
+    )
+    .map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
         result
@@ -1031,8 +1039,7 @@ fn run_admitted_offline_study(
     drop(ledger);
     fs::copy(&ledger_path, &after_path).map_err(|_| (1, "STORAGE_ERROR".into()))?;
 
-    let negative_ledger =
-        AdmissionLedger::in_memory().map_err(|error| (1, error.code().into()))?;
+    let negative_ledger = AdmissionLedger::in_memory().map_err(|error| (1, error.code().into()))?;
     let mut private_attempt = attempt.clone();
     private_attempt.public_source_ids = vec!["private:secret-memory".into()];
     let negative_transport = ScriptedProviderTransport::new(Vec::new());
@@ -2935,10 +2942,11 @@ fn prepare_three_branch_release_command(
     let pin_output = flags
         .get("--pin-output")
         .ok_or((2, "G3_C1R4_RELEASE_PIN_OUTPUT_REQUIRED".into()))?;
-    let envelope = write_three_branch_release_envelope(output, offline_gate, crosswalk, local_proof)
+    let envelope =
+        write_three_branch_release_envelope(output, offline_gate, crosswalk, local_proof)
+            .map_err(|error| (1, error.code().into()))?;
+    let pin = write_three_branch_release_pin(output, pin_output)
         .map_err(|error| (1, error.code().into()))?;
-    let pin =
-        write_three_branch_release_pin(output, pin_output).map_err(|error| (1, error.code().into()))?;
     Ok((
         0,
         format!(
