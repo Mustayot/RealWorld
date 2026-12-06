@@ -21855,7 +21855,7 @@
     {
       "before": "lib|src/controlled_intervention_fixture.rs|tests|g3_c1_proposal_is_inactive_and_zero_post",
       "after": "lib|src/controlled_intervention_fixture.rs|tests|controlled_intervention_proposal_is_inactive_and_zero_post",
-      "status": "unchanged"
+      "status": "renamed"
     },
     {
       "before": "lib|src/controlled_intervention_fixture.rs|tests|common_fixture_oracle_requires_five_npcs_and_three_locations",
@@ -22430,7 +22430,7 @@
     {
       "before": "lib|src/provider_admission_ledger.rs|b03k_tests|no_world_effect_is_terminal_and_requires_c1_review",
       "after": "lib|src/provider_admission_ledger.rs|admission_contract_tests|no_world_effect_is_terminal_and_requires_c1_review",
-      "status": "unchanged"
+      "status": "renamed"
     },
     {
       "before": "lib|src/provider_fake.rs|tests|fake_server_drop_releases_listener_without_connection",
