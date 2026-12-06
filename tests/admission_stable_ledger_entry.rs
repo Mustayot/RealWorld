@@ -52,7 +52,7 @@ fn verified_catalog() -> Value {
 }
 
 #[test]
-fn g2_b03j_stable_ledger_is_not_derived_from_output() {
+fn stable_ledger_is_not_derived_from_output() {
     let output = test_root("g2-b03j-output").join("new-output");
     let ledger = stable_ledger_path().expect("stable ledger path");
     assert!(ledger.ends_with(Path::new("state").join("g2-b03j-c0.sqlite")));
@@ -61,7 +61,7 @@ fn g2_b03j_stable_ledger_is_not_derived_from_output() {
 }
 
 #[test]
-fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
+fn missing_live_approval_stops_before_ledger_or_send() {
     let root = test_root("g2-b03j-missing-approval");
     fs::create_dir_all(&root).expect("root");
     let output = root.join("run");
@@ -95,7 +95,7 @@ fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
 }
 
 #[test]
-fn g2_b03j_wildcard_or_unmeasured_preflight_is_not_verified() {
+fn wildcard_or_unmeasured_preflight_is_not_verified() {
     let mut listener = verified_listener();
     listener["wildcard_listener"] = json!(true);
     assert_eq!(
@@ -127,7 +127,7 @@ fn g2_b03j_wildcard_or_unmeasured_preflight_is_not_verified() {
 }
 
 #[test]
-fn g2_b03j_forged_registration_is_rejected_by_trust_anchor() {
+fn forged_registration_is_rejected_by_trust_anchor() {
     let registration = json!({
         "schema_version": "g2.b03j.external-sol-registration/1",
         "status": "EXTERNAL_SOL_SIGNED",
@@ -164,7 +164,7 @@ fn g2_b03j_forged_registration_is_rejected_by_trust_anchor() {
 }
 
 #[test]
-fn g2_b03j_stable_ledger_reopen_and_change_dir_are_fail_closed() {
+fn stable_ledger_reopen_and_change_dir_are_fail_closed() {
     let root = test_root("g2-b03j-stable-ledger");
     let output_a = root.join("output-a");
     let output_b = root.join("output-b");
