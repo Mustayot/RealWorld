@@ -22,7 +22,8 @@
 
 use realworld::provider_admission_ledger::AdmissionIdentity;
 use realworld::research_vertical_slice::{
-    execute_admission_offline, freeze_admission_offline, prepare_admission_offline, run_admission_offline,
+    execute_admission_offline, freeze_admission_offline, prepare_admission_offline,
+    run_admission_offline,
 };
 use serde_json::{Value, json};
 use std::fs;
