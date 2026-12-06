@@ -26,15 +26,9 @@ class RepositoryChecks(unittest.TestCase):
             self.assertTrue((root / target["path"]).is_file(), target["path"])
             self.assertRegex(target["name"], r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
         crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
-        retired = {item["before"] for item in crosswalk["target_mappings"]}
-        self.assertTrue(retired.isdisjoint(names))
-        for feature in ("r1-research-pilot", "g2-admission-offline"):
-            self.assertNotIn(feature, cargo.get("features", {}))
-        for path in (root / "src").rglob("*.rs"):
-            text = path.read_text(encoding="utf-8")
-            for feature in ("r1-research-pilot", "g2-admission-offline"):
-                self.assertNotIn(f'feature = "{feature}"', text,
-                                 f"retired Cargo feature in {path}: {feature}")
+        retired_target_names = {item["before"] for item in crosswalk["target_mappings"]}
+        self.assertTrue(retired_target_names.isdisjoint(names))
+
         # Feature spellings are checked as active Cargo/config interfaces below.
         # They are deliberately excluded from this Rust-symbol scan because the
         # protected admission fixtures retain the historical spelling in their
