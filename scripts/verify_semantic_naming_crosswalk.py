@@ -79,7 +79,7 @@ def verify_crosswalk(root: Path) -> list[str]:
                         errors.append(f"after case function is absent: {case['id']}")
                     module_parts = str(case["module"]).split("::") if case["module"] else []
                     if any(
-                        not re.search(rf"\\bmod\\s+{re.escape(part)}\\b", text)
+                        not re.search(rf"\bmod\s+{re.escape(part)}\b", text)
                         for part in module_parts
                     ):
                         errors.append(f"after case module is absent: {case['id']}")
@@ -173,8 +173,14 @@ def verify_crosswalk(root: Path) -> list[str]:
             if item[phase].get("ignored") != ignored or item[phase].get("operator_only") != operator_only:
                 errors.append(f"execution matrix classifications are wrong: {key}/{phase}")
         if key.startswith("windows-"):
-            partitions = item.get("nextest_skipped_per_partition")
-            if not partitions or len(partitions) != 2:
+            partition_evidence = item.get("nextest_skipped_per_partition", {})
+            partitions = (
+                partition_evidence.get("before", [])
+                + partition_evidence.get("after", [])
+                if isinstance(partition_evidence, dict)
+                else []
+            )
+            if len(partitions) != 4:
                 errors.append(f"Windows partition evidence is missing: {key}")
             elif any(part.get("tests_run", 0) + part.get("skipped", 0) <= 0 for part in partitions):
                 errors.append(f"Windows partition evidence is invalid: {key}")
