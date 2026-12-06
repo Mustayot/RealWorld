@@ -41,11 +41,22 @@ class RepositoryChecks(unittest.TestCase):
             "g2_canary_admission", "g2_offline_semantic_bridge", "g2_rebase_wire_compat", "g3_c1_offline",
         }
         self.assertTrue(retired.isdisjoint(names))
+        for feature in ("r1-research-pilot", "g2-admission-offline"):
+            self.assertNotIn(feature, cargo.get("features", {}))
+        for path in (root / "src").rglob("*.rs"):
+            text = path.read_text(encoding="utf-8")
+            for feature in ("r1-research-pilot", "g2-admission-offline"):
+                self.assertNotIn(f'feature = "{feature}"', text,
+                                 f"retired Cargo feature in {path}: {feature}")
+        # Feature spellings are checked as active Cargo/config interfaces below.
+        # They are deliberately excluded from this Rust-symbol scan because the
+        # protected admission fixtures retain the historical spelling in their
+        # registered world, pack, and branch identities.
         retired_symbols = (
             "BOpportunitySpec", "BPlanStep", "BPlanSpec", "BAutonomyReport",
             "create_wp3_a1_scenario", "create_wp3_a2_scenario", "create_wp3_a3_scenario",
             "create_wp3_b_scenario", "create_wp3_c_scenario", "run_g3_c0_offline",
-            "run_g3_c1_offline", "r1-research-pilot", "g2-admission-offline",
+            "run_g3_c1_offline",
         )
         active_files = list((root / "src").rglob("*.rs")) + list((root / "tests").glob("*.rs"))
         for path in active_files:
