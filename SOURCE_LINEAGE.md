@@ -127,3 +127,7 @@ Files covered: 96
 ```powershell
 pwsh -File scripts\gen_source_lineage.ps1
 ```
+
+The digest printed by the script equals the value embedded by `build.rs`; the
+unit test `embedded_source_lineage_matches_a_runtime_recomputation` asserts the
+same equality from inside the crate.
