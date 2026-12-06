@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-import tomllib
+import subprocess
 from pathlib import Path
 
 CROSSWALK = Path("docs/development/semantic-naming-case-crosswalk.json")
@@ -45,18 +45,47 @@ def _case_id(case: dict[str, object]) -> str:
 
 
 def _cargo_targets(root: Path) -> dict[str, dict[str, str]]:
-    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    package = str(cargo["package"]["name"])
-    targets: dict[str, dict[str, str]] = {
-        "lib": {"kind": "lib", "path": "src/lib.rs", "package": package}
-    }
-    for kind, key in (("bin", "bin"), ("test", "test")):
-        for item in cargo.get(key, []):
-            targets[str(item["name"])] = {
-                "kind": kind,
-                "path": str(item["path"]),
-                "package": package,
-            }
+    """Return the targets Cargo actually exposes, including auto-discovered tests."""
+    metadata = json.loads(
+        subprocess.check_output(
+            [
+                "cargo",
+                "metadata",
+                "--no-deps",
+                "--locked",
+                "--format-version",
+                "1",
+            ],
+            cwd=root,
+            text=True,
+        )
+    )
+    package = next(
+        package
+        for package in metadata["packages"]
+        if Path(package["manifest_path"]).resolve() == (root / "Cargo.toml").resolve()
+    )
+    targets: dict[str, dict[str, str]] = {}
+    for target in package["targets"]:
+        kinds = set(target["kind"])
+        if "lib" in kinds:
+            key = "lib"
+            kind = "lib"
+        elif "bin" in kinds:
+            key = str(target["name"])
+            kind = "bin"
+        elif "test" in kinds:
+            key = str(target["name"])
+            kind = "test"
+        else:
+            continue
+        targets[key] = {
+            "kind": kind,
+            "path": str(
+                Path(target["src_path"]).resolve().relative_to(root.resolve())
+            ).replace("\\", "/"),
+            "package": str(package["name"]),
+        }
     return targets
 
 
