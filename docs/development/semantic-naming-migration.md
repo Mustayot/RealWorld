@@ -13,7 +13,7 @@ targets and 46 integration-test targets. Ten binary selectors and 41 test
 selectors below carried delivery-stage labels; the other targets already had
 semantic names. The baseline Cargo inventories were 716 ordinary / 4 ignored
 cases for the default feature set and 861 ordinary / 17 ignored cases for
-`r1-research-pilot,g2-admission-offline`.
+`research-pilot,offline-admission`.
 
 ## Target mapping
 
@@ -115,8 +115,8 @@ The follow-up audit migrated the remaining active engineering surfaces:
 | `create_wp3_c_scenario` | `create_c_scenario` | Runtime fixture constructor |
 | `run_g3_c0_offline` | `run_controlled_intervention_fixture` | Offline fixture entry point |
 | `run_g3_c1_offline` | `run_three_branch_offline_study` | Offline study entry point |
-| `r1-research-pilot` | `research-pilot` | Cargo feature |
-| `g2-admission-offline` | `offline-admission` | Cargo feature |
+| `research-pilot` | `research-pilot` | Cargo feature |
+| `offline-admission` | `offline-admission` | Cargo feature |
 
 The old Rust exports and constructor wrappers are removed; callers were migrated
 in place. The old feature spellings are removed from the current source, Cargo
@@ -166,3 +166,22 @@ The machine-readable before/after case crosswalk is
 It records changed harness-qualified cases, module-prefix mappings, ignored case
 counts, registered evidence identity classes, and the fact that the equivalence
 inventory is evidence rather than a permanent target allow-list.
+
+## Follow-up audit at PR #50 head
+
+The follow-up audit was performed against commit `ed38113b350ed0e2251e995e54d0787dd003320a` and continued on the PR branch. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
+
+| Retired engineering identifier | Canonical identifier | Contract treatment |
+| --- | --- | --- |
+| `research_multinpc` module/file | `research_vertical_slice` | Source/module responsibility; source lineage changed and was regenerated. |
+| `G2AdmissionIdentity`, `G2AdmissionLedger`, `G2AdmissionReceipt`, `G2AdmissionFaultPoint` | `AdmissionIdentity`, `AdmissionLedger`, `AdmissionReceipt`, `AdmissionFaultPoint` | Active Rust API; serialized schema and protocol values unchanged. |
+| `G2AdmissionAttempt`, `G2AdmissionTransportFaultPoint`, `invoke_g2_admitted*` | `AdmissionAttempt`, `AdmissionTransportFaultPoint`, `invoke_admitted_request*` | Active transport boundary; no compatibility aliases retained. |
+| `run_g2_b03*`, `prepare_g2_b03*`, `execute_g2_b03*`, `freeze_g2_b03*` | Responsibility-based admission/preflight/ledger entry points | Active Rust API and CLI callers migrated together. |
+| `G3_C1_*` Rust constants and `run_g3_c1_real` | Three-branch offline/live-batch names | Rust identifiers migrated; registered G3 values remain byte-for-byte unchanged. |
+| `g2_b03j_*` stable-ledger test names | Stable-ledger responsibility names | Test selectors migrated; evidence strings remain protected. |
+
+The active `provider_admission_ledger`, `provider_live_admission` and `three_branch_study` module names were reviewed and retained with explicit domain reasons: they identify the admission ledger, live-admission transport boundary and actual three-branch study design, not delivery stages. The pinned incident workflows retain old feature/module/test selectors only after checking out their historical revisions.
+
+The source-lineage digest changed from the PR #50 head value `sha256:19ffe948fbe9699545d67bc2cad13cbfbccee26b72bc3b171b11c03d021fc41e` to `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
+
+The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage.
