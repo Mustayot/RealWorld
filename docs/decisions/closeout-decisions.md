@@ -90,7 +90,7 @@ ignored. Both historical results are retained in
 [build and test](../development/build-and-test.md), not selectively cited.
 
 **Cost:** The full configuration requires both features because
-`G2AdmissionLedger::freeze_approval` is gated by `offline-admission` and
+`AdmissionLedger::freeze_approval` is gated by `offline-admission` and
 some G2 test files depend on it. This coupling already existed; closeout did
 not change feature gating, only restored the requirement that default features
 compile.
