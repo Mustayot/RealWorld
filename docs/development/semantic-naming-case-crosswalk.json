@@ -2,7 +2,7 @@
   "schema": "semantic-naming-case-crosswalk/2",
   "baseline_commit": "fc50180001f29bd0619de64746f194bed6d3b415",
   "after_commit": "b541d786c2fd0507185723e063944578f8eb4cd4",
-  "source": "Machine-generated/validated from Cargo and Rust declarations. Static case IDs are target|path|module|function; execution_matrix records the exact CI runner/filter and partition summaries. The baseline/current run IDs are evidence, not a permanent target allow-list.",
+  "source": "Machine-generated historical declaration snapshot, validated against Cargo metadata and real cargo-nextest discovery. Static IDs are bound to the recorded revisions; current target/test additions are checked by the live discovery verifier and are not required to rewrite this record.",
   "execution_matrix": [
     {
       "id": "windows-default-nextest-ci",
@@ -12377,7 +12377,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "offline-admission"
+          ]
         },
         {
           "id": "lib|src/provider_fake.rs|tests|fake_server_drop_releases_listener_without_connection",
@@ -20584,11 +20586,11 @@
           "required_features": []
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_action_comparison_distinguishes_kind_and_parameters",
+          "id": "lib|src/research_vertical_slice.rs|action_comparison_tests|action_comparison_distinguishes_kind_and_parameters",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "c5_action_comparison_tests",
-          "name": "c5_action_comparison_distinguishes_kind_and_parameters",
+          "module": "action_comparison_tests",
+          "name": "action_comparison_distinguishes_kind_and_parameters",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20598,11 +20600,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_action_comparison_returns_null_for_missing_or_incomplete_cells",
+          "id": "lib|src/research_vertical_slice.rs|action_comparison_tests|action_comparison_returns_null_for_missing_or_incomplete_cells",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "c5_action_comparison_tests",
-          "name": "c5_action_comparison_returns_null_for_missing_or_incomplete_cells",
+          "module": "action_comparison_tests",
+          "name": "action_comparison_returns_null_for_missing_or_incomplete_cells",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20612,11 +20614,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
+          "id": "lib|src/research_vertical_slice.rs|action_comparison_tests|strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "c5_action_comparison_tests",
-          "name": "c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
+          "module": "action_comparison_tests",
+          "name": "strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20626,11 +20628,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
+          "id": "lib|src/research_vertical_slice.rs|action_comparison_tests|strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
-          "module": "c5_action_comparison_tests",
-          "name": "c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
+          "module": "action_comparison_tests",
+          "name": "strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20640,11 +20642,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs||c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
+          "id": "lib|src/research_vertical_slice.rs||belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
           "module": "",
-          "name": "c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
+          "name": "belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20710,11 +20712,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs||c4c_authority_requires_typed_fact_assert_and_legal_subject",
+          "id": "lib|src/research_vertical_slice.rs||authority_requires_typed_fact_assert_and_legal_subject",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
           "module": "",
-          "name": "c4c_authority_requires_typed_fact_assert_and_legal_subject",
+          "name": "authority_requires_typed_fact_assert_and_legal_subject",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -20738,11 +20740,11 @@
           ]
         },
         {
-          "id": "lib|src/research_vertical_slice.rs||c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
+          "id": "lib|src/research_vertical_slice.rs||authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
           "target": "lib",
           "path": "src/research_vertical_slice.rs",
           "module": "",
-          "name": "c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
+          "name": "authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
@@ -22559,27 +22561,27 @@
     },
     {
       "before": "lib|src/research_multinpc.rs|c5_action_comparison_tests|c5_action_comparison_distinguishes_kind_and_parameters",
-      "after": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_action_comparison_distinguishes_kind_and_parameters",
+      "after": "lib|src/research_vertical_slice.rs|action_comparison_tests|action_comparison_distinguishes_kind_and_parameters",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|c5_action_comparison_tests|c5_action_comparison_returns_null_for_missing_or_incomplete_cells",
-      "after": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_action_comparison_returns_null_for_missing_or_incomplete_cells",
+      "after": "lib|src/research_vertical_slice.rs|action_comparison_tests|action_comparison_returns_null_for_missing_or_incomplete_cells",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|c5_action_comparison_tests|c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
-      "after": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
+      "after": "lib|src/research_vertical_slice.rs|action_comparison_tests|strict_comparator_rejects_invalid_required_fields_and_unknown_actions",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs|c5_action_comparison_tests|c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
-      "after": "lib|src/research_vertical_slice.rs|c5_action_comparison_tests|c5_strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
+      "after": "lib|src/research_vertical_slice.rs|action_comparison_tests|strict_comparator_canonicalizes_interact_defaults_and_full_semantic_decisions",
       "status": "renamed"
     },
     {
       "before": "lib|src/research_multinpc.rs||c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
-      "after": "lib|src/research_vertical_slice.rs||c4_belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
+      "after": "lib|src/research_vertical_slice.rs||belief_proposal_rejects_foreign_receipt_and_accepts_authority_refutation",
       "status": "renamed"
     },
     {
@@ -22604,7 +22606,7 @@
     },
     {
       "before": "lib|src/research_multinpc.rs||c4c_authority_requires_typed_fact_assert_and_legal_subject",
-      "after": "lib|src/research_vertical_slice.rs||c4c_authority_requires_typed_fact_assert_and_legal_subject",
+      "after": "lib|src/research_vertical_slice.rs||authority_requires_typed_fact_assert_and_legal_subject",
       "status": "renamed"
     },
     {
@@ -22614,7 +22616,7 @@
     },
     {
       "before": "lib|src/research_multinpc.rs||c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
-      "after": "lib|src/research_vertical_slice.rs||c4c_authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
+      "after": "lib|src/research_vertical_slice.rs||authority_selector_rejects_utterance_payload_and_accepts_typed_fact",
       "status": "renamed"
     },
     {
@@ -26226,5 +26228,18 @@
     "added_cases": [
       "admission_identity_and_reuse|tests/admission_identity_and_reuse.rs||offline_runner_report_uses_semantic_identity"
     ]
+  },
+  "discovery": {
+    "schema": "semantic-naming-nextest-discovery/1",
+    "command": "python scripts/verify_semantic_naming_discovery.py --report target/semantic-naming-discovery.json",
+    "configurations": [
+      "default",
+      "live-model",
+      "offline-admission",
+      "research-pilot,offline-admission",
+      "fault-injection",
+      "test-authority,offline-admission"
+    ],
+    "rule": "Every historical after-case must be found in the corresponding Cargo/nextest suite with the recorded module-qualified name, ignored disposition, and required feature set; extra current cases are legal evolution."
   }
 }
