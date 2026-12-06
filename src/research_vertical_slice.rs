@@ -22,7 +22,7 @@ use crate::actor_response::{
 };
 pub use crate::actor_response::{
     MODEL_DECISION_WIRE_V1, MODEL_DECISION_WIRE_V2, ModelDecisionAction,
-    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2, MultinpcProviderExchange,
+    ModelDecisionNormalization, ModelDecisionWireV1, ModelDecisionWireV2, MultiActorProviderExchange,
     normalize_model_decision_content, normalize_model_decision_content_v2,
 };
 #[cfg(feature = "offline-admission")]
@@ -5236,7 +5236,7 @@ fn counterfactual_belief_run_behavior_probe(
         },
     )?;
     let witness =
-        runtime.g2_authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
+        runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     write_json(
         &probe_root.join("behavior_authority_witness.json"),
@@ -5854,7 +5854,7 @@ fn belief_proposal_run_followup_decision(
         },
     )?;
     let witness =
-        runtime.g2_authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
+        runtime.authority_commit_witness(&submission, &ticket, &identity, &response_digest)?;
     ledger.commit_success_with_witness(&identity, &response_digest, &witness)?;
     let receipt = json!({
         "schema_version": "g2.c4.followup-receipt/1",
@@ -7092,7 +7092,7 @@ pub fn run_offline_vertical_slice_with_options(
                 MODEL_ID,
                 content,
             )?;
-            Ok(MultinpcProviderExchange {
+            Ok(MultiActorProviderExchange {
                 result,
                 decision_basis,
                 provider_mode: "controlled-offline-spy".into(),
@@ -7374,7 +7374,7 @@ pub fn run_commit_witness_offline(
             mind_update: None,
         },
     )?;
-    let witness = runtime.g2_authority_commit_witness(
+    let witness = runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -8490,7 +8490,7 @@ pub fn prepare_reopen_canary_preflight(
             "admission_gate": "invoke_g2_admitted",
             "transport": "HttpModelTransport::invoke",
             "transport_constructed": http_transport_constructed,
-            "authority_commit": "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+            "authority_commit": "OpenRuntime::authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
             "no_bypass": true,
             "no_refreeze_during_execute": true,
             "dry_run_stops_before_gate": true,
@@ -8931,7 +8931,7 @@ pub fn run_external_approval_dry_run(
         "transport_calls": 0,
         "stop_before_http_invoke": true,
         "next_real_boundary": "invoke_g2_admitted -> HttpModelTransport::invoke",
-        "authority_commit_boundary": "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
+        "authority_commit_boundary": "OpenRuntime::authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness",
         "listener_observation": listener_observation,
         "catalog_observation": catalog_observation,
         "credential_reference": candidate.profile.credential_env_name,
@@ -9807,7 +9807,7 @@ pub fn execute_reopen_canary_http_entry(
                 mind_update: None,
             },
         )?;
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -10738,7 +10738,7 @@ pub fn execute_admission_offline_with_fault(
     if identity != frozen_identity {
         return Err(Error::new("G2_ADMISSION_STOP_FROZEN_IDENTITY_MISMATCH"));
     }
-    let witness = runtime.g2_authority_commit_witness(
+    let witness = runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -12298,7 +12298,7 @@ mod product_actor_step_tests {
                         PRODUCT_ACTOR_MODEL_ID,
                         content,
                     )?;
-                    Ok(MultinpcProviderExchange {
+                    Ok(MultiActorProviderExchange {
                         result,
                         decision_basis: Value::Null,
                         provider_mode: "offline-test".into(),
@@ -12423,7 +12423,7 @@ mod product_actor_step_tests {
                         PRODUCT_ACTOR_MODEL_ID,
                         content,
                     )?;
-                    Ok(MultinpcProviderExchange {
+                    Ok(MultiActorProviderExchange {
                         result,
                         decision_basis: Value::Null,
                         provider_mode: "offline-test".into(),
@@ -12695,7 +12695,7 @@ where
         &ModelRequest,
         &ProviderSendReservation,
         &mut ResearchHost,
-    ) -> Result<MultinpcProviderExchange>,
+    ) -> Result<MultiActorProviderExchange>,
 {
     let output = output.as_ref().to_path_buf();
     fs::create_dir_all(&output).map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -16082,7 +16082,7 @@ fn process_captured_admission_result(
                 mind_update: None,
             },
         )?;
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -17378,7 +17378,7 @@ fn mind_ablation_execute_cell(
             return Ok(failure);
         }
     };
-    let witness = match runtime.g2_authority_commit_witness(
+    let witness = match runtime.authority_commit_witness(
         &submission,
         &ticket,
         &identity,
@@ -18070,7 +18070,7 @@ fn c5r_recover_auth_stopped_campaign_evidence_without_transport() {
 }
 
 #[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
-mod b03k_tests {
+mod admission_contract_tests {
     use super::*;
     use crate::provider_fake::{FakeHttpResponse, FakeHttpServer, HttpFault};
     use rusqlite::Connection;
@@ -18129,7 +18129,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_label_variant_requires_exact_config_and_approval_binding() {
+    fn admission_label_variant_requires_exact_config_and_approval_binding() {
         let root = test_root("label-variant");
         let config = root.join("provider-config.json");
         fs::write(
@@ -18180,7 +18180,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_structured_contract_requires_json_only_final_message() {
+    fn admission_structured_contract_requires_json_only_final_message() {
         let contract = model_decision_wire_v2_contract("g2-b03k-structured-contract-test");
         let contract_json: Value = serde_json::from_str(&contract).expect("contract JSON");
         assert!(contract.contains("message.content must be exactly one JSON object"));
@@ -18225,7 +18225,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_requires_authorized_goal_and_opportunity_sources() {
+    fn admission_npc_decision_task_requires_authorized_goal_and_opportunity_sources() {
         let mut envelope = json!({
             "context": {
                 "principal": "npc-b",
@@ -18552,7 +18552,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers() {
+    fn admission_v2_accepts_all_top_level_decision_shapes_and_rejects_wrappers() {
         let role = ResearchRole::ActorIntent;
         for (content, expected_kind) in [
             (r#"{"kind":"idle"}"#, "idle"),
@@ -18587,7 +18587,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_rejects_missing_authorized_sources() {
+    fn admission_npc_decision_task_rejects_missing_authorized_sources() {
         let mut envelope = json!({
             "context": {
                 "principal": "npc-b",
@@ -18606,7 +18606,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_npc_decision_task_pack_rule_is_scoped_to_npc_b() {
+    fn admission_npc_decision_task_pack_rule_is_scoped_to_npc_b() {
         let (_, pack) = build_semantic_bridge_world_pack(true).expect("decision-task pack");
         let goal = pack
             .rules
@@ -18617,7 +18617,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_next_c0_model_selection_requires_explicit_catalog_choice() {
+    fn admission_next_c0_model_selection_requires_explicit_catalog_choice() {
         let catalog = json!({
             "source": "authenticated_catalog_preflight",
             "model_ids": [
@@ -18688,7 +18688,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_local_config_never_self_asserts_provider_catalog() {
+    fn admission_local_config_never_self_asserts_provider_catalog() {
         let root = test_root("catalog-provenance");
         let config = root.join("provider-config.json");
         fs::write(
@@ -18839,7 +18839,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_same_entry_accepts_v2_act_through_derived_bridge() {
+    fn admission_same_entry_accepts_v2_act_through_derived_bridge() {
         let content = r#"{"kind":"act","action":{"kind":"WAIT","duration_ms":1}}"#;
         let (root, result, request_count) =
             run_case("act", Ok(FakeHttpResponse::json(response_for(content))));
@@ -18870,7 +18870,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_idle_is_consumed_without_world_effect_or_c1_unlock() {
+    fn admission_idle_is_consumed_without_world_effect_or_c1_unlock() {
         let (root, result, request_count) = run_case(
             "idle",
             Ok(FakeHttpResponse::json(response_for(r#"{"kind":"idle"}"#))),
@@ -18907,7 +18907,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_exact_label_variant_is_explicitly_bound_and_marked_unverified() {
+    fn admission_exact_label_variant_is_explicitly_bound_and_marked_unverified() {
         let (root, result, request_count) = run_label_variant_case(
             "label-variant-entry",
             Ok(FakeHttpResponse::json(response_for_model(
@@ -18946,7 +18946,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_invalid_action_discriminator_stops_without_retry() {
+    fn admission_invalid_action_discriminator_stops_without_retry() {
         let content = r#"{"kind":"act","action":{"tag":"MOVE","destination_id":"loc-mirror"}}"#;
         let (root, result, request_count) = run_case(
             "invalid-tag",
@@ -18970,7 +18970,7 @@ mod b03k_tests {
     }
 
     #[test]
-    fn b03k_http200_invalid_json_is_captured_and_frozen() {
+    fn admission_http200_invalid_json_is_captured_and_frozen() {
         let (root, result, request_count) =
             run_case("http200-invalid-json", Err(HttpFault::InvalidJson));
         let error = result.expect_err("invalid outer response must stop");
@@ -18992,7 +18992,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded user-authorized real C0 experiment; run explicitly with environment paths"]
-    fn b03k_user_authorized_real_c0_once_records_outcome() {
+    fn admission_user_authorized_real_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_REAL_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_REAL_C0_CONFIG must name the existing WorkBuddy2API config");
@@ -19095,7 +19095,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded fresh structured-decision C0 experiment; run explicitly with environment paths"]
-    fn b03k_user_authorized_structured_c0_once_records_outcome() {
+    fn admission_user_authorized_structured_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_STRUCTURED_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_STRUCTURED_C0_CONFIG must name the temporary alias-enabled config");
@@ -19216,7 +19216,7 @@ mod b03k_tests {
 
     #[test]
     #[ignore = "one bounded fresh alternate-model C0 experiment; run explicitly with preflight and environment paths"]
-    fn b03k_user_authorized_next_c0_once_records_outcome() {
+    fn admission_user_authorized_next_c0_once_records_outcome() {
         let config_path = std::env::var_os("B03K_NEXT_C0_CONFIG")
             .map(PathBuf::from)
             .expect("B03K_NEXT_C0_CONFIG must name the existing WorkBuddy2API config");
@@ -20458,7 +20458,7 @@ mod b03k_tests {
                 return Ok(failure);
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -21495,7 +21495,7 @@ mod b03k_tests {
                 return Ok(failure);
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -22196,7 +22196,7 @@ mod b03k_tests {
                 }));
             }
         };
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &candidate.identity,
@@ -22423,7 +22423,7 @@ mod b03k_tests {
         {
             return Err(Error::new("G2_C1_RECOVERY_IDENTITY_MISMATCH"));
         }
-        let witness = runtime.g2_authority_commit_witness(
+        let witness = runtime.authority_commit_witness(
             &submission,
             &ticket,
             &identity,
