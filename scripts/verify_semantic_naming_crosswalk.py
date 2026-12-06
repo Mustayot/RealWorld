@@ -77,7 +77,11 @@ def verify_crosswalk(root: Path) -> list[str]:
                     text = source.read_text(encoding="utf-8")
                     if f"fn {case['name']}" not in text:
                         errors.append(f"after case function is absent: {case['id']}")
-                    if case["module"] and f"mod {case['module']}" not in text:
+                    module_parts = str(case["module"]).split("::") if case["module"] else []
+                    if any(
+                        not re.search(rf"\\bmod\\s+{re.escape(part)}\\b", text)
+                        for part in module_parts
+                    ):
                         errors.append(f"after case module is absent: {case['id']}")
 
     mappings = data.get("case_mappings", [])
@@ -179,3 +183,11 @@ def verify_crosswalk(root: Path) -> list[str]:
             errors.append(f"execution matrix lacks CI #142/#189 evidence: {key}")
 
     return errors
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[1]
+    failures = verify_crosswalk(root)
+    for failure in failures:
+        print(failure)
+    raise SystemExit(1 if failures else 0)
