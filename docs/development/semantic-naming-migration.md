@@ -247,3 +247,23 @@ registered `G1-S1-*` run and fixture identities remain unchanged.
 The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:9c624f4f8622ac409c45028ac0119826cc089d9b5f9b32d8bb377192bb55f790`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
 The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage. Its `after_commit` is the exact source revision for the snapshot; live nextest evidence is generated independently for the final checkout.
+
+## Discovery correction
+
+Run [47638483360](https://github.com/Mustayot/RealWorld/actions/runs/47638483360)
+exposed a static feature-labeling defect on both Windows and Linux. The two
+discovery artifacts agree on all 260 reported feature mismatches. Of these,
+166 are incorrect required-feature labels; the remaining 94 reflect Cargo
+feature implication or the supported research configuration rather than
+different test coverage. The corrected after-inventory preserves the original
+labels on changed cases for traceability. Nine negative feature gates, five
+Linux-only declarations and fifteen nontrivial fully qualified test identities
+are recorded explicitly. The live verifier checks exact identities, all six
+supported configuration presences and absences, platform gates and ignored
+disposition; additional current tests remain permissible. The historical
+declaration IDs and before/after mapping are unchanged. The baseline feature
+labels are static historical estimates; they are not independent six-way
+nextest discovery evidence.
+
+The two existing discovery artifacts were inspected to derive these
+corrections; a new hosted run is required to establish the final result.

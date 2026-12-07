@@ -114,7 +114,7 @@ session data uses the path specified by --session.
 | 14 integration test files | File-level `#![cfg(feature = "offline-admission")]` | `admission_identity_and_reuse`, `admission_ledger_atomicity`, `admission_transport_binding`, `admission_commit_witness`, `admission_runtime_entry`, `admission_same_entry_faults`, `admission_prepare_and_freeze`, `admission_transport_faults`, `admission_prior_commit_binding`, `admission_canary_candidate`, `admission_reopen_recovery`, `admission_external_approval_dry_run`, `admission_live_entry_preflight`, `admission_stable_ledger_entry` |
 | 2 integration test files | File-level `#![cfg(feature = "live-model")]` | `product_configured_provider`, `research_live_provider` |
 | 2 integration test files | Item-level `#[cfg(feature = "fault-injection")]` | `managed_runtime_authority` (13), `managed_seal_pause` (15); files always compile, gated cases do not compile without the feature |
-| `src/bin/crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
+| `src/bin/open_execution_crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
 | `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "offline-admission")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
 | `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `research-pilot`, `offline-admission`, `test-authority` gate different functions |
 | Live branch in `src/product_demo.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
@@ -332,9 +332,8 @@ come from the corresponding commit's Actions logs.
 
 ## Issue #10: bounded G3 fixtures and runner evaluation
 
-The two commands below intentionally use `g3_c1_offline` because they run
-against the pinned historical source overlay used by the incident/regression
-workflows. They are historical selectors, not current module imports.
+The commands below use current-checkout selectors. Pinned incident/regression
+workflows retain historical selectors only at their matching revisions.
 
 The raw G3 socket fixtures retain the existing request, header, ledger and
 fault-matrix assertions. A test-only worker uses nonblocking socket operations,
@@ -344,8 +343,8 @@ forever. The 30-second budget is an initial fixture limit, not a measured
 product deadline. Diagnose the five cases using:
 
 ```powershell
-cargo test --locked --offline --features research-pilot,offline-admission --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
-cargo test --locked --offline --features research-pilot,offline-admission --lib g3_c1_offline::tests::bounded_loopback -- --nocapture
+cargo test --locked --offline --features research-pilot,offline-admission --lib three_branch_study::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
+cargo test --locked --offline --features research-pilot,offline-admission --lib three_branch_study::tests::bounded_loopback -- --nocapture
 ```
 
 The original Windows quality gate established default and research feature

@@ -10985,7 +10985,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -10998,7 +10999,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -11033,7 +11035,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "linux",
+          "nextest_name": "bundle_import::unix_reserved_lock_regressions::competing_writer"
         },
         {
           "id": "lib|src/bundle_import_unix_tests.rs||reserved_digest_matches_path_digest_and_preserves_the_os_lock",
@@ -11044,7 +11048,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "linux",
+          "nextest_name": "bundle_import::unix_reserved_lock_regressions::reserved_digest_matches_path_digest_and_preserves_the_os_lock"
         },
         {
           "id": "lib|src/bundle_import_unix_tests.rs||reserved_digest_rejects_a_same_size_replacement",
@@ -11055,7 +11061,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "linux",
+          "nextest_name": "bundle_import::unix_reserved_lock_regressions::reserved_digest_rejects_a_same_size_replacement"
         },
         {
           "id": "lib|src/bundle_import_unix_tests.rs||reserved_reads_reject_reversed_and_other_root_pairs",
@@ -11066,7 +11074,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "linux",
+          "nextest_name": "bundle_import::unix_reserved_lock_regressions::reserved_reads_reject_reversed_and_other_root_pairs"
         },
         {
           "id": "lib|src/bundle_import_unix_tests.rs||reserved_digest_rejects_unavailable_sidecars_without_releasing_the_lock",
@@ -11077,7 +11087,9 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "platform": "linux",
+          "nextest_name": "bundle_import::unix_reserved_lock_regressions::reserved_digest_rejects_unavailable_sidecars_without_releasing_the_lock"
         },
         {
           "id": "lib|src/controlled_intervention_fixture.rs|tests|controlled_intervention_proposal_is_inactive_and_zero_post",
@@ -11286,7 +11298,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "nextest_name": "open_storage::action_evaluation::evaluation_tests::evaluation_materializes_transition_before_next_step_clears_it"
         },
         {
           "id": "lib|src/open_action_evaluation.rs|evaluation_tests|wait_accumulation_fails_closed_on_overflow",
@@ -11297,7 +11310,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "nextest_name": "open_storage::action_evaluation::evaluation_tests::wait_accumulation_fails_closed_on_overflow"
         },
         {
           "id": "lib|src/open_reducer.rs|tests|projection_only_reconciliation_selects_latest_position_without_mutating_history",
@@ -11704,7 +11718,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/product_demo.rs|tests|live_binding_cannot_be_dropped_or_reused_on_a_fork",
@@ -12388,7 +12405,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12401,7 +12419,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|would_block_retries_until_bytes_arrive_and_eof_ends_the_read",
@@ -12412,7 +12433,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|response_cap_and_cancellation_keep_their_error_codes",
@@ -12423,7 +12447,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|request_send_accounts_for_every_reported_byte",
@@ -12434,7 +12461,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|request_send_stops_at_the_deadline_and_keeps_its_error_codes",
@@ -12445,7 +12475,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|partial_progress_cannot_extend_the_send_past_the_deadline",
@@ -12456,7 +12489,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|loopback_transport_tests|completed_send_past_the_deadline_is_not_reported_as_success",
@@ -12467,7 +12503,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "live-model"
+          ]
         },
         {
           "id": "lib|src/provider_http.rs|cache_usage_tests|rejects_escaped_duplicate_keys_and_invalid_completion_content",
@@ -12478,7 +12517,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12491,7 +12531,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12504,7 +12545,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12517,7 +12559,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12530,7 +12573,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12543,7 +12587,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12569,7 +12614,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12582,7 +12628,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "live-model"
           ]
         },
@@ -12868,7 +12915,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -12881,7 +12929,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -12894,7 +12943,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -12907,7 +12957,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -13645,7 +13696,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -13659,7 +13711,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -13673,7 +13726,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -13687,7 +13741,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -13701,7 +13756,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -13858,7 +13914,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::true_no_response_is_unknown_and_terminal"
         },
         {
           "id": "lib|src/three_branch_study.rs||result_and_counter_update_roll_back_together_on_sqlite_failure",
@@ -13872,7 +13929,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::result_and_counter_update_roll_back_together_on_sqlite_failure"
         },
         {
           "id": "lib|src/three_branch_study.rs||c1r4_capture_and_counter_update_roll_back_together_on_sqlite_failure",
@@ -13886,7 +13944,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::c1r4_capture_and_counter_update_roll_back_together_on_sqlite_failure"
         },
         {
           "id": "lib|src/three_branch_study.rs||reserve_rejects_completed_batch_without_reentry",
@@ -13900,7 +13959,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::reserve_rejects_completed_batch_without_reentry"
         },
         {
           "id": "lib|src/three_branch_study.rs||stop_manifest_preserves_existing_terminal_protocol_state",
@@ -13914,7 +13974,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::stop_manifest_preserves_existing_terminal_protocol_state"
         },
         {
           "id": "lib|src/three_branch_study.rs||c1r4_stop_manifest_preserves_existing_terminal_provider_error_state",
@@ -13928,7 +13989,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::c1r4_stop_manifest_preserves_existing_terminal_provider_error_state"
         },
         {
           "id": "lib|src/three_branch_study.rs||prior_release_source_manifest_cannot_authorize_current_sources",
@@ -13942,7 +14004,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::prior_release_source_manifest_cannot_authorize_current_sources"
         },
         {
           "id": "lib|src/three_branch_study.rs||recomputed_release_envelope_cannot_bypass_separate_file_pin",
@@ -13956,7 +14019,8 @@
           "required_features": [
             "offline-admission",
             "research-pilot"
-          ]
+          ],
+          "nextest_name": "three_branch_study::tests::recomputed_release_envelope_cannot_bypass_separate_file_pin"
         },
         {
           "id": "lib|src/view.rs|tests|counterfactual_unapproved_private_changes_do_not_change_subject_view",
@@ -16682,7 +16746,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16695,7 +16760,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16708,7 +16774,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16721,7 +16788,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16734,7 +16802,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16747,7 +16816,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16760,7 +16830,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16773,7 +16844,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16786,7 +16858,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16799,7 +16872,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16812,7 +16886,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16825,7 +16900,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16838,7 +16914,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16851,7 +16928,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16864,7 +16942,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16877,7 +16956,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16890,7 +16970,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -16903,7 +16984,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17040,7 +17122,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17053,7 +17136,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17066,7 +17150,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17079,7 +17164,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17092,7 +17178,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17105,7 +17192,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17118,7 +17206,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17131,7 +17220,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17144,7 +17234,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17157,7 +17248,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17170,7 +17262,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17183,7 +17276,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17196,7 +17290,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17209,7 +17304,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17313,7 +17409,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17326,7 +17423,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17339,7 +17437,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||child_managed_default_hook_probe",
@@ -17361,7 +17462,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||child_managed_overlap_writer",
@@ -17383,7 +17487,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||child_registry_hot_journal",
@@ -17416,7 +17523,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [],
+          "excluded_features": [
+            "fault-injection"
+          ]
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||representative_managed_writes_release_the_shared_fence",
@@ -17548,7 +17658,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||managed_transition_waits_for_real_world_transaction",
@@ -17559,7 +17672,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||managed_open_contender_waits_for_live_writer_fence",
@@ -17570,7 +17686,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||managed_pre_world_begin_failure_releases_fence_without_mutation",
@@ -17581,7 +17700,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||managed_crash_before_commit_recovers_managed_world_after_sqlite_rollback",
@@ -17592,7 +17714,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||managed_crash_after_commit_preserves_one_idempotent_effect",
@@ -17603,7 +17728,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_runtime_authority|tests/managed_runtime_authority.rs||authority_registry_sqlite_hot_journal_recovers",
@@ -17625,7 +17753,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17638,7 +17767,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17651,7 +17781,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17664,7 +17795,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17677,7 +17809,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17690,7 +17823,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17703,7 +17837,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17716,7 +17851,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -17729,7 +17865,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18027,7 +18164,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_source_release|tests/managed_source_release.rs||k02_sigkill_after_pair_locks_before_proof_is_recoverable",
@@ -18038,7 +18178,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_source_release|tests/managed_source_release.rs||k03_sigkill_after_target_proof_before_source_release_is_recoverable",
@@ -18049,7 +18192,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_source_release|tests/managed_source_release.rs||k04_sigkill_after_source_release_insert_before_commit_is_recoverable",
@@ -18060,7 +18206,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_source_release|tests/managed_source_release.rs||k05_sigkill_after_source_commit_before_response_is_durable",
@@ -18071,7 +18220,10 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": []
+          "required_features": [
+            "fault-injection"
+          ],
+          "original_required_features": []
         },
         {
           "id": "managed_source_seal|tests/managed_source_seal.rs||s01_valid_candidate_seals_source_durably",
@@ -18082,7 +18234,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18095,7 +18248,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18108,7 +18262,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18121,7 +18276,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18134,7 +18290,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18147,7 +18304,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18160,7 +18318,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18173,7 +18332,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18186,7 +18346,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18199,7 +18360,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18212,7 +18374,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18238,7 +18401,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18251,7 +18415,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18264,7 +18429,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18277,7 +18443,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18290,7 +18457,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18303,7 +18471,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18316,7 +18485,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18329,7 +18499,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18342,7 +18513,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18355,7 +18527,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18368,7 +18541,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18381,7 +18555,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18394,7 +18569,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18407,7 +18583,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18420,7 +18597,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18433,7 +18611,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18446,7 +18625,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18459,7 +18639,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18472,7 +18653,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18485,7 +18667,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18498,7 +18681,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18511,7 +18695,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18524,7 +18709,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18537,7 +18723,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18756,7 +18943,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18769,7 +18957,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18782,7 +18971,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18795,7 +18985,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18808,7 +18999,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18821,7 +19013,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18834,7 +19027,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18847,7 +19041,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18860,7 +19055,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18873,7 +19069,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18886,7 +19083,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18899,7 +19097,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18912,7 +19111,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18925,7 +19125,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18938,7 +19139,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18951,7 +19153,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18964,7 +19167,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18977,7 +19181,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -18990,7 +19195,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19003,7 +19209,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19016,7 +19223,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19029,7 +19237,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19042,7 +19251,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19055,7 +19265,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19081,7 +19292,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19094,7 +19306,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19107,7 +19320,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19120,7 +19334,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19146,7 +19361,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19159,7 +19375,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19172,7 +19389,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19185,7 +19403,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19198,7 +19417,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19211,7 +19431,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19224,7 +19445,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19250,7 +19472,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19263,7 +19486,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19276,7 +19500,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -19289,7 +19514,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "fault-injection"
           ]
         },
@@ -20532,7 +20758,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20546,7 +20773,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20560,7 +20788,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20574,7 +20803,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20784,7 +21014,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20798,7 +21029,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20812,7 +21044,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20826,7 +21059,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20840,7 +21074,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20854,7 +21089,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20868,7 +21104,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20882,7 +21119,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20896,7 +21134,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20910,7 +21149,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -20924,7 +21164,8 @@
           "ignored": false,
           "operator_only": false,
           "ignore_reason": "",
-          "required_features": [
+          "required_features": [],
+          "original_required_features": [
             "offline-admission",
             "research-pilot"
           ]
@@ -26168,6 +26409,18 @@
       "fault-injection",
       "test-authority,offline-admission"
     ],
-    "rule": "Every historical after-case must be found in the corresponding Cargo/nextest suite with the recorded module-qualified name, ignored disposition, and required feature set; extra current cases are legal evolution."
+    "rule": "Compare exact Cargo suite and fully qualified nextest name, ignored status, platform applicability, and presence/absence in every supported feature configuration. Required and excluded features are evaluated after Cargo feature implication. Extra current cases are legal evolution.",
+    "correction": {
+      "source_revision": "b51c92adc507a393c38a0fccda5d0b5bcd996c7a",
+      "proposed_merge_revision": "672e63bc0ad49833f9529fd09ca10d345c6aa5ce",
+      "workflow_run": 47638483360,
+      "linux_artifact": 15983351864,
+      "windows_artifact": 15983856893,
+      "corrected_required_feature_cases": 166,
+      "negative_feature_gate_cases": 9,
+      "explicit_nextest_identity_overrides": 15,
+      "corrected_linux_only_cases": 5,
+      "method": "Compare both platforms' actual nextest inventory observations. Preserve historical declaration IDs and original feature labels on corrected after-cases. The baseline feature labels remain static historical estimates, not independent discovery measurements. Research-only versus full research is not distinguished by unsupported standalone research-pilot builds."
+    }
   }
 }
