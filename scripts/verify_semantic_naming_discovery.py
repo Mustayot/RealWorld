@@ -1,4 +1,4 @@
-"""Check revision-bound test identities against real Cargo/nextest discovery."""
+"""Check migration snapshot identities and record current nextest discovery."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def _test_name(case: dict) -> str:
 
 
 def _compare(
-    cases: list[dict], targets: dict, listings: dict, platform: str, strict_snapshot: bool = False
+    cases: list[dict], targets: dict, listings: dict, platform: str
 ):
     errors = []
     observed_ids = set()
@@ -134,14 +134,9 @@ def _compare(
             "expected_configurations": sorted(expected),
             "observed": observed,
         }
-    discovered_keys = {
-        (suite, name)
-        for listing in listings.values()
-        for suite, cases_for_suite in listing.items()
-        for name in cases_for_suite
-    }
+    discovered_keys = _discovered_keys(listings)
     extra_keys = sorted(discovered_keys - historical_keys)
-    if strict_snapshot and extra_keys:
+    if extra_keys:
         errors.append(
             "current nextest discovery contains identities absent from the "
             "revision-bound migration snapshot: "
@@ -157,14 +152,38 @@ def _compare(
         "feature_mismatch_case_ids": feature_mismatches,
         "case_observations": observations,
         "skipped_platform_cases": skipped_platform_cases,
-        "extra_cases_are_allowed": not strict_snapshot,
-        "snapshot_strict": strict_snapshot,
+        "extra_cases_are_allowed": False,
+        "snapshot_strict": True,
+        "historical_comparison": "performed",
+    }
+
+
+def _discovered_keys(listings: dict) -> set[tuple[str, str]]:
+    return {
+        (suite, name)
+        for listing in listings.values()
+        for suite, cases_for_suite in listing.items()
+        for name in cases_for_suite
+    }
+
+
+def _evaluate_discovery(cases: list[dict], targets: dict, listings: dict,
+                        platform: str, relevant_changes: list[str]):
+    if not relevant_changes:
+        return _compare(cases, targets, listings, platform)
+    # Historical evidence is not a permanent allow-list. Ordinary CI and the
+    # live repository rules still govern evolved source and test coverage.
+    return [], {
+        "historical_comparison": "not_applicable_evolved_tree",
+        "historical_cases_checked": 0,
+        "current_inventory_cases": len(_discovered_keys(listings)),
+        "snapshot_strict": False,
     }
 
 
 def _post_snapshot_relevant_changes(root: Path, revision: str) -> list[str]:
     changed = subprocess.check_output(
-        ["git", "diff", "--name-only", f"{revision}..HEAD"],
+        ["git", "diff", "--no-renames", "--name-only", f"{revision}..HEAD"],
         cwd=root,
         text=True,
     ).splitlines()
@@ -188,14 +207,14 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
         for name, features in CONFIGURATIONS.items()
     }
     current_platform = "windows" if sys.platform.startswith("win") else "linux"
-    errors, results = _compare(cases, targets, listings, current_platform, strict_snapshot)
+    errors, results = _evaluate_discovery(
+        cases, targets, listings, current_platform, relevant_changes,
+    )
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report = {
             "schema": "semantic-naming-nextest-discovery/1",
-            "revision": subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=root, text=True
-            ).strip(),
+            "revision": current_revision,
             "crosswalk_after_commit": crosswalk["after_commit"],
             "post_snapshot_relevant_changes": relevant_changes,
             "snapshot_strict": strict_snapshot,
@@ -224,7 +243,7 @@ def main() -> int:
     for failure in failures:
         print(failure)
     if not failures:
-        print("Verified historical cases against exact Cargo/nextest discovery")
+        print("Verified current Cargo/nextest discovery; exact historical comparison applies to the migration snapshot")
     return 1 if failures else 0
 
 

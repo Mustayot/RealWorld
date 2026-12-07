@@ -3,7 +3,7 @@
 import unittest
 
 from verify_semantic_naming_discovery import (
-    CONFIGURATIONS, _compare, _expected_configurations, _test_name,
+    CONFIGURATIONS, _compare, _evaluate_discovery, _expected_configurations, _test_name,
 )
 
 
@@ -21,13 +21,12 @@ class SemanticNamingDiscoveryTests(unittest.TestCase):
             for key in CONFIGURATIONS
         }
 
-    def compare(self, listings, platform="linux", cases=None, strict_snapshot=False):
+    def compare(self, listings, platform="linux", cases=None):
         return _compare(
             [self.case] if cases is None else cases,
             self.targets,
             listings,
             platform,
-            strict_snapshot,
         )
 
     def test_feature_implication_and_supported_research_context(self):
@@ -66,11 +65,41 @@ class SemanticNamingDiscoveryTests(unittest.TestCase):
         for listing in listings.values():
             listing["lib::realworld"]["example::tests::new_case"] = False
         errors, report = self.compare(listings)
-        self.assertEqual(errors, [])
+        self.assertTrue(errors)
         self.assertEqual(report["current_inventory_extra_cases"], 1)
-        self.assertEqual(self.compare(listings)[0], [])
-        self.assertTrue(self.compare(listings, strict_snapshot=True)[0])
         self.assertTrue(self.compare(listings, cases=[self.case, self.case])[0])
+
+    def test_evolved_tree_does_not_freeze_historical_test_identities(self):
+        listings = self.listings(set(CONFIGURATIONS), "moved::tests::replacement", ignored=True)
+        listings["default"] = {}
+        # Source evolution may remove a Cargo target entirely as well as rename,
+        # retire or reconfigure a case. It must not consult the old target map.
+        self.case["target"] = "removed-target"
+        errors, report = _evaluate_discovery(
+            [self.case], {}, listings, "linux", ["src/example.rs"],
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(report["historical_comparison"], "not_applicable_evolved_tree")
+        self.assertEqual(report["historical_cases_checked"], 0)
+        self.assertEqual(report["current_inventory_cases"], 1)
+        self.assertFalse(report["snapshot_strict"])
+
+    def test_unchanged_tree_keeps_exact_snapshot_gate(self):
+        for listings in (
+            self.listings(set()),
+            self.listings(set(CONFIGURATIONS), "moved::tests::replacement"),
+            self.listings(set(CONFIGURATIONS), ignored=True),
+        ):
+            errors, report = _evaluate_discovery(
+                [self.case], self.targets, listings, "linux", [],
+            )
+            self.assertTrue(errors)
+            self.assertEqual(report["historical_comparison"], "performed")
+            self.assertTrue(report["snapshot_strict"])
+        errors, _ = _evaluate_discovery(
+            [self.case], self.targets, self.listings(set(CONFIGURATIONS)), "linux", [],
+        )
+        self.assertEqual(errors, [])
 
     def test_explicit_identity_for_path_modules(self):
         self.case["nextest_name"] = "parent::renamed::tests::case"

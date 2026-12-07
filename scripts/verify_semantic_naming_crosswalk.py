@@ -2,9 +2,8 @@
 
 The JSON crosswalk is a revision-bound historical record.  It validates its
 internal one-to-one mapping and the recorded CI evidence, but it is not a
-permanent allow-list of today's Cargo targets or tests.  Live source/target/
-test identity is checked by verify_semantic_naming_discovery.py through
-cargo-nextest.
+permanent allow-list of today's Cargo targets or tests. Exact snapshot test
+identity is checked by verify_semantic_naming_discovery.py through cargo-nextest.
 """
 
 from __future__ import annotations
@@ -18,12 +17,36 @@ CROSSWALK = Path("docs/development/semantic-naming-case-crosswalk.json")
 
 OLD_FEATURES = ("r1-research-pilot", "g2-admission-offline")
 OLD_CLI_SELECTORS = (
+    "run-g2-admitted-offline",
+    "run-g2-b03d-offline",
+    "prepare-g2-b03e",
+    "prepare-g2-b03f-canary",
+    "prepare-g2-b03g-canary",
+    "run-g2-b03h-c0",
+    "run-g2-b03i-c0",
+    "run-g2-b03j-c0",
+    "freeze-g2-b03e",
+    "execute-g2-b03e",
+    "run-g2-b03e-offline",
+    "run-g3-c1-offline",
+    "run-g3-c1r-offline",
+    "run-g3-c1r2-offline",
+    "run-g3-c1r3-offline",
+    "run-g3-c1r4-offline",
+    "prepare-g3-c1r3-release",
+    "prepare-g3-c1r4-release",
+    "run-g3-c1-real",
+    "run-g3-c1r-real",
+    "run-g3-c1r2-real",
+    "run-g3-c1r3-real",
+    "run-g3-c1r4-real",
+    "run-g1-s1-research-once",
+    "pilot-preflight-s1-user-message",
+    "pilot-replay-s1-run06-content",
     "pilot-preflight-multinpc",
     "run-g1-multinpc-vertical-slice",
     "run-g1-multinpc-vertical-slice-reentry",
     "run-g1-multinpc-live-bounded",
-    "pilot-preflight-s1-user-message",
-    "pilot-replay-s1-run06-content",
     "pilot-preflight-s1",
     "pilot-preflight-s1-live-bridge",
 )
@@ -79,6 +102,8 @@ def _cargo_targets(root: Path) -> dict[str, dict[str, str]]:
             kind = "test"
         else:
             continue
+        if key in targets:
+            raise ValueError(f"duplicate current Cargo target name: {key}")
         targets[key] = {
             "kind": kind,
             "path": str(
@@ -94,8 +119,6 @@ def _target_contract_errors(
 ) -> list[str]:
     errors: list[str] = []
     names = list(targets)
-    if len(names) != len(set(names)):
-        errors.append("duplicate current Cargo target name")
     paths = [item["path"] for name, item in targets.items() if name != "lib"]
     if len(paths) != len(set(paths)):
         errors.append("duplicate current Cargo target path")
@@ -225,6 +248,14 @@ def _active_files(root: Path) -> list[Path]:
     ]
 
 
+def _retired_interface_errors(active_text: str) -> list[str]:
+    return [
+        f"retired active spelling remains: {old}"
+        for old in OLD_FEATURES + OLD_CLI_SELECTORS + OLD_SOURCE_FLAGS
+        if old in active_text
+    ]
+
+
 def _active_rule_errors(root: Path, data: dict[str, object]) -> list[str]:
     errors: list[str] = []
     active_text = "\n".join(
@@ -232,9 +263,7 @@ def _active_rule_errors(root: Path, data: dict[str, object]) -> list[str]:
         for path in _active_files(root)
         if path.is_file()
     )
-    for old in OLD_FEATURES + OLD_CLI_SELECTORS + OLD_SOURCE_FLAGS:
-        if old in active_text:
-            errors.append(f"retired active spelling remains: {old}")
+    errors.extend(_retired_interface_errors(active_text))
 
     rust_files = list((root / "src").rglob("*.rs")) + list(
         (root / "tests").rglob("*.rs")
@@ -338,7 +367,12 @@ def verify_crosswalk(root: Path) -> list[str]:
     except (OSError, json.JSONDecodeError) as error:
         return [f"cannot read {CROSSWALK}: {error}"]
     errors = _validate_historical_inventory(data)
-    errors.extend(_target_contract_errors(_cargo_targets(root), data))
+    try:
+        targets = _cargo_targets(root)
+    except ValueError as error:
+        errors.append(str(error))
+    else:
+        errors.extend(_target_contract_errors(targets, data))
     errors.extend(_active_rule_errors(root, data))
     errors.extend(_matrix_errors(data))
     return errors

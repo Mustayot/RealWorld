@@ -145,14 +145,19 @@ registered experiment/version identities in output, approvals and evidence:
 | `run-g2-b03j-c0` | `run-stable-ledger-entry` |
 | `run-g3-c1{,r,r2,r3,r4}-offline` | `run-three-branch-offline`, `run-three-branch-offline-r1` ... `-r4` |
 | `run-g3-c1{,r,r2,r3,r4}-real` | `run-three-branch-batch`, `run-three-branch-batch-r1` ... `-r4` |
-| `pilot-preflight-multinpc` | `pilot-preflight-multi-actor` | Active CLI selector; registered `G1-MULTINPC-*` evidence values remain unchanged |
-| `run-g1-multinpc-vertical-slice` | `run-multi-actor-vertical-slice` | Active CLI selector; vertical-slice responsibility |
-| `run-g1-multinpc-vertical-slice-reentry` | `run-multi-actor-vertical-slice-reentry` | Active CLI selector; reentry variant |
-| `run-g1-multinpc-live-bounded` | `run-multi-actor-live-bounded` | Active CLI selector; bounded live gate |
+| `prepare-g3-c1r3-release` / `prepare-g3-c1r4-release` | `prepare-three-branch-release-r3` / `prepare-three-branch-release-r4` |
+| `run-g1-s1-research-once` | `run-lock-study-research-once` |
+| `pilot-preflight-s1` / `pilot-preflight-s1-user-message` | `pilot-preflight-lock-study` / `pilot-preflight-user-message` |
+| `pilot-preflight-s1-live-bridge` / `pilot-replay-s1-run06-content` | `pilot-preflight-live-bridge` / `pilot-replay-locked-content` |
+| `pilot-preflight-multinpc` | `pilot-preflight-multi-actor` |
+| `run-g1-multinpc-vertical-slice` | `run-multi-actor-vertical-slice` |
+| `run-g1-multinpc-vertical-slice-reentry` | `run-multi-actor-vertical-slice-reentry` |
+| `run-g1-multinpc-live-bounded` | `run-multi-actor-live-bounded` |
 
 The suffixes `-r1` through `-r4` distinguish registered study/release
 variants; they are version qualifiers, not responsibility names. No legacy
-command aliases remain in the current CLI.
+command aliases remain in the current CLI. The multi-actor selectors retain
+the registered `G1-MULTINPC-*` evidence values.
 
 ## Runner identity decision
 
@@ -257,7 +262,22 @@ CLI selector. The lock-study commands likewise use
 `pilot-preflight-live-bridge` and `pilot-replay-locked-content`; their
 registered `G1-S1-*` run and fixture identities remain unchanged.
 
-`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test identity, ignored disposition, platform applicability and feature configuration. During the revision-bound snapshot (no source/test/target changes after `after_commit`), extra nextest identities are failures. Once source, test, Cargo target or test-configuration files change after that snapshot, new semantic targets/tests are legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
+`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound
+one-to-one mapping, historical counts/classifications, protected runner
+contract and recorded CI evidence. Its live rules reject retired interfaces
+and duplicate or invalid Cargo targets without freezing the target set.
+`scripts/verify_semantic_naming_discovery.py` invokes
+`cargo nextest list --message-format json` for the supported default,
+live-model, offline-admission, research, fault-injection and test-authority
+configurations. When the source/test/target tree matches `after_commit`,
+it requires exact suite-qualified identities, ignored disposition, platform
+applicability and feature configuration, with no missing or extra identities.
+Once source, test, Cargo target or test-configuration files change, it records
+current discovery without imposing the historical case identities or metadata
+on the evolved tree. The report explicitly marks that historical comparison
+as not applicable; ordinary quality gates and review still require preserved
+applicable regression coverage. CI writes the machine-readable report to
+`target/semantic-naming-discovery.json`.
 
 The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:eb6211d30c00417d8d58e752ba7ea0ab34d468ded55665b842f6352d900fdfd8` after removing the orphan constructor. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 

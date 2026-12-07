@@ -8,10 +8,12 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from check_repository import check_docs, check_engineering_paths, parse_document, valid_subject
 from verify_semantic_naming_crosswalk import (
-    CROSSWALK, _cargo_targets, _target_contract_errors, verify_crosswalk,
+    CROSSWALK, OLD_CLI_SELECTORS, _cargo_targets, _retired_interface_errors,
+    _target_contract_errors, verify_crosswalk,
 )
 
 
@@ -63,6 +65,32 @@ class RepositoryChecks(unittest.TestCase):
             "kind": "test", "path": "tests/future_semantic_test.rs", "package": "realworld"
         }
         self.assertTrue(_target_contract_errors(resurrected, crosswalk))
+
+    def test_metadata_rejects_duplicate_target_before_indexing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            metadata = {"packages": [{
+                "manifest_path": str(root / "Cargo.toml"),
+                "name": "realworld",
+                "targets": [
+                    {"name": "shared", "kind": ["bin"], "src_path": str(root / "src/bin/shared.rs")},
+                    {"name": "shared", "kind": ["test"], "src_path": str(root / "tests/shared.rs")},
+                ],
+            }]}
+            with patch("verify_semantic_naming_crosswalk.subprocess.check_output",
+                       return_value=json.dumps(metadata)):
+                with self.assertRaisesRegex(ValueError, "duplicate current Cargo target name: shared"):
+                    _cargo_targets(root)
+
+    def test_retired_cli_selectors_cannot_reappear(self):
+        self.assertEqual(len(OLD_CLI_SELECTORS), 32)
+        for selector in OLD_CLI_SELECTORS:
+            with self.subTest(selector=selector):
+                self.assertIn(
+                    f"retired active spelling remains: {selector}",
+                    _retired_interface_errors(f'"{selector}" => handler()'),
+                )
+        self.assertEqual(_retired_interface_errors('"run-admitted-offline-study" => handler()'), [])
 
     def test_semantic_naming_crosswalk(self):
         root = Path(__file__).resolve().parents[1]
