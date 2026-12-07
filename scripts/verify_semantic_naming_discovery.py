@@ -84,7 +84,7 @@ def _test_name(case: dict) -> str:
 
 
 def _compare(
-    cases: list[dict], targets: dict, listings: dict, platform: str, strict_snapshot: bool
+    cases: list[dict], targets: dict, listings: dict, platform: str, strict_snapshot: bool = False
 ):
     errors = []
     observed_ids = set()

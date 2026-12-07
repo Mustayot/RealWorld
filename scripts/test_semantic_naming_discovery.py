@@ -21,9 +21,13 @@ class SemanticNamingDiscoveryTests(unittest.TestCase):
             for key in CONFIGURATIONS
         }
 
-    def compare(self, listings, platform="linux", cases=None):
+    def compare(self, listings, platform="linux", cases=None, strict_snapshot=False):
         return _compare(
-            [self.case] if cases is None else cases, self.targets, listings, platform
+            [self.case] if cases is None else cases,
+            self.targets,
+            listings,
+            platform,
+            strict_snapshot,
         )
 
     def test_feature_implication_and_supported_research_context(self):
@@ -64,6 +68,8 @@ class SemanticNamingDiscoveryTests(unittest.TestCase):
         errors, report = self.compare(listings)
         self.assertEqual(errors, [])
         self.assertEqual(report["current_inventory_extra_cases"], 1)
+        self.assertEqual(self.compare(listings)[0], [])
+        self.assertTrue(self.compare(listings, strict_snapshot=True)[0])
         self.assertTrue(self.compare(listings, cases=[self.case, self.case])[0])
 
     def test_explicit_identity_for_path_modules(self):

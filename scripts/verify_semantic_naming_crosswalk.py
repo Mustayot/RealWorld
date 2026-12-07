@@ -180,7 +180,9 @@ def _validate_historical_inventory(data: dict[str, object]) -> list[str]:
         errors.append("added_cases is not the exact unmapped current inventory")
     if phase_ids["before"] - set(before_mapped) != set(data.get("removed_cases", [])):
         errors.append("removed_cases is not the exact unmapped baseline inventory")
-    target_map = {item.get("before"): item.get("after") for item in data.get("target_mappings", [])}
+    target_map: dict[str, set[str]] = {}
+    for target_mapping in data.get("target_mappings", []):
+        target_map.setdefault(target_mapping.get("before"), set()).add(target_mapping.get("after"))
     path_map = {item.get("before"): item.get("after") for item in data.get("path_mappings", [])}
     for item in mappings:
         before_id = item.get("before")
@@ -189,9 +191,9 @@ def _validate_historical_inventory(data: dict[str, object]) -> list[str]:
         after_case = phase_cases["after"].get(after_id)
         if before_case is None or after_case is None:
             continue
-        expected_target = target_map.get(before_case["target"], before_case["target"])
+        expected_targets = target_map.get(before_case["target"], {before_case["target"]})
         expected_path = path_map.get(before_case["path"], before_case["path"])
-        if after_case["target"] != expected_target:
+        if after_case["target"] not in expected_targets:
             errors.append(f"case mapping target disagrees with target_mappings: {item}")
         if after_case["path"] != expected_path:
             errors.append(f"case mapping path disagrees with path_mappings: {item}")
