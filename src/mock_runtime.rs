@@ -1707,50 +1707,6 @@ impl Runtime {
         crate::runtime::create_initial(path, state)
     }
 
-    pub fn create_c_scenario(
-        path: impl AsRef<Path>,
-        seed: u64,
-        scenario: MockScenario,
-    ) -> Result<Self> {
-        validate_scenario(&scenario)?;
-        validate_threat_consequences(&scenario)?;
-        let mut state = crate::genesis::state(seed);
-        state.versions.schema_version = crate::WP2C_PROTOCOL_VERSION.into();
-        state.versions.observation_version = crate::WP2C_OBSERVATION_VERSION.into();
-        state.versions.retrieval_version = crate::WP2_RETRIEVAL_VERSION.into();
-        for task in &scenario.tasks {
-            validate_goal_spec(&state, task)?;
-        }
-        if scenario.key_on_hall_floor {
-            state
-                .physical_state
-                .items
-                .get_mut("key-unique")
-                .ok_or_else(|| Error::new("INVALID_REFERENCE"))?
-                .owner_id = "hall".into();
-        }
-        if scenario.npc_b_in_hall {
-            state
-                .physical_state
-                .actors
-                .get_mut("npc-b")
-                .ok_or_else(|| Error::new("INVALID_REFERENCE"))?
-                .location_id = "hall".into();
-        }
-        let mut tasks: Vec<TaskRecord> = scenario
-            .tasks
-            .iter()
-            .map(|spec| task_record(spec, &state.versions))
-            .collect();
-        allocate_planned_mind_jobs(&state, &mut tasks)?;
-        for task in &tasks {
-            state
-                .scheduled_tasks
-                .insert(task.task_id.clone(), task.clone());
-        }
-        crate::runtime::create_initial(path, state)
-    }
-
     pub fn create_cancellation_scenario(
         path: impl AsRef<Path>,
         seed: u64,

@@ -19,9 +19,9 @@ CROSSWALK = Path("docs/development/semantic-naming-case-crosswalk.json")
 OLD_FEATURES = ("r1-research-pilot", "g2-admission-offline")
 OLD_CLI_SELECTORS = (
     "pilot-preflight-multinpc",
-    "run-multinpc-vertical-slice",
-    "run-multinpc-vertical-slice-reentry",
-    "run-multinpc-live-bounded",
+    "run-g1-multinpc-vertical-slice",
+    "run-g1-multinpc-vertical-slice-reentry",
+    "run-g1-multinpc-live-bounded",
     "pilot-preflight-s1-user-message",
     "pilot-replay-s1-run06-content",
     "pilot-preflight-s1",
@@ -119,10 +119,14 @@ def _validate_historical_inventory(data: dict[str, object]) -> list[str]:
 
     inventories = data.get("static_declaration_inventory", {})
     phase_ids: dict[str, set[str]] = {}
+    phase_cases: dict[str, dict[str, dict[str, object]]] = {}
+    valid_platforms = {"linux", "windows"}
+    feature_fields = ("required_features", "excluded_features", "original_required_features")
     for phase in ("before", "after"):
         inventory = inventories.get(phase, {})
         cases = inventory.get("cases", [])
         ids = [_case_id(case) for case in cases]
+        phase_cases[phase] = {case_id: case for case_id, case in zip(ids, cases)}
         phase_ids[phase] = set(ids)
         if len(ids) != len(set(ids)):
             errors.append(f"{phase} inventory contains duplicate case IDs")
@@ -132,6 +136,23 @@ def _validate_historical_inventory(data: dict[str, object]) -> list[str]:
             if inventory.get(field) != sum(bool(case.get(field)) for case in cases):
                 errors.append(f"{phase} {field} count does not match cases")
         for case in cases:
+            case_id = _case_id(case)
+            if case.get("id") != case_id:
+                errors.append(f"{phase} case id does not match generated identity: {case}")
+            if not isinstance(case.get("ignored"), bool) or not isinstance(case.get("operator_only"), bool):
+                errors.append(f"{phase} case classifications are not boolean: {case}")
+            for field in feature_fields:
+                if field in case and (
+                    not isinstance(case[field], list)
+                    or not all(isinstance(value, str) and value for value in case[field])
+                ):
+                    errors.append(f"{phase} case has invalid feature metadata: {case}")
+            if "platform" in case and case["platform"] not in valid_platforms:
+                errors.append(f"{phase} case has invalid platform: {case}")
+            if "nextest_name" in case and (
+                not isinstance(case["nextest_name"], str) or not case["nextest_name"]
+            ):
+                errors.append(f"{phase} case has invalid nextest identity: {case}")
             required = (
                 "target",
                 "path",
@@ -159,8 +180,27 @@ def _validate_historical_inventory(data: dict[str, object]) -> list[str]:
         errors.append("added_cases is not the exact unmapped current inventory")
     if phase_ids["before"] - set(before_mapped) != set(data.get("removed_cases", [])):
         errors.append("removed_cases is not the exact unmapped baseline inventory")
+    target_map = {item.get("before"): item.get("after") for item in data.get("target_mappings", [])}
+    path_map = {item.get("before"): item.get("after") for item in data.get("path_mappings", [])}
     for item in mappings:
-        expected = "unchanged" if item.get("before") == item.get("after") else "renamed"
+        before_id = item.get("before")
+        after_id = item.get("after")
+        before_case = phase_cases["before"].get(before_id)
+        after_case = phase_cases["after"].get(after_id)
+        if before_case is None or after_case is None:
+            continue
+        expected_target = target_map.get(before_case["target"], before_case["target"])
+        expected_path = path_map.get(before_case["path"], before_case["path"])
+        if after_case["target"] != expected_target:
+            errors.append(f"case mapping target disagrees with target_mappings: {item}")
+        if after_case["path"] != expected_path:
+            errors.append(f"case mapping path disagrees with path_mappings: {item}")
+        for field in ("ignored", "operator_only"):
+            if before_case[field] != after_case[field]:
+                errors.append(f"case mapping {field} classification changed: {item}")
+        if before_case.get("platform") and after_case.get("platform") and before_case["platform"] != after_case["platform"]:
+            errors.append(f"case mapping platform changed without an explicit platform migration: {item}")
+        expected = "unchanged" if before_id == after_id else "renamed"
         if item.get("status") != expected:
             errors.append(f"case mapping status is wrong: {item}")
 

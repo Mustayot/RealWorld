@@ -112,7 +112,7 @@ The follow-up audit migrated the remaining active engineering surfaces:
 | `create_wp3_a2_scenario` | `create_action_workflow_scenario` | Runtime fixture constructor |
 | `create_wp3_a3_scenario` | `create_frontier_scenario` | Runtime fixture constructor |
 | `create_wp3_b_scenario` | `create_autonomy_scenario` | Runtime fixture constructor |
-| `create_wp3_c_scenario` | `create_administration_scenario` | Runtime fixture constructor |
+| `create_wp3_c_scenario` | `create_administration_scenario` | Runtime fixture constructor |\n| `create_c_scenario` | removed | Unused orphaned WP2C constructor with no current caller; its WP2C-specific protocol behavior is not aliased to another scenario. |
 | `run_g3_c0_offline` | `run_controlled_intervention_fixture` | Offline fixture entry point |
 | `run_g3_c1_offline` | `run_three_branch_offline_study` | Offline study entry point |
 | `r1-research-pilot` | `research-pilot` | Cargo feature; active research capability |
@@ -145,9 +145,9 @@ registered experiment/version identities in output, approvals and evidence:
 | `run-g3-c1{,r,r2,r3,r4}-offline` | `run-three-branch-offline`, `run-three-branch-offline-r1` ... `-r4` |
 | `run-g3-c1{,r,r2,r3,r4}-real` | `run-three-branch-batch`, `run-three-branch-batch-r1` ... `-r4` |
 | `pilot-preflight-multinpc` | `pilot-preflight-multi-actor` | Active CLI selector; registered `G1-MULTINPC-*` evidence values remain unchanged |
-| `run-multinpc-vertical-slice` | `run-multi-actor-vertical-slice` | Active CLI selector; vertical-slice responsibility |
-| `run-multinpc-vertical-slice-reentry` | `run-multi-actor-vertical-slice-reentry` | Active CLI selector; reentry variant |
-| `run-multinpc-live-bounded` | `run-multi-actor-live-bounded` | Active CLI selector; bounded live gate |
+| `run-g1-multinpc-vertical-slice` | `run-multi-actor-vertical-slice` | Active CLI selector; vertical-slice responsibility |
+| `run-g1-multinpc-vertical-slice-reentry` | `run-multi-actor-vertical-slice-reentry` | Active CLI selector; reentry variant |
+| `run-g1-multinpc-live-bounded` | `run-multi-actor-live-bounded` | Active CLI selector; bounded live gate |
 
 The suffixes `-r1` through `-r4` distinguish registered study/release
 variants; they are version qualifiers, not responsibility names. No legacy
@@ -157,13 +157,27 @@ command aliases remain in the current CLI.
 
 The machine-readable offline admission report keeps schema
 `g2.admission.offline-runner/2`, ledger fields, approval bindings, protocol
-values, error codes, and the `feature` field contract unchanged. A repository-wide
-reader/fixture/manifest audit found no consumer binding the old
-`wp4ab_g2_admission` runner value; it was descriptive metadata, not a registered
-evidence identity. The report therefore uses `offline-admission-runner` and
-`offline-admission`, and `admission_identity_and_reuse::offline_runner_report_uses_semantic_identity`
-asserts both values while separately asserting the unchanged schema. The old
-value is recorded here only as migration history.
+values, error codes, and persistence contracts unchanged. The `runner` and
+`feature` fields are descriptive current-run metadata: the active report uses
+`offline-admission-runner` and `offline-admission`. The repository-wide
+reader/fixture/manifest audit found no consumer binding the historical
+`wp4ab_g2_admission` / `g2-admission-offline` values as an evidence or schema
+identity; the in-repository consumer is
+`admission_identity_and_reuse::offline_runner_report_uses_semantic_identity`,
+which asserts both active metadata values while separately asserting the
+unchanged schema. The historical values remain recorded here only as migration
+history; no frozen evidence or external contract was rewritten.
+
+## Report-field contract audit
+
+The offline admission report has two distinct classes of fields:
+
+| Field(s) | Classification | Verified consumer and decision |
+| --- | --- | --- |
+| `authority_commit`, `authority_commit_boundary`, `admission_gate`, `next_real_boundary` | Machine-readable boundary diagnostics | `tests/admission_canary_candidate.rs` asserts the route boundary values. Retain the historical `invoke_g2_admitted` and `AdmissionLedger::commit_success_with_witness` text as protected diagnostic labels while the Rust methods remain semantic. |
+| `runner`, `feature` | Current runner metadata | `tests/admission_identity_and_reuse.rs` asserts `offline-admission-runner` and `offline-admission`; the schema `g2.admission.offline-runner/2` is unchanged. These values are not used as persistence keys or approval identities in this repository. |
+
+No field migration changes authorization bindings, persistence fields, protocol values, or historical evidence identities.
 
 ## Case-level crosswalk and inventory
 
@@ -219,7 +233,7 @@ strings, error codes, evidence filenames, registered study IDs, and the
 as protocol, evidence, or registered study identities rather than source
 navigation names.
 
-The final audit also renamed `MultinpcLedgerSnapshot` to `MultiActorLedgerSnapshot`, `wp3_a1_transition_tests` to `cancellation_replay_tests`, the two residual semantic-bridge test functions, the legacy-open-schema test selector, and the `R1_TABLES`/`r1_database` test helpers to legacy-inventory names. The persisted `r1.open/1.0` schema value and its table contract remain unchanged. The generated admission-canary `route["authority_commit"]` diagnostic field now follows the active `OpenRuntime::authority_commit_witness` method; the registered G2/C1 evidence IDs and protected fixture identities remain unchanged.
+The final audit also renamed `MultinpcLedgerSnapshot` to `MultiActorLedgerSnapshot`, `wp3_a1_transition_tests` to `cancellation_replay_tests`, the two residual semantic-bridge test functions, the legacy-open-schema test selector, and the `R1_TABLES`/`r1_database` test helpers to legacy-inventory names. The persisted `r1.open/1.0` schema value and its table contract remain unchanged. The generated admission-canary diagnostics are emitted by the active `OpenRuntime::authority_commit_witness` path, but their machine-readable values are retained as a protected boundary description. `tests/admission_canary_candidate.rs` consumes the exact `authority_commit` value and the exact `admission_gate` / `next_real_boundary` labels; `authority_commit_boundary` is the corresponding recovery diagnostic. The `invoke_g2_admitted` text is therefore a protected diagnostic/evidence label, not a live Rust identifier. The registered G2/C1 evidence IDs and protected fixture identities remain unchanged.
 
 The final residual selector audit also migrated the active test-navigation names
 `c5_action_comparison_tests` -> `action_comparison_tests`,
@@ -242,9 +256,9 @@ CLI selector. The lock-study commands likewise use
 `pilot-preflight-live-bridge` and `pilot-replay-locked-content`; their
 registered `G1-S1-*` run and fixture identities remain unchanged.
 
-`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test identity, ignored disposition, platform applicability and feature configuration. New semantic targets/tests are reported as legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
+`scripts/verify_semantic_naming_crosswalk.py` validates the revision-bound one-to-one mapping, historical counts/classifications, protected runner contract and recorded CI evidence. It deliberately does not compare the historical target set with today’s Cargo target set. `scripts/verify_semantic_naming_discovery.py` is the live check: it invokes `cargo nextest list --message-format json` for the supported default, live-model, offline-admission, research, fault-injection and test-authority configurations, then matches each historical after-case to its actual Cargo suite, module-qualified test identity, ignored disposition, platform applicability and feature configuration. During the revision-bound snapshot (no source/test/target changes after `after_commit`), extra nextest identities are failures. Once source, test, Cargo target or test-configuration files change after that snapshot, new semantic targets/tests are legal evolution; retired selectors and duplicate/invalid targets remain failures. CI writes the machine-readable report to `target/semantic-naming-discovery.json`.
 
-The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:9c624f4f8622ac409c45028ac0119826cc089d9b5f9b32d8bb377192bb55f790`. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
+The source-lineage digest changed from the earlier PR #50 value `sha256:d0d6613243db58c724984f9c59339eeef9476e07a872fed4506615284318045d` to `sha256:eb6211d30c00417d8d58e752ba7ea0ab34d468ded55665b842f6352d900fdfd8` after removing the orphan constructor. This is an intentional implementation-identity change; no prior approval or evidence identity was reinterpreted as approving the new source.
 
 The complete machine-readable case inventory and mapping is generated in [semantic-naming-case-crosswalk.json](semantic-naming-case-crosswalk.json). It records target/path/function-level matches, ordinary/ignored/operator-only classification, platform and runner context, the one additive `offline_runner_report_uses_semantic_identity` regression case, and zero removed coverage. Its `after_commit` is the exact source revision for the snapshot; live nextest evidence is generated independently for the final checkout.
 

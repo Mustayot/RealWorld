@@ -59,7 +59,7 @@ Files covered: 96
      10430  src/main.rs
      22240  src/mind.rs
       1335  src/mock.rs
-    125686  src/mock_runtime.rs
+    124095  src/mock_runtime.rs
      11832  src/observation.rs
     107082  src/open_action_evaluation.rs
       6690  src/open_context.rs

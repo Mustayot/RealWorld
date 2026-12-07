@@ -83,7 +83,9 @@ def _test_name(case: dict) -> str:
     return "::".join(parts)
 
 
-def _compare(cases: list[dict], targets: dict, listings: dict, platform: str):
+def _compare(
+    cases: list[dict], targets: dict, listings: dict, platform: str, strict_snapshot: bool
+):
     errors = []
     observed_ids = set()
     skipped_platform_cases = []
@@ -138,21 +140,47 @@ def _compare(cases: list[dict], targets: dict, listings: dict, platform: str):
         for suite, cases_for_suite in listing.items()
         for name in cases_for_suite
     }
+    extra_keys = sorted(discovered_keys - historical_keys)
+    if strict_snapshot and extra_keys:
+        errors.append(
+            "current nextest discovery contains identities absent from the "
+            "revision-bound migration snapshot: "
+            + ", ".join(f"{suite}::{name}" for suite, name in extra_keys)
+        )
     return errors, {
         "historical_cases_checked": len(cases),
         "historical_cases_observed": len(observed_ids),
         "current_inventory_cases": len(discovered_keys),
-        "current_inventory_extra_cases": len(discovered_keys - historical_keys),
+        "current_inventory_extra_cases": len(extra_keys),
+        "extra_case_identities": [f"{suite}::{name}" for suite, name in extra_keys],
         "feature_mismatch_count": len(feature_mismatches),
         "feature_mismatch_case_ids": feature_mismatches,
         "case_observations": observations,
         "skipped_platform_cases": skipped_platform_cases,
-        "extra_cases_are_allowed": True,
+        "extra_cases_are_allowed": not strict_snapshot,
+        "snapshot_strict": strict_snapshot,
     }
+
+
+def _post_snapshot_relevant_changes(root: Path, revision: str) -> list[str]:
+    changed = subprocess.check_output(
+        ["git", "diff", "--name-only", f"{revision}..HEAD"],
+        cwd=root,
+        text=True,
+    ).splitlines()
+    prefixes = ("src/", "tests/")
+    exact = {"Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml", ".config/nextest.toml"}
+    return sorted(
+        path for path in changed
+        if path.startswith(prefixes) or path in exact
+    )
 
 
 def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
     crosswalk = json.loads((root / CROSSWALK).read_text(encoding="utf-8"))
+    current_revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    relevant_changes = _post_snapshot_relevant_changes(root, crosswalk["after_commit"])
+    strict_snapshot = not relevant_changes
     cases = crosswalk["static_declaration_inventory"]["after"]["cases"]
     targets = _cargo_targets(root)
     listings = {
@@ -160,7 +188,7 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
         for name, features in CONFIGURATIONS.items()
     }
     current_platform = "windows" if sys.platform.startswith("win") else "linux"
-    errors, results = _compare(cases, targets, listings, current_platform)
+    errors, results = _compare(cases, targets, listings, current_platform, strict_snapshot)
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report = {
@@ -169,6 +197,8 @@ def verify_discovery(root: Path, report_path: Path | None = None) -> list[str]:
                 ["git", "rev-parse", "HEAD"], cwd=root, text=True
             ).strip(),
             "crosswalk_after_commit": crosswalk["after_commit"],
+            "post_snapshot_relevant_changes": relevant_changes,
+            "snapshot_strict": strict_snapshot,
             "configurations": {
                 name: {
                     "features": list(features),
