@@ -5,7 +5,7 @@
 
 use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, actor_decision_request_with_product_state};
 use crate::actor_response::{
-    ModelDecisionNormalization, MultinpcProviderExchange, accept_normalized_actor_response,
+    ModelDecisionNormalization, MultiActorProviderExchange, accept_normalized_actor_response,
     commit_actor_provider_action, normalize_captured_actor_response,
 };
 use crate::open_wire::OpenProposalDraft;
@@ -129,7 +129,7 @@ where
         &ModelRequest,
         &ProviderSendReservation,
         &mut ResearchHost,
-    ) -> Result<MultinpcProviderExchange>,
+    ) -> Result<MultiActorProviderExchange>,
 {
     run_product_actor_step_with_layout(
         runtime,
@@ -165,7 +165,7 @@ where
         &ModelRequest,
         &ProviderSendReservation,
         &mut ResearchHost,
-    ) -> Result<MultinpcProviderExchange>,
+    ) -> Result<MultiActorProviderExchange>,
 {
     if identity.session_id.is_empty()
         || identity.job_id.is_empty()

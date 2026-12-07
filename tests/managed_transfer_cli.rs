@@ -85,7 +85,7 @@ fn cli_fixture() -> CliFixture {
         ..MockScenario::default()
     };
     let mut runtime =
-        Runtime::create_wp3_c_scenario(&world, 0, scenario).expect("create rich fixture");
+        Runtime::create_administration_scenario(&world, 0, scenario).expect("create rich fixture");
     let binding = runtime.run().expect("run rich fixture");
     for _ in 0..8 {
         let state = runtime
@@ -466,18 +466,18 @@ fn replace_flag(args: &mut [String], flag: &str, value: String) {
 }
 
 fn executable(root: &Path) -> PathBuf {
-    let built = env::var_os("CARGO_BIN_EXE_r1_managed_transfer")
+    let built = env::var_os("CARGO_BIN_EXE_managed-transfer")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("target")
                 .join("debug")
-                .join("r1_managed_transfer.exe")
+                .join("managed-transfer.exe")
         });
     assert!(built.is_file(), "built CLI missing: {}", built.display());
     let external_dir = root.join("external CLI process");
     fs::create_dir_all(&external_dir).expect("external CLI directory");
-    let external = external_dir.join("r1_managed_transfer.exe");
+    let external = external_dir.join("managed-transfer.exe");
     fs::copy(&built, &external).expect("copy executable outside project");
     external
 }
@@ -492,7 +492,7 @@ fn process_record(label: &str, process: &ProcessResult) -> Value {
 }
 
 #[test]
-fn r1_managed_transfer_cli_external_black_box() {
+fn managed_transfer_cli_external_black_box() {
     let fixture = cli_fixture();
     let exe = executable(&fixture.root);
     let mut process_records = Vec::new();

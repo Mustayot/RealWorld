@@ -130,7 +130,7 @@ Exercise bounded implementation using the implementation form and the
 existing product test surface:
 `cargo rw-test --lib -E 'test(product_demo::)'`.
 Exercise feature-gated work using
-`cargo rw-test-research --test g2_b03i_entry`.
+`cargo rw-test-research --test admission_live_entry_preflight`.
 A selector matching nothing must fail. Nextest does not cover doctests;
 the existing CI runs those separately.
 

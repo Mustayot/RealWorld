@@ -91,13 +91,13 @@ jobs:
           - name: research
             configuration: research
             os: windows-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: true
             partition: 'hash:1/2'
           - name: research-shard-2
             configuration: research
             os: windows-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: false
             partition: 'hash:2/2'
           - name: linux-default
@@ -109,7 +109,7 @@ jobs:
           - name: linux-research
             configuration: research
             os: ubuntu-latest
-            features: r1-research-pilot,g2-admission-offline
+            features: research-pilot,offline-admission
             primary: true
             partition: ''
     name: Rust (${{ matrix.name }})
@@ -192,6 +192,10 @@ jobs:
           $flags = @()
           if ($env:FEATURES) { $flags = @('--features', $env:FEATURES) }
           cargo nextest list --locked --offline --lib --bins --tests --profile ci --message-format json @flags > target/nextest-inventory.json
+      - name: Verify semantic naming against nextest discovery
+        if: matrix.name == 'linux-research' || matrix.name == 'research'
+        timeout-minutes: 20
+        run: python scripts/verify_semantic_naming_discovery.py --report target/semantic-naming-discovery.json
       - name: Run ordinary offline tests
         timeout-minutes: 45
         shell: pwsh
@@ -221,7 +225,7 @@ jobs:
         if: matrix.primary && matrix.configuration == 'default'
         shell: pwsh
         run: |
-          cargo nextest run --locked --offline --features fault-injection --test wp5b4b_runtime_authority --test wp5b4c1_managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
             throw 'Fault-injection tests did not emit JUnit'
@@ -229,11 +233,11 @@ jobs:
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'default'
-        run: cargo check --locked --offline --all-targets --features test-authority,g2-admission-offline
+        run: cargo check --locked --offline --all-targets --features test-authority,offline-admission
       - name: Run Clippy (warnings are not errors)
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'research'
-        run: cargo clippy --locked --offline --all-targets --features r1-research-pilot,g2-admission-offline
+        run: cargo clippy --locked --offline --all-targets --features research-pilot,offline-admission
       - name: Verify tracked source is unchanged
         run: git diff --exit-code
       - name: Save default registry cache from trusted main
@@ -253,6 +257,7 @@ jobs:
           path: |
             target/cargo-timings/cargo-timing-*.html
             target/nextest-inventory.json
+            target/semantic-naming-discovery.json
             target/nextest/ci/junit.xml
             target/nextest/ci-fault/junit.xml
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
@@ -265,7 +270,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      FEATURES: r1-research-pilot,g2-admission-offline
+      FEATURES: research-pilot,offline-admission
       # Use deterministic PE timestamps and debug identifiers in the smoke build.
       RUSTFLAGS: '-C link-arg=/Brepro'
     steps:
@@ -295,7 +300,7 @@ jobs:
         run: cargo fetch --locked
       - name: Build release artifacts
         timeout-minutes: 30
-        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+        run: cargo build --locked --offline --release --timings --features research-pilot,offline-admission
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -358,7 +363,7 @@ jobs:
       - name: Run instrumented offline research tests
         run: >-
           cargo llvm-cov nextest --locked --offline --lib --bins --tests
-          --features r1-research-pilot,g2-admission-offline
+          --features research-pilot,offline-admission
           --profile ci --test-threads 4 --no-tests fail --no-report
       - name: Report project source coverage
         shell: bash

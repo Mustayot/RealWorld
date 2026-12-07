@@ -8,6 +8,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Complete the Issue #47 semantic naming migration for active Cargo binary and
+  integration-test selectors, CLI help, `CARGO_BIN_EXE_*` callers, current
+  workflow commands and Rust module imports. Retain registered evidence IDs,
+  protocol/schema identifiers, frozen fixture paths and pinned historical
+  workflow selectors; refresh source-lineage and implementation identities.
 - Keep player input routing, bounded plans and requested-step reporting in a
   private product module. Model-interpreted input carries the selected plan
   from command dispatch through execution reporting.
@@ -99,7 +104,7 @@ research GO. Research verdict remains CONDITIONAL / NOT_READY.
 - Project renamed from AfunWorld to RealWorld across the crate name, binaries,
   environment prefixes, temporary-directory prefixes and CLI text.
 - Default feature set made buildable again. The live HTTP transport constructors
-  are now gated on `live-model` rather than `r1-research-pilot`, so
+  are now gated on `live-model` rather than `research-pilot`, so
   `cargo check --all-targets` succeeds without features.
 - G2 admission and source-oracle readers migrated from the pre-product
   single-envelope provider wire to the ordered `model-context/2` layout.
@@ -133,10 +138,10 @@ rustfmt 1.10.0 and MSVC 17.14 on Windows:
 | --- | --- |
 | `cargo check --all-targets` (no features) | 0 errors |
 | `cargo test` (no features) | 574 passed, 0 failed, 4 ignored |
-| `cargo test --features r1-research-pilot,g2-admission-offline` | 697 passed, 0 failed, 17 ignored |
+| `cargo test --features research-pilot,offline-admission` | 697 passed, 0 failed, 17 ignored |
 | `cargo fmt --check` | passes |
-| `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline` | 0 errors, ~419 pre-existing style warnings |
-| `cargo build --release --features r1-research-pilot,g2-admission-offline` | 15 executables; `realworld_demo.exe` 11,014,656 bytes |
+| `cargo clippy --all-targets --features research-pilot,offline-admission` | 0 errors, ~419 pre-existing style warnings |
+| `cargo build --release --features research-pilot,offline-admission` | 15 executables; `realworld_demo.exe` 11,014,656 bytes |
 
 See [docs/development/build-and-test.md](docs/development/build-and-test.md) for
 the commands and the feature matrix behind these numbers.

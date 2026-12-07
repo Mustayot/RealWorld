@@ -1,9 +1,9 @@
-//! Typed WP3-B request records. The trusted Runtime remains the only writer.
+//! Typed autonomy request records. The trusted Runtime remains the only writer.
 
 use crate::MockEffect;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BOpportunitySpec {
+pub struct DecisionOpportunitySpec {
     pub opportunity_id: String,
     pub owner_id: String,
     pub goal_id: String,
@@ -17,7 +17,7 @@ pub struct BOpportunitySpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BPlanStep {
+pub struct GoalPlanStep {
     pub task_id: String,
     pub due_sim_time_ms: u64,
     pub effect: MockEffect,
@@ -27,13 +27,13 @@ pub struct BPlanStep {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BPlanSpec {
+pub struct GoalPlanSpec {
     pub plan_id: String,
-    pub steps: Vec<BPlanStep>,
+    pub steps: Vec<GoalPlanStep>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BAutonomyReport {
+pub struct AutonomyReport {
     pub opportunity_ids: Vec<String>,
     pub plan_ids: Vec<String>,
     pub settled_event_ids: Vec<String>,

@@ -1,8 +1,8 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::g2_live_admission::G2AdmissionTransportFaultPoint;
-use realworld::research_multinpc::{
-    execute_g2_b03e_offline_with_fault, freeze_g2_b03e_offline, prepare_g2_b03e_offline,
+use realworld::provider_live_admission::AdmissionTransportFaultPoint;
+use realworld::research_vertical_slice::{
+    execute_admission_offline_with_fault, freeze_admission_offline, prepare_admission_offline,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -84,9 +84,9 @@ fn build_frozen(root: &Path) -> PathBuf {
     let frozen = root.join("frozen");
     let full = root.join("approval-full.json");
     approval_template(&template);
-    prepare_g2_b03e_offline(&prepared, &template, None).expect("prepare");
+    prepare_admission_offline(&prepared, &template, None).expect("prepare");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    freeze_g2_b03e_offline(&frozen, &prepared, &full, None).expect("freeze");
+    freeze_admission_offline(&frozen, &prepared, &full, None).expect("freeze");
     frozen
 }
 
@@ -98,21 +98,21 @@ fn integration_faults_use_the_real_path_and_reopen_fail_closed() {
     let cases = [
         (
             "before-spy",
-            G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
+            AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
             0_u64,
             0_u64,
             "G2_B03F_SIMULATED_CRASH_AFTER_SEND_ATTEMPTED",
         ),
         (
             "after-spy",
-            G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
+            AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
             1_u64,
             0_u64,
             "G2_B03F_SIMULATED_CRASH_AFTER_SPY",
         ),
         (
             "after-world",
-            G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
+            AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
             1_u64,
             1_u64,
             "G2_B03F_SIMULATED_CRASH_AFTER_WORLD_COMMIT",
@@ -121,7 +121,7 @@ fn integration_faults_use_the_real_path_and_reopen_fail_closed() {
 
     for (label, fault, expected_calls, expected_event_delta, expected_error) in cases {
         let output = root.join(label);
-        let error = execute_g2_b03e_offline_with_fault(&output, &frozen, Some(fault))
+        let error = execute_admission_offline_with_fault(&output, &frozen, Some(fault))
             .expect_err("fault must stop execution");
         assert_eq!(error.code(), expected_error);
         for file in [

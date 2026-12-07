@@ -5210,7 +5210,7 @@ impl Runtime {
 }
 
 #[cfg(test)]
-mod wp3_a1_transition_tests {
+mod cancellation_replay_tests {
     use super::*;
     use crate::{BarrierChoice, MockEffect, MockScenario, MockTaskSpec};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -5221,7 +5221,7 @@ mod wp3_a1_transition_tests {
         let id = NEXT_DB.fetch_add(1, Ordering::SeqCst);
         let mut path = std::env::temp_dir();
         path.push(format!(
-            "realworld_wp3_a1_transition_{tag}_{}_{}.sqlite",
+            "realworld_cancellation_replay_{tag}_{}_{}.sqlite",
             std::process::id(),
             id
         ));

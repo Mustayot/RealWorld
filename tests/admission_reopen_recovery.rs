@@ -1,16 +1,16 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
 use realworld::Result;
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
-use realworld::g2_live_admission::{G2AdmissionAttempt, invoke_g2_admitted};
 use realworld::provider::{
     CancellationToken, LiveApproval, ModelRequest, ModelTransport, ProviderInvocationContext,
     ProviderPermit, ProviderProfile, ProviderResult, ProviderSendReservation,
 };
+use realworld::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
+use realworld::provider_live_admission::{AdmissionAttempt, invoke_admitted_request};
 use realworld::research_domain::{PROVIDER_PROTOCOL_VERSION, ResearchRole};
-use realworld::research_multinpc::{
-    G2B03eApprovalFile, actor_decision_request_with_contract, execute_g2_b03e_offline,
-    execute_g2_b03e_offline_with_fault, freeze_g2_b03e_offline, prepare_g2_b03e_offline,
+use realworld::research_vertical_slice::{
+    AdmissionApprovalFile, actor_decision_request_with_contract, execute_admission_offline,
+    execute_admission_offline_with_fault, freeze_admission_offline, prepare_admission_offline,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -142,8 +142,8 @@ fn materialize_identity(template: &Path, candidate: &Path, output: &Path) {
     .expect("write full approval");
 }
 
-fn add_preapproved_next_slot(frozen: &Path) -> G2AdmissionIdentity {
-    let c0: G2AdmissionIdentity = serde_json::from_slice(
+fn add_preapproved_next_slot(frozen: &Path) -> AdmissionIdentity {
+    let c0: AdmissionIdentity = serde_json::from_slice(
         &fs::read(frozen.join("frozen_identity.json")).expect("C0 identity"),
     )
     .expect("C0 identity JSON");
@@ -154,30 +154,30 @@ fn add_preapproved_next_slot(frozen: &Path) -> G2AdmissionIdentity {
     c1.prior_slot = Some("C0".into());
     c1.prior_commit_digest =
         Some("sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into());
-    let ledger = G2AdmissionLedger::open(&frozen.join("ledger.sqlite")).expect("ledger");
+    let ledger = AdmissionLedger::open(&frozen.join("ledger.sqlite")).expect("ledger");
     ledger.freeze_approval(&c1).expect("freeze next slot");
     c1
 }
 
-fn build_fault_frozen(root: &Path) -> (PathBuf, G2AdmissionIdentity) {
+fn build_fault_frozen(root: &Path) -> (PathBuf, AdmissionIdentity) {
     let template = root.join("approval-template.json");
     let prepared = root.join("prepare");
     let frozen = root.join("frozen");
     let full = root.join("approval-full.json");
     approval_template(&template, "C0", None);
-    prepare_g2_b03e_offline(&prepared, &template, None).expect("prepare C0");
+    prepare_admission_offline(&prepared, &template, None).expect("prepare C0");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    freeze_g2_b03e_offline(&frozen, &prepared, &full, None).expect("freeze C0");
+    freeze_admission_offline(&frozen, &prepared, &full, None).expect("freeze C0");
     let c1 = add_preapproved_next_slot(&frozen);
     (frozen, c1)
 }
 
 fn admission_attempt_from_identity(
-    identity: &G2AdmissionIdentity,
+    identity: &AdmissionIdentity,
     _request: &ModelRequest,
     public_source_ids: Vec<String>,
-) -> G2AdmissionAttempt {
-    G2AdmissionAttempt {
+) -> AdmissionAttempt {
+    AdmissionAttempt {
         batch_id: identity.batch_id.clone(),
         slot: identity.slot.clone(),
         approval_id: identity.approval_id.clone(),
@@ -194,12 +194,12 @@ fn admission_attempt_from_identity(
     }
 }
 
-fn retry_same_c0(probe: &Path, frozen: &Path, c1: &G2AdmissionIdentity) -> Value {
-    let identity: G2AdmissionIdentity = serde_json::from_slice(
+fn retry_same_c0(probe: &Path, frozen: &Path, c1: &AdmissionIdentity) -> Value {
+    let identity: AdmissionIdentity = serde_json::from_slice(
         &fs::read(frozen.join("frozen_identity.json")).expect("C0 identity"),
     )
     .expect("C0 identity JSON");
-    let approval: G2B03eApprovalFile =
+    let approval: AdmissionApprovalFile =
         serde_json::from_slice(&fs::read(frozen.join("approval_input.json")).expect("approval"))
             .expect("approval JSON");
     let pending_bytes = fs::read(frozen.join("pending_request.json")).expect("pending bytes");
@@ -296,9 +296,9 @@ fn retry_same_c0(probe: &Path, frozen: &Path, c1: &G2AdmissionIdentity) -> Value
     // never carries the envelope, so read the envelope, not the wire.
     let public_source_ids = envelope_public_source_ids(&pending_bytes);
     let attempt = admission_attempt_from_identity(&identity, &request, public_source_ids);
-    let ledger = G2AdmissionLedger::open(&probe.join("ledger.sqlite")).expect("reopened ledger");
+    let ledger = AdmissionLedger::open(&probe.join("ledger.sqlite")).expect("reopened ledger");
     let spy = CountingSpy::new();
-    let same_c0_error = invoke_g2_admitted(
+    let same_c0_error = invoke_admitted_request(
         &ledger,
         &attempt,
         &permit,
@@ -391,30 +391,30 @@ fn snapshot_db(path: &Path) -> Value {
 }
 
 #[test]
-fn b03g_reopened_faults_measure_actual_c0_retry_and_next_slot_block() {
+fn admission_reopen_recovery_faults_measure_actual_c0_retry_and_next_slot_block() {
     let root = test_root("g2-b03g-recovery");
     fs::create_dir_all(&root).expect("root");
     let (frozen, c1) = build_fault_frozen(&root);
     let cases = [
         (
             "before-spy",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
+            realworld::provider_live_admission::AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy,
             "G2_B03F_SIMULATED_CRASH_AFTER_SEND_ATTEMPTED",
         ),
         (
             "after-spy",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
+            realworld::provider_live_admission::AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore,
             "G2_B03F_SIMULATED_CRASH_AFTER_SPY",
         ),
         (
             "after-world",
-            realworld::g2_live_admission::G2AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
+            realworld::provider_live_admission::AdmissionTransportFaultPoint::AfterWorldCommitBeforeLedgerCommit,
             "G2_B03F_SIMULATED_CRASH_AFTER_WORLD_COMMIT",
         ),
     ];
     for (label, fault, expected_fault) in cases {
         let output = root.join(label);
-        let error = execute_g2_b03e_offline_with_fault(&output, &frozen, Some(fault))
+        let error = execute_admission_offline_with_fault(&output, &frozen, Some(fault))
             .expect_err("fault must stop");
         assert_eq!(error.code(), expected_fault);
         let probe = output.join("retry_probe");
@@ -482,10 +482,10 @@ fn build_committed_c0(root: &Path) -> (PathBuf, String) {
     let executed = root.join("c0-execute");
     let full = root.join("c0-full.json");
     approval_template(&template, "C0", None);
-    prepare_g2_b03e_offline(&prepared, &template, None).expect("prepare C0");
+    prepare_admission_offline(&prepared, &template, None).expect("prepare C0");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    freeze_g2_b03e_offline(&frozen, &prepared, &full, None).expect("freeze C0");
-    execute_g2_b03e_offline(&executed, &frozen).expect("execute C0");
+    freeze_admission_offline(&frozen, &prepared, &full, None).expect("freeze C0");
+    execute_admission_offline(&executed, &frozen).expect("execute C0");
     let witness: Value = serde_json::from_slice(
         &fs::read(executed.join("authority_witness.json")).expect("witness"),
     )
@@ -500,7 +500,7 @@ fn build_committed_c0(root: &Path) -> (PathBuf, String) {
 }
 
 #[test]
-fn b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger() {
+fn admission_reopen_ledger_only_world_commit_corruption_stops_c1_before_new_ledger() {
     let root = test_root("g2-b03g-ledger-corruption");
     fs::create_dir_all(&root).expect("root");
     let (c0_execute, prior_commit) = build_committed_c0(&root);
@@ -529,9 +529,9 @@ fn b03g_ledger_only_world_commit_corruption_stops_c1_before_new_ledger() {
     let frozen = root.join("c1-frozen");
     let full = root.join("c1-full.json");
     approval_template(&template, "C1", Some(&prior_commit));
-    prepare_g2_b03e_offline(&prepared, &template, Some(&c0_execute)).expect("prepare C1");
+    prepare_admission_offline(&prepared, &template, Some(&c0_execute)).expect("prepare C1");
     materialize_identity(&template, &prepared.join("candidate_identity.json"), &full);
-    let error = freeze_g2_b03e_offline(&frozen, &prepared, &full, Some(&tampered))
+    let error = freeze_admission_offline(&frozen, &prepared, &full, Some(&tampered))
         .expect_err("Ledger-only world digest corruption must stop C1");
     assert_eq!(error.code(), "G2_ADMISSION_STOP_PRIOR_COMMIT_REQUIRED");
     assert!(!frozen.join("ledger.sqlite").exists());

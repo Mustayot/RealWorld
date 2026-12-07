@@ -1,6 +1,6 @@
 # Local iteration entry points. CI uses the base aliases to prevent drift.
 [alias]
 rw-check = ["check", "--locked", "--all-targets"]
-rw-check-research = ["check", "--locked", "--all-targets", "--features", "r1-research-pilot,g2-admission-offline"]
+rw-check-research = ["check", "--locked", "--all-targets", "--features", "research-pilot,offline-admission"]
 rw-test = ["nextest", "run", "--locked", "--profile", "ci", "--no-tests", "fail"]
-rw-test-research = ["nextest", "run", "--locked", "--profile", "ci", "--no-tests", "fail", "--features", "r1-research-pilot,g2-admission-offline"]
+rw-test-research = ["nextest", "run", "--locked", "--profile", "ci", "--no-tests", "fail", "--features", "research-pilot,offline-admission"]

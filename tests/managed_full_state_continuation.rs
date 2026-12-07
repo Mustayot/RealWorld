@@ -111,8 +111,8 @@ fn rich_fixture() -> RichFixture {
         ],
         ..MockScenario::default()
     };
-    let mut runtime =
-        Runtime::create_wp3_c_scenario(&world, 0, scenario).expect("create WP3C rich fixture");
+    let mut runtime = Runtime::create_administration_scenario(&world, 0, scenario)
+        .expect("create WP3C rich fixture");
     let binding = runtime.run().expect("run rich fixture");
     for _ in 0..8 {
         let state = runtime
@@ -917,7 +917,7 @@ fn child_reopen_result(path: &Path) -> Value {
 }
 
 #[test]
-fn wp5c_child_reopen_and_continue() {
+fn managed_child_reopen_and_continue() {
     if std::env::var_os("WP5C_CHILD_REOPEN").is_none() {
         return;
     }
@@ -1033,7 +1033,7 @@ fn wp5c_child_reopen_and_continue() {
 }
 
 #[test]
-fn wp5c_full_state_continuation() {
+fn managed_full_state_continuation() {
     let fixture = rich_fixture();
     println!("WP5C_FIXTURE_ROOT {}", fixture.root.display());
 
@@ -1329,7 +1329,11 @@ fn wp5c_full_state_continuation() {
     let child_result_path = fixture.root.join("F05_CHILD_REOPEN_RESULT.json");
     let authority_root = fixture.destination_registry.root().to_path_buf();
     let child = Command::new(std::env::current_exe().expect("test executable"))
-        .args(["--exact", "wp5c_child_reopen_and_continue", "--nocapture"])
+        .args([
+            "--exact",
+            "managed_child_reopen_and_continue",
+            "--nocapture",
+        ])
         .env("WP5C_CHILD_REOPEN", "1")
         .env("WP5C_CHILD_AUTHORITY_ROOT", &authority_root)
         .env(

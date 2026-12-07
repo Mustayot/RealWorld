@@ -5,17 +5,17 @@
 //! is accepted as authorization and no automatic retry exists.
 
 use crate::open_runtime::OpenRuntime;
-#[cfg(feature = "r1-research-pilot")]
+#[cfg(feature = "research-pilot")]
 use crate::provider::ResponseCaptureSink;
 use crate::provider::{
     CancellationToken, ModelRequest, ModelTransport, ProviderInvocationContext, ProviderPermit,
     ProviderResult, ProviderSendReservation,
 };
-use crate::provider_admission_ledger::{G2AdmissionIdentity, G2AdmissionLedger};
+use crate::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
 use crate::research_context::AuthoritativePublicSource;
 use crate::research_domain::PendingCall;
 use crate::research_host::ResearchHost;
-use crate::research_multinpc::actor_decision_request_with_contract;
+use crate::research_vertical_slice::actor_decision_request_with_contract;
 use crate::{Error, Result, canonical_json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct G2AdmissionAttempt {
+pub struct AdmissionAttempt {
     pub batch_id: String,
     pub slot: String,
     pub approval_id: String,
@@ -42,9 +42,9 @@ pub struct G2AdmissionAttempt {
 /// Offline-only fault placements used to prove the existing admission path's
 /// crash fences. They are not part of the normal transport API and are never
 /// selected by the production entry point.
-#[cfg(feature = "g2-admission-offline")]
+#[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum G2AdmissionTransportFaultPoint {
+pub enum AdmissionTransportFaultPoint {
     AfterSendAttemptedBeforeSpy,
     AfterSpyBeforeResearchStore,
     AfterWorldCommitBeforeLedgerCommit,
@@ -72,15 +72,15 @@ pub fn digest_public_sources(source_ids: &[String]) -> Result<String> {
 }
 
 pub fn bind_actual_identity(
-    attempt: &G2AdmissionAttempt,
+    attempt: &AdmissionAttempt,
     permit: &ProviderPermit,
     request: &ModelRequest,
     context: &ProviderInvocationContext,
-) -> Result<G2AdmissionIdentity> {
+) -> Result<AdmissionIdentity> {
     let source_digest = digest_public_sources(&attempt.public_source_ids)?;
     permit.validate_for_request(context, request)?;
     let profile = context.profile();
-    Ok(G2AdmissionIdentity {
+    Ok(AdmissionIdentity {
         approval_id: attempt.approval_id.clone(),
         approval_digest: permit.approval_digest().into(),
         approval_expires_at: permit.valid_until(),
@@ -123,7 +123,7 @@ pub fn bind_runtime_attempt(
     nonce: &str,
     prior_slot: Option<String>,
     prior_commit_digest: Option<String>,
-) -> Result<G2AdmissionAttempt> {
+) -> Result<AdmissionAttempt> {
     let stop = || Error::new("G2_ADMISSION_STOP_RUNTIME_BINDING_MISMATCH");
     if [batch_id, slot, approval_id, nonce, pending.call_id.as_str()]
         .iter()
@@ -178,7 +178,7 @@ pub fn bind_runtime_attempt(
     {
         return Err(stop());
     }
-    Ok(G2AdmissionAttempt {
+    Ok(AdmissionAttempt {
         batch_id: batch_id.into(),
         slot: slot.into(),
         approval_id: approval_id.into(),
@@ -227,9 +227,9 @@ fn public_source_ids_from_envelope(envelope_bytes: &[u8]) -> Result<Vec<String>>
     Ok(public_ids)
 }
 
-pub fn invoke_g2_admitted<T: ModelTransport + ?Sized>(
-    ledger: &G2AdmissionLedger,
-    attempt: &G2AdmissionAttempt,
+pub fn invoke_admitted_request<T: ModelTransport + ?Sized>(
+    ledger: &AdmissionLedger,
+    attempt: &AdmissionAttempt,
     permit: &ProviderPermit,
     request: &ModelRequest,
     context: &ProviderInvocationContext,
@@ -262,15 +262,15 @@ pub fn invoke_g2_admitted<T: ModelTransport + ?Sized>(
     }
 }
 
-/// Capture-aware sibling of `invoke_g2_admitted` for the one real B03J
+/// Capture-aware sibling of `invoke_admitted_request` for the one real B03J
 /// provider seam.  It deliberately duplicates only the reservation/fence
 /// choreography so the response sink remains inside the same send boundary;
 /// callers cannot capture a response through a second, unfenced transport
 /// path.
-#[cfg(feature = "r1-research-pilot")]
-pub fn invoke_g2_admitted_with_response_capture(
-    ledger: &G2AdmissionLedger,
-    attempt: &G2AdmissionAttempt,
+#[cfg(feature = "research-pilot")]
+pub fn invoke_admitted_request_with_response_capture(
+    ledger: &AdmissionLedger,
+    attempt: &AdmissionAttempt,
     permit: &ProviderPermit,
     request: &ModelRequest,
     context: &ProviderInvocationContext,
@@ -312,16 +312,16 @@ pub fn invoke_g2_admitted_with_response_capture(
     }
 }
 
-#[cfg(feature = "g2-admission-offline")]
-pub fn invoke_g2_admitted_with_fault<T: ModelTransport + ?Sized>(
-    ledger: &G2AdmissionLedger,
-    attempt: &G2AdmissionAttempt,
+#[cfg(feature = "offline-admission")]
+pub fn invoke_admitted_request_with_fault<T: ModelTransport + ?Sized>(
+    ledger: &AdmissionLedger,
+    attempt: &AdmissionAttempt,
     permit: &ProviderPermit,
     request: &ModelRequest,
     context: &ProviderInvocationContext,
     transport: &T,
     cancel: &CancellationToken,
-    fault: G2AdmissionTransportFaultPoint,
+    fault: AdmissionTransportFaultPoint,
 ) -> Result<ProviderResult> {
     let identity = bind_actual_identity(attempt, permit, request, context)?;
     let now = SystemTime::now()
@@ -330,7 +330,7 @@ pub fn invoke_g2_admitted_with_fault<T: ModelTransport + ?Sized>(
         .as_secs();
     ledger.reserve_once(&identity, now)?;
     ledger.mark_send_attempted(&identity)?;
-    if fault == G2AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy {
+    if fault == AdmissionTransportFaultPoint::AfterSendAttemptedBeforeSpy {
         return Err(Error::new("G2_B03F_SIMULATED_CRASH_AFTER_SEND_ATTEMPTED"));
     }
     let reservation = ProviderSendReservation::new(&request.request_id, &request.request_digest);
@@ -339,7 +339,7 @@ pub fn invoke_g2_admitted_with_fault<T: ModelTransport + ?Sized>(
         let _ = ledger.mark_outcome_unknown(&identity, None);
         return Err(Error::new("G2_ADMISSION_STOP_RESPONSE_REQUEST_MISMATCH"));
     }
-    if fault == G2AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore {
+    if fault == AdmissionTransportFaultPoint::AfterSpyBeforeResearchStore {
         // Leave SEND_ATTEMPTED durable. Reopen must recover it to
         // OUTCOME_UNKNOWN without re-entering the transport boundary.
         return Err(Error::new("G2_B03F_SIMULATED_CRASH_AFTER_SPY"));

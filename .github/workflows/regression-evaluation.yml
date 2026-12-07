@@ -48,7 +48,7 @@ jobs:
         opt-level: ${{ fromJSON(inputs.opt-level == 'all' && '["0","1","2","3"]' || format('["{0}"]', inputs.opt-level)) }}
         threads: ["${{ inputs.threads || '4' }}"]
     env:
-      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      FEATURES: ${{ matrix.feature == 'research' && 'research-pilot,offline-admission' || '' }}
       OPT_LEVEL: ${{ matrix.opt-level }}
       THREADS: ${{ matrix.threads }}
       REPEATS: ${{ inputs.repeats || '1' }}
@@ -134,6 +134,7 @@ jobs:
       - name: Reproduce isolated G3 matrix
         if: matrix.scope == 'isolated'
         timeout-minutes: 8
+        # Pinned historical overlay selector; current main uses three_branch_study.
         run: cargo test --locked --offline --features r1-research-pilot,g2-admission-offline --lib g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger -- --exact --nocapture
       - name: Reproduce in ordinary concurrent suite
         if: matrix.scope == 'concurrent'

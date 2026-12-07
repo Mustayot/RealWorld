@@ -81,7 +81,7 @@ fn fixture(label: &str) -> Fixture {
         key_on_hall_floor: true,
         ..MockScenario::default()
     };
-    let mut runtime = Runtime::create_wp3_c_scenario(&world, 0, scenario).expect("world");
+    let mut runtime = Runtime::create_administration_scenario(&world, 0, scenario).expect("world");
     let binding = runtime.run().expect("eventful scenario run");
     runtime
         .seal_frontier(&binding, 0)

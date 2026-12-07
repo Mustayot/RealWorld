@@ -19,7 +19,7 @@ jobs:
       matrix:
         feature: [default, research]
     env:
-      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      FEATURES: ${{ matrix.feature == 'research' && 'research-pilot,offline-admission' || '' }}
       CARGO_PROFILE_TEST_OPT_LEVEL: '0'
       CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
@@ -81,7 +81,7 @@ jobs:
       - name: Compile research release separately
         if: matrix.feature == 'research'
         timeout-minutes: 20
-        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+        run: cargo build --locked --offline --release --timings --features research-pilot,offline-admission
       - name: Verify tracked sources are unchanged
         run: git diff --exit-code
       - name: Preserve compilation measurements
@@ -102,7 +102,7 @@ jobs:
       matrix:
         feature: [default, research]
     env:
-      FEATURES: ${{ matrix.feature == 'research' && 'r1-research-pilot,g2-admission-offline' || '' }}
+      FEATURES: ${{ matrix.feature == 'research' && 'research-pilot,offline-admission' || '' }}
       CARGO_PROFILE_TEST_OPT_LEVEL: '0'
       CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: 'true'
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: 'true'
@@ -164,7 +164,7 @@ jobs:
       - name: Compile research release separately
         if: matrix.feature == 'research'
         timeout-minutes: 20
-        run: cargo build --locked --offline --release --timings --features r1-research-pilot,g2-admission-offline
+        run: cargo build --locked --offline --release --timings --features research-pilot,offline-admission
       - name: Verify tracked sources are unchanged
         run: git diff --exit-code
       - name: Preserve compilation measurements

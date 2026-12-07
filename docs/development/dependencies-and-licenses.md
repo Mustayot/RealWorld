@@ -72,7 +72,7 @@ manifest retains exact direct version pins.
 ## Current security update
 
 Issue #16 matched `cargo metadata --locked --format-version 1 --features
-r1-research-pilot,g2-admission-offline` against every one of the 176 registry
+research-pilot,offline-admission` against every one of the 176 registry
 dependencies in the current lockfile. All 176 published package manifests
 declare a license expression. The five update checksums also matched the
 crate registry records.
@@ -92,6 +92,19 @@ historical inventory above records its original observation. For
 redistribution, check the selected target's dependency graph and the
 bundled license files and notices in addition to the manifest fields.
 See [CI infrastructure](ci-infrastructure.md#validation-and-security-policy).
+
+## Security advisory follow-up
+
+On 2026-12-07, the dependency audit reported
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649)
+for `serde_json` 1.0.154. The direct pin and lockfile now select 1.0.157,
+the first patched version. The published crate index confirms the checksum,
+unchanged normal dependency requirements and feature definitions, and that the
+release is not yanked. Its published manifest declares MIT OR Apache-2.0.
+Historical license inventories and frozen research evidence are unchanged.
+The implementation manifest includes `Cargo.toml`, so existing implementation
+bindings must not be reused for the changed build. The Rust source-lineage
+input is unchanged. Hosted quality gates must verify the new lockfile.
 
 ## Recalculation
 

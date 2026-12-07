@@ -7,8 +7,8 @@ use crate::provider::{
     ProviderProfile, ProviderProtocol, ProviderResult, ProviderSendReservation, ProviderUsage,
     ResponseCaptureSink, TransportResponseCapture,
 };
-use crate::provider_admission_ledger::G2AdmissionLedger;
-use crate::provider_live_admission::G2AdmissionAttempt;
+use crate::provider_admission_ledger::AdmissionLedger;
+use crate::provider_live_admission::AdmissionAttempt;
 use crate::{Error, Result};
 #[cfg(feature = "live-model")]
 use reqwest::blocking::Client;
@@ -97,16 +97,16 @@ impl HttpModelTransport {
 
     /// G2-only transport entry point. Admission is performed before this
     /// adapter can consume the one-shot reservation or open a socket.
-    pub fn invoke_g2_admitted(
+    pub fn invoke_admitted_request(
         &self,
-        ledger: &G2AdmissionLedger,
-        attempt: &G2AdmissionAttempt,
+        ledger: &AdmissionLedger,
+        attempt: &AdmissionAttempt,
         permit: &ProviderPermit,
         request: &ModelRequest,
         context: &ProviderInvocationContext,
         cancel: &CancellationToken,
     ) -> Result<ProviderResult> {
-        crate::provider_live_admission::invoke_g2_admitted(
+        crate::provider_live_admission::invoke_admitted_request(
             ledger, attempt, permit, request, context, self, cancel,
         )
     }
@@ -115,18 +115,18 @@ impl HttpModelTransport {
     /// G2 reservation/send fence so raw response bytes are persisted before
     /// provider-envelope interpretation without creating a second admission
     /// path.
-    #[cfg(feature = "r1-research-pilot")]
-    pub fn invoke_g2_admitted_with_response_capture(
+    #[cfg(feature = "research-pilot")]
+    pub fn invoke_admitted_request_with_response_capture(
         &self,
-        ledger: &G2AdmissionLedger,
-        attempt: &G2AdmissionAttempt,
+        ledger: &AdmissionLedger,
+        attempt: &AdmissionAttempt,
         permit: &ProviderPermit,
         request: &ModelRequest,
         context: &ProviderInvocationContext,
         cancel: &CancellationToken,
         sink: &mut dyn ResponseCaptureSink,
     ) -> Result<ProviderResult> {
-        crate::provider_live_admission::invoke_g2_admitted_with_response_capture(
+        crate::provider_live_admission::invoke_admitted_request_with_response_capture(
             ledger, attempt, permit, request, context, self, cancel, sink,
         )
     }

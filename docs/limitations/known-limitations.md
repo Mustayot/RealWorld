@@ -120,37 +120,37 @@ failure), **UNRESOLVED** (no conclusion).
 ## L-08 Seventeen `#[ignore]` cases: manual authorization and operator material
 
 - Status: BY DESIGN.
-- Facts: with `--features r1-research-pilot,g2-admission-offline`, 17 ignored
-  cases: `--lib` 13, `--test g2_canary_admission` 1,
-  `--test g2_offline_semantic_bridge` 2, `--test wp5b2a_export` 1.
+- Facts: with `--features research-pilot,offline-admission`, 17 ignored
+  cases: `--lib` 13, `--test admission_canary_preparation` 1,
+  `--test authorized_context_semantic_bridge` 2, `--test bundle_export` 1.
   Each has a reason string; **none conceals failure**.
 - Thirteen library cases (bounded live experiments or offline recovery
   of captured responses):
 
 | Case | Requirement |
 | --- | --- |
-| `research_multinpc::b03k_tests::b03k_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
-| `research_multinpc::b03k_tests::b03k_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
-| `research_multinpc::b03k_tests::b03k_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
-| `research_multinpc::b03k_tests::b03k_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
-| `research_multinpc::b03k_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
-| `research_multinpc::b03k_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
-| `research_multinpc::c4_user_authorized_model_belief_proposal_once_records_outcome` | Bounded C4 |
-| `research_multinpc::c4b_neutral_counterfactual_behavior_once_records_outcome` | Bounded C4-B |
-| `research_multinpc::c4c_matched_source_provenance_belief_once_records_outcome` | Bounded C4-C |
-| `research_multinpc::c4d_scored_isomorphic_real_comparison_once_records_outcome` | Bounded C4-D |
-| `research_multinpc::c5_new_session_mind_ablation_once_records_outcome` | Bounded C5 ablation |
-| `research_multinpc::b03k_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
-| `research_multinpc::c5r_recover_auth_stopped_campaign_evidence_without_transport` | Offline completion of stopped batch evidence |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_next_c0_once_records_outcome` | Bounded alternative-model C0 experiment |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_real_c0_once_records_outcome` | Bounded user-authorized live C0 |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_structured_c0_once_records_outcome` | Bounded structured-decision C0 |
+| `research_vertical_slice::admission_contract_tests::admission_user_authorized_secret_propagation_once_records_outcome` | Bounded G2 C1 |
+| `research_vertical_slice::admission_contract_tests::c2_user_authorized_current_state_correction_once_records_outcome` | Bounded G2 C2 |
+| `research_vertical_slice::admission_contract_tests::c3_user_authorized_belief_correction_once_records_outcome` | Bounded G2 C3 |
+| `research_vertical_slice::c4_user_authorized_model_belief_proposal_once_records_outcome` | Bounded C4 |
+| `research_vertical_slice::c4b_neutral_counterfactual_behavior_once_records_outcome` | Bounded C4-B |
+| `research_vertical_slice::c4c_matched_source_provenance_belief_once_records_outcome` | Bounded C4-C |
+| `research_vertical_slice::c4d_scored_isomorphic_real_comparison_once_records_outcome` | Bounded C4-D |
+| `research_vertical_slice::c5_new_session_mind_ablation_once_records_outcome` | Bounded C5 ablation |
+| `research_vertical_slice::admission_contract_tests::c1_recover_captured_response_without_network` | Offline recovery of captured response |
+| `research_vertical_slice::c5r_recover_auth_stopped_campaign_evidence_without_transport` | Offline completion of stopped batch evidence |
 
 Four integration cases:
 
 | Case | Requirement |
 | --- | --- |
-| `g2_canary_admission::g2_canary_admission_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
-| `g2_offline_semantic_bridge::g2_offline_hardening_b1_b3_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
-| `g2_offline_semantic_bridge::g2_offline_semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
-| `wp5b2a_export::generate_sample_bundle_for_independent_verifier_when_requested` | Generates a sample only, no assertions |
+| `admission_canary_preparation::admission_canary_offline_preparation` | `G2_ADMISSION_OUTPUT_ROOT` (must not exist), `G2_ADMISSION_NONCE` (32 hexadecimal digits), `G1_STATE_ROOT` (four real G1 ledgers) |
+| `authorized_context_semantic_bridge::offline_hardening_evidence` | `G2_HARDENING_OUTPUT_ROOT` (must not exist) |
+| `authorized_context_semantic_bridge::semantic_bridge_and_g1_audit` | `G2_OUTPUT_ROOT` (must not exist) and read-only `G1_EXP04_OPEN_DB` |
+| `bundle_export::generate_sample_bundle_for_independent_verifier_when_requested` | Generates a sample only, no assertions |
 
 - Inventory: `docs/development/operator-runbook.md` includes each manual
   command and reason string. List ignored cases with
@@ -171,11 +171,11 @@ Four integration cases:
 - See [runbook](../development/operator-runbook.md) for operator
   configuration and output boundaries. Optional copying is not a normal
   test prerequisite.
-- Related mandatory variables: `g2_canary_admission` and
-  `g2_offline_semantic_bridge` fail via `expect(...)` without corresponding
+- Related mandatory variables: `admission_canary_preparation` and
+  `authorized_context_semantic_bridge` fail via `expect(...)` without corresponding
   roots; those cases are ignored (L-08).
 
-## L-10 `wp5b2a_export` requires `.git`
+## L-10 `bundle_export` requires `.git`
 
 - Status: STILL OPEN (structural dependency).
 - Facts: `current_build_head()` in `tests/bundle_export.rs` executes
@@ -202,9 +202,9 @@ Four integration cases:
 
 | Location | Prior symptom | Status |
 | --- | --- | --- |
-| `causal_planned_kind` in `src/research_multinpc.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
-| `visible_source_report_from_provider` in `src/research_multinpc.rs` | Same | FIXED (reconstructs wire source surface) |
-| `provider_contract_report` in `src/research_multinpc.rs` | Scans first user message only | FIXED (scans all message sections) |
+| `causal_planned_kind` in `src/research_vertical_slice.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
+| `visible_source_report_from_provider` in `src/research_vertical_slice.rs` | Same | FIXED (reconstructs wire source surface) |
+| `provider_contract_report` in `src/research_vertical_slice.rs` | Scans first user message only | FIXED (scans all message sections) |
 | Audit in two evidence cases in `tests/authorized_context_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
@@ -243,16 +243,16 @@ Four integration cases:
 ## L-15 Product worlds do not support the existing managed-transfer chain
 
 - Status: CONFIRMED UNSUPPORTED (Phase 1.1 FH-03 measured).
-- Facts: using release binaries, `r1_managed_transfer status` on product
+- Facts: using release binaries, `managed-transfer status` on product
   `open.sqlite` returned `AUTHORITY_MISSING` (product does not initialize
-  authority registry); `wp5b2a_export` returned
+  authority registry); `bundle-export` returned
   `UNSUPPORTED_SCHEMA_VERSION` (product schema `r1.open/1.0` +
   `open_v1_*`; protocol only supports `wp3c.protocol/0.1` +
   `meta/control/branch_registry`). Persistence contracts are incompatible.
   Integration requires rewriting the data model or a new product migration
   bridge, beyond minimal repair.
 - Implication: worlds created by `realworld_demo` cannot use this chain.
-  The `r1_managed_transfer_cli` black-box tests exercised the chain on worlds
+  The `managed_transfer_cli` black-box tests exercised the chain on worlds
   using the `wp3c.protocol/0.1` protocol. This conclusion is limited to
   product worlds, not all wp3c worlds.
 
@@ -300,7 +300,7 @@ Four integration cases:
 ## L-20 Static quality baseline: about 419 existing Clippy style warnings
 
 - Status: BY DESIGN (historical record).
-- Facts: `cargo clippy --all-targets --features r1-research-pilot,g2-admission-offline`
+- Facts: `cargo clippy --all-targets --features research-pilot,offline-admission`
   recorded zero errors and about 419 existing style warnings.
   `cargo fmt --check` passed.
 - Implication: these were baseline warnings, not introduced in closeout.

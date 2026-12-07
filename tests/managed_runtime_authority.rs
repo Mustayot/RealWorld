@@ -4,9 +4,9 @@ use managed_child::ManagedChild as Child;
 
 use realworld::{
     AUTHORITY_REGISTRY_VERSION, Action, ActionIntent, ActionStep, AuthContext, AuthorityBootstrap,
-    AuthorityKey, AuthorityRegistry, BOpportunitySpec, BranchRewriteSpec, DestinationBootstrap,
-    DestinationOffer, FaultPoint, FencePurpose, MockEffect, MockScenario, PauseAck, Runtime,
-    TransferBinding, TransferEvidence, TransitionRequest,
+    AuthorityKey, AuthorityRegistry, BranchRewriteSpec, DecisionOpportunitySpec,
+    DestinationBootstrap, DestinationOffer, FaultPoint, FencePurpose, MockEffect, MockScenario,
+    PauseAck, Runtime, TransferBinding, TransferEvidence, TransitionRequest,
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -62,7 +62,7 @@ struct ManagedFixture {
 fn managed_fixture(label: &str) -> ManagedFixture {
     let root = TempRoot::new(label);
     let world = root.world(label);
-    let runtime = Runtime::create_wp3_c_scenario(&world, 17, MockScenario::default())
+    let runtime = Runtime::create_administration_scenario(&world, 17, MockScenario::default())
         .expect("create world fixture");
     let state = runtime
         .debug_state(&AuthContext::Administrator)
@@ -988,10 +988,10 @@ fn managed_mock_action_and_summary_groups_use_the_shared_gate() {
     let binding = runtime.run().expect("run");
 
     runtime
-        .create_b_opportunity(
+        .create_decision_opportunity(
             &AuthContext::Npc("npc-a".into()),
             &binding,
-            BOpportunitySpec {
+            DecisionOpportunitySpec {
                 opportunity_id: "managed-opportunity".into(),
                 owner_id: "npc-a".into(),
                 goal_id: "goal-npc-a".into(),

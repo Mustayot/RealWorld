@@ -3,9 +3,9 @@ mod managed_child;
 use managed_child::BoundedCommand;
 
 use realworld::{
-    Action, ActionIntent, ActionStep, AuthContext, BOpportunitySpec, BPlanSpec, BPlanStep,
-    BarrierChoice, Binding, BranchRewriteSpec, ConfigPatch, FaultPoint, InterventionEffect,
-    MockEffect, Runtime, Statement, StepBudget, SummaryInput,
+    Action, ActionIntent, ActionStep, AuthContext, BarrierChoice, Binding, BranchRewriteSpec,
+    ConfigPatch, DecisionOpportunitySpec, FaultPoint, GoalPlanSpec, GoalPlanStep,
+    InterventionEffect, MockEffect, Runtime, Statement, StepBudget, SummaryInput,
 };
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -281,7 +281,7 @@ fn assert_external_operation_and_branch_rows(registry: &Path, operation_id: &str
 }
 
 #[test]
-fn wp5b4a_hot_journal_child() {
+fn managed_hot_journal_child() {
     let Some(db) = std::env::var_os(HOT_JOURNAL_DB_ENV) else {
         return;
     };
@@ -416,8 +416,9 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> std::io::Result<()> {
 
 fn world(root: &TempRoot, name: &str) -> (PathBuf, Runtime) {
     let path = root.db(name);
-    let runtime = Runtime::create_wp3_c_scenario(&path, 41, realworld::MockScenario::default())
-        .expect("legacy world");
+    let runtime =
+        Runtime::create_administration_scenario(&path, 41, realworld::MockScenario::default())
+            .expect("legacy world");
     (path, runtime)
 }
 
@@ -757,7 +758,7 @@ fn w13_hot_rollback_journal_stage_retry_is_terminal_and_side_effect_free() {
     assert!(!journal.exists(), "hot-journal child must start clean");
     let status_path = root.path.join("w13-hot-journal.status");
     let mut child = Command::new(std::env::current_exe().expect("test executable"))
-        .args(["--exact", "wp5b4a_hot_journal_child", "--nocapture"])
+        .args(["--exact", "managed_hot_journal_child", "--nocapture"])
         .env(HOT_JOURNAL_DB_ENV, &stage_path)
         .env(HOT_JOURNAL_STATUS_ENV, &status_path)
         .spawn_bounded()
@@ -1525,10 +1526,10 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
     let before = std::fs::read(&path).expect("before bytes");
     let effect = MockEffect::Marker { text: "x".into() };
     assert_code(
-        runtime.create_b_opportunity(
+        runtime.create_decision_opportunity(
             &AuthContext::Npc("npc-a".into()),
             &binding,
-            BOpportunitySpec {
+            DecisionOpportunitySpec {
                 opportunity_id: "opportunity".into(),
                 owner_id: "npc-a".into(),
                 goal_id: "goal-npc-a".into(),
@@ -1544,13 +1545,13 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
         "AUTHORITY_REQUIRED",
     );
     assert_code(
-        runtime.propose_b_plan(
+        runtime.propose_goal_plan(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             "opportunity",
-            BPlanSpec {
+            GoalPlanSpec {
                 plan_id: "plan".into(),
-                steps: vec![BPlanStep {
+                steps: vec![GoalPlanStep {
                     task_id: "task".into(),
                     due_sim_time_ms: 1,
                     effect: effect.clone(),
@@ -1562,9 +1563,9 @@ fn mock_writer_groups_fail_closed_without_file_changes() {
         ),
         "AUTHORITY_REQUIRED",
     );
-    assert_code(runtime.run_b_autonomy(&binding), "AUTHORITY_REQUIRED");
+    assert_code(runtime.run_mock_autonomy(&binding), "AUTHORITY_REQUIRED");
     assert_code(
-        runtime.replan_b_plan(
+        runtime.replan_goal_plan(
             &AuthContext::Npc("npc-a".into()),
             &binding,
             "plan",

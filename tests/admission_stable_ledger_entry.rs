@@ -1,9 +1,9 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::g2_admission::{G2AdmissionIdentity, G2AdmissionLedger};
-use realworld::research_multinpc::{
-    g2_b03j_stable_ledger_path, run_g2_b03j_c0_entry_with_ledger_path,
-    validate_g2_b03j_readonly_preflight, verify_g2_b03j_external_registration,
+use realworld::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
+use realworld::research_vertical_slice::{
+    run_stable_ledger_entry_with_path, stable_ledger_path,
+    validate_stable_ledger_readonly_preflight, verify_stable_ledger_external_registration,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -52,21 +52,21 @@ fn verified_catalog() -> Value {
 }
 
 #[test]
-fn g2_b03j_stable_ledger_is_not_derived_from_output() {
+fn stable_ledger_is_not_derived_from_output() {
     let output = test_root("g2-b03j-output").join("new-output");
-    let ledger = g2_b03j_stable_ledger_path().expect("stable ledger path");
+    let ledger = stable_ledger_path().expect("stable ledger path");
     assert!(ledger.ends_with(Path::new("state").join("g2-b03j-c0.sqlite")));
     assert!(!ledger.starts_with(&output));
     assert!(!ledger.to_string_lossy().contains("durable_ledger.sqlite"));
 }
 
 #[test]
-fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
+fn missing_live_approval_stops_before_ledger_or_send() {
     let root = test_root("g2-b03j-missing-approval");
     fs::create_dir_all(&root).expect("root");
     let output = root.join("run");
     let ledger = root.join("state").join("g2-b03j-c0.sqlite");
-    let error = run_g2_b03j_c0_entry_with_ledger_path(
+    let error = run_stable_ledger_entry_with_path(
         &output,
         "live",
         None,
@@ -95,11 +95,11 @@ fn g2_b03j_missing_live_approval_stops_before_ledger_or_send() {
 }
 
 #[test]
-fn g2_b03j_wildcard_or_unmeasured_preflight_is_not_verified() {
+fn wildcard_or_unmeasured_preflight_is_not_verified() {
     let mut listener = verified_listener();
     listener["wildcard_listener"] = json!(true);
     assert_eq!(
-        validate_g2_b03j_readonly_preflight(
+        validate_stable_ledger_readonly_preflight(
             &listener,
             &verified_catalog(),
             "workbuddy.exe",
@@ -113,7 +113,7 @@ fn g2_b03j_wildcard_or_unmeasured_preflight_is_not_verified() {
     let mut catalog = verified_catalog();
     catalog["measurement_source"] = json!("self_asserted_json");
     assert_eq!(
-        validate_g2_b03j_readonly_preflight(
+        validate_stable_ledger_readonly_preflight(
             &verified_listener(),
             &catalog,
             "workbuddy.exe",
@@ -127,7 +127,7 @@ fn g2_b03j_wildcard_or_unmeasured_preflight_is_not_verified() {
 }
 
 #[test]
-fn g2_b03j_forged_registration_is_rejected_by_trust_anchor() {
+fn forged_registration_is_rejected_by_trust_anchor() {
     let registration = json!({
         "schema_version": "g2.b03j.external-sol-registration/1",
         "status": "EXTERNAL_SOL_SIGNED",
@@ -151,7 +151,7 @@ fn g2_b03j_forged_registration_is_rejected_by_trust_anchor() {
         "signature_hex": "00"
     });
     let bytes = serde_json::to_vec(&registration).expect("registration");
-    let error = verify_g2_b03j_external_registration(
+    let error = verify_stable_ledger_external_registration(
         &bytes,
         b"approval-bytes",
         EXE_SHA,
@@ -164,7 +164,7 @@ fn g2_b03j_forged_registration_is_rejected_by_trust_anchor() {
 }
 
 #[test]
-fn g2_b03j_stable_ledger_reopen_and_change_dir_are_fail_closed() {
+fn stable_ledger_reopen_and_change_dir_are_fail_closed() {
     let root = test_root("g2-b03j-stable-ledger");
     let output_a = root.join("output-a");
     let output_b = root.join("output-b");
@@ -172,7 +172,7 @@ fn g2_b03j_stable_ledger_reopen_and_change_dir_are_fail_closed() {
     fs::create_dir_all(&output_b).expect("output b");
     let ledger_path = root.join("trusted-state").join("g2-b03j-c0.sqlite");
     fs::create_dir_all(ledger_path.parent().expect("ledger parent")).expect("state");
-    let identity = G2AdmissionIdentity {
+    let identity = AdmissionIdentity {
         approval_id: "SOL-G2-B03J-C0".into(),
         approval_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .into(),
@@ -202,7 +202,7 @@ fn g2_b03j_stable_ledger_reopen_and_change_dir_are_fail_closed() {
         prior_slot: None,
         prior_commit_digest: None,
     };
-    let ledger = G2AdmissionLedger::open(&ledger_path).expect("open stable ledger");
+    let ledger = AdmissionLedger::open(&ledger_path).expect("open stable ledger");
     ledger.freeze_approval(&identity).expect("freeze once");
     let before = ledger.real_http_post_count().expect("before count");
     let evidence_root = std::env::var_os("B03J_LEDGER_EVIDENCE_OUTPUT").map(PathBuf::from);
@@ -228,7 +228,7 @@ fn g2_b03j_stable_ledger_reopen_and_change_dir_are_fail_closed() {
         .expect("copy after-send ledger");
     }
     drop(ledger);
-    let reopened = G2AdmissionLedger::open(&ledger_path).expect("reopen stable ledger");
+    let reopened = AdmissionLedger::open(&ledger_path).expect("reopen stable ledger");
     assert_eq!(
         reopened.state(&identity.batch_id).expect("state"),
         "OUTCOME_UNKNOWN"

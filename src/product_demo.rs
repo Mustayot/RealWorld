@@ -11,7 +11,7 @@ mod player_input;
 mod session_lifecycle;
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
-use crate::actor_response::MultinpcProviderExchange;
+use crate::actor_response::MultiActorProviderExchange;
 use crate::open_storage::OpenStore;
 use crate::product_actor_step::{
     PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext, ProductActorCallIdentity,
@@ -2375,7 +2375,7 @@ fn provider_exchange(
     request: &ModelRequest,
     reservation: &ProviderSendReservation,
     host: &mut ResearchHost,
-) -> Result<MultinpcProviderExchange> {
+) -> Result<MultiActorProviderExchange> {
     fs::create_dir_all(evidence_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let prefix = evidence_dir.join(format!(
         "step-{step_index:03}-{actor_id}-{}",
@@ -2428,7 +2428,7 @@ fn provider_exchange(
             )?;
             fs::write(prefix.with_extension("response.json"), &raw_body)
                 .map_err(|_| Error::new("STORAGE_ERROR"))?;
-            Ok(MultinpcProviderExchange {
+            Ok(MultiActorProviderExchange {
                 result,
                 decision_basis: json!({
                     "mode": PRODUCT_SEED_MODE,
@@ -2485,7 +2485,7 @@ fn provider_exchange(
                 fs::write(prefix.with_extension("response.json"), raw_body)
                     .map_err(|_| Error::new("STORAGE_ERROR"))?;
             }
-            Ok(MultinpcProviderExchange {
+            Ok(MultiActorProviderExchange {
                 result,
                 decision_basis: json!({"mode": "LIVE", "actor_id": actor_id}),
                 provider_mode: "LIVE".into(),

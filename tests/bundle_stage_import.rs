@@ -60,7 +60,7 @@ fn valid_bundle(temp: &TempDir, name: &str) -> PathBuf {
 fn valid_bundle_with_registry(temp: &TempDir, name: &str, with_registry: bool) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
         .expect("source fixture");
     drop(runtime);
     if !with_registry {
@@ -83,7 +83,7 @@ fn valid_bundle_with_registry(temp: &TempDir, name: &str, with_registry: bool) -
 fn eventful_bundle(temp: &TempDir, name: &str) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let mut runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let mut runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
         .expect("eventful source fixture");
     let admin = AuthContext::Administrator;
     let fence = runtime.pause("user").expect("eventful fence");
@@ -116,7 +116,7 @@ fn eventful_bundle(temp: &TempDir, name: &str) -> PathBuf {
 fn rich_bundle(temp: &TempDir, name: &str) -> PathBuf {
     let source = temp.join(&format!("{name}.sqlite"));
     let output = temp.join(&format!("{name}-bundle"));
-    let mut runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let mut runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
         .expect("rich source fixture");
     let admin = AuthContext::Administrator;
     runtime.pause("user").expect("initial pause fence");
@@ -180,7 +180,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
     let temp = TempDir::new("binary-output");
     let bundle_dir = valid_bundle(&temp, "binary-output");
     let target_dir = temp.join("target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             bundle_dir.to_str().expect("bundle path"),
@@ -216,7 +216,7 @@ fn binary_outputs_exact_success_and_failure_fields() {
 
     let missing_bundle = temp.join("missing-bundle");
     let failed_target = temp.join("failed-target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             missing_bundle.to_str().expect("missing bundle path"),
@@ -1614,7 +1614,7 @@ fn private_memory_and_receipt_objects_are_retained_without_stdout_leakage() {
     assert!(receipt.contains("S-DEMO-7Q"));
 
     let binary_target = temp.join("binary-target");
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b2b_stage_import"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-stage-import"))
         .args([
             "--bundle-dir",
             bundle_dir.to_str().expect("bundle path"),
@@ -1738,7 +1738,7 @@ fn resource_portability_markers_and_empty_manifest_are_preserved() {
 
     let empty = TempDir::new("resource-empty");
     let source = empty.join("resource-empty.sqlite");
-    let _runtime = Runtime::create_wp3_c_scenario(&source, 0, MockScenario::default())
+    let _runtime = Runtime::create_administration_scenario(&source, 0, MockScenario::default())
         .expect("empty-resource source");
     drop(_runtime);
     clear_resource_manifest(&source);

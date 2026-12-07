@@ -1,6 +1,6 @@
-#![cfg(feature = "g2-admission-offline")]
+#![cfg(feature = "offline-admission")]
 
-use realworld::research_multinpc::prepare_g2_b03g_canary_preflight;
+use realworld::research_vertical_slice::prepare_reopen_canary_preflight;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -22,10 +22,10 @@ fn read_json(path: PathBuf) -> Value {
 }
 
 #[test]
-fn g2_b03g_candidate_is_real_g2_c0_and_stops_before_post() {
+fn admission_canary_candidate_is_real_g2_c0_and_stops_before_post() {
     let root = test_root("g2-b03g-candidate");
     fs::create_dir_all(&root).expect("root");
-    let result = prepare_g2_b03g_canary_preflight(
+    let result = prepare_reopen_canary_preflight(
         &root,
         "G2-B03G-C0-20261124",
         "SOL-G2-B03G-OFFLINE-PENDING",
@@ -76,7 +76,7 @@ fn g2_b03g_candidate_is_real_g2_c0_and_stops_before_post() {
     assert_eq!(route["transport"], "HttpModelTransport::invoke");
     assert_eq!(
         route["authority_commit"],
-        "OpenRuntime::g2_authority_commit_witness -> G2AdmissionLedger::commit_success_with_witness"
+        "OpenRuntime::authority_commit_witness -> AdmissionLedger::commit_success_with_witness"
     );
     assert_eq!(route["status"], "STOP_NO_POST");
     assert_eq!(route["credential_value_included"], false);

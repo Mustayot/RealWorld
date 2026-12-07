@@ -10,8 +10,8 @@ description = "RealWorld: an LLM-judged open-world roleplay research prototype w
 fault-injection = []
 live-model = ["dep:reqwest"]
 test-authority = []
-r1-research-pilot = ["live-model"]
-g2-admission-offline = []
+research-pilot = ["live-model"]
+offline-admission = []
 
 # Test-only: tests/support/managed_job.rs owns the child process tree through a
 # Job Object. The version is already pinned by the dependency graph.
@@ -27,216 +27,215 @@ windows-sys = { version = "=0.61.2", default-features = false, features = [
 [dependencies]
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 sha2 = "=0.11.1"
 base16ct = "=1.0.0"
 ring = "=0.17.14"
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["blocking", "rustls"] }
 
-# Existing executable and test target names are compatibility surfaces.
-# Explicit paths allow semantic source names without changing selectors,
-# CARGO_BIN_EXE variables, or running a second copy of any test harness.
+# Explicit target names are the active engineering selectors. Paths stay
+# explicit so each semantic target maps to exactly one source and harness.
 
 [[bin]]
-name = "wp4ab_crash_probe"
+name = "open-execution-crash-probe"
 path = "src/bin/open_execution_crash_probe.rs"
 
 [[bin]]
-name = "wp4ab_g2_admission"
+name = "offline-admission-runner"
 path = "src/bin/offline_admission_runner.rs"
 
 [[bin]]
-name = "wp4ab_mock"
+name = "mock-experiment"
 path = "src/bin/mock_experiment_cli.rs"
 
 [[bin]]
-name = "wp4ab_research"
+name = "research-experiment"
 path = "src/bin/research_experiment_cli.rs"
 
 [[bin]]
-name = "wp5b0_bundle_guard"
+name = "bundle-format-guard"
 path = "src/bin/bundle_format_guard.rs"
 
 [[bin]]
-name = "wp5b1a_source_inventory"
+name = "source-inventory"
 path = "src/bin/source_inventory.rs"
 
 [[bin]]
-name = "wp5b2a_export"
+name = "bundle-export"
 path = "src/bin/bundle_export.rs"
 
 [[bin]]
-name = "wp5b2b_stage_import"
+name = "bundle-stage-import"
 path = "src/bin/bundle_stage_import.rs"
 
 [[bin]]
-name = "r1_managed_transfer"
+name = "managed-transfer"
 path = "src/bin/managed_transfer.rs"
 
 [[bin]]
-name = "g3_c0_offline"
+name = "controlled-intervention"
 path = "src/bin/controlled_intervention_cli.rs"
 
 [[test]]
-name = "g1_cross_store_crash_recovery"
+name = "cross_store_crash_recovery"
 path = "tests/cross_store_crash_recovery.rs"
 
 [[test]]
-name = "g2_b03_rebase"
+name = "admission_host_rebase"
 path = "tests/admission_host_rebase.rs"
 
 [[test]]
-name = "g2_b03c_ledger_atomic"
+name = "admission_ledger_atomicity"
 path = "tests/admission_ledger_atomicity.rs"
 
 [[test]]
-name = "g2_b03c_live_entry"
+name = "admission_transport_binding"
 path = "tests/admission_transport_binding.rs"
 
 [[test]]
-name = "g2_b03d_authority"
+name = "admission_commit_witness"
 path = "tests/admission_commit_witness.rs"
 
 [[test]]
-name = "g2_b03d_runtime_entry"
+name = "admission_runtime_entry"
 path = "tests/admission_runtime_entry.rs"
 
 [[test]]
-name = "g2_b03e_faults"
+name = "admission_same_entry_faults"
 path = "tests/admission_same_entry_faults.rs"
 
 [[test]]
-name = "g2_b03e_prefreeze"
+name = "admission_prepare_and_freeze"
 path = "tests/admission_prepare_and_freeze.rs"
 
 [[test]]
-name = "g2_b03f_faults"
+name = "admission_transport_faults"
 path = "tests/admission_transport_faults.rs"
 
 [[test]]
-name = "g2_b03f_prior_binding"
+name = "admission_prior_commit_binding"
 path = "tests/admission_prior_commit_binding.rs"
 
 [[test]]
-name = "g2_b03g_candidate"
+name = "admission_canary_candidate"
 path = "tests/admission_canary_candidate.rs"
 
 [[test]]
-name = "g2_b03g_recovery"
+name = "admission_reopen_recovery"
 path = "tests/admission_reopen_recovery.rs"
 
 [[test]]
-name = "g2_b03h_execution"
+name = "admission_external_approval_dry_run"
 path = "tests/admission_external_approval_dry_run.rs"
 
 [[test]]
-name = "g2_b03i_entry"
+name = "admission_live_entry_preflight"
 path = "tests/admission_live_entry_preflight.rs"
 
 [[test]]
-name = "g2_b03j_live_entry"
+name = "admission_stable_ledger_entry"
 path = "tests/admission_stable_ledger_entry.rs"
 
 [[test]]
-name = "r1_managed_transfer_cli"
+name = "managed_transfer_cli"
 path = "tests/managed_transfer_cli.rs"
 
 [[test]]
-name = "wp4ab_live_provider"
+name = "research_live_provider"
 path = "tests/research_live_provider.rs"
 
 [[test]]
-name = "wp5b0_bundle_guard"
+name = "bundle_format_guard"
 path = "tests/bundle_format_guard.rs"
 
 [[test]]
-name = "wp5b1a_source_inventory"
+name = "source_inventory"
 path = "tests/source_inventory.rs"
 
 [[test]]
-name = "wp5b2a_export"
+name = "bundle_export"
 path = "tests/bundle_export.rs"
 
 [[test]]
-name = "wp5b2b_stage_import"
+name = "bundle_stage_import"
 path = "tests/bundle_stage_import.rs"
 
 [[test]]
-name = "wp5b3b_authority_registry"
+name = "authority_registry"
 path = "tests/authority_registry.rs"
 
 [[test]]
-name = "wp5b3b_authority_subprocess"
+name = "authority_subprocess"
 path = "tests/authority_subprocess.rs"
 
 [[test]]
-name = "wp5b4a_writer_ingress"
+name = "managed_writer_ingress"
 path = "tests/managed_writer_ingress.rs"
 
 [[test]]
-name = "wp5b4b_runtime_authority"
+name = "managed_runtime_authority"
 path = "tests/managed_runtime_authority.rs"
 
 [[test]]
-name = "wp5b4c1_managed_seal_pause"
+name = "managed_seal_pause"
 path = "tests/managed_seal_pause.rs"
 
 [[test]]
-name = "wp5b4c2a_managed_bundle"
+name = "managed_bundle"
 path = "tests/managed_bundle.rs"
 
 [[test]]
-name = "wp5b4c2b_source_seal"
+name = "managed_source_seal"
 path = "tests/managed_source_seal.rs"
 
 [[test]]
-name = "wp5b4c2c1_transfer_grant"
+name = "managed_transfer_grant"
 path = "tests/managed_transfer_grant.rs"
 
 [[test]]
-name = "wp5b4c2c2_destination_prepare"
+name = "managed_destination_prepare"
 path = "tests/managed_destination_prepare.rs"
 
 [[test]]
-name = "wp5b4c2c3_registry_stage_binding"
+name = "managed_registry_stage_binding"
 path = "tests/managed_registry_stage_binding.rs"
 
 [[test]]
-name = "wp5b4c2c4_source_release"
+name = "managed_source_release"
 path = "tests/managed_source_release.rs"
 
 [[test]]
-name = "wp5b4c2c4_target_activation_publication"
+name = "managed_target_activation_publication"
 path = "tests/managed_target_activation_publication.rs"
 
 [[test]]
-name = "wp5b4c2c4_verified_activation_admission"
+name = "managed_verified_activation_admission"
 path = "tests/managed_verified_activation_admission.rs"
 
 [[test]]
-name = "wp5c_full_state_continuation"
+name = "managed_full_state_continuation"
 path = "tests/managed_full_state_continuation.rs"
 
 [[test]]
-name = "g2_admission_runner"
+name = "admission_identity_and_reuse"
 path = "tests/admission_identity_and_reuse.rs"
 
 [[test]]
-name = "g2_canary_admission"
+name = "admission_canary_preparation"
 path = "tests/admission_canary_preparation.rs"
 
 [[test]]
-name = "g2_offline_semantic_bridge"
+name = "authorized_context_semantic_bridge"
 path = "tests/authorized_context_semantic_bridge.rs"
 
 [[test]]
-name = "g2_rebase_wire_compat"
+name = "provider_action_wire_compat"
 path = "tests/provider_action_wire_compat.rs"
 
 [[test]]
-name = "g3_c0_offline"
+name = "controlled_intervention_fixture"
 path = "tests/controlled_intervention_fixture.rs"
 
 [[test]]
-name = "g3_c1_offline"
+name = "three_branch_offline_study"
 path = "tests/three_branch_offline_study.rs"

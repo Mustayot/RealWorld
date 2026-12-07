@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 const MAX_FILE_BYTES: usize = 65_536;
 const MAX_SECTION_BYTES: usize = 655_360;
-const USAGE: &str = "Usage: wp5b0_bundle_guard --bundle-dir <EXISTING_DIRECTORY>\n       wp5b0_bundle_guard --help\n";
+const USAGE: &str = "Usage: bundle-format-guard --bundle-dir <EXISTING_DIRECTORY>\n       bundle-format-guard --help\n";
 
 const EXPECTED_CAPABILITIES: [&str; 4] = [
     "branch.lineage.verify",

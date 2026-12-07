@@ -21,7 +21,7 @@ fn run_guard(args: &[&str]) -> CommandOutput {
 }
 
 fn run_guard_in(args: &[&str], cwd: &std::path::Path) -> CommandOutput {
-    let output = Command::new(env!("CARGO_BIN_EXE_wp5b0_bundle_guard"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bundle-format-guard"))
         .args(args)
         .current_dir(cwd)
         .output_bounded()
