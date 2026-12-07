@@ -141,7 +141,7 @@
   ],
   "static_declaration_inventory": {
     "before": {
-      "count": 892,
+      "count": 931,
       "ignored": 19,
       "operator_only": 13,
       "cases": [
@@ -10770,11 +10770,479 @@
           "operator_only": false,
           "ignore_reason": "",
           "required_features": []
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_branch_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_branch_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_bundle_digest_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_bundle_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_destination_instance_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_destination_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_history_hash_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_history_hash_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_offer_nonce_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_offer_nonce_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_sealed_head_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_sealed_head_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_semantic_state_hash_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_semantic_state_hash_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_generation_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_instance_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_seal_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_target_generation_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_target_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_transfer_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_transfer_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_branch_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_branch_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_bundle_digest_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_bundle_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_instance_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_offered_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_request_digest_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_offered_request_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_revision_at_prepare_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_revision_at_prepare_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_grant_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_grant_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_prepare_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_prepare_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_schema_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_schema_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_instance_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealed_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_sealed_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealing_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_sealing_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_file_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_db_file_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_db_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_operation_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_receipt_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_receipt_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_tree_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_tree_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_authority_root_path_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_authority_root_path_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_dir_path_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_dir_path_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_generation_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_transfer_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_transfer_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_world_id_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_world_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_file_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_wp3c_registry_db_file_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_sha256_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_wp3c_registry_db_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_writer_ownership_tamper_fails_closed",
+          "target": "wp5b4c2c3_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_writer_ownership_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
         }
       ]
     },
     "after": {
-      "count": 893,
+      "count": 932,
       "ignored": 19,
       "operator_only": 13,
       "cases": [
@@ -21645,6 +22113,474 @@
             "offline-admission",
             "research-pilot"
           ]
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_branch_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_branch_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_bundle_digest_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_bundle_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_destination_instance_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_destination_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_history_hash_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_history_hash_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_offer_nonce_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_offer_nonce_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_sealed_head_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_sealed_head_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_semantic_state_hash_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_semantic_state_hash_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_generation_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_instance_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_seal_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_target_generation_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_target_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_transfer_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s05_transfer_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_branch_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_branch_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_bundle_digest_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_bundle_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_instance_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_offered_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_request_digest_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_offered_request_digest_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_revision_at_prepare_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_destination_revision_at_prepare_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_grant_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_grant_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_prepare_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_prepare_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_schema_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_schema_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_instance_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_instance_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealed_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_sealed_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealing_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_source_sealing_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_file_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_db_file_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_db_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_operation_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_operation_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_receipt_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_receipt_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_tree_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_stage_tree_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_authority_root_path_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_authority_root_path_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_dir_path_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_dir_path_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_generation_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_target_generation_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_transfer_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_transfer_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_world_id_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_world_id_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_file_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_wp3c_registry_db_file_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_sha256_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_wp3c_registry_db_sha256_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
+        },
+        {
+          "id": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_writer_ownership_tamper_fails_closed",
+          "target": "managed_registry_stage_binding",
+          "path": "tests/managed_registry_stage_binding.rs",
+          "module": "",
+          "name": "s10_writer_ownership_tamper_fails_closed",
+          "ignored": false,
+          "operator_only": false,
+          "ignore_reason": "",
+          "required_features": [],
+          "declaration_kind": "macro-generated"
         }
       ]
     }
@@ -26372,6 +27308,201 @@
       "before": "g3_c1_offline|tests/three_branch_offline_study.rs||g3_c1_offline_gate_emits_matched_three_branch_evidence",
       "after": "three_branch_offline_study|tests/three_branch_offline_study.rs||three_branch_offline_gate_emits_matched_evidence",
       "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_branch_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_branch_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_bundle_digest_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_bundle_digest_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_destination_instance_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_destination_instance_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_history_hash_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_history_hash_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_offer_nonce_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_offer_nonce_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_sealed_head_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_sealed_head_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_semantic_state_hash_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_semantic_state_hash_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_generation_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_generation_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_instance_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_instance_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_source_seal_receipt_source_instance_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_target_generation_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_target_generation_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_transfer_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s05_transfer_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_branch_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_branch_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_bundle_digest_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_bundle_digest_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_instance_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_instance_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_request_digest_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_offered_request_digest_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_revision_at_prepare_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_destination_revision_at_prepare_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_grant_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_grant_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_managed_prepare_receipt_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_prepare_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_prepare_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_schema_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_schema_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_instance_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_instance_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealed_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealed_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealing_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_source_sealing_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_file_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_file_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_db_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_operation_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_operation_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_receipt_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_receipt_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_tree_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_stage_tree_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_authority_root_path_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_authority_root_path_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_dir_path_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_dir_path_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_generation_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_target_generation_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_transfer_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_transfer_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_world_id_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_world_id_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_file_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_file_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_sha256_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_wp3c_registry_db_sha256_tamper_fails_closed",
+      "status": "renamed"
+    },
+    {
+      "before": "wp5b4c2c3_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_writer_ownership_tamper_fails_closed",
+      "after": "managed_registry_stage_binding|tests/managed_registry_stage_binding.rs||s10_writer_ownership_tamper_fails_closed",
+      "status": "renamed"
     }
   ],
   "added_cases": [
@@ -26391,7 +27522,7 @@
     "reason": "Additive regression guard: it asserts semantic runner metadata while separately asserting the unchanged offline-runner schema."
   },
   "comparison": {
-    "method": "Match every baseline declaration by mapped target, mapped source path, module and explicit renamed-function table; any unmatched declaration is reported in removed_cases and any unmatched post-migration declaration in added_cases.",
+    "method": "Match every baseline declaration by mapped target, mapped source path, module and explicit renamed-function table; any unmatched declaration is reported in removed_cases and any unmatched post-migration declaration in added_cases. Include macro-expanded test declarations verified against historical runner inventories.",
     "expected": "No removed coverage. All baseline declarations map one-to-one by target, source path, module and function after the explicit semantic rename table; the only additive declaration is the runner-identity regression case.",
     "removed_cases": [],
     "added_cases": [
@@ -26420,7 +27551,15 @@
       "negative_feature_gate_cases": 9,
       "explicit_nextest_identity_overrides": 15,
       "corrected_linux_only_cases": 5,
-      "method": "Compare both platforms' actual nextest inventory observations. Preserve historical declaration IDs and original feature labels on corrected after-cases. The baseline feature labels remain static historical estimates, not independent discovery measurements. Research-only versus full research is not distinguished by unsupported standalone research-pilot builds."
+      "method": "Compare both platforms' actual nextest inventory observations. Preserve historical declaration IDs and original feature labels on corrected after-cases. The baseline feature labels remain static historical estimates, not independent discovery measurements. Research-only versus full research is not distinguished by unsupported standalone research-pilot builds.",
+      "macro_generated_cases_restored": 39,
+      "baseline_inventory_artifacts": [
+        15941168850,
+        15941159458,
+        15941137063,
+        15940961677
+      ],
+      "macro_generated_case_evidence": "Both baseline Windows nextest inventories and the current Windows research inventory contain the same 39 non-ignored generated names, with only the target renamed. The baseline Linux JUnit and source macro invocations corroborate their presence. They are pre-existing cases, not new coverage."
     }
   }
 }

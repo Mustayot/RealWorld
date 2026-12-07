@@ -189,7 +189,7 @@ machine-readable details. The ordinary nextest totals are:
 
 Windows partition summaries are preserved separately because nextest's
 `skipped` count includes tests assigned to the other hash partition and is
-not an ignored-test count. The generated test inventory is 892 -> 893 after excluding two helper functions that were never Rust tests, with 19 ignored and 13 operator-only declarations across all feature-gated declarations. No baseline test coverage was removed; the sole additive declaration is the semantic runner-report regression case.
+not an ignored-test count. The generated test inventory is 931 -> 932, including 39 macro-expanded registry-stage cases and excluding two helper functions that were never Rust tests, with 19 ignored and 13 operator-only declarations across all feature-gated declarations. No baseline test coverage was removed; the sole additive declaration is the semantic runner-report regression case.
 
 ## Follow-up audit at PR #50 head
 
@@ -267,3 +267,11 @@ nextest discovery evidence.
 
 The two existing discovery artifacts were inspected to derive these
 corrections; a new hosted run is required to establish the final result.
+
+The full baseline Windows inventories and current Windows research inventory
+also expose 39 macro-generated S05/S10 registry-stage tamper cases that the
+static declaration scan omitted. Their exact names are identical before and
+after, their Cargo target alone changes, and all are ordinary non-ignored
+cases. The before/after inventory includes these cases explicitly, preserving
+the historical matrix case labels. The only added case is still the runner
+identity regression; no mapped case was removed.
