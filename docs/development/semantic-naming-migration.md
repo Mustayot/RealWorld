@@ -112,7 +112,8 @@ The follow-up audit migrated the remaining active engineering surfaces:
 | `create_wp3_a2_scenario` | `create_action_workflow_scenario` | Runtime fixture constructor |
 | `create_wp3_a3_scenario` | `create_frontier_scenario` | Runtime fixture constructor |
 | `create_wp3_b_scenario` | `create_autonomy_scenario` | Runtime fixture constructor |
-| `create_wp3_c_scenario` | `create_administration_scenario` | Runtime fixture constructor |\n| `create_c_scenario` | removed | Unused orphaned WP2C constructor with no current caller; its WP2C-specific protocol behavior is not aliased to another scenario. |
+| `create_wp3_c_scenario` | `create_administration_scenario` | Runtime fixture constructor |
+| `create_c_scenario` | removed | Unused orphaned WP2C constructor with no current caller; its WP2C-specific protocol behavior is not aliased to another scenario. |
 | `run_g3_c0_offline` | `run_controlled_intervention_fixture` | Offline fixture entry point |
 | `run_g3_c1_offline` | `run_three_branch_offline_study` | Offline study entry point |
 | `r1-research-pilot` | `research-pilot` | Cargo feature; active research capability |
