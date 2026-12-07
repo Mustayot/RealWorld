@@ -40,8 +40,8 @@ game ready for release.
 ### Capabilities
 
 - Run five NPCs and three locations in one authoritative world; players act
-  through natural language or commands (`src/product_world.rs` defines
-  worlds and actors).
+  through natural language or commands. Each world's definition in
+  `src/product_world/` supplies its actors.
 - Model-mediated actions follow authorized views, request construction,
   applicable permission and admission, semantic validation, deterministic
   reduction and SQLite commit boundaries. Deterministic fast paths need
@@ -357,7 +357,7 @@ list, statuses and resolution conditions:
 | Semantic validation criteria | `src/open_semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
 | Reduce events to projection | `src/open_reducer.rs` (`DeterministicOpenReplay`) |
 | Atomic world commit | `src/open_storage.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
-| World and NPC content | `src/product_world.rs` (`PRODUCT_NPC_IDS`, `PRODUCT_LOCATION_IDS`, `ROUTES`, `ACTORS`, `PRODUCT_UNSUPPORTED`) |
+| World and NPC content | `src/product_world/archive.rs`, `src/product_world/snowbound_inn.rs` |
 | Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
 | Run tests and configure features | [Build and test](../development/build-and-test.md) |
 | Evidence and gates | `research/`; [known limitations](../limitations/known-limitations.md) for offline artifacts and operator directories |
