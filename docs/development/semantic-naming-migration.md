@@ -207,7 +207,7 @@ not an ignored-test count. The generated test inventory is 931 -> 932, including
 
 ## Follow-up audit at PR #50 head
 
-The follow-up audit started from commit `ed38113b350ed0e2251e995e54d0787dd003320a` and the final active-source audit was completed at source revision `c58336b56c08d5939475cc3d64f97286855cf2c9`. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
+The follow-up audit started from commit `ed38113b350ed0e2251e995e54d0787dd003320a` and the final active-source audit was completed at source revision `12db1bb94a96aa84698ffff298fc17e683a65865`. It found and migrated active Rust identifiers that still exposed delivery-stage labels:
 
 | Retired engineering identifier | Canonical identifier | Contract treatment |
 | --- | --- | --- |
