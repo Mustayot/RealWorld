@@ -2299,6 +2299,26 @@ impl OpenRuntime {
         )?;
         Ok(result)
     }
+    /// Match the expected proposal to the durable witness for this exact event.
+    pub(crate) fn committed_proposal_matches(
+        &self,
+        event: &crate::open_domain::OpenAcceptedEvent,
+        proposal_digest: &str,
+    ) -> Result<bool> {
+        match self
+            .store
+            .lookup_idempotent(&event.job_ref, proposal_digest)
+        {
+            Ok(witness) => Ok(witness.is_some_and(|witness| {
+                witness.event_id == event.event_id
+                    && witness.seq == event.seq
+                    && witness.event_digest == event.event_digest
+            })),
+            Err(error) if error.code() == "IDEMPOTENCY_MISMATCH" => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn events(&self) -> Result<Vec<crate::open_domain::OpenAcceptedEvent>> {
         self.store.events()
     }

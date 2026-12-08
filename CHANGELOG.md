@@ -52,6 +52,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Reject committed offline seed batches whose proposal differs from the expected
+  world fixture, even when the operation keys match.
+
 - Resolve direct player commands and console labels using the selected product
   world. Unknown destinations prompt with that world's public locations.
 
@@ -118,6 +121,9 @@ research GO. Research verdict remains CONDITIONAL / NOT_READY.
   which keeps the byte-for-byte identity checks intact.
 
 ### Fixed
+
+- Reject committed offline seed batches whose proposal differs from the expected
+  world fixture, even when the operation keys match.
 
 - Library and integration tests that read the research envelope out of a
   provider wire user message, a message shape that no longer exists.

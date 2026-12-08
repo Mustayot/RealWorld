@@ -95,7 +95,7 @@ Files covered: 110
      26324  src/open/reducer.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    142561  src/open/runtime/mod.rs
+    143303  src/open/runtime/mod.rs
      11706  src/open/semantics.rs
     107082  src/open/storage/action_evaluation.rs
      84859  src/open/storage/execution.rs
@@ -112,7 +112,7 @@ Files covered: 110
      69317  src/product/wire.rs
       8919  src/product/world/archive.rs
      28605  src/product/world/mod.rs
-      8277  src/product/world/seed.rs
+     11650  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
