@@ -777,10 +777,11 @@ fn dry_run_source_version_digest(root: &Path) -> Result<String, (i32, String)> {
     let relative_paths = [
         "Cargo.lock",
         "src/lib.rs",
-        "src/research_vertical_slice.rs",
+        "src/research/vertical_slice.rs",
         "src/bin/research_experiment_cli.rs",
-        "src/provider_admission_ledger.rs",
-        "src/provider_live_admission.rs",
+        "src/model/admission_ledger.rs",
+        "src/model/live_admission.rs",
+        "src/model/mod.rs",
     ];
     let mut files = Vec::with_capacity(relative_paths.len());
     for relative_path in relative_paths {
@@ -4537,7 +4538,7 @@ fn run_lock_study_case(
 fn lock_study_action_intent_role_output_schema() -> Value {
     json!({
         "source_type": "ActionIntent",
-        "source_module": "src/action.rs",
+        "source_module": "src/legacy/action.rs",
         "serde": "Serialize/Deserialize with deny_unknown_fields on ActionIntent, ActionStep, and Action",
         "encoding": "For kind=act, the outer text field is a JSON string; parse that string again as the nested object below.",
         "required_fields": ["intent_id", "steps"],

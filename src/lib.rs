@@ -8,80 +8,122 @@
 #[cfg(all(feature = "test-authority", feature = "live-model"))]
 compile_error!("test-authority cannot be combined with live-model");
 
-mod autonomy_requests;
-mod domain;
-mod fault;
-mod genesis;
-pub mod implementation_manifest;
-mod mind;
-mod mock;
-mod mock_runtime;
-mod observation;
-mod retrieval;
-mod runtime;
-mod scheduler;
-mod storage;
-mod summary;
-mod view;
-mod wire;
-mod world_administration;
+mod actor;
+mod foundation;
+mod legacy;
+mod migration;
+mod model;
+mod open;
+mod product;
+mod research;
+mod study;
 
+// Root module identities are retained for registered unit tests and existing callers.
+#[path = "legacy/action.rs"]
 mod action;
-mod actor_request;
-mod actor_response;
-mod authority_fence;
-mod authority_registry;
+#[path = "migration/export.rs"]
 pub mod bundle;
+#[path = "migration/import/mod.rs"]
 pub mod bundle_import;
+#[path = "study/controlled_intervention_fixture.rs"]
 pub mod controlled_intervention_fixture;
+#[path = "legacy/domain.rs"]
+mod domain;
+#[path = "verification/evidence_verifier.rs"]
 pub mod evidence_verifier;
-mod open_context;
-mod open_context_envelope;
-mod open_domain;
-mod open_execution;
-mod open_execution_mock;
-mod open_execution_prompt;
-mod open_gateway;
-mod open_jobs;
-mod open_migration;
-mod open_narration;
-mod open_observation;
-mod open_pack;
+#[path = "verification/implementation_manifest.rs"]
+pub mod implementation_manifest;
+#[path = "legacy/mock_runtime.rs"]
+mod mock_runtime;
+#[path = "open/reducer.rs"]
 pub(crate) mod open_reducer;
-mod open_registry;
-mod open_research;
+#[path = "open/runtime/mod.rs"]
 mod open_runtime;
-mod open_semantics;
+#[path = "open/storage/mod.rs"]
 mod open_storage;
-mod open_study;
-mod open_trusted;
-mod open_wire;
+#[path = "product/actor_step.rs"]
 mod product_actor_step;
+#[path = "product/session/mod.rs"]
 pub mod product_demo;
-pub mod product_mind;
-pub mod product_view;
+#[path = "product/wire.rs"]
 pub(crate) mod product_wire;
+#[path = "product/world/mod.rs"]
 pub mod product_world;
+#[path = "model/permit.rs"]
 pub mod provider;
+#[path = "model/admission_ledger.rs"]
 pub mod provider_admission_ledger;
+#[path = "model/fake.rs"]
 pub mod provider_fake;
+#[path = "model/http.rs"]
 pub mod provider_http;
-pub mod provider_live_admission;
-pub mod research_context;
-pub mod research_domain;
+#[path = "research/host.rs"]
 pub mod research_host;
-pub mod research_mind;
 #[cfg(feature = "research-pilot")]
+#[path = "research/pilot.rs"]
 pub mod research_pilot;
-pub mod research_scheduler;
-pub(crate) mod research_store;
+#[path = "research/vertical_slice.rs"]
 pub mod research_vertical_slice;
+#[path = "legacy/retrieval.rs"]
+mod retrieval;
+#[path = "legacy/runtime/mod.rs"]
+mod runtime;
+#[path = "legacy/scheduler.rs"]
+mod scheduler;
+#[path = "study/analysis.rs"]
 pub mod study_analysis;
-pub mod study_gate;
-pub mod study_materials;
+#[path = "study/runner/mod.rs"]
 pub mod study_runner;
+#[path = "legacy/summary.rs"]
+mod summary;
+#[path = "study/three_branch.rs"]
 pub mod three_branch_study;
-pub mod trusted_single_send;
+#[path = "legacy/view.rs"]
+mod view;
+
+// Compatibility names for modules with native subsystem ownership.
+use actor::request as actor_request;
+use actor::response as actor_response;
+use foundation::fault;
+use foundation::wire;
+use legacy::administration as world_administration;
+use legacy::autonomy as autonomy_requests;
+use legacy::genesis;
+use legacy::mind;
+use legacy::mock;
+use legacy::observation;
+use legacy::storage;
+use migration::authority_registry;
+use migration::branch_registry as open_registry;
+use migration::fence as authority_fence;
+use migration::legacy_migration as open_migration;
+pub use model::live_admission as provider_live_admission;
+pub use model::single_send as trusted_single_send;
+use open::context as open_context;
+use open::context_envelope as open_context_envelope;
+use open::domain as open_domain;
+use open::execution as open_execution;
+use open::execution_mock as open_execution_mock;
+use open::execution_prompt as open_execution_prompt;
+use open::gateway as open_gateway;
+use open::jobs as open_jobs;
+use open::narration as open_narration;
+use open::observation as open_observation;
+use open::pack as open_pack;
+use open::research_commit as open_research;
+use open::semantics as open_semantics;
+use open::trusted_dispatch as open_trusted;
+use open::wire as open_wire;
+pub use product::mind as product_mind;
+pub use product::view as product_view;
+pub use research::context as research_context;
+pub use research::domain as research_domain;
+pub use research::mind as research_mind;
+pub use research::scheduler as research_scheduler;
+pub(crate) use research::store as research_store;
+pub use study::gate as study_gate;
+pub use study::materials as study_materials;
+use study::open_contract as open_study;
 
 pub use action::{
     Action, ActionIntent, ActionResult, ActionStep, ActionStepResult, ActionWorkflowRecord,

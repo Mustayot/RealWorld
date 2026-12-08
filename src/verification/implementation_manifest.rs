@@ -4,6 +4,18 @@ use sha2::{Digest, Sha256};
 
 const INPUTS: &[(&str, &[u8])] = &[
     (
+        "src/study/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/mod.rs")),
+    ),
+    (
+        "src/research/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research/mod.rs")),
+    ),
+    (
+        "src/open/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/mod.rs")),
+    ),
+    (
         "Cargo.toml",
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
     ),
@@ -12,94 +24,94 @@ const INPUTS: &[(&str, &[u8])] = &[
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")),
     ),
     (
-        "src/implementation_manifest.rs",
+        "src/verification/implementation_manifest.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/implementation_manifest.rs"
+            "/src/verification/implementation_manifest.rs"
         )),
     ),
     (
-        "src/research_domain.rs",
+        "src/research/domain.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/research_domain.rs"
+            "/src/research/domain.rs"
         )),
     ),
     (
-        "src/research_host.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research_host.rs")),
+        "src/research/host.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research/host.rs")),
     ),
     (
-        "src/research_store.rs",
+        "src/research/store.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/research_store.rs"
+            "/src/research/store.rs"
         )),
     ),
     (
-        "src/research_context.rs",
+        "src/research/context.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/research_context.rs"
+            "/src/research/context.rs"
         )),
     ),
     (
-        "src/research_scheduler.rs",
+        "src/research/scheduler.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/research_scheduler.rs"
+            "/src/research/scheduler.rs"
         )),
     ),
     (
-        "src/open_runtime.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open_runtime.rs")),
+        "src/open/runtime/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/runtime/mod.rs")),
     ),
     (
-        "src/open_storage.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open_storage.rs")),
+        "src/open/storage/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/storage/mod.rs")),
     ),
     (
-        "src/open_reducer.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open_reducer.rs")),
+        "src/open/reducer.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/reducer.rs")),
     ),
     (
-        "src/open_wire.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open_wire.rs")),
+        "src/open/wire.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/wire.rs")),
     ),
     (
-        "src/provider_http.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/provider_http.rs")),
+        "src/model/http.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/model/http.rs")),
     ),
     (
-        "src/study_runner.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_runner.rs")),
+        "src/study/runner/mod.rs",
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/runner/mod.rs")),
     ),
     (
-        "src/study_runner/plan.rs",
+        "src/study/runner/plan.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/study_runner/plan.rs"
+            "/src/study/runner/plan.rs"
         )),
     ),
     (
-        "src/study_materials.rs",
+        "src/study/materials.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/study_materials.rs"
+            "/src/study/materials.rs"
         )),
     ),
     (
-        "src/study_analysis.rs",
+        "src/study/analysis.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/study_analysis.rs"
+            "/src/study/analysis.rs"
         )),
     ),
     (
-        "src/evidence_verifier.rs",
+        "src/verification/evidence_verifier.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/src/evidence_verifier.rs"
+            "/src/verification/evidence_verifier.rs"
         )),
     ),
     (

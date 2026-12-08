@@ -21,109 +21,118 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 100
+Files covered: 109
 
 ```text
-     70288  src/action.rs
-     22791  src/actor_request.rs
-     14271  src/actor_response.rs
-     14926  src/authority_fence.rs
-    137694  src/authority_registry.rs
-      1088  src/autonomy_requests.rs
+        71  src/actor/mod.rs
+     22791  src/actor/request.rs
+     14271  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
       1701  src/bin/bundle_stage_import.rs
        610  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
      24950  src/bin/managed_transfer.rs
-     29217  src/bin/mock_experiment_cli.rs
+     29526  src/bin/mock_experiment_cli.rs
       7133  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    305210  src/bin/research_experiment_cli.rs
+    305239  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
-    140658  src/bundle.rs
-    276527  src/bundle_import.rs
-      8209  src/bundle_import/registry_family.rs
-      5967  src/bundle_import/staged_verification_reads.rs
-      7980  src/bundle_import/unix_reserved_lock_regressions.rs
-     39688  src/controlled_intervention_fixture.rs
-     27156  src/domain.rs
-    118324  src/evidence_verifier.rs
-       691  src/fault.rs
-     10866  src/genesis.rs
-      6466  src/implementation_manifest.rs
-     12109  src/lib.rs
+       691  src/foundation/fault.rs
+        76  src/foundation/mod.rs
+     13744  src/foundation/wire.rs
+     70288  src/legacy/action.rs
+      4987  src/legacy/administration.rs
+      1088  src/legacy/autonomy.rs
+     27156  src/legacy/domain.rs
+     10866  src/legacy/genesis.rs
+     22240  src/legacy/mind.rs
+      1335  src/legacy/mock.rs
+    124095  src/legacy/mock_runtime.rs
+       197  src/legacy/mod.rs
+     11832  src/legacy/observation.rs
+     21901  src/legacy/retrieval.rs
+    214816  src/legacy/runtime/mod.rs
+     20072  src/legacy/scheduler.rs
+     44707  src/legacy/storage.rs
+     10866  src/legacy/summary.rs
+     18298  src/legacy/view.rs
+     14156  src/lib.rs
      10430  src/main.rs
-     22240  src/mind.rs
-      1335  src/mock.rs
-    124095  src/mock_runtime.rs
-     11832  src/observation.rs
-      6690  src/open_context.rs
-     29675  src/open_context_envelope.rs
-      6336  src/open_domain.rs
-     13265  src/open_execution.rs
-      3946  src/open_execution_mock.rs
-      2093  src/open_execution_prompt.rs
-      1712  src/open_gateway.rs
-      5600  src/open_jobs.rs
-      4613  src/open_migration.rs
-      2824  src/open_narration.rs
-      2556  src/open_observation.rs
-      4867  src/open_pack.rs
-     26324  src/open_reducer.rs
-     20015  src/open_registry.rs
-      1788  src/open_research.rs
-    142561  src/open_runtime.rs
-     13803  src/open_runtime/execution.rs
-     11706  src/open_semantics.rs
-    175662  src/open_storage.rs
-    107082  src/open_storage/action_evaluation.rs
-     84859  src/open_storage/execution.rs
-     34321  src/open_study.rs
-     18658  src/open_trusted.rs
-     18050  src/open_wire.rs
-     24780  src/product_actor_step.rs
-    141983  src/product_demo.rs
-     30552  src/product_demo/player_input.rs
-     39427  src/product_demo/session_lifecycle.rs
-     30808  src/product_mind.rs
-     26831  src/product_view.rs
-     69317  src/product_wire.rs
-     28605  src/product_world.rs
-      8919  src/product_world/archive.rs
-      8277  src/product_world/seed.rs
-     15174  src/product_world/snowbound_inn.rs
-     48238  src/provider.rs
-     42000  src/provider_admission_ledger.rs
-     12737  src/provider_fake.rs
-     82852  src/provider_http.rs
-     13540  src/provider_live_admission.rs
-     16732  src/research_context.rs
-     14353  src/research_domain.rs
-     97930  src/research_host.rs
-      4954  src/research_mind.rs
-     45485  src/research_pilot.rs
-      8417  src/research_scheduler.rs
-    111968  src/research_store.rs
-    911855  src/research_vertical_slice.rs
-     21901  src/retrieval.rs
-    214816  src/runtime.rs
-     20072  src/scheduler.rs
-     44707  src/storage.rs
-    101481  src/study_analysis.rs
-      1204  src/study_gate.rs
-     21385  src/study_materials.rs
-    429190  src/study_runner.rs
-     35454  src/study_runner/plan.rs
-     10866  src/summary.rs
-    221346  src/three_branch_study.rs
-     16138  src/trusted_single_send.rs
-     18298  src/view.rs
-     13744  src/wire.rs
-      4987  src/world_administration.rs
+    137694  src/migration/authority_registry.rs
+     20015  src/migration/branch_registry.rs
+    140658  src/migration/export.rs
+     14926  src/migration/fence.rs
+    276527  src/migration/import/mod.rs
+      8209  src/migration/import/registry_family.rs
+      5967  src/migration/import/staged_verification_reads.rs
+      7980  src/migration/import/unix_reserved_lock_regressions.rs
+      4613  src/migration/legacy_migration.rs
+       148  src/migration/mod.rs
+     42000  src/model/admission_ledger.rs
+     12737  src/model/fake.rs
+     82852  src/model/http.rs
+     13540  src/model/live_admission.rs
+        84  src/model/mod.rs
+     48238  src/model/permit.rs
+     16138  src/model/single_send.rs
+      6690  src/open/context.rs
+     29675  src/open/context_envelope.rs
+      6336  src/open/domain.rs
+     13265  src/open/execution.rs
+      3946  src/open/execution_mock.rs
+      2093  src/open/execution_prompt.rs
+      1712  src/open/gateway.rs
+      5600  src/open/jobs.rs
+       437  src/open/mod.rs
+      2824  src/open/narration.rs
+      2556  src/open/observation.rs
+      4867  src/open/pack.rs
+     26324  src/open/reducer.rs
+      1788  src/open/research_commit.rs
+     13803  src/open/runtime/execution.rs
+    142561  src/open/runtime/mod.rs
+     11706  src/open/semantics.rs
+    107082  src/open/storage/action_evaluation.rs
+     84859  src/open/storage/execution.rs
+    175662  src/open/storage/mod.rs
+     18658  src/open/trusted_dispatch.rs
+     18050  src/open/wire.rs
+     24780  src/product/actor_step.rs
+     30808  src/product/mind.rs
+        52  src/product/mod.rs
+    141983  src/product/session/mod.rs
+     30552  src/product/session/player_input.rs
+     39427  src/product/session/session_lifecycle.rs
+     26831  src/product/view.rs
+     69317  src/product/wire.rs
+      8919  src/product/world/archive.rs
+     28605  src/product/world/mod.rs
+      8277  src/product/world/seed.rs
+     15174  src/product/world/snowbound_inn.rs
+     16732  src/research/context.rs
+     14353  src/research/domain.rs
+     97930  src/research/host.rs
+      4954  src/research/mind.rs
+       113  src/research/mod.rs
+     45485  src/research/pilot.rs
+      8417  src/research/scheduler.rs
+    111968  src/research/store.rs
+    911855  src/research/vertical_slice.rs
+    101481  src/study/analysis.rs
+     39688  src/study/controlled_intervention_fixture.rs
+      1204  src/study/gate.rs
+     21385  src/study/materials.rs
+        85  src/study/mod.rs
+     34321  src/study/open_contract.rs
+    429190  src/study/runner/mod.rs
+     35454  src/study/runner/plan.rs
+    221346  src/study/three_branch.rs
+    118324  src/verification/evidence_verifier.rs
+      6909  src/verification/implementation_manifest.rs
 ```
 
 ## Regenerate

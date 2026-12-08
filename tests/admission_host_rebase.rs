@@ -71,7 +71,7 @@ fn public_private_prefix_is_rejected_before_pending_call() {
 
 #[test]
 fn accepted_g2_scoped_entrypoint_remains_in_rebased_host() {
-    let source = include_str!("../src/research_host.rs");
+    let source = include_str!("../src/research/host.rs");
     assert!(source.contains("prepare_call_for_actor_with_material_and_scoped_sources"));
     assert!(source.contains("\"scoped_memory\" | \"scoped_belief\" | \"scoped_retrieval\""));
 }
