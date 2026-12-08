@@ -743,6 +743,10 @@ const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_runner.rs")),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
+        "/src/study_runner/plan.rs"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
         "/src/study_analysis.rs"
     )),
     include_bytes!(concat!(

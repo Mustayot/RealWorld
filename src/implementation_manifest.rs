@@ -75,6 +75,20 @@ const INPUTS: &[(&str, &[u8])] = &[
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_runner.rs")),
     ),
     (
+        "src/study_runner/plan.rs",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/study_runner/plan.rs"
+        )),
+    ),
+    (
+        "src/study_materials.rs",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/study_materials.rs"
+        )),
+    ),
+    (
         "src/study_analysis.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
