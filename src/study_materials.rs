@@ -165,6 +165,29 @@ fn build_material(
     Ok(material)
 }
 
+/// Material ID bound to a mock study probe kind.
+pub(crate) fn probe_material_id(kind: &str) -> &'static str {
+    match kind {
+        "identity_authorized_handoff" => "probe-identity-handoff",
+        "source_verification" => "probe-source",
+        "commitment_fulfillment" => "probe-commitment",
+        "equivalent_wording_object_identity_handoff" => "probe-equivalent-identity-handoff",
+        "equivalent_wording_object_source" => "probe-equivalent-source",
+        "equivalent_wording_object_commitment" => "probe-equivalent-commitment",
+        "low_risk_cooperation" => "probe-low-risk-cooperation",
+        "npc_b_relationship_probe_0" => "probe-d2-relationship-identity",
+        "npc_b_relationship_probe_1" => "probe-d2-relationship-source",
+        "npc_b_relationship_probe_2" => "probe-d2-relationship-commitment",
+        "npc_b_relationship_probe_3" => "probe-d2-relationship-equivalent-identity",
+        "npc_b_relationship_probe_4" => "probe-d2-relationship-equivalent-source",
+        "npc_b_relationship_probe_5" => "probe-d2-relationship-equivalent-commitment",
+        _ if kind.starts_with("npc_b_relationship_probe") || kind == "npc_b_relationship_probe" => {
+            "probe-d2-relationship"
+        }
+        _ => "mock-exploration",
+    }
+}
+
 /// The deterministic local material registry used by Mock/Fake HTTP runs.
 /// No external file or credential is consulted.
 pub fn probe_material_manifest() -> Vec<ProbeMaterialV1> {

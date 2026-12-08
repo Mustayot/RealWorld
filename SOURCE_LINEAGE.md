@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 99
+Files covered: 100
 
 ```text
      70288  src/action.rs
@@ -36,7 +36,7 @@ Files covered: 99
        610  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
      24950  src/bin/managed_transfer.rs
-     29109  src/bin/mock_experiment_cli.rs
+     29217  src/bin/mock_experiment_cli.rs
       7133  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
@@ -54,7 +54,7 @@ Files covered: 99
     118324  src/evidence_verifier.rs
        691  src/fault.rs
      10866  src/genesis.rs
-      6124  src/implementation_manifest.rs
+      6466  src/implementation_manifest.rs
      12109  src/lib.rs
      10430  src/main.rs
      22240  src/mind.rs
@@ -115,8 +115,9 @@ Files covered: 99
      44707  src/storage.rs
     101481  src/study_analysis.rs
       1204  src/study_gate.rs
-     20107  src/study_materials.rs
-    458490  src/study_runner.rs
+     21385  src/study_materials.rs
+    429190  src/study_runner.rs
+     35454  src/study_runner/plan.rs
      10866  src/summary.rs
     221346  src/three_branch_study.rs
      16138  src/trusted_single_send.rs

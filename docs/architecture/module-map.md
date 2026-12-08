@@ -109,7 +109,10 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/actor_response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
 | `src/research_vertical_slice.rs` | Multi-actor experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
 | `src/research_pilot.rs` | Bounded live batches (compiled with `research-pilot`) |
-| `src/study_runner.rs` / `study_analysis.rs` / `study_gate.rs` / `study_materials.rs` | G4 study flow: materials, execution, analysis, gates |
+| [`src/study_runner.rs`](../../src/study_runner.rs) | Mock treatment assignment, execution prerequisites, simulation and rehearsal evidence |
+| [`src/study_runner/plan.rs`](../../src/study_runner/plan.rs) | Persisted plan and manifest schemas, mock constructors, strict parsing and structural validation. Public types enter through `study_runner`. |
+| [`src/study_materials.rs`](../../src/study_materials.rs) | Probe-kind material bindings, material registry and blind rating provenance |
+| `src/study_analysis.rs` / `study_gate.rs` | Study analysis and gate reporting |
 
 ### Verified analysis input ownership
 
