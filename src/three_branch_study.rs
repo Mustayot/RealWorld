@@ -6,6 +6,7 @@
 //! submitted to the real reducer.  No host code selects an outcome after the
 //! response has been decoded.
 
+use crate::actor_response::normalize_model_decision_content_v2;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::provider::{ResponseCaptureSink, TransportResponseCapture};
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
@@ -13,7 +14,6 @@ use crate::provider_http::{HttpModelTransport, ProviderResponseDiagnostics};
 use crate::research_domain::ResearchRole;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
-use crate::research_vertical_slice::normalize_model_decision_content_v2;
 use crate::{
     Action, ActionIntent, ActionResult, ActionStep, AuthContext, Binding, BranchRewriteSpec, Error,
     LiveApproval, MockScenario, ModelRequest, ProviderInvocationContext, ProviderLimits,

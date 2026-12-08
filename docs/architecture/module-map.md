@@ -59,6 +59,8 @@ Before: player / NPC round -> research_vertical_slice -> ResearchHost / OpenRunt
         research vertical slice -> research_vertical_slice
 After:  player / NPC round -> product_actor_step -> actor_request / actor_response
         research vertical slice -> research_vertical_slice -> actor_request / actor_response
+        G2 admission -> provider_live_admission -> actor_request
+        G3 execution -> three_branch_study -> actor_response
         actor_request -> product_wire (ordered messages)
         actor_response / product_actor_step -> ResearchHost / OpenRuntime
 ```
@@ -68,6 +70,9 @@ Product rejection reporting and experience persistence live in
 `product_actor_step`; the historical `research_vertical_slice::product_actor_step_tests`
 exercise accepted and rejected proposals and post-limit steps. The runbook
 retains its public compatibility re-exports and its own experiment entry point.
+G2 admission builds the expected request directly through `actor_request`;
+G3 execution normalizes decisions directly through `actor_response`. Neither
+production caller needs the research runbook for these contracts.
 The shared modules do not depend on the runbook or the product executor.
 
 ## 3. Open semantics layer

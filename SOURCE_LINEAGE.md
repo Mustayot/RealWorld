@@ -100,7 +100,7 @@ Files covered: 99
      42000  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs
      82852  src/provider_http.rs
-     13550  src/provider_live_admission.rs
+     13540  src/provider_live_admission.rs
      16732  src/research_context.rs
      14353  src/research_domain.rs
      97930  src/research_host.rs
@@ -118,7 +118,7 @@ Files covered: 99
      20107  src/study_materials.rs
     458490  src/study_runner.rs
      10866  src/summary.rs
-    221355  src/three_branch_study.rs
+    221346  src/three_branch_study.rs
      16138  src/trusted_single_send.rs
      18298  src/view.rs
      13744  src/wire.rs
