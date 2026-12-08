@@ -21,7 +21,7 @@ is actually **transferring write authority**. Failures can be silent:
 
 Every step therefore needs reviewable state, not merely a completed copy.
 
-## 2. State machine: `src/authority_registry.rs`
+## 2. State machine: `src/migration/authority_registry.rs`
 
 Version constant: `r1.authority-registry/0.1`. Tables: `registry_meta`,
 `writer_control`, `transfer_operations`.
@@ -63,19 +63,19 @@ Key types:
 `TRANSFER_UNCERTAIN` is an explicit state, not an exception log. The system
 does not guess a resolution; an operator must follow the runbook.
 
-## 3. Fences: `src/authority_fence.rs`
+## 3. Fences: `src/migration/fence.rs`
 
 `AuthorityFence`, `AuthorityToken` and `acquire_fences` provide cross-store
 write-authority fencing. Managed-mode ordinary commits require a token for the
 appropriate purpose. `storage::require_legacy_writable` / `begin_legacy_write`
-(`src/storage.rs`) cooperate with `RuntimeWriterMode` (`src/runtime.rs`) so
+(`src/legacy/storage.rs`) cooperate with `RuntimeWriterMode` (`src/legacy/runtime/mod.rs`) so
 **legacy immediate writes to managed stores return `AUTHORITY_REQUIRED`**.
 
 Once a world enters managed transfer, any incidental write path must prove
 its write authority; otherwise it could continue writing after source
 sealing and violate the handoff.
 
-## 4. Export: `src/bundle.rs`
+## 4. Export: `src/migration/export.rs`
 
 A bundle is a directory, not a new database. Export produces:
 
@@ -92,10 +92,10 @@ destination write authority.
 
 Managed source export uses `export_managed_source`, sealing finalization
 uses `finalize_managed_source_seal`, and grant issuance uses
-`issue_managed_transfer_grant_verified`. All three reside in `src/bundle.rs`
+`issue_managed_transfer_grant_verified`. All three reside in `src/migration/export.rs`
 and are invoked by the `managed-transfer` CLI.
 
-## 5. Import: `src/bundle_import.rs`
+## 5. Import: `src/migration/import/mod.rs`
 
 Import has three steps, each capable of rejection:
 
@@ -146,13 +146,13 @@ being an assumption based on code inspection.
 
 | Change | Location |
 | --- | --- |
-| State machine and authorization | `src/authority_registry.rs` |
-| Write-authority fence | `src/authority_fence.rs` |
-| Export sections and digests | `src/bundle.rs` |
-| Precheck, staging, activation, release | `src/bundle_import.rs` |
+| State machine and authorization | `src/migration/authority_registry.rs` |
+| Write-authority fence | `src/migration/fence.rs` |
+| Export sections and digests | `src/migration/export.rs` |
+| Precheck, staging, activation, release | `src/migration/import/mod.rs` |
 | Full-chain CLI | `src/bin/managed_transfer.rs` |
 | Format guard and frozen cases | `src/bin/bundle_format_guard.rs`, `tests/fixtures/wp5b0/**`, `tests/bundle_format_guard.rs` |
-| Legacy store write restrictions | `src/storage.rs` (`require_legacy_writable`), `src/runtime.rs` (`RuntimeWriterMode`) |
+| Legacy store write restrictions | `src/legacy/storage.rs` (`require_legacy_writable`), `src/legacy/runtime/mod.rs` (`RuntimeWriterMode`) |
 
 Prohibited changes: allow source writes after sealing, activate a destination
 without a grant, automatically downgrade `TRANSFER_UNCERTAIN` to a definite

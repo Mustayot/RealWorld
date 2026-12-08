@@ -117,7 +117,7 @@ session data uses the path specified by --session.
 | `src/bin/open_execution_crash_probe.rs` | `#[cfg(feature = "fault-injection")]` | Without feature, only a message and `exit(2)` in `main` |
 | `src/bin/offline_admission_runner.rs` | `#[cfg(feature = "offline-admission")]` | Without feature, prints `G2_ADMISSION_STOP_NO_POST_FEATURE_REQUIRED` and `exit(2)` |
 | `src/bin/research_experiment_cli.rs` | Numerous item-level gates | `research-pilot`, `offline-admission`, `test-authority` gate different functions |
-| Live branch in `src/product_demo.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
+| Live branch in `src/product/session/mod.rs` | `#[cfg(feature = "live-model")]` and `#[cfg(not(...))]` arms | Without `live-model`, live sessions return `LIVE_MODEL_UNAVAILABLE` |
 
 ### 4.2 Targets requiring external materials or authorization
 
@@ -225,7 +225,7 @@ cargo test --features research-pilot,offline-admission -- --list
 cargo test --features research-pilot,offline-admission -- --ignored --list
 ```
 
-Product unit tests are in `src/product_demo.rs`
+Product unit tests are in `src/product/session/mod.rs`
 (`player_identity_is_stable_and_separate_from_npcs`,
 `natural_language_keeps_original_goal_conditions_and_composite_steps`,
 `composite_execution_reports_completed_and_unfinished_steps`,
@@ -270,6 +270,8 @@ and removals and reads the fingerprint from the resulting executable.
 
 ## Source names and implementation identity
 
+Subsystem directories organize implementation ownership. Root compatibility
+names and explicit path declarations preserve existing library test identities.
 The explicit Cargo target paths preserve existing executable and integration
 test selectors despite semantic source filenames. Continue using the documented
 `--bin` and `--test` names; see [the module map](../architecture/module-map.md).

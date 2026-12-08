@@ -1317,7 +1317,8 @@ fn w15_quiescent_wal_header_stage_retry_is_terminal_and_side_effect_free() {
 #[test]
 fn static_retry_call_sites_preserve_file_family_uncertainty() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let runtime = std::fs::read_to_string(manifest.join("src/runtime.rs")).expect("runtime source");
+    let runtime = std::fs::read_to_string(manifest.join("src/legacy/runtime/mod.rs"))
+        .expect("runtime source");
     let stage_start = runtime
         .find("if stage_path.exists() && !final_path.exists()")
         .expect("Stage retry branch");
@@ -1358,7 +1359,8 @@ fn static_retry_call_sites_preserve_file_family_uncertainty() {
 #[test]
 fn readonly_branch_validation_preflights_before_sqlite_open() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let runtime = std::fs::read_to_string(manifest.join("src/runtime.rs")).expect("runtime source");
+    let runtime = std::fs::read_to_string(manifest.join("src/legacy/runtime/mod.rs"))
+        .expect("runtime source");
     for function in [
         "fn verify_complete_branch_artifact(",
         "fn verify_published_branch_artifact(",
@@ -1376,7 +1378,7 @@ fn readonly_branch_validation_preflights_before_sqlite_open() {
             "preflight must precede SQLite open in {function}"
         );
     }
-    let storage = std::fs::read_to_string(manifest.join("src/storage.rs")).expect("storage source");
+    let storage = std::fs::read_to_string(manifest.join("src/legacy/storage.rs")).expect("storage source");
     let body = &storage[storage
         .find("pub(crate) fn open_external_registry_read_only(")
         .expect("registry readonly helper")..];
@@ -1642,10 +1644,11 @@ fn action_and_summary_writer_groups_fail_closed_without_file_changes() {
 #[test]
 fn static_writer_inventory_routes_existing_world_immediate_transactions_through_guard() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let runtime = std::fs::read_to_string(manifest.join("src/runtime.rs")).expect("runtime source");
-    let action = std::fs::read_to_string(manifest.join("src/action.rs")).expect("action source");
-    let mock = std::fs::read_to_string(manifest.join("src/mock_runtime.rs")).expect("mock source");
-    let summary = std::fs::read_to_string(manifest.join("src/summary.rs")).expect("summary source");
+    let runtime = std::fs::read_to_string(manifest.join("src/legacy/runtime/mod.rs"))
+        .expect("runtime source");
+    let action = std::fs::read_to_string(manifest.join("src/legacy/action.rs")).expect("action source");
+    let mock = std::fs::read_to_string(manifest.join("src/legacy/mock_runtime.rs")).expect("mock source");
+    let summary = std::fs::read_to_string(manifest.join("src/legacy/summary.rs")).expect("summary source");
     // B4B superseding writer-ingress Oracle: count executable shared-gate
     // sites rather than preserving legacy writer spellings in comments.
     assert_eq!(runtime.matches("let tx = self.begin_write()?").count(), 13);
@@ -1666,7 +1669,7 @@ fn static_writer_inventory_routes_existing_world_immediate_transactions_through_
     assert!(!mock.contains("transaction_with_behavior(TransactionBehavior::Immediate)"));
     assert!(!summary.contains("transaction_with_behavior(TransactionBehavior::Immediate)"));
     assert!(
-        std::fs::read_to_string(manifest.join("src/storage.rs"))
+        std::fs::read_to_string(manifest.join("src/legacy/storage.rs"))
             .expect("storage source")
             .contains("pub(crate) fn begin_legacy_write")
     );
