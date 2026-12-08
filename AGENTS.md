@@ -85,6 +85,9 @@ scope, bilingual surfaces and evidence exceptions.
   and modified code. Review the combined diff against it before acceptance.
 - Keep the public surface curated in `src/lib.rs`; do not widen exports merely
   to simplify tests. Stable error codes are contractual; never repurpose them.
+- Place new implementation modules under their owning subsystem, not at the
+  crate root. Follow the [module ownership rules](docs/development/coding-style.md#module-organization)
+  for existing compatibility declarations, visibility and test identities.
 - Trace downstream readers before changing provider wire shapes. Add tests
   that fail without the change. Ordinary tests may use a self-contained
   loopback fake. Calls to real providers require explicit operator
@@ -103,7 +106,7 @@ scope, bilingual surfaces and evidence exceptions.
   runtime databases, logs, credentials or operator material. See
   [the evidence boundary](docs/evidence/README.md).
 - Regenerate `SOURCE_LINEAGE.md` with
-  `pwsh -File scripts/gen_source_lineage.ps1` when source bytes change.
+  `pwsh -File scripts/gen_source_lineage.ps1` when source paths or bytes change.
   The runtime fingerprint is computed by `build.rs`, not read from Markdown.
 
 ## Evidence and claim boundaries

@@ -1,8 +1,9 @@
 # Module map
 
 An ownership-oriented inventory of crate modules, binaries and test targets.
-Physical directories identify the subsystem responsible for each contract. Use this when you know what to change but not
-where it lives. See [overview.md](overview.md) for the conceptual flow.
+Physical directories identify the subsystem responsible for each contract.
+Use this when you know what to change but not where it lives.
+See [overview.md](overview.md) for the conceptual flow.
 
 The compile-time source lineage fingerprint covers every Rust file under
 `src/`. See the [generated inventory](../../SOURCE_LINEAGE.md).
@@ -38,25 +39,32 @@ legacy `Runtime` path, which must not be removed.
 
 ### Module compatibility and ownership
 
-The physical layout is intentionally not a new crate graph. Private subsystem
-modules in `actor/`, `foundation/`, `legacy/`, `migration/`, `model/`,
-`open/`, `product/`, `research/` and `study/` own their native child
-modules. The crate root aliases those children under established module names
-without exposing the grouping modules as a new public API. Modules with
-registered unit-test identities retain their original logical declaration at
-the root through explicit `#[path]` attributes. Existing private children
-remain children of their original owners. This deliberately preserves test
-selectors while making the physical architecture navigable.
+The package has one library and its executable targets. A directory expresses
+physical ownership, not necessarily a logical Rust module or an enforced
+dependency boundary. The private subsystem declarations and compatibility
+entries in `src/lib.rs` are authoritative for logical module paths.
 
-The directory is not a permission boundary: the existing public and
-crate-private visibility, transaction scopes, provider permits, writer fences
-and independent verification remain the controlling contracts. New internal
-code should prefer the actual owner module rather than introducing a second
-implementation or a new compatibility layer.
+| Source | Actual logical owner | Compatibility |
+| --- | --- | --- |
+| `src/actor/request.rs` | `crate::actor::request` | Existing internal alias `crate::actor_request` |
+| `src/model/live_admission.rs` | `crate::model::live_admission` | Public `realworld::provider_live_admission` re-export |
+| `src/open/runtime/mod.rs` | `crate::open_runtime` | Explicit root path preserves existing unit-test identities |
+| `src/product/world/mod.rs` | `crate::product_world` | Existing public path and unit-test identities |
+| `src/verification/evidence_verifier.rs` | `crate::evidence_verifier` | Physical grouping only; no `verification` logical module |
 
-Issue #57's legacy history extraction remains independent: its future private
-child belongs at the future path `src/legacy/runtime/history.rs`. Keep the caller's snapshot,
-transaction and authorization boundaries unchanged.
+Native children use normal Rust module declarations. Existing root
+`#[path]` declarations preserve established logical identities and their
+private children. This is a compatibility transition, not a permanent rule
+that implementation modules belong at the crate root. Do not infer a
+`crate::product::world` or `crate::open::runtime` import from the directory
+name; inspect the declaration first.
+
+Use the [module organization rules](../development/coding-style.md#module-organization)
+when adding a new module or removing a compatibility declaration. The
+existing public and crate-private visibility, transaction scopes, provider
+permits, writer fences and independent verification remain the controlling
+contracts. Physical organization improves navigation without establishing a
+new crate dependency graph or proving lower coupling.
 
 ## 2. Product layer
 
@@ -217,7 +225,8 @@ main binary and `src/bin/` contains 14 others.
 
 ## 9. Test targets
 
-- 43 `tests/*.rs` integration test files.
+- 46 `tests/*.rs` integration test files; shared subprocess helpers live under
+  `tests/support/`.
 - Library `#[cfg(test)]` modules (`src/**`) and `research_pilot_tests` in
   `src/bin/research_experiment_cli.rs`.
 - Fixtures: `tests/fixtures/wp5b0/**` (277 files, 53 directories, including
@@ -229,24 +238,25 @@ main binary and `src/bin/` contains 14 others.
 
 The explicit target tables in `Cargo.toml` use semantic executable and test
 selectors and map one-to-one to semantic source files. There is one source per
-target; no compatibility harness runs a second copy. G2/G3 source paths and
-active module imports are semantic: use `provider_admission_ledger`,
-`provider_live_admission`, `controlled_intervention_fixture` and
-`three_branch_study`. The repository checker excludes frozen fixtures, not
+target; no compatibility harness runs a second copy. Established G2/G3
+module names include `provider_admission_ledger`, `provider_live_admission`,
+`controlled_intervention_fixture` and `three_branch_study`. Their physical
+paths are listed above. The repository checker excludes frozen fixtures, not
 active research source paths. The private autonomy and administration modules
-have semantic names; obsolete stage-labelled aliases and wrappers are removed from the public root surface.
+have semantic names; obsolete stage-labelled aliases and wrappers are removed
+from the public root surface.
 
 ### Compatibility names and registered identities
 
 | Retained names | Reader or binding |
 | --- | --- |
 | Pinned historical workflow selectors such as `g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger` | The G3 diagnostic and regression jobs overlay a specific historical revision and intentionally address its historical source path. These are not current-module compatibility exports. |
-| Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Current Rust imports use the semantic module names listed above. |
-| `WP*_*_VERSION` and versioned `wp*.protocol/*` values | Persisted protocol/version contracts. The former `create_wp3_*`, `B*Spec`, `AutonomyReport` and `create_c_scenario` engineering names are retired; `create_administration_scenario` and semantic request types are canonical. |
+| Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Existing compatibility names and actual logical owners are distinguished above. |
+| `WP*_*_VERSION` and versioned `wp*.protocol/*` values | Persisted protocol/version contracts. The former `create_wp3_*`, `B*Spec` and `create_c_scenario` engineering names are retired; `create_administration_scenario` and semantic request types are canonical. |
 | AdmissionIdentity, AdmissionLedger, `authority_commit_witness`, admission preparation/transport entry points, three-branch study entry points and EXP02/EXP03 pilot ledger selectors | Active semantic Rust APIs plus specific approval/registration schemas, release envelopes and one-time ledger locations. Registered EXP/G2/G3 values remain unchanged. |
 | Registered study cohorts and evidence matrices, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer | Registered case IDs, fixture paths, approval bindings and evidence crosswalks only. Active Rust test selectors use responsibility-based names; the cohort labels remain only where a consumer reads them as study identity. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
-| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
+| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Path-sensitive fingerprints change on source moves; byte-only fingerprints depend on their actual inputs. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
 
 ## 10. Self-verification and documentation artifacts
 

@@ -9,7 +9,10 @@ path, a G2 admission ledger entry committed before send. Model output is
 never history: a proposal must pass the validator, deterministic reducer
 and atomic SQLite commit. Replay recomputes the projection from committed
 events without model calls. This document explains purpose, capabilities,
-limits, system flow and code navigation; details are in `docs/mechanisms/`.
+limits and system flow; details are in `docs/mechanisms/`. Use the
+[module map](module-map.md) for physical ownership, logical module paths
+and compatibility entry points. The source tree uses one Cargo package;
+its subsystem directories are not separate crates or authorization boundaries.
 
 ---
 

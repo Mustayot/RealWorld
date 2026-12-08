@@ -26,10 +26,14 @@ manual skill command or load irrelevant skills.
 
 Read the [domain docs](../agents/domain.md) and relevant rows of the
 [module map](../architecture/module-map.md), not all historical research.
-Use `git grep -n` over `src/` and `tests/` for symbols and
-`cargo metadata --locked --no-deps --format-version 1` for actual Cargo
-target names. The map distinguishes the legacy runtime and open semantics;
-the filename is not always the test selector. For research claims use
+Start with the owning subsystem directory and its private children. Inspect
+`src/lib.rs` and the relevant `mod.rs` for the actual Rust module path;
+physical paths and logical module names can differ for compatibility. Expand
+`git grep -n` to other directories when a caller or invariant crosses an owner
+boundary. Use `cargo metadata --locked --no-deps --format-version 1` for actual
+Cargo target names and the current nextest inventory for exact test selectors.
+The [module organization rules](coding-style.md#module-organization) govern
+new module placement and compatibility changes. For research claims use
 [known limitations](../limitations/known-limitations.md) and
 [methodology](../../research/methodology/README.md).
 

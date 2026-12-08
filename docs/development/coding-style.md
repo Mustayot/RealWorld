@@ -38,6 +38,39 @@ and the [build matrix](build-and-test.md) for validation.
   prose. Preserve contractual error codes, schema fields and historical
   identifiers; do not rename them for style alone.
 
+## Module organization
+
+- Locate the owner in the [module map](../architecture/module-map.md)
+  before adding files. Prefer a native Rust child module under the responsible
+  subsystem or existing implementation owner. Add a directory when it expresses
+  meaningful cohesion or private ownership, not to meet a size or depth quota.
+- Distinguish a physical source path, a logical Rust module path, a public
+  import and a binary-qualified test identity. Existing root `#[path]`
+  declarations preserve established logical identities; they are a compatibility
+  exception, not the pattern for new modules. Do not declare the same file in
+  both the root and a subsystem.
+- Use the owning module's actual logical path in new internal imports.
+  For example, use `crate::actor::request` for a native child and
+  `crate::open_runtime` for an owner still declared at the root. Inside a
+  subsystem prefer local child or sibling imports where they clarify ownership.
+  Keep established public import paths as narrow re-exports when evolving the
+  logical tree. Do not introduce new root aliases for ordinary internal code.
+- Review dependencies and visibility independently of directory placement.
+  Keep implementation-private items private; use the narrowest visibility
+  that supports real consumers. Do not use a directory, a re-export, or
+  `pub(crate)` as evidence that a trust boundary is enforced.
+- Keep private invariant tests with their implementation owner and cross-module
+  or subprocess contracts in existing integration targets. Preserve registered
+  selectors, feature gates, ignored dispositions and historical evidence.
+  Moving a public module to a native child with a re-export can still change
+  unit-test identities. Retire a compatibility declaration only with an
+  explicit consumer inventory, a verified identity mapping or parity, and
+  review of the public and research contracts.
+- Review every source relocation using the
+  [implementation identity checklist](build-and-test.md#source-names-and-implementation-identity).
+  Avoid copying entire modules or adding generalized facades merely to conceal
+  structural complexity.
+
 ## Readability and design
 
 - Prefer straightforward control flow and small, cohesive functions. Use

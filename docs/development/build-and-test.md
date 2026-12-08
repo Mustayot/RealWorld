@@ -270,24 +270,47 @@ and removals and reads the fingerprint from the resulting executable.
 
 ## Source names and implementation identity
 
-Subsystem directories organize implementation ownership. Root compatibility
-names and explicit path declarations preserve existing library test identities.
-The explicit Cargo target paths preserve existing executable and integration
-test selectors despite semantic source filenames. Continue using the documented
-`--bin` and `--test` names; see [the module map](../architecture/module-map.md).
-The original G2/G3 library module declarations and case names are retained
-where exact historical `--lib` filters depend on them. The G3 incident
-workflow overlays its pinned pre-refactor fixture on historical candidates;
-its historical source path and test filter deliberately remain unchanged.
-A filename change is an implementation identity change even if its bytes are
-identical. The compile-time source-lineage digest, candidate implementation
-manifest, mock experiment source manifest, B03H source-version manifest and G3
-C1R4 release-source manifest bind
-actual paths and bytes. Their existing algorithms and version domains remain
-unchanged. Approvals, permits and release pins for prior fingerprints must not
-be treated as approvals for a new build. Use the existing fail-closed checks;
-do not edit frozen approvals, regenerate historical evidence or authorize
-a real send as part of a rename.
+Subsystem directories organize implementation ownership. Existing root
+module declarations and compatibility aliases preserve established library
+test identities and public imports. Explicit Cargo target paths preserve
+executable and integration test selectors. Continue using the documented
+`--bin` and `--test` names; see the [module map](../architecture/module-map.md).
+The G3 incident workflow overlays its pinned pre-refactor fixture on historical
+candidates; its historical source path and test filter deliberately remain
+unchanged.
+
+A source relocation changes the path-bound lineage even when file contents
+are identical. The implementation fingerprints have different contracts;
+do not replace their algorithms with a shared digest merely for convenience.
+
+| Fingerprint | Input owner and coverage |
+| --- | --- |
+| Compile-time source lineage | `build.rs`; all `src/**/*.rs` paths and bytes, recursively discovered |
+| Candidate implementation manifest | `src/verification/implementation_manifest.rs`, `INPUTS`; explicit path and byte pairs |
+| Mock experiment implementation fingerprint | `src/bin/mock_experiment_cli.rs`, `IMPLEMENTATION_INPUTS`; ordered length-prefixed bytes, not path strings |
+| B03H source version | `src/bin/research_experiment_cli.rs`, `dry_run_source_version_digest`; explicit paths and content digests |
+| G3 C1R4 release source | `src/study/three_branch.rs`, `release_source_digest`; explicit named inputs and recursive source/test tree digests |
+
+When relocating, adding or extracting source:
+
+1. Classify public imports, private module declarations, feature gates and
+   registered test identities. Inspect relative `#[path]` attributes,
+   `include_bytes!` / `include_str!` calls, path joins, source-reading tests,
+   Cargo targets, scripts and active documentation.
+2. Check the curated fingerprint lists above for the affected implementation
+   and new owner declarations. Preserve each input order and digest algorithm
+   unless a separately justified change requires otherwise. Recursive lineage
+   already covers new Rust files, but it does not replace narrower manifests.
+3. Regenerate `SOURCE_LINEAGE.md` and run its check and independent
+   recomputations. Verify the actual proposed merge using the applicable
+   quality matrix. If logical module ownership changes, compare baseline and
+   candidate binary-qualified nextest identities, ignored dispositions and
+   feature availability using current inventories, not a rewritten historical
+   crosswalk. Reuse existing matching baseline artifacts where possible.
+4. Update the module map and active navigation; retain pinned historical paths,
+   frozen evidence, fixtures and prior approvals unchanged. Approvals, permits
+   and release pins for prior fingerprints must not be treated as approvals
+   for a new build. Never authorize a real send as part of a rename.
 
 ## Automated quality checks
 
