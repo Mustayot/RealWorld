@@ -1344,7 +1344,7 @@ fn static_retry_call_sites_preserve_file_family_uncertainty() {
         .expect("published retry");
     let retry_end = retry_start
         + runtime[retry_start..]
-            .find("\nfn versions_valid")
+            .find("\n}")
             .expect("published retry end");
     let retry_body = &runtime[retry_start..retry_end];
     assert_eq!(
