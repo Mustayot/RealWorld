@@ -744,7 +744,10 @@ const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
         "/src/open/runtime/execution.rs"
     )),
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/model/http.rs")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/runner/mod.rs")),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/study/runner/mod.rs"
+    )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/study/runner/plan.rs"

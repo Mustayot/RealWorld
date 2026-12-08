@@ -55,7 +55,7 @@ code should prefer the actual owner module rather than introducing a second
 implementation or a new compatibility layer.
 
 Issue #57's legacy history extraction remains independent: its future private
-child belongs to `src/legacy/runtime/history.rs`. Keep the caller's snapshot,
+child belongs at the future path `src/legacy/runtime/history.rs`. Keep the caller's snapshot,
 transaction and authorization boundaries unchanged.
 
 ## 2. Product layer
@@ -116,12 +116,12 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/open/runtime/mod.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
 | `src/open/runtime/execution.rs` | Private mock-execution host facade owned by `OpenRuntime` (`MockExecutionHost`) |
 | `src/open/context.rs` / `src/open/context_envelope.rs` | Authorized context and host context envelope |
-| `src/open/observation.rs` / `open_narration.rs` | Observation barrier and narration gate |
-| `src/open/jobs.rs` / `open_trusted.rs` | Job storage, trusted dispatch sets and dependency certificates |
+| `src/open/observation.rs` / `src/open/narration.rs` | Observation barrier and narration gate |
+| `src/open/jobs.rs` / `src/open/trusted_dispatch.rs` | Job storage, trusted dispatch sets and dependency certificates |
 | `src/open/pack.rs` | World pack (rules, digest, public materials) |
 | `src/open/execution.rs` / `src/open/execution_prompt.rs` / `src/open/execution_mock.rs` | Execution clock, mock completion, execution policy, request construction and snapshots |
 | `src/study/open_contract.rs` | Study plan and trajectory-pack validation (G4) |
-| `src/migration/branch_registry.rs` / `open_migration.rs` | Branch registration and legacy data migration |
+| `src/migration/branch_registry.rs` / `src/migration/legacy_migration.rs` | Branch registration and legacy data migration |
 
 ## 4. Research host layer
 
@@ -188,9 +188,9 @@ entry points. This is an engineering ownership change, not new study evidence.
 | `src/legacy/domain.rs` | Domain types and `WorldState` |
 | `src/legacy/action.rs` | Actions, intentions, steps and replanning |
 | `src/legacy/scheduler.rs` | Legacy deterministic scheduling and pause fence |
-| `src/legacy/mind.rs` / `observation.rs` / `view.rs` / `summary.rs` / `retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
+| `src/legacy/mind.rs` / `src/legacy/observation.rs` / `src/legacy/view.rs` / `src/legacy/summary.rs` / `src/legacy/retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
 | `src/foundation/wire.rs` / `src/legacy/mock.rs` / `src/legacy/mock_runtime.rs` | Strict JSON and mock runtime |
-| `src/legacy/genesis.rs` / `fault.rs` / `autonomy_requests.rs` / `world_administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
+| `src/legacy/genesis.rs` / `src/foundation/fault.rs` / `src/legacy/autonomy.rs` / `src/legacy/administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
 
 ## 8. Executables (15)
 

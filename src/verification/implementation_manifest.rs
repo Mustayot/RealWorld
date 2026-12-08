@@ -64,11 +64,17 @@ const INPUTS: &[(&str, &[u8])] = &[
     ),
     (
         "src/open/runtime/mod.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/runtime/mod.rs")),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/open/runtime/mod.rs"
+        )),
     ),
     (
         "src/open/storage/mod.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/storage/mod.rs")),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/open/storage/mod.rs"
+        )),
     ),
     (
         "src/open/reducer.rs",
@@ -84,7 +90,10 @@ const INPUTS: &[(&str, &[u8])] = &[
     ),
     (
         "src/study/runner/mod.rs",
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/runner/mod.rs")),
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/study/runner/mod.rs"
+        )),
     ),
     (
         "src/study/runner/plan.rs",

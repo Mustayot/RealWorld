@@ -2,7 +2,7 @@ use super::*;
 use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[path = "../../tests/support/managed_child.rs"]
+#[path = "../../../tests/support/managed_child.rs"]
 mod managed_child;
 
 const OBSERVER_STORE: &str = "REALWORLD_RESERVED_FAMILY_OBSERVER_STORE";

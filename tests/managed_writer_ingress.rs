@@ -1378,7 +1378,8 @@ fn readonly_branch_validation_preflights_before_sqlite_open() {
             "preflight must precede SQLite open in {function}"
         );
     }
-    let storage = std::fs::read_to_string(manifest.join("src/legacy/storage.rs")).expect("storage source");
+    let storage =
+        std::fs::read_to_string(manifest.join("src/legacy/storage.rs")).expect("storage source");
     let body = &storage[storage
         .find("pub(crate) fn open_external_registry_read_only(")
         .expect("registry readonly helper")..];
@@ -1646,9 +1647,12 @@ fn static_writer_inventory_routes_existing_world_immediate_transactions_through_
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let runtime = std::fs::read_to_string(manifest.join("src/legacy/runtime/mod.rs"))
         .expect("runtime source");
-    let action = std::fs::read_to_string(manifest.join("src/legacy/action.rs")).expect("action source");
-    let mock = std::fs::read_to_string(manifest.join("src/legacy/mock_runtime.rs")).expect("mock source");
-    let summary = std::fs::read_to_string(manifest.join("src/legacy/summary.rs")).expect("summary source");
+    let action =
+        std::fs::read_to_string(manifest.join("src/legacy/action.rs")).expect("action source");
+    let mock =
+        std::fs::read_to_string(manifest.join("src/legacy/mock_runtime.rs")).expect("mock source");
+    let summary =
+        std::fs::read_to_string(manifest.join("src/legacy/summary.rs")).expect("summary source");
     // B4B superseding writer-ingress Oracle: count executable shared-gate
     // sites rather than preserving legacy writer spellings in comments.
     assert_eq!(runtime.matches("let tx = self.begin_write()?").count(), 13);

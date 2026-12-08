@@ -33,7 +33,7 @@ Files covered: 109
        610  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
      24950  src/bin/managed_transfer.rs
-     29526  src/bin/mock_experiment_cli.rs
+     29548  src/bin/mock_experiment_cli.rs
       7133  src/bin/offline_admission_runner.rs
      11892  src/bin/open_execution_crash_probe.rs
      10312  src/bin/player_cli.rs
@@ -69,7 +69,7 @@ Files covered: 109
     276527  src/migration/import/mod.rs
       8209  src/migration/import/registry_family.rs
       5967  src/migration/import/staged_verification_reads.rs
-      7980  src/migration/import/unix_reserved_lock_regressions.rs
+      7983  src/migration/import/unix_reserved_lock_regressions.rs
       4613  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
@@ -132,7 +132,7 @@ Files covered: 109
      35454  src/study/runner/plan.rs
     221346  src/study/three_branch.rs
     118324  src/verification/evidence_verifier.rs
-      6909  src/verification/implementation_manifest.rs
+      7011  src/verification/implementation_manifest.rs
 ```
 
 ## Regenerate
