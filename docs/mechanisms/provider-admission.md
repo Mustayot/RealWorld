@@ -23,7 +23,7 @@ sent) and the **ledger** (how far the send has progressed).
 
 ## 2. Permission: `ProviderPermit`
 
-In `src/provider.rs`, three types form a chain:
+In `src/model/permit.rs`, three types form a chain:
 
 - `ProviderProfile`: endpoint, requested model and limits; `digest()` and
   `validate()` provide stable digest and validity checks.
@@ -65,12 +65,12 @@ bypassing expiry.
 
 ## 3. Reservation: `ProviderSendReservation`
 
-In `src/provider.rs`, a send calls `consume_for_request(request_digest)` before
+In `src/model/permit.rs`, a send calls `consume_for_request(request_digest)` before
 transport. Mismatched digests reject; matching digests consume the reservation
 once, so a second use cannot succeed. Duplicate sending becomes an
 impossible state rather than an error avoided by convention.
 
-## 4. Ledger: G2 admission (`src/provider_admission_ledger.rs`)
+## 4. Ledger: G2 admission (`src/model/admission_ledger.rs`)
 
 Version constant: `g2.admission.frozen-transport-ledger/2`. **Each slot has
 exactly one frozen identity**; there is no reservation API accepting
@@ -107,7 +107,7 @@ the persisted event and projection head after commit. Private fields prove
 that the response actually entered that history, rather than relying on
 caller declarations.
 
-## 5. Live entry-point bridge: `src/provider_live_admission.rs`
+## 5. Live entry-point bridge: `src/model/live_admission.rs`
 
 The live entry point must establish the public source boundary from provider
 request bytes (which sources are authorized in the context). This module
@@ -153,12 +153,12 @@ earlier with `LIVE_MODEL_UNAVAILABLE`.
 
 | Change | Location |
 | --- | --- |
-| Permit criteria | `ProviderPermit::authorize` / `authorize_for_call` / `validate_for_request` in `src/provider.rs` |
-| Transport implementation (sole exit) | `HttpModelTransport` in `src/provider_http.rs` |
-| Ledger state machine | `src/provider_admission_ledger.rs` (`freeze_approval` → `reserve_once` → `mark_send_attempted` → `commit_*`) |
-| Live source boundary | `src/provider_live_admission.rs` |
-| Single-send owner capability | `src/trusted_single_send.rs` |
-| Product authorization configuration | `ProductRunMode::from_config` in `src/product_demo.rs` |
+| Permit criteria | `ProviderPermit::authorize` / `authorize_for_call` / `validate_for_request` in `src/model/permit.rs` |
+| Transport implementation (sole exit) | `HttpModelTransport` in `src/model/http.rs` |
+| Ledger state machine | `src/model/admission_ledger.rs` (`freeze_approval` → `reserve_once` → `mark_send_attempted` → `commit_*`) |
+| Live source boundary | `src/model/live_admission.rs` |
+| Single-send owner capability | `src/model/single_send.rs` |
+| Product authorization configuration | `ProductRunMode::from_config` in `src/product/session/mod.rs` |
 
 Prohibited changes: a second transport entry point, CLI send bypass,
 caller-supplied expiry clock, or treating an `unknown` slot as reusable.

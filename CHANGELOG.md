@@ -8,6 +8,12 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Organize Rust sources into subsystem directories while preserving the single
+  package, existing public imports, test identities and executable selectors.
+  See the [module map](docs/architecture/module-map.md).
+
+### Changed
+
 - Group product fixture content by world and keep offline seed publication in
   `product_world/seed.rs`. Existing fixture and seed APIs retain their paths.
 - Complete the Issue #47 semantic naming migration for active Cargo binary and

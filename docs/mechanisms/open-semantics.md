@@ -22,13 +22,13 @@ content. The model therefore produces only proposals, which must pass an
 explicit gate before taking effect.
 
 The historical WP1–WP3 path used fixed effect primitives: action → predefined
-effect → state change. It remains in the code (`src/action.rs`, `src/runtime.rs`),
+effect → state change. It remains in the code (`src/legacy/action.rs`, `src/legacy/runtime/mod.rs`),
 but the product line no longer uses it. The open semantics layer begins in
-`src/open_*.rs`.
+`src/open/`.
 
 ## 2. Proposal shape
 
-Model output is parsed into `OpenProposal` (`src/open_wire.rs`, schema
+Model output is parsed into `OpenProposal` (`src/open/wire.rs`, schema
 `r1.open/1.0`):
 
 - `disposition`: `propose` / `clarify` / `reject`.
@@ -47,7 +47,7 @@ program must not interpret refusal as executing an empty action.
 
 ## 3. Admission: `OpenValidator`
 
-`OpenValidator` (`src/open_semantics.rs`) holds a world-pack snapshot,
+`OpenValidator` (`src/open/semantics.rs`) holds a world-pack snapshot,
 `run_epoch`, `writer_generation`, current head and read-set digest, optionally
 with a projection. `validate` returns `AdmissionDecision`:
 
@@ -78,10 +78,10 @@ Admission is not a write. The sequence is:
 
 ```text
 ValidatedOpenChanges
-   │  src/open_reducer.rs  DeterministicOpenReplay
+   │  src/open/reducer.rs  DeterministicOpenReplay
    ▼
 New projection (same input yields the same seq and head_digest)
-   │  src/open_storage.rs  OpenCommitter::commit
+   │  src/open/storage/mod.rs  OpenCommitter::commit
    ▼
 One SQLite transaction: events + projection + receipts + jobs + idempotency keys + outbox
 ```
@@ -100,16 +100,16 @@ One SQLite transaction: events + projection + receipts + jobs + idempotency keys
 ## 5. Private cognition and narration
 
 - **View filtering:** actors see only their authorized views
-  (`src/product_view.rs`, `src/view.rs`). Mind state is stored in
+  (`src/product/view.rs`, `src/legacy/view.rs`). Mind state is stored in
   `open_v1_mind_state` / `open_v1_mind_updates` and partitioned by actor on read.
 - **Communication reachability:** before speech,
   `validate_product_communication` checks whether recipients and speakers
   share a reachable location. Unreachable recipients are not added to events.
-- **Narration gate:** `SafeNarrationGate` (`src/open_narration.rs`) filters
+- **Narration gate:** `SafeNarrationGate` (`src/open/narration.rs`) filters
   before display. Errors after display may be corrected only by new events,
   not by silently rewriting history.
 - **Observation barrier:** authorized observations and `ObservationPointKind`
-  in `src/open_observation.rs` determine whose perspective can see an event.
+  in `src/open/observation.rs` determine whose perspective can see an event.
 
 ## 6. What this mechanism does not prove
 
@@ -131,13 +131,13 @@ This document describes **program-side contracts**, not research conclusions.
 
 | Change | Location |
 | --- | --- |
-| Operations expressible by proposals | `OpenChange` in `src/open_wire.rs` |
-| Admission criteria | `OpenValidator::validate` in `src/open_semantics.rs` |
-| Projection fields | `OpenProjection` in `src/open_domain.rs` |
-| Reduction semantics | `DeterministicOpenReplay` in `src/open_reducer.rs` |
-| Commit order and fault points | `OpenCommitter::commit`, `OpenFaultPoint` in `src/open_storage.rs` |
-| Visibility | `src/open_observation.rs`, `src/product_view.rs` |
-| Pre-display filtering | `SafeNarrationGate` in `src/open_narration.rs` |
+| Operations expressible by proposals | `OpenChange` in `src/open/wire.rs` |
+| Admission criteria | `OpenValidator::validate` in `src/open/semantics.rs` |
+| Projection fields | `OpenProjection` in `src/open/domain.rs` |
+| Reduction semantics | `DeterministicOpenReplay` in `src/open/reducer.rs` |
+| Commit order and fault points | `OpenCommitter::commit`, `OpenFaultPoint` in `src/open/storage/mod.rs` |
+| Visibility | `src/open/observation.rs`, `src/product/view.rs` |
+| Pre-display filtering | `SafeNarrationGate` in `src/open/narration.rs` |
 
 Changes here can alter the history format. Any history-format change requires
 updating replay assertions and the decision record together (see

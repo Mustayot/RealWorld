@@ -100,7 +100,7 @@ failure), **UNRESOLVED** (no conclusion).
   language, hit the pause guard and returned
   `{"error":"WRITER_NOT_ACTIVE"}`, appearing unable to resume.
 - Root cause: `U+FEFF` is not Unicode whitespace; `str::trim` does not
-  remove it. `dispatch` in `src/product_demo.rs` identifies commands by
+  remove it. `dispatch` in `src/product/session/mod.rs` identifies commands by
   `strip_prefix('/')`, routing the line to `player_action_or_speech`.
   The world was actually paused; `ensure_running` correctly rejected
   writes. The bug was lexical, not the guard.
@@ -192,7 +192,7 @@ Four integration cases:
 - Status: FIXED. Formal review verified production readers and two
   G2 operator cases.
 - Facts: provider wire migrated to ordered `model-context/2`
-  (`build_ordered_product_messages` in `src/product_wire.rs`).
+  (`build_ordered_product_messages` in `src/product/wire.rs`).
   Phase 1.1 (FH-02) changed `causal_planned_kind`,
   `visible_source_report_from_provider` and `provider_contract_report`
   to read ordered-wire section/history records and added negative
@@ -202,9 +202,9 @@ Four integration cases:
 
 | Location | Prior symptom | Status |
 | --- | --- | --- |
-| `causal_planned_kind` in `src/research_vertical_slice.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
-| `visible_source_report_from_provider` in `src/research_vertical_slice.rs` | Same | FIXED (reconstructs wire source surface) |
-| `provider_contract_report` in `src/research_vertical_slice.rs` | Scans first user message only | FIXED (scans all message sections) |
+| `causal_planned_kind` in `src/research/vertical_slice.rs` | Legacy envelope parsing | FIXED (reads `authorized_world_delta`) |
+| `visible_source_report_from_provider` in `src/research/vertical_slice.rs` | Same | FIXED (reconstructs wire source surface) |
+| `provider_contract_report` in `src/research/vertical_slice.rs` | Scans first user message only | FIXED (scans all message sections) |
 | Audit in two evidence cases in `tests/authorized_context_semantic_bridge.rs` | Legacy envelope parsing | FIXED (reads ordered sections; independently verified with archived EXP04 DB, L-08) |
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
@@ -232,7 +232,7 @@ Four integration cases:
 - Status: UNRESOLVED (CAP-033, verdict `UNRESOLVED`; Phase 1.1 FH-04
   review found no incorrect closure declarations).
 - Facts: outstanding resource closure and typed-reference resolution in
-  `src/bundle_import.rs`. Export reports `resource_closure_status`:
+  `src/migration/import/mod.rs`. Export reports `resource_closure_status`:
   empty `resource_manifest` → `EMPTY_CLOSED` / `DATA_PORTABLE_CANDIDATE`;
   nonempty → `UNRESOLVED` / `NOT_FULL_PORTABLE`.
   `validate_resource_paths` rejects absolute paths, `..`, drive letters
@@ -262,7 +262,7 @@ Four integration cases:
 - Facts: no real batch, second model, blind assessment or statistical
   measurement (E0168); protocol requires second model, two independent
   blind assessors and third-party adjudication (E0032, E0106).
-- Implication: `src/study_*.rs` is a mechanism, not a research result.
+- Implication: `src/study/` is a mechanism, not a research result.
   Historical `study_runner` fixture had 13 `INVALID_PROVIDER_RESPONSE`
   failures (E0192, E0198); historical closeout baseline measured 0 failed.
   This establishes engineering status only.
@@ -270,8 +270,8 @@ Four integration cases:
 ## L-17 Two world layers coexist
 
 - Status: BY DESIGN.
-- Facts: legacy core (`src/runtime.rs`, `src/storage.rs`, `src/action.rs`,
-  etc.) coexists with open semantics (`src/open_*.rs`). The legacy path
+- Facts: legacy core (`src/legacy/runtime/mod.rs`, `src/legacy/storage.rs`, `src/legacy/action.rs`,
+  etc.) coexists with open semantics (`src/open/`). The legacy path
   carries early crash recovery, branching and compatibility evidence and
   must not be removed; product uses open semantics.
 - Implication: identify the layer before reading code. Tables differ
