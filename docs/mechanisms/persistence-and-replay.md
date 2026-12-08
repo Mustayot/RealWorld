@@ -53,12 +53,14 @@ Projection corruption and history corruption therefore differ greatly in severit
 Replay excludes model participation, so identical projections from identical
 event chains in two processes are mechanically testable rather than narrative.
 
-The legacy world has a corresponding replay capability (`src/legacy/runtime/mod.rs`,
-`realworld replay --db`) with the same semantics: recompute and compare
-without modifying history. Note that `Runtime::open` safely reopens the
-world as PAUSED and invalidates the old `run_epoch`. Legacy CLI `status` /
-`events` / `replay` / `sqlite-info` **are not side-effect-free observers**,
-as documented in the help text in `src/main.rs`.
+Legacy `Runtime::replay` authorizes the read, opens a SQLite transaction and
+uses `replay_store` in `src/legacy/runtime/history.rs` to reconstruct accepted
+events from genesis. The same reader is used by `load_checked`, which also
+validates the persisted projection and checks the mirrors and control state.
+Bundle export and staged import use these readers on their own connections.
+Legacy CLI `status` / `events` / `replay` / `sqlite-info` enter through
+`Runtime::open`, which reopens the world as PAUSED and invalidates the old
+`run_epoch`. See the help text in `src/main.rs`.
 
 ## 4. Idempotency
 
@@ -145,4 +147,4 @@ engineering property, not a research conclusion.
 | Cursors and slots | `CursorFile` / `SlotLedger` / `persist_cursor_and_slots` in `src/product/session/mod.rs` |
 | Epoch alignment | `synchronize_runtime_epoch` in `src/product/session/mod.rs` |
 | Product replay | `replay_session` in `src/product/session/mod.rs` |
-| Legacy replay | `src/legacy/runtime/mod.rs`, `src/main.rs` |
+| Legacy replay and checked load | `src/legacy/runtime/history.rs`. The runtime facade and `src/main.rs` supply the entry points. |

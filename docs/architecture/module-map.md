@@ -121,7 +121,7 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/open/storage/mod.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
 | `src/open/storage/action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
 | `src/open/storage/execution.rs` | Private SQLite execution ledger, recovery, completion and replay evidence owned by `OpenStore` |
-| `src/open/runtime/mod.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
+| `src/open/runtime/mod.rs` | Open-world runtime facade: commit, pause/reopen, epoch, branching, offline replay (`replay_offline`), product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
 | `src/open/runtime/execution.rs` | Private mock-execution host facade owned by `OpenRuntime` (`MockExecutionHost`) |
 | `src/open/context.rs` / `src/open/context_envelope.rs` | Authorized context and host context envelope |
 | `src/open/observation.rs` / `src/open/narration.rs` | Observation barrier and narration gate |
@@ -191,7 +191,8 @@ entry points. This is an engineering ownership change, not new study evidence.
 
 | File | Responsibility |
 | --- | --- |
-| `src/legacy/runtime/mod.rs` | Deterministic world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
+| `src/legacy/runtime/mod.rs` | Legacy runtime facade (`Runtime`, `ReadOnlyRuntime`), caller-owned snapshots, transactions and write-authority fencing |
+| `src/legacy/runtime/history.rs` | Private legacy history reader: reconstruct accepted events from genesis (`replay_store`), check projection, mirrors and control consistency (`load_checked`), and validate state for readers and writers |
 | `src/legacy/storage.rs` | Legacy schema (`meta`/`events`/`projection`/`control`/`registry_*`) and write transactions |
 | `src/legacy/domain.rs` | Domain types and `WorldState` |
 | `src/legacy/action.rs` | Actions, intentions, steps and replanning |
@@ -199,6 +200,12 @@ entry points. This is an engineering ownership change, not new study evidence.
 | `src/legacy/mind.rs` / `src/legacy/observation.rs` / `src/legacy/view.rs` / `src/legacy/summary.rs` / `src/legacy/retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
 | `src/foundation/wire.rs` / `src/legacy/mock.rs` / `src/legacy/mock_runtime.rs` | Strict JSON and mock runtime |
 | `src/legacy/genesis.rs` / `src/foundation/fault.rs` / `src/legacy/autonomy.rs` / `src/legacy/administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
+
+`Runtime::replay` authorizes the read and passes its transaction to
+`replay_store`. Bundle export and staged import use both legacy readers on
+their existing connections. See `runtime::cancellation_replay_tests` for the
+direct-cause, extra-root and audit-reason cases, and `bundle_export` and
+`bundle_stage_import` for the migration entry points.
 
 ## 8. Executables (15)
 
