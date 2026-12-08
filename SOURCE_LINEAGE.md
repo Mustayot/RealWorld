@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 109
+Files covered: 110
 
 ```text
         71  src/actor/mod.rs
@@ -55,7 +55,8 @@ Files covered: 109
        197  src/legacy/mod.rs
      11832  src/legacy/observation.rs
      21901  src/legacy/retrieval.rs
-    214816  src/legacy/runtime/mod.rs
+     30473  src/legacy/runtime/history.rs
+    184877  src/legacy/runtime/mod.rs
      20072  src/legacy/scheduler.rs
      44707  src/legacy/storage.rs
      10866  src/legacy/summary.rs
