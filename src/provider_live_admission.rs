@@ -4,6 +4,7 @@
 //! HTTP adapter can call the same function. No caller-supplied expected object
 //! is accepted as authorization and no automatic retry exists.
 
+use crate::actor_request::actor_decision_request_with_contract;
 use crate::open_runtime::OpenRuntime;
 #[cfg(feature = "research-pilot")]
 use crate::provider::ResponseCaptureSink;
@@ -15,7 +16,6 @@ use crate::provider_admission_ledger::{AdmissionIdentity, AdmissionLedger};
 use crate::research_context::AuthoritativePublicSource;
 use crate::research_domain::PendingCall;
 use crate::research_host::ResearchHost;
-use crate::research_vertical_slice::actor_decision_request_with_contract;
 use crate::{Error, Result, canonical_json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
