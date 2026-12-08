@@ -79,13 +79,15 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/open_reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
 | `src/open_domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
 | `src/open_storage.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
-| `src/open_action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
+| `src/open_storage/action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
+| `src/open_storage/execution.rs` | Private SQLite execution ledger, recovery, completion and replay evidence owned by `OpenStore` |
 | `src/open_runtime.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
+| `src/open_runtime/execution.rs` | Private mock-execution host facade owned by `OpenRuntime` (`MockExecutionHost`) |
 | `src/open_context.rs` / `open_context_envelope.rs` | Authorized context and host context envelope |
 | `src/open_observation.rs` / `open_narration.rs` | Observation barrier and narration gate |
 | `src/open_jobs.rs` / `open_trusted.rs` | Job storage, trusted dispatch sets and dependency certificates |
 | `src/open_pack.rs` | World pack (rules, digest, public materials) |
-| `src/open_execution*.rs` | Execution clock, mock completion, execution policy and snapshots |
+| `src/open_execution.rs` / `src/open_execution_prompt.rs` / `src/open_execution_mock.rs` | Execution clock, mock completion, execution policy, request construction and snapshots |
 | `src/open_study.rs` | Study plan and trajectory-pack validation (G4) |
 | `src/open_registry.rs` / `open_migration.rs` | Branch registration and legacy data migration |
 
@@ -140,6 +142,7 @@ entry points. This is an engineering ownership change, not new study evidence.
 | `src/bundle_import.rs` | Strict precheck, staged import, activation publication, source release |
 | `src/bundle_import/staged_verification_reads.rs` | Fresh staged verification reads and reads bound to an acquired source/destination reservation |
 | `src/bundle_import/registry_family.rs` | Registry family digests, including descriptor-free path checks and SQLite file reads under a Unix reservation |
+| `src/bundle_import/unix_reserved_lock_regressions.rs` | Unix-only private reservation-reader and OS-lock regression cases (`unix_reserved_lock_regressions`) |
 
 ## 7. Legacy core and compatibility bridges
 

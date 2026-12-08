@@ -24,10 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::path::PathBuf;
 
-#[path = "open_action_evaluation.rs"]
 mod action_evaluation;
 
-#[path = "open_execution_storage.rs"]
 mod execution;
 
 const OPEN_SCHEMA_SQL: &str = r#"

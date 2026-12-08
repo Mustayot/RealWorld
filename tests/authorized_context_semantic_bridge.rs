@@ -1563,7 +1563,7 @@ fn run_position_audit(root: &Path) {
         current_fact_report.insert(actor, json!(current));
     }
     let source_text = fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_action_evaluation.rs"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/open_storage/action_evaluation.rs"),
     )
     .expect("open action evaluation source");
     assert!(source_text.contains("fn absorb_fact"));

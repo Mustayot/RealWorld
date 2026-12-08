@@ -25,7 +25,6 @@ use crate::{ActionIntent, AuthContext, Error, Result};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "open_execution_runtime.rs"]
 mod execution;
 
 pub use execution::MockExecutionHost;

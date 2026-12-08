@@ -45,10 +45,10 @@ Files covered: 99
     305210  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
     140658  src/bundle.rs
-    276567  src/bundle_import.rs
+    276527  src/bundle_import.rs
       8209  src/bundle_import/registry_family.rs
       5967  src/bundle_import/staged_verification_reads.rs
-      7977  src/bundle_import_unix_tests.rs
+      7980  src/bundle_import/unix_reserved_lock_regressions.rs
      39688  src/controlled_intervention_fixture.rs
      27156  src/domain.rs
     118324  src/evidence_verifier.rs
@@ -61,15 +61,12 @@ Files covered: 99
       1335  src/mock.rs
     124095  src/mock_runtime.rs
      11832  src/observation.rs
-    107082  src/open_action_evaluation.rs
       6690  src/open_context.rs
      29675  src/open_context_envelope.rs
       6336  src/open_domain.rs
      13265  src/open_execution.rs
       3946  src/open_execution_mock.rs
       2093  src/open_execution_prompt.rs
-     13803  src/open_execution_runtime.rs
-     84859  src/open_execution_storage.rs
       1712  src/open_gateway.rs
       5600  src/open_jobs.rs
       4613  src/open_migration.rs
@@ -79,9 +76,12 @@ Files covered: 99
      26324  src/open_reducer.rs
      20015  src/open_registry.rs
       1788  src/open_research.rs
-    142599  src/open_runtime.rs
+    142561  src/open_runtime.rs
+     13803  src/open_runtime/execution.rs
      11706  src/open_semantics.rs
-    175738  src/open_storage.rs
+    175662  src/open_storage.rs
+    107082  src/open_storage/action_evaluation.rs
+     84859  src/open_storage/execution.rs
      34321  src/open_study.rs
      18658  src/open_trusted.rs
      18050  src/open_wire.rs
