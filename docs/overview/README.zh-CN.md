@@ -42,18 +42,18 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 | 能力 | 位置 |
 | --- | --- |
-| 权威持久化世界状态、哈希链事件、投影（CAP-001） | `src/storage.rs`、`src/domain.rs`、`src/open_storage.rs` |
-| 确定性归约与离线重放（CAP-002） | `src/open_reducer.rs`、`src/runtime.rs` |
-| 确定性调度器与暂停/重开围栏（CAP-003） | `src/scheduler.rs`、`src/research_scheduler.rs` |
-| NPC 心智、检索与摘要（CAP-004） | `src/mind.rs`、`src/product_mind.rs`、`src/retrieval.rs` |
-| 观察屏障与读取视图（CAP-005） | `src/observation.rs`、`src/view.rs`、`src/product_view.rs` |
-| 开放世界语义层，语义由 LLM 判断（CAP-007） | `src/open_*.rs` |
-| 唯一授权路径的模型传输（CAP-010） | `src/provider.rs`、`src/provider_http.rs` |
-| G2 冻结传输准入账本（CAP-011） | `src/provider_admission_ledger.rs`、`src/provider_live_admission.rs` |
-| 受管迁移：权威栅栏/注册表、bundle 导出导入（CAP-014…CAP-018） | `src/authority_fence.rs`、`src/authority_registry.rs`、`src/bundle.rs`、`src/bundle_import.rs`、`src/bin/managed_transfer.rs` |
-| 研究宿主与多 NPC 实验（CAP-006） | `src/research_*.rs` |
-| 产品层与玩家 CLI（CAP-022） | `src/product_*.rs`、`src/bin/realworld_demo.rs` |
-| 证据校验器（CAP-024） | `src/evidence_verifier.rs` |
+| 权威持久化世界状态、哈希链事件、投影（CAP-001） | `src/legacy/storage.rs`、`src/legacy/domain.rs`、`src/open/storage/mod.rs` |
+| 确定性归约与离线重放（CAP-002） | `src/open/reducer.rs`、`src/legacy/runtime/mod.rs` |
+| 确定性调度器与暂停/重开围栏（CAP-003） | `src/legacy/scheduler.rs`、`src/research/scheduler.rs` |
+| NPC 心智、检索与摘要（CAP-004） | `src/legacy/mind.rs`、`src/product/mind.rs`、`src/legacy/retrieval.rs` |
+| 观察屏障与读取视图（CAP-005） | `src/legacy/observation.rs`、`src/legacy/view.rs`、`src/product/view.rs` |
+| 开放世界语义层，语义由 LLM 判断（CAP-007） | `src/open/` |
+| 唯一授权路径的模型传输（CAP-010） | `src/model/permit.rs`、`src/model/http.rs` |
+| G2 冻结传输准入账本（CAP-011） | `src/model/admission_ledger.rs`、`src/model/live_admission.rs` |
+| 受管迁移：权威栅栏/注册表、bundle 导出导入（CAP-014…CAP-018） | `src/migration/fence.rs`、`src/migration/authority_registry.rs`、`src/migration/export.rs`、`src/migration/import/mod.rs`、`src/bin/managed_transfer.rs` |
+| 研究宿主与多 NPC 实验（CAP-006） | `src/research/` |
+| 产品层与玩家 CLI（CAP-022） | `src/product/`、`src/bin/realworld_demo.rs` |
+| 证据校验器（CAP-024） | `src/verification/evidence_verifier.rs` |
 
 能力编号（`CAP-###`）来自能力考古账本，见 [research/history/README.md](../../research/history/README.md)。
 

@@ -19,7 +19,7 @@ A role-play world needs two conflicting properties:
    component capable of fabricating content makes history untrustworthy.
 
 Historically, both requirements were implemented using the same set of fixed
-effect primitives (the WP1–WP3 `src/runtime.rs` / `src/action.rs` path).
+effect primitives (the WP1–WP3 `src/legacy/runtime/mod.rs` / `src/legacy/action.rs` path).
 It ensured trustworthiness but confined openness to effects anticipated by the
 developer.
 
@@ -99,11 +99,11 @@ Specific constraints:
 
 | Constraint | Implementation |
 | --- | --- |
-| Proposal format | `src/open_wire.rs` |
-| Admission criteria | `src/open_semantics.rs` |
-| Deterministic reduction | `src/open_reducer.rs` |
-| Atomic commit | `src/open_storage.rs` |
-| Sole outbound network authorization path | `src/provider.rs`, `src/provider_http.rs` |
-| Private cognition isolation | `src/product_view.rs`, `src/open_observation.rs` |
+| Proposal format | `src/open/wire.rs` |
+| Admission criteria | `src/open/semantics.rs` |
+| Deterministic reduction | `src/open/reducer.rs` |
+| Atomic commit | `src/open/storage/mod.rs` |
+| Sole outbound network authorization path | `src/model/permit.rs`, `src/model/http.rs` |
+| Private cognition isolation | `src/product/view.rs`, `src/open/observation.rs` |
 
 See [open semantics](../mechanisms/open-semantics.md) for mechanism details.

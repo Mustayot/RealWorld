@@ -497,10 +497,10 @@ fn file_tree_sha256(root: &Path) -> BTreeMap<String, String> {
 }
 
 /// The staged world database is named `world.stage.<16 hex>.sqlite`
-/// (`stage_db_filename` in `src/bundle_import.rs`). The external authority
+/// (`stage_db_filename` in `src/migration/import/mod.rs`). The external authority
 /// branch materializes beside it as
 /// `world.stage.<16 hex>.wp3c-registry.sqlite`
-/// (`external_registry_path` in `src/storage.rs`), which also satisfies
+/// (`external_registry_path` in `src/legacy/storage.rs`), which also satisfies
 /// `starts_with("world.stage.")` and `ends_with(".sqlite")`. Picking by
 /// `read_dir` order opened the registry on the Ubuntu runner, where reading `control` failed.
 fn is_stage_world_db_name(name: &str) -> bool {

@@ -710,50 +710,57 @@ fn digest_value(value: &Value) -> Result<String, CliFailure> {
 }
 
 const IMPLEMENTATION_INPUTS: &[&[u8]] = &[
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/open/mod.rs")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research/mod.rs")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/mod.rs")),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/bin/mock_experiment_cli.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/research_domain.rs"
+        "/src/research/domain.rs"
     )),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research_host.rs")),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/research/host.rs")),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/research_store.rs"
-    )),
-    include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/research_context.rs"
+        "/src/research/store.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/research_scheduler.rs"
+        "/src/research/context.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/open_storage/execution.rs"
+        "/src/research/scheduler.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/open_runtime/execution.rs"
-    )),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/provider_http.rs")),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_runner.rs")),
-    include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/study_runner/plan.rs"
+        "/src/open/storage/execution.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/study_analysis.rs"
+        "/src/open/runtime/execution.rs"
+    )),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/model/http.rs")),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/study/runner/mod.rs"
     )),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/study_materials.rs"
+        "/src/study/runner/plan.rs"
     )),
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study_gate.rs")),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/study/analysis.rs"
+    )),
+    include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/study/materials.rs"
+    )),
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/study/gate.rs")),
     include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/bin/research_experiment_cli.rs"

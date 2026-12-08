@@ -40,11 +40,11 @@ Projection corruption and history corruption therefore differ greatly in severit
 
 ## 3. Reduction and replay
 
-- `DeterministicOpenReplay` in `src/open_reducer.rs` implements `OpenReplay`:
+- `DeterministicOpenReplay` in `src/open/reducer.rs` implements `OpenReplay`:
   input event chain, output projection. No clock, environment or model.
-- `replay_offline()` in `src/open_runtime.rs` recomputes from committed events
+- `replay_offline()` in `src/open/runtime/mod.rs` recomputes from committed events
   and returns `OpenProjection` (including `seq` and `head_digest`).
-- `replay_session` in `src/product_demo.rs` is the product entry point. It
+- `replay_session` in `src/product/session/mod.rs` is the product entry point. It
   verifies `branch_id` and `pack_digest` in `session.json` against the world
   pack (mismatch: `INVALID_REFERENCE`), then uses
   `OpenStore::read_replay_snapshot` (read-only, without recovery or writer
@@ -53,7 +53,7 @@ Projection corruption and history corruption therefore differ greatly in severit
 Replay excludes model participation, so identical projections from identical
 event chains in two processes are mechanically testable rather than narrative.
 
-The legacy world has a corresponding replay capability (`src/runtime.rs`,
+The legacy world has a corresponding replay capability (`src/legacy/runtime/mod.rs`,
 `realworld replay --db`) with the same semantics: recompute and compare
 without modifying history. Note that `Runtime::open` safely reopens the
 world as PAUSED and invalidates the old `run_epoch`. Legacy CLI `status` /
@@ -100,7 +100,7 @@ upper layer with the same idempotency key.
 
 ## 6. Crash safety
 
-`OpenFaultPoint` (`src/open_storage.rs`) enumerates transaction injection
+`OpenFaultPoint` (`src/open/storage/mod.rs`) enumerates transaction injection
 points after events, projection, receipts, jobs, idempotency, outbox, and
 branch stages (after creation, created, validated), after child-epoch commit,
 before/after rename, before/after registry publication and before/after reply.
@@ -138,11 +138,11 @@ engineering property, not a research conclusion.
 
 | Change | Location |
 | --- | --- |
-| Event and projection tables | Table definitions in `src/open_storage.rs` |
-| Reduction rules | `src/open_reducer.rs` |
-| Commit order and fault points | `OpenCommitter::commit`, `OpenFaultPoint` in `src/open_storage.rs` |
-| Idempotency semantics | `src/open_storage.rs` (`open_v1_jobs`) and `Ack` in `src/lib.rs` |
-| Cursors and slots | `CursorFile` / `SlotLedger` / `persist_cursor_and_slots` in `src/product_demo.rs` |
-| Epoch alignment | `synchronize_runtime_epoch` in `src/product_demo.rs` |
-| Product replay | `replay_session` in `src/product_demo.rs` |
-| Legacy replay | `src/runtime.rs`, `src/main.rs` |
+| Event and projection tables | Table definitions in `src/open/storage/mod.rs` |
+| Reduction rules | `src/open/reducer.rs` |
+| Commit order and fault points | `OpenCommitter::commit`, `OpenFaultPoint` in `src/open/storage/mod.rs` |
+| Idempotency semantics | `src/open/storage/mod.rs` (`open_v1_jobs`) and `Ack` in `src/lib.rs` |
+| Cursors and slots | `CursorFile` / `SlotLedger` / `persist_cursor_and_slots` in `src/product/session/mod.rs` |
+| Epoch alignment | `synchronize_runtime_epoch` in `src/product/session/mod.rs` |
+| Product replay | `replay_session` in `src/product/session/mod.rs` |
+| Legacy replay | `src/legacy/runtime/mod.rs`, `src/main.rs` |

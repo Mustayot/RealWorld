@@ -2184,7 +2184,7 @@ fn release_source_digest() -> Result<Value> {
     let names = [
         "Cargo.toml",
         "Cargo.lock",
-        "src/three_branch_study.rs",
+        "src/study/three_branch.rs",
         "src/bin/research_experiment_cli.rs",
         "tests/three_branch_offline_study.rs",
     ];
@@ -5010,7 +5010,7 @@ mod tests {
     #[test]
     fn loopback_fixture_socket_failures_stay_in_the_worker_result() {
         let source = fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/three_branch_study.rs"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/study/three_branch.rs"),
         )
         .expect("fixture source");
         for forbidden in [

@@ -56,18 +56,18 @@ Unresolved (已实现 / 已验证 / 实验性 / 不支持 / 未解决). See
 
 | Capability | Where |
 | --- | --- |
-| Authoritative persistent world state, hash-chained events, projection (CAP-001) | `src/storage.rs`, `src/domain.rs`, `src/open_storage.rs` |
-| Deterministic reducer and offline replay (CAP-002) | `src/open_reducer.rs`, `src/runtime.rs` |
-| Deterministic scheduler with pause/reopen fences (CAP-003) | `src/scheduler.rs`, `src/research_scheduler.rs` |
-| NPC mind, retrieval, summaries (CAP-004) | `src/mind.rs`, `src/product_mind.rs`, `src/retrieval.rs` |
-| Observation barriers and read views (CAP-005) | `src/observation.rs`, `src/view.rs`, `src/product_view.rs` |
-| Open-world semantic layer, LLM judges semantics (CAP-007) | `src/open_*.rs` |
-| Provider transport behind a single authorization path (CAP-010) | `src/provider.rs`, `src/provider_http.rs` |
-| G2 admission ledger for frozen transport (CAP-011) | `src/provider_admission_ledger.rs`, `src/provider_live_admission.rs` |
-| Managed transfer: authority fence/registry, bundle export/import (CAP-014…CAP-018) | `src/authority_fence.rs`, `src/authority_registry.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/managed_transfer.rs` |
-| Research host and multi-NPC experiments (CAP-006) | `src/research_*.rs` |
-| Product layer and player CLI (CAP-022) | `src/product_*.rs`, `src/bin/realworld_demo.rs` |
-| Evidence verifier (CAP-024) | `src/evidence_verifier.rs` |
+| Authoritative persistent world state, hash-chained events, projection (CAP-001) | `src/legacy/storage.rs`, `src/legacy/domain.rs`, `src/open/storage/mod.rs` |
+| Deterministic reducer and offline replay (CAP-002) | `src/open/reducer.rs`, `src/legacy/runtime/mod.rs` |
+| Deterministic scheduler with pause/reopen fences (CAP-003) | `src/legacy/scheduler.rs`, `src/research/scheduler.rs` |
+| NPC mind, retrieval, summaries (CAP-004) | `src/legacy/mind.rs`, `src/product/mind.rs`, `src/legacy/retrieval.rs` |
+| Observation barriers and read views (CAP-005) | `src/legacy/observation.rs`, `src/legacy/view.rs`, `src/product/view.rs` |
+| Open-world semantic layer, LLM judges semantics (CAP-007) | `src/open/` |
+| Provider transport behind a single authorization path (CAP-010) | `src/model/permit.rs`, `src/model/http.rs` |
+| G2 admission ledger for frozen transport (CAP-011) | `src/model/admission_ledger.rs`, `src/model/live_admission.rs` |
+| Managed transfer: authority fence/registry, bundle export/import (CAP-014…CAP-018) | `src/migration/fence.rs`, `src/migration/authority_registry.rs`, `src/migration/export.rs`, `src/migration/import/mod.rs`, `src/bin/managed_transfer.rs` |
+| Research host and multi-NPC experiments (CAP-006) | `src/research/` |
+| Product layer and player CLI (CAP-022) | `src/product/`, `src/bin/realworld_demo.rs` |
+| Evidence verifier (CAP-024) | `src/verification/evidence_verifier.rs` |
 
 Capability identifiers (`CAP-###`) refer to the capability archaeology ledger
 described in [research/history/README.md](../../research/history/README.md).

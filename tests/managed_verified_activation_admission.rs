@@ -801,10 +801,10 @@ fn read_only_registry_witness(registry: &AuthorityRegistry) -> RegistryWitness {
 }
 
 /// The staged world database is named `world.stage.<16 hex>.sqlite`
-/// (`stage_db_filename` in `src/bundle_import.rs`). When the bundle carries an
+/// (`stage_db_filename` in `src/migration/import/mod.rs`). When the bundle carries an
 /// external authority branch, its registry sits in the same directory as
 /// `world.stage.<16 hex>.wp3c-registry.sqlite`
-/// (`external_registry_path` in `src/storage.rs`).
+/// (`external_registry_path` in `src/legacy/storage.rs`).
 ///
 /// A `starts_with("world.stage.") && ends_with(".sqlite")` filter matches both
 /// files. On the Ubuntu runner the witness selected the registry, which has
@@ -2444,7 +2444,7 @@ fn r04_read_only_select_and_static_reserved_call_path_witness() {
         "STAGED"
     );
     assert_eq!(operation_rows(&held_destination).len(), 2);
-    let bundle_source = include_str!("../src/bundle.rs");
+    let bundle_source = include_str!("../src/migration/export.rs");
     let reserved_start = bundle_source
         .find("pub(crate) fn issue_managed_transfer_grant_verified_reserved_source")
         .expect("reserved source function");

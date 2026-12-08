@@ -9,7 +9,10 @@ path, a G2 admission ledger entry committed before send. Model output is
 never history: a proposal must pass the validator, deterministic reducer
 and atomic SQLite commit. Replay recomputes the projection from committed
 events without model calls. This document explains purpose, capabilities,
-limits, system flow and code navigation; details are in `docs/mechanisms/`.
+limits and system flow; details are in `docs/mechanisms/`. Use the
+[module map](module-map.md) for physical ownership, logical module paths
+and compatibility entry points. The source tree uses one Cargo package;
+its subsystem directories are not separate crates or authorization boundaries.
 
 ---
 
@@ -41,7 +44,7 @@ game ready for release.
 
 - Run five NPCs and three locations in one authoritative world; players act
   through natural language or commands. Each world's definition in
-  `src/product_world/` supplies its actors.
+  `src/product/world/` supplies its actors.
 - Model-mediated actions follow authorized views, request construction,
   applicable permission and admission, semantic validation, deterministic
   reduction and SQLite commit boundaries. Deterministic fast paths need
@@ -52,8 +55,8 @@ game ready for release.
 - WP3C managed stores can migrate without network; the current
   `realworld_demo` product world cannot use this capability (L-15).
   Source sealing → export → destination precheck → staged import →
-  activation → source release (`src/authority_registry.rs`, `src/bundle.rs`,
-  `src/bundle_import.rs`, `src/bin/managed_transfer.rs`).
+  activation → source release (`src/migration/authority_registry.rs`, `src/migration/export.rs`,
+  `src/migration/import/mod.rs`, `src/bin/managed_transfer.rs`).
 - Historical Windows baselines record successful compilation and zero test
   failures for default and formal research configurations
   (see [build and test](../development/build-and-test.md)).
@@ -81,32 +84,32 @@ Each boundary is independently testable.
 
 ```text
 Agent input (natural language or command)
-   │  src/product_demo.rs  ProductSession::dispatch
+   │  src/product/session/mod.rs  ProductSession::dispatch
    ▼
 Product entry point
    │  player_action_or_speech / player_speech / wait_round
    ▼
 Authorized view (only what this actor may see)
-   │  src/product_view.rs  read_product_player / product_actor_sources
+   │  src/product/view.rs  read_product_player / product_actor_sources
    ▼
 Mind request (role + job + material digest)
-   │  src/research_host.rs  prepare_research_call_for_actor_*
+   │  src/research/host.rs  prepare_research_call_for_actor_*
    ▼
 ProviderPermit and admission ledger (record before send)
-   │  src/provider.rs  ProviderPermit::authorize_for_call
-   │  src/provider_admission_ledger.rs  AdmissionLedger (research path)
+   │  src/model/permit.rs  ProviderPermit::authorize_for_call
+   │  src/model/admission_ledger.rs  AdmissionLedger (research path)
    ▼
 Model transport (sole exit; fail closed, no retry)
-   │  src/provider_http.rs  HttpModelTransport::invoke_with_response_capture
+   │  src/model/http.rs  HttpModelTransport::invoke_with_response_capture
    ▼
 Open semantic validation (legality and source reachability)
-   │  src/open_semantics.rs  OpenValidator::validate -> AdmissionDecision
+   │  src/open/semantics.rs  OpenValidator::validate -> AdmissionDecision
    ▼
 Deterministic reducer (same event sequence yields same projection)
-   │  src/open_reducer.rs  DeterministicOpenReplay
+   │  src/open/reducer.rs  DeterministicOpenReplay
    ▼
 Atomic SQLite commit (events + projection + receipts + jobs + idempotency + outbox)
-   │  src/open_storage.rs  OpenCommitter::commit
+   │  src/open/storage/mod.rs  OpenCommitter::commit
    ▼
 Views and persistence (read by next /look, /status, replay)
 ```
@@ -126,13 +129,13 @@ See [quick start](../getting-started/quickstart.md) for commands.
 1. `main` in `src/bin/realworld_demo.rs` calls
    `realworld::product_demo::run_cli`.
 2. The `"init"` branch calls `init_session_for_world`
-   (`src/product_demo.rs`).
-3. `ProductWorldFixture::for_world_id` (`src/product_world.rs`) obtains
+   (`src/product/session/mod.rs`).
+3. `ProductWorldFixture::for_world_id` (`src/product/world/mod.rs`) obtains
    the world pack: five NPCs, three locations, four routes and the keypad
    and door of the sealed archive.
-4. `OpenRuntime::create_with_branch` (`src/open_runtime.rs`) creates
+4. `OpenRuntime::create_with_branch` (`src/open/runtime/mod.rs`) creates
    `open.sqlite`; `seed_open_runtime` writes seed events.
-5. `ResearchHost::create` (`src/research_host.rs`) creates
+5. `ResearchHost::create` (`src/research/host.rs`) creates
    `research.sqlite`.
 6. Persist `session.json` (`SessionMeta`), `cursor.json` (`CursorFile`),
    `product_slots.json` and `product_live_ledger.json` (`SlotLedger`),
@@ -143,7 +146,7 @@ Result: a new playable session with aligned epochs.
 ### 4.2 `play --session <dir>`: open session
 
 1. The `"play"` branch of `run_cli` constructs `ProductSession::open`
-   (`src/product_demo.rs`).
+   (`src/product/session/mod.rs`).
 2. Validate `SessionMeta.schema_version` and `pack_digest`; discrepancy
    returns `INVALID_REFERENCE` without guessing.
 3. Under the product writer lock, `ProductRunMode::from_config` chooses
@@ -164,7 +167,7 @@ Result: a new playable session with aligned epochs.
 
 ### 4.3 `/look`
 
-`dispatch` → `look` → `read_product_player` (`src/product_view.rs`).
+`dispatch` → `look` → `read_product_player` (`src/product/view.rs`).
 Returns the player's authorized view: location, visible NPCs, received
 messages and receipts. Neither banner nor `/look` exposes another actor's
 private cognition.
@@ -175,7 +178,7 @@ Example composite plan: inspect the note carried by the player, then go
 to the archive room.
 
 1. `dispatch` sees no leading slash and calls `player_action_or_speech`.
-2. `classify` in `src/product_demo/player_input.rs` builds the bounded
+2. `classify` in `src/product/session/player_input.rs` builds the bounded
    plan and selects a typed action, clarification or model interpretation.
    Multiple steps or a condition select the model with the complete plan.
 3. The session executes a direct action through `player_typed_action`,
@@ -183,21 +186,21 @@ to the archive room.
    `player_model_action` for both context and execution reporting.
 4. The model path uses
    `prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources`
-   (`src/research_host.rs`) to prepare a role/job/material-digest-bound call.
-5. `provider_exchange` (`src/product_demo.rs`): live mode authorizes via
-   `ProviderPermit::authorize_for_call` (`src/provider.rs`) before
+   (`src/research/host.rs`) to prepare a role/job/material-digest-bound call.
+5. `provider_exchange` (`src/product/session/mod.rs`): live mode authorizes via
+   `ProviderPermit::authorize_for_call` (`src/model/permit.rs`) before
    `HttpModelTransport`; offline mode uses fixture decisions and persists
    `evidence/step-*.request.json` / `.response.json`.
 6. Model output is wrapped in an open proposal; `open_runtime`
    `accept_candidate` → `OpenValidator::validate`
-   (`src/open_semantics.rs`) yields `AdmissionDecision`.
-7. On acceptance, `OpenCommitter::commit` (`src/open_storage.rs`) writes
+   (`src/open/semantics.rs`) yields `AdmissionDecision`.
+7. On acceptance, `OpenCommitter::commit` (`src/open/storage/mod.rs`) writes
    events, projection, receipts, jobs, idempotency and outbox in one
    SQLite transaction. Fault points roll back without partial history.
 
 ### 4.5 `/wait`
 
-`wait_round` (`src/product_demo.rs`) prepares one call per NPC in
+`wait_round` (`src/product/session/mod.rs`) prepares one call per NPC in
 `fixture.npc_ids()` order: get its authorized view and reachable
 locations, collect colocated recipients and validate communication
 reachability, then send the mind request. A measured round produced five
@@ -243,15 +246,15 @@ recovery, then reports `mode: REPLAY`, `live_posts: 0`.
 
 | Structure | Location | Purpose |
 | --- | --- | --- |
-| `WorldState` | `src/domain.rs` | Legacy world aggregate (WP1/WP2 actors, positions, facts, jobs); product uses the following layers |
-| `OpenProjection` | `src/open_domain.rs` | Open-world projection: `seq`, `head_digest`, entities, facts, precedents, utterances, visibility receipts; recomputable from event chain; source of world views |
-| `OpenChange` / `OpenProposal` / `OpenDisposition` | `src/open_wire.rs` | Draft semantic changes and disposition (`propose` / `clarify` / `reject`); schema defined by `OPEN_SCHEMA_VERSION` |
-| `AdmissionDecision` / `ValidatedOpenChanges` | `src/open_semantics.rs` | Admission decision (ready / clarification / rejudge / rejection / pause) and validated change set; stable rejection codes |
-| `ResearchRecord` / `ResearchHead` / `ProviderCommitTicket` | `src/research_domain.rs` | Append-only host records, head digest and ticket binding provider output to one world commit |
-| `AdmissionIdentity` / `AuthorityCommitWitness` | `src/provider_admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
-| `ProviderPermit` / `LiveApproval` | `src/provider.rs` | Single-call authorization bound to role, material digest, job, request digest and expiry |
-| `TransferGrant` / `WriterControl` / `DestinationOffer` / `TransferPhase` | `src/authority_registry.rs` | Managed-transfer authorization, writer control, destination offer and phase state machine |
-| `TrustedDispatchSetSeal` / `DependencyCertificate` | `src/open_trusted.rs` | Trusted dispatch-set seal and dependency certificate establishing ordered processing of the same candidates |
+| `WorldState` | `src/legacy/domain.rs` | Legacy world aggregate (WP1/WP2 actors, positions, facts, jobs); product uses the following layers |
+| `OpenProjection` | `src/open/domain.rs` | Open-world projection: `seq`, `head_digest`, entities, facts, precedents, utterances, visibility receipts; recomputable from event chain; source of world views |
+| `OpenChange` / `OpenProposal` / `OpenDisposition` | `src/open/wire.rs` | Draft semantic changes and disposition (`propose` / `clarify` / `reject`); schema defined by `OPEN_SCHEMA_VERSION` |
+| `AdmissionDecision` / `ValidatedOpenChanges` | `src/open/semantics.rs` | Admission decision (ready / clarification / rejudge / rejection / pause) and validated change set; stable rejection codes |
+| `ResearchRecord` / `ResearchHead` / `ProviderCommitTicket` | `src/research/domain.rs` | Append-only host records, head digest and ticket binding provider output to one world commit |
+| `AdmissionIdentity` / `AuthorityCommitWitness` | `src/model/admission_ledger.rs` | Frozen send-slot identity (approval, batch, slot, head, epoch, context/material/source/request digests, etc.) and authoritative post-commit readback witness; private fields prevent caller fabrication |
+| `ProviderPermit` / `LiveApproval` | `src/model/permit.rs` | Single-call authorization bound to role, material digest, job, request digest and expiry |
+| `TransferGrant` / `WriterControl` / `DestinationOffer` / `TransferPhase` | `src/migration/authority_registry.rs` | Managed-transfer authorization, writer control, destination offer and phase state machine |
+| `TrustedDispatchSetSeal` / `DependencyCertificate` | `src/open/trusted_dispatch.rs` | Trusted dispatch-set seal and dependency certificate establishing ordered processing of the same candidates |
 
 ## 6. SQLite schema families
 
@@ -260,7 +263,7 @@ them is a bug.
 
 ### `open_v1_*` (open-world store, `open.sqlite`)
 
-Created by `src/open_storage.rs`:
+Created by `src/open/storage/mod.rs`:
 
 - Metadata and chain: `open_v1_meta`, `open_v1_events` (`seq`,
   `event_id`, `event_digest`, `previous_event_digest`),
@@ -278,7 +281,7 @@ Created by `src/open_storage.rs`:
 
 ### `open_research_v2_*` (research-host store, `research.sqlite`)
 
-Created by `src/research_store.rs`: `meta`, `records`, `jobs`, `calls`
+Created by `src/research/store.rs`: `meta`, `records`, `jobs`, `calls`
 (including request/response bytes and digests), `commit_tickets`,
 `checkpoints`, `mind_items`, `receipts`, `workflows`, `tasks`,
 `observations`, `outbox`, `projection`, `branch_origins`, `audit`,
@@ -286,18 +289,18 @@ Created by `src/research_store.rs`: `meta`, `records`, `jobs`, `calls`
 
 ### Managed transfer and authority registry
 
-- `src/authority_registry.rs` (version `r1.authority-registry/0.1`):
+- `src/migration/authority_registry.rs` (version `r1.authority-registry/0.1`):
   `registry_meta`, `writer_control`, `transfer_operations`.
-- `src/bundle.rs` / `src/bundle_import.rs`: a bundle is an export
+- `src/migration/export.rs` / `src/migration/import/mod.rs`: a bundle is an export
   (directory + digest manifest), not a new database; strict precheck
   precedes staged import.
-- `src/open_registry.rs`: `open_registry_meta`,
+- `src/migration/branch_registry.rs`: `open_registry_meta`,
   `open_registry_operations`, `open_registry_writer_leases` (branch
   registration and write leases).
 - Coexisting migration-period schemas: legacy `meta` / `events` /
-  `projection` / `control` in `src/storage.rs`, and `g2_admission_*`
+  `projection` / `control` in `src/legacy/storage.rs`, and `g2_admission_*`
   (`meta` / `approvals` / `slots` / `fences`) in
-  `src/provider_admission_ledger.rs`.
+  `src/model/admission_ledger.rs`.
 
 ## 7. Safety and causal invariants
 
@@ -348,18 +351,18 @@ list, statuses and resolution conditions:
 
 | Question or change | Location |
 | --- | --- |
-| How NPCs decide actions | `wait_round` in `src/product_demo.rs` → `prepare_research_call_for_actor_*` in `src/research_host.rs` → `src/research_mind.rs`; mind state in `open_v1_mind_state` |
-| How player language becomes an event | `classify` in `src/product_demo/player_input.rs` → `player_typed_action` / `player_model_action` in `src/product_demo.rs` → authoritative submission in `src/open_runtime.rs` |
-| Pause / resume / reopen | `pause` / `resume` / `quit` in `src/product_demo.rs`; world `pause` / `reopen` in `src/open_runtime.rs`; research `pause` / `resume` / `close` in `src/research_host.rs` |
-| Derive a child world | `ProductSession::fork` (`src/product_demo.rs`) → `ResearchHost::fork_at` + `OpenRuntime::create_fork_from_projection` |
-| Configure and authorize models | `src/provider.rs` (`ProviderProfile`, `LiveApproval`, `ProviderPermit`); `ProductRunMode::from_config` (`src/product_demo.rs`) |
-| Send admission ledger | `src/provider_admission_ledger.rs`, `src/provider_live_admission.rs`; `g2_admission_slots` |
-| Semantic validation criteria | `src/open_semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
-| Reduce events to projection | `src/open_reducer.rs` (`DeterministicOpenReplay`) |
-| Atomic world commit | `src/open_storage.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
-| World and NPC content | `src/product_world/archive.rs`, `src/product_world/snowbound_inn.rs` |
-| Managed transfer | `src/authority_registry.rs`, `src/authority_fence.rs`, `src/bundle.rs`, `src/bundle_import.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
+| How NPCs decide actions | `wait_round` in `src/product/session/mod.rs` → `prepare_research_call_for_actor_*` in `src/research/host.rs` → `src/research/mind.rs`; mind state in `open_v1_mind_state` |
+| How player language becomes an event | `classify` in `src/product/session/player_input.rs` → `player_typed_action` / `player_model_action` in `src/product/session/mod.rs` → authoritative submission in `src/open/runtime/mod.rs` |
+| Pause / resume / reopen | `pause` / `resume` / `quit` in `src/product/session/mod.rs`; world `pause` / `reopen` in `src/open/runtime/mod.rs`; research `pause` / `resume` / `close` in `src/research/host.rs` |
+| Derive a child world | `ProductSession::fork` (`src/product/session/mod.rs`) → `ResearchHost::fork_at` + `OpenRuntime::create_fork_from_projection` |
+| Configure and authorize models | `src/model/permit.rs` (`ProviderProfile`, `LiveApproval`, `ProviderPermit`); `ProductRunMode::from_config` (`src/product/session/mod.rs`) |
+| Send admission ledger | `src/model/admission_ledger.rs`, `src/model/live_admission.rs`; `g2_admission_slots` |
+| Semantic validation criteria | `src/open/semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
+| Reduce events to projection | `src/open/reducer.rs` (`DeterministicOpenReplay`) |
+| Atomic world commit | `src/open/storage/mod.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
+| World and NPC content | `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs` |
+| Managed transfer | `src/migration/authority_registry.rs`, `src/migration/fence.rs`, `src/migration/export.rs`, `src/migration/import/mod.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
 | Run tests and configure features | [Build and test](../development/build-and-test.md) |
 | Evidence and gates | `research/`; [known limitations](../limitations/known-limitations.md) for offline artifacts and operator directories |
-| Implementation identity fingerprint | `build.rs` + `src/implementation_manifest.rs`; human-readable `SOURCE_LINEAGE.md` |
+| Implementation identity fingerprint | `build.rs` + `src/verification/implementation_manifest.rs`; human-readable `SOURCE_LINEAGE.md` |
 | Error codes | `Error` in `src/lib.rs` (stable `&'static str` code only); module calls to `Error::new("CODE")` |

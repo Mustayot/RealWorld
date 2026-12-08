@@ -1,8 +1,9 @@
 # Module map
 
-A flat inventory of crate modules, binaries and test targets, grouped by
-layer and responsibility. Use this when you know what to change but not
-where it lives. See [overview.md](overview.md) for the conceptual flow.
+An ownership-oriented inventory of crate modules, binaries and test targets.
+Physical directories identify the subsystem responsible for each contract.
+Use this when you know what to change but not where it lives.
+See [overview.md](overview.md) for the conceptual flow.
 
 The compile-time source lineage fingerprint covers every Rust file under
 `src/`. See the [generated inventory](../../SOURCE_LINEAGE.md).
@@ -15,15 +16,20 @@ See the [coding style](../development/coding-style.md).
 ## 1. Layers
 
 ```text
-Product          src/product_*.rs            Player session, world content, authorized views, ordered wire
-Open semantics   src/open_*.rs               Proposal format, admission, reduction, storage, observation, branching
-Research host    src/research_*.rs, study_*  Role-based calls, record chain, scheduling, G4 study flow
-Authorization    src/provider*.rs, src/trusted_single_send.rs,
-                 src/controlled_intervention_fixture.rs, src/three_branch_study.rs
-Migration        src/authority_*.rs, bundle*.rs, open_registry.rs, open_migration.rs
-Legacy core      src/runtime.rs, storage.rs, domain.rs, action.rs, scheduler.rs, mind.rs,
-                 observation.rs, view.rs, summary.rs, retrieval.rs, wire.rs, mock*.rs, autonomy_requests.rs, world_administration.rs
-Self-verification build.rs, src/implementation_manifest.rs, src/evidence_verifier.rs
+src/
+  lib.rs          Curated public API and stable module compatibility names
+  main.rs         Legacy CLI
+  bin/            Executable entry points (stable Cargo selectors)
+  product/        Player session, world fixtures, actor step, scoped views
+  open/           Open-world domain, admission, replay, runtime, storage
+  legacy/         Fixed-effect runtime, actions, projection, cognition
+  actor/          Shared actor request and response contracts
+  model/          Provider permits, admission ledger, transport, fake
+  migration/      Transfer authority, bundle export/import, branch registry
+  research/       Research host, record store, scheduling, experiment runbook
+  study/          Study contracts, execution, materials, analysis, intervention
+  verification/   Independent evidence verification and implementation manifest
+  foundation/     Shared strict wire parser and fault hook
 ```
 
 The legacy core (WP1–WP3) coexists with open semantics (WP4 onward).
@@ -31,20 +37,49 @@ The former uses fixed effect primitives; the latter is the current direction.
 The product uses open semantics; CLI and compatibility tests still use the
 legacy `Runtime` path, which must not be removed.
 
+### Module compatibility and ownership
+
+The package has one library and its executable targets. A directory expresses
+physical ownership, not necessarily a logical Rust module or an enforced
+dependency boundary. The private subsystem declarations and compatibility
+entries in `src/lib.rs` are authoritative for logical module paths.
+
+| Source | Actual logical owner | Compatibility |
+| --- | --- | --- |
+| `src/actor/request.rs` | `crate::actor::request` | Existing internal alias `crate::actor_request` |
+| `src/model/live_admission.rs` | `crate::model::live_admission` | Public `realworld::provider_live_admission` re-export |
+| `src/open/runtime/mod.rs` | `crate::open_runtime` | Explicit root path preserves existing unit-test identities |
+| `src/product/world/mod.rs` | `crate::product_world` | Existing public path and unit-test identities |
+| `src/verification/evidence_verifier.rs` | `crate::evidence_verifier` | Physical grouping only; no `verification` logical module |
+
+Native children use normal Rust module declarations. Existing root
+`#[path]` declarations preserve established logical identities and their
+private children. This is a compatibility transition, not a permanent rule
+that implementation modules belong at the crate root. Do not infer a
+`crate::product::world` or `crate::open::runtime` import from the directory
+name; inspect the declaration first.
+
+Use the [module organization rules](../development/coding-style.md#module-organization)
+when adding a new module or removing a compatibility declaration. The
+existing public and crate-private visibility, transaction scopes, provider
+permits, writer fences and independent verification remain the controlling
+contracts. Physical organization improves navigation without establishing a
+new crate dependency graph or proving lower coupling.
+
 ## 2. Product layer
 
 | File | Responsibility |
 | --- | --- |
-| `src/product_demo.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
-| `src/product_actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
-| `src/product_demo/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
-| `src/product_demo/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
-| `src/product_world.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Console aliases and shortcuts stay outside the pack and seed. |
-| `src/product_world/archive.rs`, `src/product_world/snowbound_inn.rs` | Each private module owns one world's actors, profiles, routes, rules, seed facts and input shortcuts. Edit the selected world's file to change its content. |
-| `src/product_world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |
-| `src/product_view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
-| `src/product_mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
-| `src/product_wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |
+| `src/product/session/mod.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
+| `src/product/actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
+| `src/product/session/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
+| `src/product/session/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
+| `src/product/world/mod.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Console aliases and shortcuts stay outside the pack and seed. |
+| `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs` | Each private module owns one world's actors, profiles, routes, rules, seed facts and input shortcuts. Edit the selected world's file to change its content. |
+| `src/product/world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |
+| `src/product/view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
+| `src/product/mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
+| `src/product/wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |
 
 To exercise both registered fixtures, run `cargo rw-test --lib -E 'test(product_world::tests::)'`.
 
@@ -79,40 +114,40 @@ The shared modules do not depend on the runbook or the product executor.
 
 | File | Responsibility |
 | --- | --- |
-| `src/open_wire.rs` | Wire format for proposals and changes (`OpenProposal`, `OpenChange`, `OpenDisposition`) |
-| `src/open_semantics.rs` | Admission validation: `OpenValidator::validate` → `AdmissionDecision` |
-| `src/open_reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
-| `src/open_domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
-| `src/open_storage.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
-| `src/open_storage/action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
-| `src/open_storage/execution.rs` | Private SQLite execution ledger, recovery, completion and replay evidence owned by `OpenStore` |
-| `src/open_runtime.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
-| `src/open_runtime/execution.rs` | Private mock-execution host facade owned by `OpenRuntime` (`MockExecutionHost`) |
-| `src/open_context.rs` / `open_context_envelope.rs` | Authorized context and host context envelope |
-| `src/open_observation.rs` / `open_narration.rs` | Observation barrier and narration gate |
-| `src/open_jobs.rs` / `open_trusted.rs` | Job storage, trusted dispatch sets and dependency certificates |
-| `src/open_pack.rs` | World pack (rules, digest, public materials) |
-| `src/open_execution.rs` / `src/open_execution_prompt.rs` / `src/open_execution_mock.rs` | Execution clock, mock completion, execution policy, request construction and snapshots |
-| `src/open_study.rs` | Study plan and trajectory-pack validation (G4) |
-| `src/open_registry.rs` / `open_migration.rs` | Branch registration and legacy data migration |
+| `src/open/wire.rs` | Wire format for proposals and changes (`OpenProposal`, `OpenChange`, `OpenDisposition`) |
+| `src/open/semantics.rs` | Admission validation: `OpenValidator::validate` → `AdmissionDecision` |
+| `src/open/reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
+| `src/open/domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
+| `src/open/storage/mod.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
+| `src/open/storage/action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
+| `src/open/storage/execution.rs` | Private SQLite execution ledger, recovery, completion and replay evidence owned by `OpenStore` |
+| `src/open/runtime/mod.rs` | World runtime facade: commit, pause/reopen, epoch, branching, product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
+| `src/open/runtime/execution.rs` | Private mock-execution host facade owned by `OpenRuntime` (`MockExecutionHost`) |
+| `src/open/context.rs` / `src/open/context_envelope.rs` | Authorized context and host context envelope |
+| `src/open/observation.rs` / `src/open/narration.rs` | Observation barrier and narration gate |
+| `src/open/jobs.rs` / `src/open/trusted_dispatch.rs` | Job storage, trusted dispatch sets and dependency certificates |
+| `src/open/pack.rs` | World pack (rules, digest, public materials) |
+| `src/open/execution.rs` / `src/open/execution_prompt.rs` / `src/open/execution_mock.rs` | Execution clock, mock completion, execution policy, request construction and snapshots |
+| `src/study/open_contract.rs` | Study plan and trajectory-pack validation (G4) |
+| `src/migration/branch_registry.rs` / `src/migration/legacy_migration.rs` | Branch registration and legacy data migration |
 
 ## 4. Research host layer
 
 | File | Responsibility |
 | --- | --- |
-| `src/research_host.rs` | Host facade: `open`/`create`, `prepare_call_for_actor_*`, pause/resume/close, checkpoints and `fork_at`, `run_until` |
-| `src/research_store.rs` | `open_research_v2_*` storage: records, calls, tickets, checkpoints, pause/resume state machine |
-| `src/research_domain.rs` | `ResearchRecord`, `ResearchHead`, `ProviderCommitTicket`, roles and output types |
-| `src/research_mind.rs` / `research_context.rs` | Actor mind and context assembly |
-| `src/research_scheduler.rs` | Deterministic research-side scheduling |
-| `src/actor_request.rs` | Actor decision contract and shared request preparation, including authorized research decision-task materialization |
-| `src/actor_response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
-| `src/research_vertical_slice.rs` | Multi-actor experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
-| `src/research_pilot.rs` | Bounded live batches (compiled with `research-pilot`) |
-| [`src/study_runner.rs`](../../src/study_runner.rs) | Mock treatment assignment, execution prerequisites, simulation and rehearsal evidence |
-| [`src/study_runner/plan.rs`](../../src/study_runner/plan.rs) | Persisted plan and manifest schemas, mock constructors, strict parsing and structural validation. Public types enter through `study_runner`. |
-| [`src/study_materials.rs`](../../src/study_materials.rs) | Probe-kind material bindings, material registry and blind rating provenance |
-| `src/study_analysis.rs` / `study_gate.rs` | Study analysis and gate reporting |
+| `src/research/host.rs` | Host facade: `open`/`create`, `prepare_call_for_actor_*`, pause/resume/close, checkpoints and `fork_at`, `run_until` |
+| `src/research/store.rs` | `open_research_v2_*` storage: records, calls, tickets, checkpoints, pause/resume state machine |
+| `src/research/domain.rs` | `ResearchRecord`, `ResearchHead`, `ProviderCommitTicket`, roles and output types |
+| `src/research/mind.rs` / `src/research/context.rs` | Actor mind and context assembly |
+| `src/research/scheduler.rs` | Deterministic research-side scheduling |
+| `src/actor/request.rs` | Actor decision contract and shared request preparation, including authorized research decision-task materialization |
+| `src/actor/response.rs` | Shared actor decision wire types, normalization, capture error recording, derived-output acceptance and provider-action commit |
+| `src/research/vertical_slice.rs` | Multi-actor experiments and runbook entry points; compatibility re-exports for existing actor-step and wire callers |
+| `src/research/pilot.rs` | Bounded live batches (compiled with `research-pilot`) |
+| [`src/study/runner/mod.rs`](../../src/study/runner/mod.rs) | Mock treatment assignment, execution prerequisites, simulation and rehearsal evidence |
+| [`src/study/runner/plan.rs`](../../src/study/runner/plan.rs) | Persisted plan and manifest schemas, mock constructors, strict parsing and structural validation. Public types enter through `study_runner`. |
+| [`src/study/materials.rs`](../../src/study/materials.rs) | Probe-kind material bindings, material registry and blind rating provenance |
+| `src/study/analysis.rs` / `src/study/gate.rs` | Study analysis and gate reporting |
 
 ### Verified analysis input ownership
 
@@ -132,38 +167,38 @@ entry points. This is an engineering ownership change, not new study evidence.
 
 | File | Responsibility |
 | --- | --- |
-| `src/provider.rs` | `ProviderProfile`, `LiveApproval`, `ProviderPermit`, `ModelRequest`, `ProviderSendReservation` |
-| `src/provider_http.rs` | Sole HTTP transport implementation (`live-model`); controlled constructors and diagnostics |
-| `src/provider_fake.rs` | Fake transport for tests |
-| `src/provider_admission_ledger.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
-| `src/provider_live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
-| `src/controlled_intervention_fixture.rs` / `src/three_branch_study.rs` | G3 controlled-intervention fixture and three-branch study (offline gate and live batch ledger) |
-| `src/trusted_single_send.rs` | Owner authorization and capability payload for single send |
+| `src/model/permit.rs` | `ProviderProfile`, `LiveApproval`, `ProviderPermit`, `ModelRequest`, `ProviderSendReservation` |
+| `src/model/http.rs` | Sole HTTP transport implementation (`live-model`); controlled constructors and diagnostics |
+| `src/model/fake.rs` | Fake transport for tests |
+| `src/model/admission_ledger.rs` | G2 frozen transport ledger: slot identity, approval, fence, authority witness |
+| `src/model/live_admission.rs` | Live admission bridge (extract public source boundary from request bytes) |
+| `src/study/controlled_intervention_fixture.rs` / `src/study/three_branch.rs` | G3 controlled-intervention fixture and three-branch study (offline gate and live batch ledger) |
+| `src/model/single_send.rs` | Owner authorization and capability payload for single send |
 
 ## 6. Migration layer
 
 | File | Responsibility |
 | --- | --- |
-| `src/authority_registry.rs` | Source sealing/destination activation state machine: `AuthorityState`, `WriterControl`, `TransferGrant`, `TransferPhase` |
-| `src/authority_fence.rs` | Write-authority handoff fences (`AuthorityFence`, `AuthorityToken`, `acquire_fences`) |
-| `src/bundle.rs` | Bundle export: directory, digest manifest, managed-source export and sealing finalization |
-| `src/bundle_import.rs` | Strict precheck, staged import, activation publication, source release |
-| `src/bundle_import/staged_verification_reads.rs` | Fresh staged verification reads and reads bound to an acquired source/destination reservation |
-| `src/bundle_import/registry_family.rs` | Registry family digests, including descriptor-free path checks and SQLite file reads under a Unix reservation |
-| `src/bundle_import/unix_reserved_lock_regressions.rs` | Unix-only private reservation-reader and OS-lock regression cases (`unix_reserved_lock_regressions`) |
+| `src/migration/authority_registry.rs` | Source sealing/destination activation state machine: `AuthorityState`, `WriterControl`, `TransferGrant`, `TransferPhase` |
+| `src/migration/fence.rs` | Write-authority handoff fences (`AuthorityFence`, `AuthorityToken`, `acquire_fences`) |
+| `src/migration/export.rs` | Bundle export: directory, digest manifest, managed-source export and sealing finalization |
+| `src/migration/import/mod.rs` | Strict precheck, staged import, activation publication, source release |
+| `src/migration/import/staged_verification_reads.rs` | Fresh staged verification reads and reads bound to an acquired source/destination reservation |
+| `src/migration/import/registry_family.rs` | Registry family digests, including descriptor-free path checks and SQLite file reads under a Unix reservation |
+| `src/migration/import/unix_reserved_lock_regressions.rs` | Unix-only private reservation-reader and OS-lock regression cases (`unix_reserved_lock_regressions`) |
 
 ## 7. Legacy core and compatibility bridges
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime.rs` | Deterministic world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
-| `src/storage.rs` | Legacy schema (`meta`/`events`/`projection`/`control`/`registry_*`) and write transactions |
-| `src/domain.rs` | Domain types and `WorldState` |
-| `src/action.rs` | Actions, intentions, steps and replanning |
-| `src/scheduler.rs` | Legacy deterministic scheduling and pause fence |
-| `src/mind.rs` / `observation.rs` / `view.rs` / `summary.rs` / `retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
-| `src/wire.rs` / `src/mock.rs` / `mock_runtime.rs` | Strict JSON and mock runtime |
-| `src/genesis.rs` / `fault.rs` / `autonomy_requests.rs` / `world_administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
+| `src/legacy/runtime/mod.rs` | Deterministic world runtime (`Runtime`, `ReadOnlyRuntime`, write-authority mode, transactions) |
+| `src/legacy/storage.rs` | Legacy schema (`meta`/`events`/`projection`/`control`/`registry_*`) and write transactions |
+| `src/legacy/domain.rs` | Domain types and `WorldState` |
+| `src/legacy/action.rs` | Actions, intentions, steps and replanning |
+| `src/legacy/scheduler.rs` | Legacy deterministic scheduling and pause fence |
+| `src/legacy/mind.rs` / `src/legacy/observation.rs` / `src/legacy/view.rs` / `src/legacy/summary.rs` / `src/legacy/retrieval.rs` | Mind, observation barrier, authorized views, summary, retrieval |
+| `src/foundation/wire.rs` / `src/legacy/mock.rs` / `src/legacy/mock_runtime.rs` | Strict JSON and mock runtime |
+| `src/legacy/genesis.rs` / `src/foundation/fault.rs` / `src/legacy/autonomy.rs` / `src/legacy/administration.rs` | Genesis record, fault injection points, legacy autonomy requests and world administration types |
 
 ## 8. Executables (15)
 
@@ -190,7 +225,8 @@ main binary and `src/bin/` contains 14 others.
 
 ## 9. Test targets
 
-- 43 `tests/*.rs` integration test files.
+- 46 `tests/*.rs` integration test files; shared subprocess helpers live under
+  `tests/support/`.
 - Library `#[cfg(test)]` modules (`src/**`) and `research_pilot_tests` in
   `src/bin/research_experiment_cli.rs`.
 - Fixtures: `tests/fixtures/wp5b0/**` (277 files, 53 directories, including
@@ -202,32 +238,33 @@ main binary and `src/bin/` contains 14 others.
 
 The explicit target tables in `Cargo.toml` use semantic executable and test
 selectors and map one-to-one to semantic source files. There is one source per
-target; no compatibility harness runs a second copy. G2/G3 source paths and
-active module imports are semantic: use `provider_admission_ledger`,
-`provider_live_admission`, `controlled_intervention_fixture` and
-`three_branch_study`. The repository checker excludes frozen fixtures, not
+target; no compatibility harness runs a second copy. Established G2/G3
+module names include `provider_admission_ledger`, `provider_live_admission`,
+`controlled_intervention_fixture` and `three_branch_study`. Their physical
+paths are listed above. The repository checker excludes frozen fixtures, not
 active research source paths. The private autonomy and administration modules
-have semantic names; obsolete stage-labelled aliases and wrappers are removed from the public root surface.
+have semantic names; obsolete stage-labelled aliases and wrappers are removed
+from the public root surface.
 
 ### Compatibility names and registered identities
 
 | Retained names | Reader or binding |
 | --- | --- |
 | Pinned historical workflow selectors such as `g3_c1_offline::tests::c1r4_loopback_fault_matrix_uses_g3_permit_transport_and_ledger` | The G3 diagnostic and regression jobs overlay a specific historical revision and intentionally address its historical source path. These are not current-module compatibility exports. |
-| Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Current Rust imports use the semantic module names listed above. |
-| `WP*_*_VERSION` and versioned `wp*.protocol/*` values | Persisted protocol/version contracts. The former `create_wp3_*`, `B*Spec`, `AutonomyReport` and `create_c_scenario` engineering names are retired; `create_administration_scenario` and semantic request types are canonical. |
+| Registered G2/G3 case identifiers and protocol labels | Evidence consumers, frozen fixtures, approval/registration schemas and historical crosswalks. Existing compatibility names and actual logical owners are distinguished above. |
+| `WP*_*_VERSION` and versioned `wp*.protocol/*` values | Persisted protocol/version contracts. The former `create_wp3_*`, `B*Spec` and `create_c_scenario` engineering names are retired; `create_administration_scenario` and semantic request types are canonical. |
 | AdmissionIdentity, AdmissionLedger, `authority_commit_witness`, admission preparation/transport entry points, three-branch study entry points and EXP02/EXP03 pilot ledger selectors | Active semantic Rust APIs plus specific approval/registration schemas, release envelopes and one-time ledger locations. Registered EXP/G2/G3 values remain unchanged. |
 | Registered study cohorts and evidence matrices, including B03K capture, C1–C5 admission studies, G3 loopback, source inventory and managed transfer | Registered case IDs, fixture paths, approval bindings and evidence crosswalks only. Active Rust test selectors use responsibility-based names; the cohort labels remain only where a consumer reads them as study identity. |
 | Recorded S1 route/core and B03E candidate-builder strings, and the managed staging directory marker | Versioned evidence labels and crash-recovery tooling. The source symbols use domain names. |
-| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Source moves change implementation identity. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
+| Versioned JSON/SQLite identifiers, fixture paths, evidence IDs, CLI flags and output, environment variables and digest domains | Persisted readers, automation and historical evidence. Path-sensitive fingerprints change on source moves; byte-only fingerprints depend on their actual inputs. See [build and test](../development/build-and-test.md#source-names-and-implementation-identity). |
 
 ## 10. Self-verification and documentation artifacts
 
 | File | Purpose |
 | --- | --- |
 | `build.rs` | Compile-time source lineage fingerprint, writes `$OUT_DIR/source_lineage.rs` (domain prefix `realworld-source-lineage/1`) |
-| `src/implementation_manifest.rs` | Candidate implementation digest and compile-time source-lineage accessors |
-| `src/evidence_verifier.rs` | Evidence-package verifier |
+| `src/verification/implementation_manifest.rs` | Candidate implementation digest and compile-time source-lineage accessors |
+| `src/verification/evidence_verifier.rs` | Evidence-package verifier |
 | `SOURCE_LINEAGE.md` | Human-readable fingerprint inventory (not read by code) |
 | `scripts/gen_source_lineage.ps1` | Recomputes and rewrites the inventory with the same algorithm |
 | `docs/development/operator-runbook.md` | Inventory and reasons for 17 `#[ignore]` cases |
