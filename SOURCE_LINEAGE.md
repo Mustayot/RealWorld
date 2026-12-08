@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 96
+Files covered: 99
 
 ```text
      70288  src/action.rs
@@ -92,7 +92,10 @@ Files covered: 96
      30808  src/product_mind.rs
      26831  src/product_view.rs
      69317  src/product_wire.rs
-     60100  src/product_world.rs
+     28605  src/product_world.rs
+      8919  src/product_world/archive.rs
+      8277  src/product_world/seed.rs
+     15174  src/product_world/snowbound_inn.rs
      48238  src/provider.rs
      42000  src/provider_admission_ledger.rs
      12737  src/provider_fake.rs

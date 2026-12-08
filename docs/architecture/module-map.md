@@ -39,10 +39,14 @@ legacy `Runtime` path, which must not be removed.
 | `src/product_actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product_demo/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
 | `src/product_demo/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
-| `src/product_world.rs` | Product fixtures own public names, location aliases and supported input shortcuts. The console uses those names for IDs supplied by authorized views and round outcomes. Aliases and shortcuts stay outside the pack and seed. |
+| `src/product_world.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Console aliases and shortcuts stay outside the pack and seed. |
+| `src/product_world/archive.rs`, `src/product_world/snowbound_inn.rs` | Each private module owns one world's actors, profiles, routes, rules, seed facts and input shortcuts. Edit the selected world's file to change its content. |
+| `src/product_world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |
 | `src/product_view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
 | `src/product_mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
 | `src/product_wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |
+
+To exercise both registered fixtures, run `cargo rw-test --lib -E 'test(product_world::tests::)'`.
 
 ### Actor execution dependencies
 
