@@ -172,9 +172,9 @@ that cannot preserve system messages, a new profile may explicitly declare
 `product_user_messages` in its `capabilities` and select
 `"prompt_layout": "user_messages"` in the product configuration. Both must
 agree; a changed profile requires a new approval. This layout rewrites system
-roles to user roles without changing message order or content. It does not
-enable legacy gateway-specific request extensions. Ordered roles remain the
-default; the historical WorkBuddy option remains unchanged.
+roles to user roles without changing message order or content. Ordered roles
+remain the default. Extensions and alternate labels require the approved
+[private profile capabilities](../development/provider-qualification.md#private-profile-configuration).
 
 The loopback and live transports share one response interpretation boundary.
 For Chat Completions, the following envelope rules apply.
@@ -317,8 +317,8 @@ For modern Chat Completions-compatible models, the opt-in capabilities
 `chat_max_completion_tokens` and `chat_omit_temperature` select the newer
 output-limit field and omit the legacy temperature setting respectively.
 The final request bytes are validated against the exact selected fields and
-the approved output budget. These tags are valid only for Chat Completions;
-legacy WorkBuddy requests keep their historical layout and parameters.
+the approved output budget. These tags are valid only for Chat Completions.
+Historical request captures retain their original layout and parameters.
 Arbitrary parameter injection and silent fallback are not supported.
 
 Cancellation is checked again in the live worker before entering HTTP send;

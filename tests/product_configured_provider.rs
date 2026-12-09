@@ -26,32 +26,44 @@ fn play(world: &Path, config: &Path, commands: &str) -> Output {
 
 #[test]
 fn product_uses_approved_configured_provider_and_binds_it_to_the_session() {
-    configured_provider(false, false, false, false, false);
+    configured_provider(false, false, false, false, ChatVariant::Standard);
 }
 
 #[test]
 fn product_uses_profile_bound_user_message_layout() {
-    configured_provider(true, false, false, false, false);
+    configured_provider(true, false, false, false, ChatVariant::Standard);
 }
 
 #[test]
 fn product_uses_native_responses_with_exact_request_binding() {
-    configured_provider(false, true, false, false, false);
+    configured_provider(false, true, false, false, ChatVariant::Standard);
 }
 
 #[test]
 fn product_uses_native_anthropic_messages_with_exact_request_binding() {
-    configured_provider(false, false, true, false, false);
+    configured_provider(false, false, true, false, ChatVariant::Standard);
 }
 
 #[test]
 fn product_uses_native_gemini_with_exact_request_binding() {
-    configured_provider(false, false, false, true, false);
+    configured_provider(false, false, false, true, ChatVariant::Standard);
 }
 
 #[test]
 fn product_supports_credential_free_loopback_and_modern_chat_parameters() {
-    configured_provider(false, false, false, false, true);
+    configured_provider(false, false, false, false, ChatVariant::ModernLoopback);
+}
+
+#[test]
+fn product_keeps_chat_extensions_and_accepts_only_the_profile_bound_alias() {
+    configured_provider(true, false, false, false, ChatVariant::ProfileBoundAlias);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChatVariant {
+    Standard,
+    ModernLoopback,
+    ProfileBoundAlias,
 }
 
 fn configured_provider(
@@ -59,8 +71,11 @@ fn configured_provider(
     responses: bool,
     anthropic: bool,
     gemini: bool,
-    modern_local: bool,
+    chat_variant: ChatVariant,
 ) {
+    let modern_local = chat_variant == ChatVariant::ModernLoopback;
+    let product_alias =
+        (chat_variant == ChatVariant::ProfileBoundAlias).then_some("fixture-returned-label");
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -121,7 +136,7 @@ fn configured_provider(
     } else {
         FakeHttpResponse::json(json!({
         "id": "configured-provider-response",
-        "model": "custom-demo-model",
+        "model": product_alias.unwrap_or("custom-demo-model"),
         "choices": [{"finish_reason":"stop", "message":{"role":"assistant","content":"{\"kind\":\"idle\"}"}}]
         }))
     };
@@ -180,6 +195,13 @@ fn configured_provider(
             "chat_omit_temperature".into(),
         ]);
     }
+    if let Some(alias) = product_alias {
+        profile.capabilities.extend([
+            "product_chat_extensions".into(),
+            "product_response_label_alias".into(),
+        ]);
+        profile.allowed_model_ids.push(alias.into());
+    }
     let mut approval = LiveApproval {
         version: "r1.approval/1".into(),
         approval_id: "configured-provider-test".into(),
@@ -205,7 +227,8 @@ fn configured_provider(
                 "profile": profile,
                 "approval": approval,
                 "review_catalog": ["loopback-review"],
-                "prompt_layout": layout
+                "prompt_layout": layout,
+                "response_model_alias": product_alias
             }))
             .unwrap(),
         )
@@ -300,8 +323,18 @@ fn configured_provider(
     } else {
         assert_eq!(messages[0]["role"], "system");
     }
-    assert!(body.get("thinking").is_none());
-    assert!(body.get("prompt_cache_key").is_none());
+    if product_alias.is_some() {
+        assert_eq!(body["thinking"]["type"], "disabled");
+        assert!(
+            body["prompt_cache_key"]
+                .as_str()
+                .unwrap()
+                .starts_with("rw1-user-")
+        );
+    } else {
+        assert!(body.get("thinking").is_none());
+        assert!(body.get("prompt_cache_key").is_none());
+    }
     assert!(
         fs::read_to_string(world.join("trace.jsonl"))
             .unwrap()

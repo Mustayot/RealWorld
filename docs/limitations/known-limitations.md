@@ -2,7 +2,7 @@
 
 Apply these limitations when interpreting the codebase. The research verdict
 is CONDITIONAL / NOT_READY; live verification is authorization-bound. The
-WorkBuddy compatibility layout completed a scoped product run. Model identity
+user-message compatibility layout completed a scoped product run. Model identity
 is unverified. Seventeen tests require operator materials or authorization.
 Each limitation states its status and, where applicable, resolution action.
 The inherited piped-input UTF-8 BOM defect was reproduced, fixed and

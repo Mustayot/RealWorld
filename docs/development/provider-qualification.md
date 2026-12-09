@@ -159,7 +159,53 @@ Record command, commit, toolchain, exit status, test counts, output hashes
 and skipped/ignored reasons. Existing evidence is reused for provenance;
 candidate tests remain required.
 
-## Local A3 qualification (blocked until separately approved)
+## Private profile configuration
+
+Keep the actual endpoint, requested model, response labels, and credential
+environment binding in an operator-owned profile outside the repository.
+Chat Completions profiles can explicitly enable `product_chat_extensions`
+to retain the prompt cache key and send the disabled-thinking option. The
+`product_user_messages` capability with the `user_messages` layout
+preserves message content and ordering, and scopes the cache key to that
+layout.
+
+A different response label requires explicit approval. For a loopback Chat
+Completions product profile, set `product_response_label_alias` and include
+exactly the requested label and the approved returned label in
+`allowed_model_ids`. Set the same returned label in the private session
+configuration. The profile digest binds the allowlist to approval.
+An alternate label remains unverified upstream.
+
+Existing histories remain replayable. A change to a live profile requires
+fresh admission and a new session. Keep older approvals, profiles and the
+historical byte-exact research packages in the private archive. Rewritten
+product unit fixtures use synthetic labels. Archived research records retain their original inputs and digests. Research
+sends still require campaign-specific admission.
+
+Before publication, review both sides and the context of the proposed diff,
+commit and tag messages, paths, PR metadata, and generated evidence. Use
+an operator-maintained private denylist and the repository's secret
+scanning tools. Publish scope, dispositions and measurements in place of
+raw captures, approval packets, endpoint or model identifiers.
+
+## Publication check
+
+Prepare the proposed PR title and body in a local text file. Use a private
+denylist outside the checkout with one literal per line for operational
+identifiers and raw evidence references. Point the check at the publication
+base, the proposed metadata and each file selected for publication.
+
+```sh
+python scripts/check_publication.py --base <main-sha> --private-denylist <private-file> --publication <pr-text>
+```
+
+The check covers additions in each outgoing commit, staged and working
+changes, commit messages, changed binary files, and explicit publication inputs. Extract archive members or review
+them privately before publication. Keep the denylist and raw evidence out
+of logs and attachments. Resolve any match before submitting. Existing
+historical references remain part of the research record.
+
+## Local A3 qualification procedure
 
 1. Select exactly one endpoint, protocol, model and authentication policy.
    Use a dedicated fresh profile JSON matching ProviderProfile, with
@@ -231,10 +277,49 @@ Unknown upstream identity stays unknown. A failed or interrupted run is
 evidence of a scoped failure, not a pass. No R1 GO, A4 confirmation, G3 H3
 adjudication or Issue #3 closure follows automatically.
 
-## Outstanding work
+## Remaining qualification limits
 
-Live qualification needs a selected endpoint/model/material/limits, a
-fresh authorization and the applicable admission. A research batch
+Further live qualification needs a selected endpoint, model, material and
+limits, plus fresh authorization and the applicable admission. A research batch
 additionally needs a new campaign and trusted registration. Qualify only
 explicitly bounded request shapes. Upstream delivery, identity, accounting
 and model behavior cannot be established by loopback tests.
+
+## Scoped product A3 results (2026-12-09)
+
+Three fresh one-call admissions used the same operator-selected model and
+Chat Completions route. The private profile held the endpoint, requested
+model ID, and the expressly approved exact alternate response label.
+Transport observations establish label matching only. Upstream identity
+remains unverified.
+
+The test used the archive fixture with one player ActorIntent command per
+fresh session. Each admission bounded the request at 32,768 bytes, the
+response at 262,144 bytes, the completion at 4,096 tokens and the whole
+process at 115 seconds. Every frozen request matched its own capture.
+Recorded captures, command text, session-specific digests, and approval
+materials remain private.
+
+| Slot | Observed result | Provider-reported input / cached / completion |
+| --- | --- | ---: |
+| A3-P1, ordered roles | HTTP 200 and `stop`. Prose rejected with `INVALID_SCHEMA`. Replay stayed at sequence 7. | 853 / 0 / 145 |
+| A3-P2, user-message compatibility layout | HTTP 200 and `stop`. Valid ActorIntent. Authority executed one event at sequence 8. | 5,961 / 0 / 33 |
+| A3-P3, matching cache prefix | HTTP 200 and `stop`. Same assistant bytes as A3-P2. Authority executed one event at sequence 8 in a fresh session. | 5,963 / 5,120 / 33 |
+
+The terminal A3-P1 slot had one durable HTTP capture and zero accepted
+role outcomes. The legacy `real_post_count` field tracks accepted live
+outcomes. Use the capture audit to count complete HTTP responses and the
+reservation ledger to enforce the call budget. All three replays issued
+zero new requests.
+
+A3-P3 retained A3-P2's model, cache key, wire options, first four messages
+and final task. Only the dynamic session witness differed. The warm
+request reported 85.86% cached input. The earlier 75.41% accepted baseline
+and 71.25% later 125-request benchmark describe multi-round workloads.
+Their aggregate rates cannot be compared with this single warmed prefix.
+The large reported input-token difference between the two layouts does
+not establish what the gateway forwarded upstream.
+
+The two successful observations qualify the scoped archive ActorIntent
+configuration. L-06 remains open. Research live execution is NOT_RUN,
+and R1 remains CONDITIONAL / NOT_READY.

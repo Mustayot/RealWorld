@@ -106,6 +106,35 @@ impl ProviderProfile {
         }
     }
 
+    pub(crate) fn product_chat_extensions(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == "product_chat_extensions")
+    }
+
+    pub(crate) fn product_response_model_alias(&self) -> Option<&str> {
+        if !self
+            .capabilities
+            .iter()
+            .any(|cap| cap == "product_response_label_alias")
+            || self.protocol() != ProviderProtocol::ChatCompletions
+            || !explicit_loopback_url(&self.endpoint_url)
+        {
+            return None;
+        }
+        let [first, second] = self.allowed_model_ids.as_slice() else {
+            return None;
+        };
+        let alias = if first == &self.requested_model {
+            second
+        } else if second == &self.requested_model {
+            first
+        } else {
+            return None;
+        };
+        (!alias.trim().is_empty() && alias != &self.requested_model).then_some(alias.as_str())
+    }
+
     pub(crate) fn protocol(&self) -> ProviderProtocol {
         if self
             .capabilities
@@ -176,6 +205,21 @@ impl ProviderProfile {
                     "chat_max_completion_tokens" | "chat_omit_temperature"
                 ) || self.protocol() != ProviderProtocol::ChatCompletions)
         }) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.product_chat_extensions()
+            && (self.protocol() != ProviderProtocol::ChatCompletions
+                || self.chat_parameters() != ChatParameterPolicy::default()
+                || self.authentication() != ProviderAuthentication::Bearer)
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self
+            .capabilities
+            .iter()
+            .any(|cap| cap == "product_response_label_alias")
+            && self.product_response_model_alias().is_none()
+        {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         if self.authentication() == ProviderAuthentication::NoneLoopback {

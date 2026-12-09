@@ -75,10 +75,10 @@ Files covered: 110
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
      12737  src/model/fake.rs
-     86375  src/model/http.rs
+     86519  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
-     49158  src/model/permit.rs
+     50698  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29675  src/open/context_envelope.rs
@@ -102,14 +102,14 @@ Files covered: 110
     175662  src/open/storage/mod.rs
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
-     24780  src/product/actor_step.rs
+     24750  src/product/actor_step.rs
      30808  src/product/mind.rs
         52  src/product/mod.rs
-    141983  src/product/session/mod.rs
+    140423  src/product/session/mod.rs
      30552  src/product/session/player_input.rs
      39427  src/product/session/session_lifecycle.rs
      26831  src/product/view.rs
-     69317  src/product/wire.rs
+     69231  src/product/wire.rs
       8919  src/product/world/archive.rs
      28605  src/product/world/mod.rs
      11650  src/product/world/seed.rs

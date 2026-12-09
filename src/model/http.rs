@@ -827,12 +827,14 @@ fn decode_provider_response(
         None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
     let label_variant = protocol == ProviderProtocol::ChatCompletions
-        && is_research_label_variant(
-            allow_research_label_variant,
-            &request.model,
-            model,
-            research_response_model_alias,
-        );
+        && ((request.model == profile.requested_model
+            && profile.product_response_model_alias() == Some(model))
+            || is_research_label_variant(
+                allow_research_label_variant,
+                &request.model,
+                model,
+                research_response_model_alias,
+            ));
     record_diagnostics(
         last_diagnostics,
         response_diagnostics(
@@ -2263,7 +2265,7 @@ mod cache_usage_tests {
     }
 
     #[test]
-    fn preserves_workbuddy_cache_read_miss_and_write_counters() {
+    fn preserves_flat_cache_read_miss_and_write_counters() {
         let value = serde_json::json!({
             "prompt_tokens": 100,
             "completion_tokens": 7,
