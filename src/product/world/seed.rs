@@ -165,23 +165,17 @@ pub fn seed_open_runtime(
         batches.push((actor, source, changes));
     }
     let persisted = runtime.events()?;
-    if projection.seq != persisted.len() as u64
-        || persisted.len() > batches.len()
-        || persisted
-            .iter()
-            .zip(&batches)
-            .any(|(event, (actor, source, changes))| {
-                event.actor_ref_or_none.as_deref() != Some(*actor)
-                    || !event.source_refs.contains(source)
-                    || !changes.iter().all(|change| {
-                        event
-                            .normalized_changes
-                            .iter()
-                            .any(|existing| change["op_key"] == existing.op_key)
-                    })
-            })
-    {
+    if projection.seq != persisted.len() as u64 || persisted.len() > batches.len() {
         return Err(Error::new("INVALID_PRODUCT_SEED_PREFIX"));
+    }
+    for (event, (actor, source, changes)) in persisted.iter().zip(&batches) {
+        let raw = seed_proposal(&event.job_ref, actor, source, changes, definition.seed_mode)?;
+        let digest = OpenProposal::parse(&raw)?.digest()?;
+        if event.actor_ref_or_none.as_deref() != Some(*actor)
+            || !runtime.committed_proposal_matches(event, &digest)?
+        {
+            return Err(Error::new("INVALID_PRODUCT_SEED_PREFIX"));
+        }
     }
     let mut event_ids: Vec<String> = persisted
         .iter()
@@ -227,19 +221,7 @@ fn commit_seed_batch(
         AuthContext::Npc(actor.into())
     };
     let queued = runtime.submit_text(auth, seed_mode)?;
-    let mut evidence = BTreeSet::from([source]);
-    evidence.extend(
-        changes
-            .iter()
-            .filter_map(|change| change["source_refs"][0].as_str()),
-    );
-    let raw = serde_json::to_vec(&json!({
-        "schema_version": "r1.open/1.0", "job_ref": queued.job_id,
-        "candidate_id": format!("product-seed-{actor}"), "candidate_kind": "actor_outcome",
-        "disposition": "propose", "reasoning_summary": seed_mode,
-        "evidence_refs": evidence, "unknowns": [], "changes": changes,
-    }))
-    .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+    let raw = seed_proposal(&queued.job_id, actor, source, &changes, seed_mode)?;
     OpenProposal::parse(&raw)?;
     let committed = runtime.mock_return_with_trusted_action_intent(
         &queued.job_id,
@@ -255,5 +237,113 @@ fn commit_seed_batch(
     match (committed.status, committed.event) {
         (OpenSubmissionStatus::Accepted, Some(event)) => Ok(event.event_id),
         _ => Err(Error::new("PRODUCT_SEED_NOT_ACCEPTED")),
+    }
+}
+
+fn seed_proposal(
+    job_id: &str,
+    actor: &str,
+    source: &str,
+    changes: &[Value],
+    seed_mode: &str,
+) -> Result<Vec<u8>> {
+    let mut evidence = BTreeSet::from([source]);
+    evidence.extend(
+        changes
+            .iter()
+            .filter_map(|change| change["source_refs"][0].as_str()),
+    );
+    serde_json::to_vec(&json!({
+        "schema_version": "r1.open/1.0", "job_ref": job_id,
+        "candidate_id": format!("product-seed-{actor}"), "candidate_kind": "actor_outcome",
+        "disposition": "propose", "reasoning_summary": seed_mode,
+        "evidence_refs": evidence, "unknowns": [], "changes": changes,
+    }))
+    .map_err(|_| Error::new("SERIALIZE_ERROR"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::product_world::{MOUNTAIN_INN_WORLD_ID, PRODUCT_WORLD_ID};
+
+    fn check_proper_prefix(world_id: &str) {
+        let fixture = ProductWorldFixture::for_world_id(world_id).unwrap();
+        let mut fresh = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
+        let complete = seed_open_runtime(&mut fresh, &fixture).unwrap();
+        assert!(complete.event_ids.len() > 1);
+
+        let mut resumed = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
+        let definition = fixture.definition;
+        let first_id = commit_seed_batch(
+            &mut resumed,
+            definition.seed_actor,
+            definition.seed_ref,
+            world_changes(&fixture),
+            definition.seed_mode,
+        )
+        .unwrap();
+        let prefix = resumed.events().unwrap();
+        assert_eq!(prefix.len(), 1);
+        assert_eq!(first_id, complete.event_ids[0]);
+
+        let result = seed_open_runtime(&mut resumed, &fixture).unwrap();
+        assert_eq!(result.event_ids, complete.event_ids);
+        assert_eq!(result.model_events, 0);
+        let history = resumed.events().unwrap();
+        let projection = resumed.projection().unwrap();
+        assert!(history.starts_with(&prefix));
+        assert_eq!(history, fresh.events().unwrap());
+        assert_eq!(projection, fresh.projection().unwrap());
+
+        let repeated = seed_open_runtime(&mut resumed, &fixture).unwrap();
+        assert_eq!(repeated.event_ids, complete.event_ids);
+        assert_eq!(resumed.events().unwrap(), history);
+        assert_eq!(resumed.projection().unwrap(), projection);
+    }
+
+    fn check_mismatched_prefix(world_id: &str) {
+        let fixture = ProductWorldFixture::for_world_id(world_id).unwrap();
+        let mut runtime = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
+        let definition = fixture.definition;
+        let mut changes = world_changes(&fixture);
+        assert_eq!(changes[0]["op"], "entity_create");
+        changes[0]["profile_text"] = json!("different committed location profile");
+        commit_seed_batch(
+            &mut runtime,
+            definition.seed_actor,
+            definition.seed_ref,
+            changes,
+            definition.seed_mode,
+        )
+        .unwrap();
+        let history = runtime.events().unwrap();
+        let projection = runtime.projection().unwrap();
+        assert_eq!(history.len(), 1);
+
+        let error = seed_open_runtime(&mut runtime, &fixture).unwrap_err();
+        assert_eq!(error.code(), "INVALID_PRODUCT_SEED_PREFIX");
+        assert_eq!(runtime.events().unwrap(), history);
+        assert_eq!(runtime.projection().unwrap(), projection);
+    }
+
+    #[test]
+    fn archive_seed_resumes_committed_proper_prefix() {
+        check_proper_prefix(PRODUCT_WORLD_ID);
+    }
+
+    #[test]
+    fn snowbound_inn_seed_resumes_committed_proper_prefix() {
+        check_proper_prefix(MOUNTAIN_INN_WORLD_ID);
+    }
+
+    #[test]
+    fn archive_seed_rejects_mismatched_committed_prefix() {
+        check_mismatched_prefix(PRODUCT_WORLD_ID);
+    }
+
+    #[test]
+    fn snowbound_inn_seed_rejects_mismatched_committed_prefix() {
+        check_mismatched_prefix(MOUNTAIN_INN_WORLD_ID);
     }
 }
