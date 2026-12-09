@@ -159,7 +159,7 @@ Record command, commit, toolchain, exit status, test counts, output hashes
 and skipped/ignored reasons. Existing evidence is reused for provenance;
 candidate tests remain required.
 
-## Local A3 qualification (blocked until separately approved)
+## Local A3 qualification procedure
 
 1. Select exactly one endpoint, protocol, model and authentication policy.
    Use a dedicated fresh profile JSON matching ProviderProfile, with
@@ -238,3 +238,75 @@ fresh authorization and the applicable admission. A research batch
 additionally needs a new campaign and trusted registration. Qualify only
 explicitly bounded request shapes. Upstream delivery, identity, accounting
 and model behavior cannot be established by loopback tests.
+
+## Workbuddy product A3 observations (2026-12-09)
+
+The run used the byte-identical tree of local commit `6d56a64` on main
+`029ad9f918ff875fb93e64f2b8fe73093bffa386`. Each slot had its own fresh
+session, expiry and approval. The credential was loaded only into the
+launcher’s child process. The gateway advertised `cn:deepseek-v4.1-flash`
+and `cn:deepseek-v4-flash` at `GET /v1/models`. It did not advertise the
+exact IDs `cn:hy-4free` or `cn:glm5.3-flash`, although it advertised
+`cn:glm-5.3-flash`. All inference used the preferred requested ID at
+`/v1/chat/completions`, with the expressly approved returned label
+`deepseek-v4.1-flash`. Upstream identity remains unverified.
+
+The fixture was `product-demo-archive-v1`. To reproduce the procedure under
+fresh admission, initialize a disposable session, replay its seed, and feed
+the historical paper-note player command below followed immediately by
+`/quit`. Use the ordered-role layout only to reproduce its recorded failure
+condition. The qualified configuration is `workbuddy_user_messages` on
+the existing Workbuddy profile. Freeze the exact request for each session,
+even when comparing cache prefixes across sessions. Each approval admitted
+one request, with 32,768 request bytes, 262,144 response bytes, 4,096
+completion tokens and a 115-second process deadline. The wire disabled
+thinking. Usage and credits below are provider-reported.
+
+```text
+我想先检查手里的纸条，再去阅览室核对它指向的记录；如果有人已经登记过，请告诉我实际查到的结果。
+/quit
+```
+
+| Fresh slot | Captured response and authority | Reported prompt / cached / completion tokens |
+| --- | --- | ---: |
+| Ordered roles | HTTP 200 and `stop`, prose rejected with `INVALID_SCHEMA`, no authority commit, replay at 7 | 853 / 0 / 145 |
+| Workbuddy user messages | HTTP 200 and `stop`, valid ActorIntent, authority accepted and executed `open-event-8`, replay at 8 | 5,961 / 0 / 33 |
+| Workbuddy user messages, matching cache prefix | HTTP 200 and `stop`, identical assistant bytes to the prior result, authority accepted and executed `open-event-8` in its own session, replay at 8 | 5,963 / 5,120 / 33 |
+
+Each request matched its own frozen rehearsal. There was one durable HTTP
+capture per slot and zero new POSTs on all replays. The rejected ordered-role
+call reached `response_received_protocol_invalid` in the research host
+and `failed` in the product slot. The legacy product `real_post_count`
+increments after accepted outcomes and readback, so the rejected slot
+shows zero while the capture audit shows one. The budget uses durable
+reservations and does not grant that slot another attempt. Use the separate
+HTTP capture count to report complete received bodies.
+
+The cache comparison used the same model, key, options, first four messages
+and final task, with a separately frozen dynamic session witness. The warm
+request reported 85.86% cached input. This is a matched-prefix observation.
+The archived 75.41% accepted baseline and 71.25% subsequent 125-request
+archive run were multi-round workloads, so this pair supplies no
+like-for-like aggregate rate. The transport follow-up does not change the
+product serializer or cache-key logic. The prompt-token difference between
+the layouts is gateway-reported. The host evidence cannot establish how the
+gateway assembled its upstream prompt.
+
+| Slot | Exact request SHA-256 | Raw response SHA-256 |
+| --- | --- | --- |
+| Ordered roles | `d54bcde5e925c36d2de7ce4b3ff6331d6ad77e86c739fc9a79f9b4b699ef9b10` | `404640fcaac5764de498b3b52b00e51f80f079f221d4af529719cdd04810f458` |
+| Workbuddy user messages | `9b0db89b7f70adbd7ad4b23ecc86876c885e3e18ee97d54868a358e2bcdc082e` | `39093a933b537690d7c99d351ef7ba2b46da0535eba525ce1fdbcbcca659c308` |
+| Matching cache prefix | `9133a5e1e1a9d05e0652264441647d192e1e5cc03504065aebe929ea7db18cac` | `e42f94db03c095b04ad2c536bed2d1a2f28789964a22ac1ec6ab5eea9d46c111` |
+
+The two accepted captures share assistant SHA-256
+`c36c28214e01df5e284750b5ef56154438981b00504a44282ac08275de064b81`.
+The unaccepted prose hashes to
+`e303f70df892f7f2defe489213b56a17b054ebb7e06cad8c6fdbdae7dbaf2c9c`.
+The original captures, approval manifests and read-only ledger joins stay
+in the local operator packet.
+
+The result qualifies this product ActorIntent fixture on this model and
+layout. The ordered-role case remains a scoped schema failure, and L-06
+remains open. Research live execution is NOT_RUN. The current research
+dry-run stopped before invocation with zero transport calls and no trusted
+fresh campaign registration. R1 remains CONDITIONAL / NOT_READY.
