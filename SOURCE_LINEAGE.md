@@ -39,7 +39,7 @@ Files covered: 110
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    305239  src/bin/research_experiment_cli.rs
+    306250  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
        691  src/foundation/fault.rs
         76  src/foundation/mod.rs
@@ -75,10 +75,10 @@ Files covered: 110
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
      12737  src/model/fake.rs
-     82852  src/model/http.rs
+     86375  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
-     49616  src/model/permit.rs
+     49158  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29675  src/open/context_envelope.rs

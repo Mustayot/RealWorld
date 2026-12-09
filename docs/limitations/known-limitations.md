@@ -209,12 +209,18 @@ Four integration cases:
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
 
-- Status: UNRESOLVED (recorded, not fixed).
-- Facts: P0-2 (two-level ledger semantic discrepancy) and P0-1 (input field
-  names contaminate output protocol) are recorded in E0130, E0063,
-  E0222; not fixed during closeout.
-- Implication: local deterministic layer unaffected, but interpretation of
-  live-batch ledgers is affected.
+- Status: Original batch counts reconciled. Historical prompt-causality
+  attribution remains unresolved.
+- Facts: Archived 004 and 005 each show one started exchange and complete
+  HTTP capture, followed by a provider-response rejection and no accepted
+  role decision. The old success-path byte-domain ambiguity was documented
+  in E0129. The current three-branch ledger records raw and accepted-content
+  digests and lengths separately. The older lock-study summary now
+  distinguishes protocol rejection from a valid role result.
+- Implication: Interpret historical transport counts separately from
+  semantic and authority outcomes. The exact G3 capture pairs do not
+  attribute either stop to input-field copying. See the
+  [reconciliation and A3 qualification procedure](../development/provider-qualification.md).
 
 ## L-13 No evidence for WP5 ACTIVE initiation entry point
 

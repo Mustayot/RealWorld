@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 struct RecordingCaptureSink {
     captures: Vec<TransportResponseCapture>,
     classifications: Vec<String>,
+    cancel_on_capture: Option<CancellationToken>,
 }
 
 impl RecordingCaptureSink {
@@ -24,6 +25,7 @@ impl RecordingCaptureSink {
         Self {
             captures: Vec::new(),
             classifications: Vec::new(),
+            cancel_on_capture: None,
         }
     }
 }
@@ -34,6 +36,9 @@ impl ResponseCaptureSink for RecordingCaptureSink {
         capture: &TransportResponseCapture,
     ) -> realworld::Result<()> {
         self.captures.push(capture.clone());
+        if let Some(cancel) = &self.cancel_on_capture {
+            cancel.cancel();
+        }
         Ok(())
     }
 
@@ -177,6 +182,159 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
         assert_eq!(sink.captures.len() == 1, expect_capture);
         assert_eq!(server.request_count(), 1);
     }
+}
+
+#[test]
+fn cancellation_before_start_and_after_capture_preserves_the_boundary() {
+    let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+        "id":"response-1","model":"fake-model","choices":[{
+            "message":{"role":"assistant","content":"{}"},"finish_reason":"stop"
+        }]
+    })));
+    let profile = profile(server.url());
+    let request = request();
+    let permit = ProviderPermit::authorize_for_call(
+        &profile,
+        &approval(&profile),
+        &["6sol-review"],
+        1,
+        ResearchRole::ActorIntent,
+        MATERIAL_DIGEST,
+        &request.job_id,
+        &request.request_digest,
+    )
+    .unwrap();
+    let context =
+        ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST).unwrap();
+    let transport = HttpModelTransport::new(profile);
+    for cancel_before_start in [true, false] {
+        let reservation = reservation_for(&request);
+        let cancel = CancellationToken::new();
+        let mut sink = RecordingCaptureSink::new();
+        if cancel_before_start {
+            cancel.cancel();
+        } else {
+            sink.cancel_on_capture = Some(cancel.clone());
+        }
+        let error = transport
+            .invoke_with_response_capture(
+                &permit,
+                &request,
+                &context,
+                &reservation,
+                &cancel,
+                &mut sink,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "CANCELLED");
+        assert_eq!(sink.captures.len(), usize::from(!cancel_before_start));
+        assert_eq!(server.request_count(), usize::from(!cancel_before_start));
+        if !cancel_before_start {
+            assert_eq!(sink.classifications, ["CANCELLED"]);
+        }
+    }
+}
+
+#[test]
+fn cancelled_live_transport_closes_stalled_body_without_accepting_or_resending() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!(
+        "http://{}/v1/chat/completions",
+        listener.local_addr().unwrap()
+    );
+    let cancel = CancellationToken::new();
+    let peer_cancel = cancel.clone();
+    let request = request();
+    let body_len = request.body.len();
+    let peer = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "POST did not reach loopback");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("accept: {error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut received = Vec::new();
+        let mut buf = [0; 1024];
+        loop {
+            let count = stream.read(&mut buf).unwrap();
+            assert!(count > 0, "POST closed before the request was read");
+            received.extend_from_slice(&buf[..count]);
+            if let Some(split) = received.windows(4).position(|w| w == b"\r\n\r\n")
+                && received.len() >= split + 4 + body_len
+            {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{")
+            .unwrap();
+        peer_cancel.cancel();
+        match stream.read(&mut buf) {
+            Ok(0) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+            result => panic!("cancelled exchange left its connection open: {result:?}"),
+        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+    let profile = profile(endpoint);
+    let permit = ProviderPermit::authorize_for_call(
+        &profile,
+        &approval(&profile),
+        &["6sol-review"],
+        1,
+        ResearchRole::ActorIntent,
+        MATERIAL_DIGEST,
+        &request.job_id,
+        &request.request_digest,
+    )
+    .unwrap();
+    let context =
+        ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST).unwrap();
+    let reservation = reservation_for(&request);
+    let transport = HttpModelTransport::new(profile);
+    let mut sink = RecordingCaptureSink::new();
+    let error = transport
+        .invoke_with_response_capture(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &cancel,
+            &mut sink,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "CANCELLED");
+    assert!(sink.captures.is_empty());
+    assert!(sink.classifications.is_empty());
+    let error = transport
+        .invoke_with_response_capture(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &CancellationToken::new(),
+            &mut sink,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "PROVIDER_CALL_NOT_AVAILABLE");
+    peer.join().unwrap();
 }
 
 #[test]

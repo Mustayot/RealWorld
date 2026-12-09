@@ -1716,9 +1716,13 @@ fn run_lock_study_research_once(
         Err((status, error)) => {
             let snapshot = ledger.snapshot().ok();
             let response_diagnostics = route.last_diagnostics();
-            let outcome_classification = match error.as_str() {
-                "INVALID_SCHEMA" => "LIVE_RESPONSE_SCHEMA_REJECTED",
-                value if value.starts_with("S1_") => "LIVE_VALID_ROLE_NO_WORLD_EFFECT",
+            let outcome_classification = match snapshot.as_ref().map(|entry| entry.status.as_str())
+            {
+                Some("RESPONSE_QUARANTINED_MODEL_ID") => "LIVE_PROVIDER_RESPONSE_REJECTED",
+                Some("RESPONSE_RECORDED" | "RESPONSE_RECORDED_EXPLORATORY") => {
+                    "LIVE_CASE_UNVERIFIED_AFTER_CAPTURE"
+                }
+                None if route.request_count() == 0 => "LIVE_STOPPED_BEFORE_SEND",
                 _ => "UNKNOWN_SEND",
             };
             write_json(
@@ -1744,19 +1748,7 @@ fn run_lock_study_research_once(
         .snapshot()
         .map_err(|error| (1, error.code().into()))?;
     let response_diagnostics = route.last_diagnostics();
-    let world_effect_observed = case_result.get("world_commit").and_then(Value::as_bool)
-        == Some(true)
-        && case_result.get("world_mutation").and_then(Value::as_bool) == Some(true);
-    let outcome_classification = if case_result
-        .get("rejected")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || !world_effect_observed
-    {
-        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
-    } else {
-        "LIVE_S1_WORLD_EFFECT_OBSERVED_WITH_MODEL_PROVENANCE_UNVERIFIED"
-    };
+    let outcome_classification = lock_study_live_outcome(&case_result);
     write_json(
         &output.join("research_pilot_result.json"),
         &json!({
@@ -2791,7 +2783,7 @@ fn run_multi_actor_live_bounded(
             let model_label_status = diagnostics
                 .as_ref()
                 .map(|value| value.model_identity_status.clone())
-                .unwrap_or_else(|| "EXACT".into());
+                .unwrap_or_else(|| "UNKNOWN_UNVERIFIED".into());
             let ledger_state = multi_actor_live_response_state(&result, &pending.job_id);
             let usage_json = serde_json::to_string(&result.usage)
                 .map_err(|_| Error::from_code("SERIALIZE_ERROR"))?;
@@ -4533,6 +4525,40 @@ fn run_lock_study_case(
         "npc-a",
         case.name(),
     )
+}
+
+#[cfg(feature = "research-pilot")]
+fn lock_study_live_outcome(case_result: &Value) -> &'static str {
+    if case_result["research_call_state"] == "response_received_protocol_invalid" {
+        "LIVE_RESPONSE_SCHEMA_REJECTED"
+    } else if case_result["world_commit"] == true && case_result["world_mutation"] == true {
+        "LIVE_S1_WORLD_EFFECT_OBSERVED_WITH_MODEL_PROVENANCE_UNVERIFIED"
+    } else if case_result["research_call_state"] == "response_stored" {
+        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
+    } else {
+        "LIVE_CASE_UNVERIFIED_AFTER_CAPTURE"
+    }
+}
+
+#[cfg(all(test, feature = "research-pilot"))]
+#[test]
+fn lock_study_summary_keeps_protocol_rejection_distinct_from_valid_role() {
+    let mut case = json!({
+        "rejected": true,
+        "reason_code": "INVALID_SCHEMA",
+        "research_call_state": "response_received_protocol_invalid",
+        "world_commit": false,
+        "world_mutation": false
+    });
+    assert_eq!(
+        lock_study_live_outcome(&case),
+        "LIVE_RESPONSE_SCHEMA_REJECTED"
+    );
+    case["research_call_state"] = json!("response_stored");
+    assert_eq!(
+        lock_study_live_outcome(&case),
+        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
+    );
 }
 
 fn lock_study_action_intent_role_output_schema() -> Value {

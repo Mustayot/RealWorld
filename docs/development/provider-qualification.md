@@ -12,12 +12,10 @@ protocols and passed its full quality matrix at its integrated head in
 [run 47265448627](https://github.com/Mustayot/RealWorld/actions/runs/47265448627).
 The selected main has a successful
 [quality run 48211618795](https://github.com/Mustayot/RealWorld/actions/runs/48211618795).
-Neither result is a measurement of the candidate commit. Candidate execution
-is NOT_RUN at submission; require the ordinary quality gate and record its
-actual result before integration. The review environment has no Cargo or
-PowerShell and cannot clone GitHub directly. Source was read at the pinned
-commit through the repository API; the lineage inventory was updated by
-matching the original and candidate UTF-8 byte counts.
+The follow-up starts at PR #66 head
+`1ace67884b72e12119a29699884163a23b7fceba`, with the above main as its
+ancestor. Record checks against the follow-up source separately. Earlier
+quality runs remain evidence for their own commits.
 
 ## Contract and ownership
 
@@ -35,18 +33,18 @@ matching the original and candidate UTF-8 byte counts.
   completion cap in the actual serialized request. Historical Chat
   Completions request constructors can omit max_tokens; that compatibility
   is not evidence of a bounded live call and must not be used for new A3
-  qualification. Default Chat Completions with an explicit cap previously
-  checked the protocol ceiling but not the lower approval/profile ceiling;
-  the candidate adds that check and a targeted regression.
-- `src/model/http.rs`: one transport, no proxy, redirects or automatic
-  retries for inference; bounded connection (10 seconds) and request
-  (90 seconds) in the reqwest path. Cancellation prevents acceptance and
-  stops waiting, not necessarily an already-started remote operation. A
-  blocking worker may finish after cancellation; delivery and charges may
-  remain unknown. Do not reuse the slot. A complete HTTP capture is
-  interpreted only after persistence through the capture sink. A response
-  exceeding the configured byte limit or interrupted mid-body is not a
-  complete capture.
+  qualification. Explicit Chat Completions caps are validated against the
+  lower of the approval and profile limits, alongside the protocol ceiling.
+- `src/model/http.rs`: inference goes through the same permit-bound
+  transport with redirects, proxies and retries disabled. The live exchange
+  uses bounded connection (10 seconds) and request (90 seconds) timeouts.
+  Cancellation before start suppresses the POST. In flight it drops the
+  request or body read and shuts down local I/O before returning. It cannot
+  revoke a request the endpoint already received, and remote processing,
+  delivery or charges may remain unknown. The slot stays consumed. A
+  complete HTTP capture is persisted before interpretation. Cancellation
+  after capture cannot turn it into accepted output. Incomplete or oversized
+  bodies never become complete captures.
 - `src/product/session/mod.rs`: product approval/session binding and durable
   call slots. Product success requires semantic validation and authority
   commit in addition to a valid HTTP response. Product automatic ticks are
@@ -72,30 +70,53 @@ A historical explicit alias exception is not a new approval.
 
 ## Historical discrepancy disposition
 
-L-11 is fixed; retain its ordered-reader tests. L-05 (E0062/E0129,
-E0063/E0130) is a historical stop, not a current success. L-06 remains open.
-L-12 P0-1 and P0-2 (E0063, E0130, E0222) remain unresolved as historical
-root-cause findings: public indexes do not include original slot captures.
-Do not rewrite them, replay failed batches, or infer causality from the
-current serializer. The historical C1 reconstruction mismatch described in the
-[operator runbook](operator-runbook.md) also remains a compatibility stop.
+L-11 retains its ordered-reader regressions. L-05 remains a documented
+historical stop and L-06 remains open.
 
-Reconcile on isolated read-only copies of originals, recording hashes before
-and after. For each batch and slot join approval digest, slot/call/job ID,
-request digest and exact bytes, source and context digest, transport-start
-witness, HTTP capture digest/status/media type, classification, host semantic
-outcome, slot terminal state and authority commit/readback digest. Record
-missing evidence as UNKNOWN, not zero. Count reserved slots, send-attempt
-markers, captured responses, validated role outcomes and authority commits
-separately. The G2 real_http_post_count is recorded before entering transport;
-it is an attempt counter, not a server delivery witness. Product response
-counts omit ambiguous deliveries. Do not change a historical counter to make
-the ledgers agree. Identify input field names in the exact request, compare
-the declared output-only schema to the raw assistant content, and distinguish
-provider-envelope failure from semantic output contamination. Record the
-specific unexpected key, its source section and validator disposition if the
-original bytes support it. Keep model-visible input distinct from output
-schema; do not remove required authorized context or relax validation.
+The archived C1R3 and C1R4 packages contain SQLite members whose SHA-256
+matches E0062 and E0063. Both pass SQLite integrity checks. Their HELP01
+request and response hashes match the exact frozen requests and raw captures.
+E0129, E0130 and E0222 also match the indexed hashes.
+
+| Batch | Reserved / transport started / captured | Result |
+| --- | --- | --- |
+| 004 | 1 / 1 / 1 | HELP01 HTTP 200, `length`, empty assistant text. Reported completion and reasoning both 512. |
+| 005 | 1 / 1 / 1 | HELP01 HTTP 200, `length`, 21 bytes of incomplete assistant text. Reported completion 8192 and reasoning 8185. |
+
+Both batches stopped with HELP01 `HTTP_RESPONSE_REJECTED`,
+`INVALID_PROVIDER_RESPONSE`, no accepted role result and no model-derived
+world commit. BLOCK01 and CONTROL01 remained frozen and unstarted. Read
+`actual_post_count` as the host's transport-start count rather than
+independently verified server delivery. Keep transport start, completed
+capture, valid role result and authority commit as separate observations.
+
+The C1R3 `response_digest` / `response_bytes` pair mixed byte domains on
+its success path (E0129). For this rejected 004 row, both identify the raw
+3161-byte capture. C1R4 and the current three-branch ledger separate raw and
+assistant-content hashes and lengths. In the rejected 005 row the raw length
+is 38287 and the accepted content fields are NULL. The raw envelope still
+contains the incomplete text, which explains the forensic 21-byte
+observation. A receipt or exploratory record does not establish semantic
+acceptance. The legacy lock-study summary now follows the persisted
+research-call disposition when role validation rejects otherwise readable
+transport content. It no longer reports that outcome as valid role output.
+The transport ledger still records the observed receipt. No historical
+files or schemas were edited.
+
+The G3 requests contain `legal_alternatives` as input and no
+`actor_intent_action` field. Neither G3 failed output reaches role JSON
+validation, so these captures do not attribute the stop to input-field
+copying. The four hash-verified C5S requests (E0075, E0081, E0084, E0087)
+and their matching assistant outputs lack that key as well. The older G1
+canary rejected a legacy top-level action object with INVALID_SCHEMA. Its
+request-shape audit and current conformance regression distinguish the
+input-only actor affordance from the output schema. Keep strict role
+parsing and authorized context. A causal claim about older action-template
+effects still requires a matched, separately approved comparison. Both G3
+labels remain unverified upstream.
+
+The historical C1 reconstruction mismatch described in the
+[operator runbook](operator-runbook.md) remains a compatibility stop.
 
 ## Offline preflight
 
@@ -132,7 +153,7 @@ test material. It is not a real-model authorization.
 | Missing, expired, changed approval or request | permit tests, admission_live_entry_preflight | No unauthorized send |
 | Ambiguous delivery and crash/reopen | research_live_provider, admission_transport_faults, admission_reopen_recovery | No duplicate send or false world commit |
 | Explicit legacy completion cap | new default_chat_parameters test | Equal bound accepted, excess rejected |
-| Historical L-12 originals | indexed evidence only | NOT_RUN until originals are accessible |
+| L-12 originals and current ledger | archived SQLite, capture and classification hashes, scoped three-branch tests | Preserve raw/content and attempt/result/commit distinctions |
 
 Record command, commit, toolchain, exit status, test counts, output hashes
 and skipped/ignored reasons. Existing evidence is reused for provenance;
@@ -212,11 +233,8 @@ adjudication or Issue #3 closure follows automatically.
 
 ## Outstanding work
 
-Candidate CI, the original L-12 captures (maintainer-local), a fresh
-operator-selected and approved endpoint/model/material/limits, and execution
-and review of the bounded qualification remain outstanding. Stronger
-cancellation of in-flight remote delivery is not established and requires a
-separately justified transport change if the selected provider contract
-requires it. Historical compatibility requests without explicit completion
-caps are not qualified for a new live batch. No live model call was made
-during this review.
+Live qualification needs a selected endpoint/model/material/limits, a
+fresh authorization and the applicable admission. A research batch
+additionally needs a new campaign and trusted registration. Qualify only
+explicitly bounded request shapes. Upstream delivery, identity, accounting
+and model behavior cannot be established by loopback tests.

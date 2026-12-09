@@ -258,15 +258,22 @@ impl HttpModelTransport {
                     })
                 })
                 .unwrap_or_default();
-            let body = raw[split + 4..].to_vec();
+            let body = &raw[split + 4..];
+            validate_loopback_response_framing(&header, body.len())?;
+            if body.len() > self.profile.limits.max_response_bytes as usize {
+                return Err(Error::new("RESPONSE_TOO_LARGE"));
+            }
             let capture = TransportResponseCapture::new(
                 reservation.call_id(),
                 &request.request_digest,
                 status,
                 &content_type,
-                body.clone(),
+                body.to_vec(),
             );
             sink.capture_response_body(&capture)?;
+            if cancel.is_cancelled() {
+                return classify_and_error(sink, &capture, "CANCELLED");
+            }
             if status == 0 {
                 return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
             }
@@ -339,6 +346,35 @@ impl ModelTransport for HttpModelTransport {
     }
 }
 
+#[cfg(not(feature = "live-model"))]
+fn validate_loopback_response_framing(header: &str, received_bytes: usize) -> Result<()> {
+    let mut length = None;
+    for (name, value) in header
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+    {
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+        }
+        if name.eq_ignore_ascii_case("content-length") {
+            let value = value.trim();
+            if length.is_some() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+            }
+            length = Some(
+                value
+                    .parse::<usize>()
+                    .map_err(|_| Error::new("INVALID_PROVIDER_RESPONSE"))?,
+            );
+        }
+    }
+    if length.is_some_and(|declared| declared != received_bytes) {
+        return Err(Error::new("PROVIDER_TRANSPORT"));
+    }
+    Ok(())
+}
+
 fn classify_and_error<T>(
     sink: &mut dyn ResponseCaptureSink,
     capture: &TransportResponseCapture,
@@ -378,18 +414,6 @@ fn invoke_reqwest(
     if permit.test_permit_nonce.is_some() && !is_loopback_endpoint(&permit.endpoint_url) {
         return Err(Error::new("TEST_PERMIT_ENDPOINT"));
     }
-    reservation.consume_for_request(&request.request_digest)?;
-    sink.transport_started()?;
-    let client = Client::builder()
-        .redirect(Policy::none())
-        .no_proxy()
-        .http1_only()
-        .retry(reqwest::retry::never())
-        .pool_max_idle_per_host(0)
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(90))
-        .build()
-        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
     let auth = profile.authentication();
     if auth == crate::provider::ProviderAuthentication::NoneLoopback
         && !is_loopback_endpoint(&permit.endpoint_url)
@@ -419,83 +443,74 @@ fn invoke_reqwest(
     };
     let started = std::time::Instant::now();
     let max_response_bytes = profile.limits.max_response_bytes as usize;
-    let (body_tx, body_rx) = std::sync::mpsc::channel();
-    let endpoint = permit.endpoint_url.clone();
-    let request_body = request.body.clone();
-    let test_nonce = permit.test_permit_nonce.clone();
-    let protocol = profile.protocol();
-    let worker_cancel = cancel.clone();
-    std::thread::spawn(move || {
-        let mut builder = client
-            .post(endpoint)
-            .header("Content-Type", "application/json")
-            .body(request_body);
-        if protocol == ProviderProtocol::AnthropicMessages {
-            builder = builder.header("anthropic-version", "2023-06-01");
-        }
-        if let Some(nonce) = test_nonce {
-            builder = builder.header("X-WP4AB-Test-Nonce", nonce);
-        } else if let Some(credential) = credential {
-            builder = match apply_provider_auth(builder, auth, &credential) {
-                Ok(builder) => builder,
-                Err(_) => {
-                    let _ = body_tx.send(Err(()));
-                    return;
+    let client = reqwest::Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .http1_only()
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let mut builder = client
+        .post(&permit.endpoint_url)
+        .header("Content-Type", "application/json")
+        .body(request.body.clone());
+    if profile.protocol() == ProviderProtocol::AnthropicMessages {
+        builder = builder.header("anthropic-version", "2023-06-01");
+    }
+    if let Some(nonce) = &permit.test_permit_nonce {
+        builder = builder.header("X-WP4AB-Test-Nonce", nonce);
+    } else if let Some(credential) = credential
+        && let Some((name, value)) = provider_auth_header(auth, &credential)?
+    {
+        builder = builder.header(name, value);
+    }
+    let outgoing = builder
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    if cancel.is_cancelled() {
+        return Err(Error::new("CANCELLED"));
+    }
+    reservation.consume_for_request(&request.request_digest)?;
+    sink.transport_started()?;
+
+    let cancel_exchange = cancel.clone();
+    // Isolate the I/O runtime from sync callers that already own a runtime.
+    // Join the worker so cancellation closes this local exchange before return.
+    let worker = std::thread::Builder::new()
+        .spawn(move || {
+            let result = runtime.block_on(async {
+                let mut exchange =
+                    std::pin::pin!(read_provider_exchange(client, outgoing, max_response_bytes,));
+                loop {
+                    if cancel_exchange.is_cancelled() {
+                        return Err(Error::new("CANCELLED"));
+                    }
+                    if let Ok(result) =
+                        tokio::time::timeout(Duration::from_millis(25), exchange.as_mut()).await
+                    {
+                        return result;
+                    }
                 }
-            };
-        }
-        if worker_cancel.is_cancelled() {
-            let _ = body_tx.send(Err(()));
-            return;
-        }
-        let result = builder.send().map_err(|_| ()).and_then(|response| {
-            let status = response.status().as_u16();
-            let content_type = response
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if response
-                .content_length()
-                .is_some_and(|length| length > max_response_bytes as u64)
-            {
-                return Ok((status, content_type, vec![0; max_response_bytes + 1]));
-            }
-            let mut body = Vec::new();
-            response
-                .take(max_response_bytes.saturating_add(1) as u64)
-                .read_to_end(&mut body)
-                .map(|_| (status, content_type, body))
-                .map_err(|_| ())
-        });
-        let _ = body_tx.send(result);
-    });
-    let (status, content_type, body) = loop {
-        if cancel.is_cancelled() {
-            return Err(Error::new("CANCELLED"));
-        }
-        match body_rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(Ok((_status, _content_type, body))) if body.len() > max_response_bytes => {
-                return Err(Error::new("RESPONSE_TOO_LARGE"));
-            }
-            Ok(Ok(response)) => break response,
-            Ok(Err(())) => {
-                return Err(if cancel.is_cancelled() {
-                    Error::new("CANCELLED")
-                } else {
-                    Error::new("PROVIDER_TRANSPORT")
-                });
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(if cancel.is_cancelled() {
-                    Error::new("CANCELLED")
-                } else {
-                    Error::new("PROVIDER_TRANSPORT")
-                });
-            }
-        }
+            });
+            // A blocking system DNS lookup may finish independently. The
+            // exchange future and runtime I/O driver have no surviving POST.
+            runtime.shutdown_background();
+            result
+        })
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let exchange = worker
+        .join()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let (status, content_type, body) = match exchange {
+        Err(_) if cancel.is_cancelled() => return Err(Error::new("CANCELLED")),
+        exchange => exchange?,
     };
     let capture = TransportResponseCapture::new(
         reservation.call_id(),
@@ -505,6 +520,9 @@ fn invoke_reqwest(
         body.clone(),
     );
     sink.capture_response_body(&capture)?;
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, &capture, "CANCELLED");
+    }
     if status != 200 {
         let code = if matches!(status, 429 | 502 | 503 | 504) {
             "PROVIDER_RETRYABLE"
@@ -527,24 +545,53 @@ fn invoke_reqwest(
 }
 
 #[cfg(feature = "live-model")]
-fn apply_provider_auth(
-    builder: reqwest::blocking::RequestBuilder,
+async fn read_provider_exchange(
+    client: reqwest::Client,
+    request: reqwest::Request,
+    max_response_bytes: usize,
+) -> Result<(u16, String, Vec<u8>)> {
+    let transport_error = |_| Error::new("PROVIDER_TRANSPORT");
+    let mut response = client.execute(request).await.map_err(transport_error)?;
+    let status = response.status().as_u16();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let too_large = || Error::new("RESPONSE_TOO_LARGE");
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_response_bytes as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if chunk.len() > max_response_bytes - body.len() {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, content_type, body))
+}
+
+#[cfg(feature = "live-model")]
+fn provider_auth_header(
     auth: crate::provider::ProviderAuthentication,
     credential: &str,
-) -> Result<reqwest::blocking::RequestBuilder> {
+) -> Result<Option<(&'static str, reqwest::header::HeaderValue)>> {
     use crate::provider::ProviderAuthentication;
-    if auth == ProviderAuthentication::NoneLoopback {
-        return Ok(builder);
-    }
-    let mut value = reqwest::header::HeaderValue::from_str(credential)
+    let (name, value) = match auth {
+        ProviderAuthentication::Bearer => ("authorization", format!("Bearer {credential}")),
+        ProviderAuthentication::XApiKey => ("x-api-key", credential.to_owned()),
+        ProviderAuthentication::GoogleApiKey => ("x-goog-api-key", credential.to_owned()),
+        ProviderAuthentication::NoneLoopback => return Ok(None),
+    };
+    let mut value = reqwest::header::HeaderValue::from_str(&value)
         .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
     value.set_sensitive(true);
-    Ok(match auth {
-        ProviderAuthentication::Bearer => builder.bearer_auth(credential),
-        ProviderAuthentication::XApiKey => builder.header("x-api-key", value),
-        ProviderAuthentication::GoogleApiKey => builder.header("x-goog-api-key", value),
-        ProviderAuthentication::NoneLoopback => builder,
-    })
+    Ok(Some((name, value)))
 }
 
 /// Explicit catalog requests are GET-only metadata operations. They never
@@ -619,7 +666,9 @@ pub(crate) fn discover_models(
         if credential.trim().is_empty() {
             return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
         }
-        request = apply_provider_auth(request, auth, &credential)?;
+        if let Some((name, value)) = provider_auth_header(auth, &credential)? {
+            request = request.header(name, value);
+        }
     } else if !is_loopback_endpoint(&profile.endpoint_url) {
         return Err(Error::new("PROVIDER_ENDPOINT"));
     }
@@ -831,6 +880,9 @@ fn decode_provider_response(
         Ok(value) => value,
         Err(error) => return classify_and_error(sink, capture, error.code()),
     };
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, capture, "CANCELLED");
+    }
     Ok(ProviderResult {
         provider_request_id: id.into(),
         request_digest: request.request_digest.clone(),
@@ -861,7 +913,12 @@ fn decode_chat_text(value: &Value) -> Result<String> {
         .filter(|choices| choices.len() == 1)
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
     let choice = &choices[0];
-    if choice["finish_reason"].as_str() != Some("stop") {
+    if choice["finish_reason"].as_str() != Some("stop")
+        || choice
+            .get("index")
+            .is_some_and(|index| index.as_u64() != Some(0))
+        || !value["error"].is_null()
+    {
         return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
     }
     Ok(response_content(choice)?.to_owned())
@@ -1621,6 +1678,20 @@ mod loopback_transport_tests {
     }
 
     #[test]
+    fn valid_json_prefix_cannot_hide_truncated_or_ambiguous_response_framing() {
+        use super::validate_loopback_response_framing;
+        let header = "HTTP/1.1 200 OK\r\nContent-Length: 4";
+        assert!(validate_loopback_response_framing(header, 4).is_ok());
+        let truncated = validate_loopback_response_framing(header, 2).unwrap_err();
+        assert_eq!(truncated.code(), "PROVIDER_TRANSPORT");
+        for extra in ["Content-Length: 4", "Transfer-Encoding: chunked"] {
+            let ambiguous =
+                validate_loopback_response_framing(&format!("{header}\r\n{extra}"), 4).unwrap_err();
+            assert_eq!(ambiguous.code(), "INVALID_PROVIDER_RESPONSE");
+        }
+    }
+
+    #[test]
     fn stalled_response_is_bounded_by_the_absolute_deadline() {
         let (mut client, mut server) = loopback_pair();
         server
@@ -1981,6 +2052,19 @@ mod cache_usage_tests {
     }
 
     #[test]
+    fn chat_rejects_nonzero_choice_index_and_error_with_completed_text() {
+        let valid = serde_json::json!({"choices":[{"index":0,"finish_reason":"stop",
+            "message":{"role":"assistant","content":"{}"}}]});
+        assert!(decode_chat_text(&valid).is_ok());
+        let mut wrong_index = valid.clone();
+        wrong_index["choices"][0]["index"] = serde_json::json!(1);
+        assert!(decode_chat_text(&wrong_index).is_err());
+        let mut conflicting_error = valid;
+        conflicting_error["error"] = serde_json::json!({"message":"failed"});
+        assert!(decode_chat_text(&conflicting_error).is_err());
+    }
+
+    #[test]
     fn responses_rejects_incomplete_refusal_and_tool_output() {
         let body = serde_json::json!({
             "object": "response",
@@ -2135,8 +2219,10 @@ mod cache_usage_tests {
                 "test-key",
             ),
         ] {
-            let request = apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
-                .unwrap()
+            let (name, header) = provider_auth_header(auth, "test-key").unwrap().unwrap();
+            let request = client
+                .post("http://127.0.0.1:1")
+                .header(name, header)
                 .build()
                 .unwrap();
             for name in ["authorization", "x-api-key", "x-goog-api-key"] {

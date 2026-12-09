@@ -8,7 +8,7 @@ description = "RealWorld: an LLM-judged open-world roleplay research prototype w
 
 [features]
 fault-injection = []
-live-model = ["dep:reqwest"]
+live-model = ["dep:reqwest", "dep:tokio"]
 test-authority = []
 research-pilot = ["live-model"]
 offline-admission = []
@@ -32,6 +32,7 @@ sha2 = "=0.11.1"
 base16ct = "=1.0.0"
 ring = "=0.17.14"
 reqwest = { version = "=0.13.5", optional = true, default-features = false, features = ["blocking", "rustls"] }
+tokio = { version = "=1.54.1", optional = true, default-features = false, features = ["rt", "time"] }
 
 # Explicit target names are the active engineering selectors. Paths stay
 # explicit so each semantic target maps to exactly one source and harness.

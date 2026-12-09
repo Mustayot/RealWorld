@@ -790,22 +790,11 @@ fn validate_profile_chat_body(
     policy: ChatParameterPolicy,
     max_tokens: u64,
 ) -> Result<()> {
-    if policy == ChatParameterPolicy::default() {
-        validate_chat_completions_body(bytes, expected_model)?;
-        // Historical requests can omit this field. When it is present, the
-        // exact request must respect both approval and profile limits.
-        let value = crate::wire::parse_json_persisted(bytes)
-            .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
-        if value["max_tokens"]
-            .as_u64()
-            .is_some_and(|limit| limit > max_tokens)
-        {
-            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
-        }
-        return Ok(());
-    }
     let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
     let mut value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    if policy == ChatParameterPolicy::default() {
+        return validate_chat_value(&value, expected_model, max_tokens);
+    }
     let object = value.as_object_mut().ok_or_else(invalid)?;
     if policy.omit_temperature && object.contains_key("temperature") {
         return Err(invalid());
@@ -817,19 +806,19 @@ fn validate_profile_chat_body(
         let limit = object.remove("max_completion_tokens").ok_or_else(invalid)?;
         object.insert("max_tokens".to_owned(), limit);
     }
-    if object
-        .get("max_tokens")
-        .and_then(Value::as_u64)
-        .is_none_or(|limit| !(1..=32768.min(max_tokens)).contains(&limit))
-    {
+    if !object.contains_key("max_tokens") {
         return Err(invalid());
     }
-    validate_chat_completions_body(&canonical_json(&value)?, expected_model)
+    validate_chat_value(&value, expected_model, max_tokens)
 }
 
 fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<()> {
     let value = crate::wire::parse_json_persisted(bytes)
         .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+    validate_chat_value(&value, expected_model, 32768)
+}
+
+fn validate_chat_value(value: &Value, expected_model: &str, max_tokens: u64) -> Result<()> {
     let object = value
         .as_object()
         .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
@@ -859,7 +848,7 @@ fn validate_chat_completions_body(bytes: &[u8], expected_model: &str) -> Result<
         || object.get("max_tokens").is_some_and(|value| {
             value
                 .as_u64()
-                .is_none_or(|value| value == 0 || value > 32768)
+                .is_none_or(|value| !(1..=32768.min(max_tokens)).contains(&value))
         })
     {
         return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
