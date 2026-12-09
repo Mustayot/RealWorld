@@ -791,7 +791,18 @@ fn validate_profile_chat_body(
     max_tokens: u64,
 ) -> Result<()> {
     if policy == ChatParameterPolicy::default() {
-        return validate_chat_completions_body(bytes, expected_model);
+        validate_chat_completions_body(bytes, expected_model)?;
+        // Historical requests can omit this field. When it is present, the
+        // exact request must respect both approval and profile limits.
+        let value = crate::wire::parse_json_persisted(bytes)
+            .map_err(|_| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))?;
+        if value["max_tokens"]
+            .as_u64()
+            .is_some_and(|limit| limit > max_tokens)
+        {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        return Ok(());
     }
     let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
     let mut value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
@@ -1299,6 +1310,25 @@ mod cache_request_tests {
         let mut invalid = body;
         invalid["contents"][0]["parts"][0]["functionCall"] = serde_json::json!({});
         assert!(validate_gemini_body(&encode(&invalid), 16).is_err());
+    }
+
+    #[test]
+    fn default_chat_parameters_enforce_explicit_approved_budget() {
+        let body = serde_json::json!({
+            "model": "model",
+            "messages": [{"role":"user","content":"task"}],
+            "stream": false,
+            "max_tokens": 16
+        });
+        let policy = ChatParameterPolicy::default();
+        let bytes = crate::canonical_json(&body).unwrap();
+        assert!(validate_profile_chat_body(&bytes, "model", policy, 16).is_ok());
+        let error = validate_profile_chat_body(&bytes, "model", policy, 15).unwrap_err();
+        assert_eq!(error.code(), "PROVIDER_REQUEST_PROTOCOL_INVALID");
+        let mut legacy = body;
+        legacy.as_object_mut().unwrap().remove("max_tokens");
+        let bytes = crate::canonical_json(&legacy).unwrap();
+        assert!(validate_profile_chat_body(&bytes, "model", policy, 15).is_ok());
     }
 
     #[test]

@@ -78,7 +78,7 @@ Files covered: 110
      82852  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
-     48238  src/model/permit.rs
+     49616  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29675  src/open/context_envelope.rs
