@@ -52,6 +52,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Enforce the approved completion-token ceiling for explicitly bounded default
+  Chat Completions requests, consistent with the other configured protocols.
+
 - Reject committed offline seed batches whose proposal differs from the expected
   world fixture, even when the operation keys match.
 

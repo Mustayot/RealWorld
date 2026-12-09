@@ -195,9 +195,11 @@ or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 
 ### Remaining qualification
 
-This is an initial change for [Issue #3](https://github.com/Mustayot/RealWorld/issues/3),
-not full multi-protocol support. Broader parameter capabilities, transport
-cancellation guarantees and the L-12 two-ledger discrepancy remain open.
+Issue #3 remains open. The four product protocols below are implemented;
+none is independently qualified against a real endpoint by offline tests.
+Broader parameter capabilities, transport cancellation guarantees and the
+L-12 two-ledger discrepancy remain open. See the
+[qualification procedure and evidence disposition](../development/provider-qualification.md).
 The historical G3 captures and L-11 readers are unchanged. The public evidence
 index does not supply the original slot-level captures needed to establish a
 root cause for L-12.
