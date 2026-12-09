@@ -8,10 +8,10 @@
 
 #[cfg(feature = "offline-admission")]
 use crate::actor_request::CANARY_LOCATIONS;
+use crate::actor_request::LOCATION_IDS;
 pub use crate::actor_request::actor_decision_request_with_contract;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::actor_request::concrete_mind_ablation_concrete_decision_task;
-use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, LOCATION_IDS};
 #[cfg(all(test, feature = "offline-admission", feature = "research-pilot"))]
 use crate::actor_request::{
     materialize_authorized_npc_decision_task_for_job, model_decision_wire_v2_contract,
@@ -81,7 +81,7 @@ const PILOT_ID: &str = "G1-MULTINPC-PILOT-07-EXP04";
 const WORLD_ID: &str = "independent-g1-multinpc-world-20261122";
 const PACK_REVISION: &str = "pilot06-vertical-slice";
 const BRANCH_ID: &str = "g1-multinpc-vertical-slice";
-const MODEL_ID: &str = DEFAULT_ACTOR_MODEL_ID;
+const MODEL_ID: &str = CANARY_MODEL_ID;
 const LIVE_BATCH_NONCE: &str = "g1-multinpc-live-exp04";
 const NPC_IDS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 fn canonical_ablation_typed_action(action: &Value) -> Option<Value> {
@@ -426,7 +426,6 @@ const CANARY_WORLD_ID: &str = "independent-g1-g2-offline-world-20261123";
 const CANARY_PACK_REVISION: &str = "g2-minimal-offline-semantic-bridge";
 #[cfg(feature = "offline-admission")]
 const CANARY_BRANCH_ID: &str = "g2-minimal-offline-branch";
-#[cfg(feature = "offline-admission")]
 const CANARY_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
 #[cfg(feature = "offline-admission")]
 const CANARY_ACTORS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
@@ -2073,7 +2072,7 @@ fn run_belief_proposal_model_belief_proposal_once() -> Result<Value> {
     if credential.is_empty() {
         return Err(Error::new("G2_C4_STOP_CREDENTIAL_UNAVAILABLE"));
     }
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
+    let transport = frozen_research_transport(
         profile.clone(),
         credential,
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
@@ -3428,7 +3427,7 @@ fn counterfactual_belief_run_proposal_condition(
     if credential.is_empty() {
         return Err(Error::new("G2_C4B_CREDENTIAL_UNAVAILABLE"));
     }
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
+    let transport = frozen_research_transport(
         profile.clone(),
         credential,
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
@@ -4598,7 +4597,7 @@ fn matched_source_belief_run_proposal_condition(
     if credential.is_empty() {
         return Err(Error::new("G2_C4C_CREDENTIAL_UNAVAILABLE"));
     }
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
+    let transport = frozen_research_transport(
         profile.clone(),
         credential,
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
@@ -5088,7 +5087,7 @@ fn counterfactual_belief_run_behavior_probe(
     if credential.is_empty() {
         return Err(Error::new("G2_C4B_BEHAVIOR_CREDENTIAL_UNAVAILABLE"));
     }
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
+    let transport = frozen_research_transport(
         profile.clone(),
         credential,
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
@@ -5661,7 +5660,7 @@ fn belief_proposal_run_followup_decision(
     if credential.is_empty() {
         return Err(Error::new("G2_C4_STOP_CREDENTIAL_UNAVAILABLE"));
     }
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
+    let transport = frozen_research_transport(
         profile.clone(),
         credential,
         CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
@@ -14398,6 +14397,52 @@ const CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS: &str = "cn:hy4flash-free";
 #[cfg(feature = "offline-admission")]
 const CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS: &str = "hy4-flash-free";
 
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+pub(crate) struct FrozenResearchResponseLabel {
+    requested: &'static str,
+    returned: &'static str,
+}
+
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+impl FrozenResearchResponseLabel {
+    fn from_recorded_pair(requested: &str, approved_alias: &str) -> Option<Self> {
+        let pair = match requested {
+            CAPTURE_KNOWN_REQUEST_MODEL_ALIAS => Self {
+                requested: CAPTURE_KNOWN_REQUEST_MODEL_ALIAS,
+                returned: CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS,
+            },
+            CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS => Self {
+                requested: CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
+                returned: CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS,
+            },
+            _ => return None,
+        };
+        (approved_alias == pair.returned).then_some(pair)
+    }
+
+    pub(crate) fn for_requested_model(&self, requested: &str) -> Option<&'static str> {
+        (requested == self.requested).then_some(self.returned)
+    }
+}
+
+/// Compatibility for the frozen capture campaigns. The campaign caller still
+/// verifies its original approval and reserves the exact request as before.
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+pub(crate) fn frozen_research_transport(
+    profile: ProviderProfile,
+    credential: String,
+    approved_alias: &str,
+) -> HttpModelTransport {
+    let label =
+        FrozenResearchResponseLabel::from_recorded_pair(&profile.requested_model, approved_alias);
+    match label {
+        Some(label) => {
+            HttpModelTransport::new_with_frozen_research_label(profile, credential, label)
+        }
+        None => HttpModelTransport::new_with_credential(profile, credential),
+    }
+}
+
 #[cfg(feature = "offline-admission")]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -15890,15 +15935,13 @@ fn capture_label_variant_config(
     if !variant_intent {
         return Ok(false);
     }
-    let expected_alias = match requested_model {
-        CAPTURE_KNOWN_REQUEST_MODEL_ALIAS => Some(CAPTURE_KNOWN_RESPONSE_MODEL_ALIAS),
-        CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS => Some(CAPTURE_ALTERNATE_RESPONSE_MODEL_ALIAS),
-        _ => None,
-    };
-    if expected_alias.is_none()
-        || !opt_in
-        || configured_alias != expected_alias
-        || approved_response_model_alias != expected_alias
+    if !opt_in
+        || configured_alias != approved_response_model_alias
+        || approved_response_model_alias
+            .and_then(|alias| {
+                FrozenResearchResponseLabel::from_recorded_pair(requested_model, alias)
+            })
+            .is_none()
     {
         return Err(Error::new("G2_B03K_STOP_LABEL_VARIANT_UNBOUND"));
     }
@@ -16171,11 +16214,7 @@ fn execute_stable_ledger_http_entry(
     let transport = if allow_label_variant {
         let response_model_alias = approved_response_model_alias
             .ok_or_else(|| Error::new("G2_B03K_STOP_LABEL_VARIANT_UNBOUND"))?;
-        HttpModelTransport::new_with_approved_research_label_variant(
-            candidate.profile.clone(),
-            credential,
-            response_model_alias,
-        )
+        frozen_research_transport(candidate.profile.clone(), credential, response_model_alias)
     } else {
         HttpModelTransport::new_with_credential(candidate.profile.clone(), credential)
     };
@@ -17083,11 +17122,8 @@ fn mind_ablation_execute_cell(
         MIND_ABLATION_ENDPOINT,
         CAPTURE_ALTERNATE_REQUEST_MODEL_ALIAS,
     )?;
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
-        profile,
-        credential.to_owned(),
-        MIND_ABLATION_RESPONSE_ALIAS,
-    );
+    let transport =
+        frozen_research_transport(profile, credential.to_owned(), MIND_ABLATION_RESPONSE_ALIAS);
     let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
     let transport_result = invoke_admitted_request_with_response_capture(
         &ledger,
@@ -20258,11 +20294,8 @@ mod admission_contract_tests {
         if credential.is_empty() {
             return Err(Error::new("G2_C2_STOP_CREDENTIAL_UNAVAILABLE"));
         }
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
-            candidate.profile.clone(),
-            credential,
-            response_model_alias,
-        );
+        let transport =
+            frozen_research_transport(candidate.profile.clone(), credential, response_model_alias);
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,
@@ -21288,11 +21321,8 @@ mod admission_contract_tests {
         if credential.is_empty() {
             return Err(Error::new("G2_C3_STOP_CREDENTIAL_UNAVAILABLE"));
         }
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
-            candidate.profile.clone(),
-            credential,
-            response_model_alias,
-        );
+        let transport =
+            frozen_research_transport(candidate.profile.clone(), credential, response_model_alias);
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,
@@ -22013,11 +22043,8 @@ mod admission_contract_tests {
         if credential.is_empty() {
             return Err(Error::new("G2_C1_STOP_CREDENTIAL_UNAVAILABLE"));
         }
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
-            candidate.profile.clone(),
-            credential,
-            response_model_alias,
-        );
+        let transport =
+            frozen_research_transport(candidate.profile.clone(), credential, response_model_alias);
         let mut sink = StableLedgerFileResponseCaptureSink::new(&root);
         let transport_result = invoke_admitted_request_with_response_capture(
             &ledger,

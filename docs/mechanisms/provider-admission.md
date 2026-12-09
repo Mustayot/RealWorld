@@ -188,16 +188,18 @@ The semantic validator remains separate from the provider envelope.
 
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
-proof of the upstream model. The historical label exceptions do not qualify
-other aliases. A present but blank or mismatched model label retains
+proof of the upstream model. Frozen campaigns keep their approved pairs.
+Fresh research aliases require a private, digest-approved profile and an
+explicit research route policy. A present but blank or mismatched model label retains
 identity diagnostics and is rejected as `MODEL_ID_MISMATCH`; a missing
 or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 
 ### Remaining qualification
 
-Issue #3 remains open pending live qualification. The four product
-protocols have offline coverage. Cancellation stops local I/O. A remote
-provider can still process a request it previously received. See the
+The four product protocols have offline coverage. The archive product
+path has scoped A3 observations. Research live execution remains NOT_RUN.
+Cancellation stops local I/O. A remote provider can still process an
+already received request. See the
 [qualification procedure and historical reconciliation](../development/provider-qualification.md).
 
 The existing G2 capture-aware path records `record_real_http_post` after

@@ -113,10 +113,15 @@ impl ProviderProfile {
     }
 
     pub(crate) fn product_response_model_alias(&self) -> Option<&str> {
-        if !self
-            .capabilities
-            .iter()
-            .any(|cap| cap == "product_response_label_alias")
+        self.response_model_alias("product_response_label_alias")
+    }
+
+    pub(crate) fn research_response_model_alias(&self) -> Option<&str> {
+        self.response_model_alias("research_response_label_alias")
+    }
+
+    fn response_model_alias(&self, capability: &str) -> Option<&str> {
+        if !self.capabilities.iter().any(|cap| cap == capability)
             || self.protocol() != ProviderProtocol::ChatCompletions
             || !explicit_loopback_url(&self.endpoint_url)
         {
@@ -214,11 +219,17 @@ impl ProviderProfile {
         {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        if self
+        let product_alias = self
             .capabilities
             .iter()
-            .any(|cap| cap == "product_response_label_alias")
-            && self.product_response_model_alias().is_none()
+            .any(|cap| cap == "product_response_label_alias");
+        let research_alias = self
+            .capabilities
+            .iter()
+            .any(|cap| cap == "research_response_label_alias");
+        if (product_alias && self.product_response_model_alias().is_none())
+            || (research_alias && self.research_response_model_alias().is_none())
+            || (product_alias && research_alias)
         {
             return Err(Error::new("INVALID_SCHEMA"));
         }

@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import sys
@@ -83,7 +84,61 @@ class PublicationCheck(unittest.TestCase):
                  "commit", "-qm", "Add an attachment")
         result = self.check()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("outgoing commit changes binary", result.stderr)
+        self.assertIn("outgoing commit changes postimage", result.stderr)
+
+    def commit(self, subject):
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "-qm", subject)
+
+    def test_changed_postimage_includes_inherited_content(self):
+        note = self.repo / "notes.md"
+        note.write_text("example-internal-model\nold line\n", encoding="utf-8")
+        self.git("add", "notes.md")
+        self.commit("Add fixture notes")
+        self.base = self.git("rev-parse", "HEAD").stdout.strip()
+        note.write_text("example-internal-model\nnew line\n", encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("example-internal-model", result.stderr.lower())
+
+    def test_changed_path_is_checked_even_when_contents_are_safe(self):
+        path = "example-internal-model notes.txt"
+        (self.repo / path).write_text("Public text\n", encoding="utf-8")
+        self.git("add", path)
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(path, result.stderr)
+
+    def test_tracked_tree_audit_includes_unchanged_files(self):
+        note = self.repo / "notes.md"
+        note.write_text("example-internal-model\n", encoding="utf-8")
+        self.git("add", "notes.md")
+        self.commit("Add existing fixture notes")
+        self.base = self.git("rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(self.check().returncode, 0)
+        result = self.check("--audit-tree", "HEAD")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("tracked tree", result.stderr)
+        self.assertNotIn("example-internal-model", result.stderr.lower())
+
+    def test_untracked_worktree_material_is_checked(self):
+        (self.repo / "notes.txt").write_text("example-internal-model", encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("example-internal-model", result.stderr.lower())
+
+    def test_private_environment_value_is_checked_without_echoing_it(self):
+        note = self.root / "publication.txt"
+        literal = "fixture-private-environment-value"
+        note.write_text(literal, encoding="utf-8")
+        env = dict(os.environ, FIXTURE_PUBLICATION_VALUE=literal)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--base", self.base, "--private-env",
+             "FIXTURE_PUBLICATION_VALUE", "--publication", str(note)],
+            cwd=self.repo, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(literal, result.stderr)
 
     def test_denylist_must_stay_outside_the_checkout(self):
         path = self.repo / self.rules.name

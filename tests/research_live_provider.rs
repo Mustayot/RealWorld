@@ -112,8 +112,8 @@ fn approved_capture_request() -> ModelRequest {
         "c1r4-request-1",
         "c1r4-job-1",
         ResearchRole::ActorIntent,
-        "cn:hy4flash-free",
-        br#"{"model":"cn:hy4flash-free","messages":[{"role":"system","content":"Return one ModelDecisionWireV2 JSON object."},{"role":"user","content":"visible actor context"}],"stream":false,"temperature":0,"max_tokens":8192}"#.to_vec(),
+        "fixture:request-label",
+        br#"{"model":"fixture:request-label","messages":[{"role":"system","content":"Return one ModelDecisionWireV2 JSON object."},{"role":"user","content":"visible actor context"}],"stream":false,"temperature":0,"max_tokens":8192}"#.to_vec(),
     )
     .expect("approved request")
 }
@@ -121,12 +121,19 @@ fn approved_capture_request() -> ModelRequest {
 fn approved_capture_profile(endpoint: String) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
-        provider_alias: "workbuddy2api-local-g3-c1r4-test".into(),
+        provider_alias: "loopback-capture-fixture".into(),
         endpoint_url: endpoint,
-        allowed_model_ids: vec!["cn:hy4flash-free".into()],
-        requested_model: "cn:hy4flash-free".into(),
+        allowed_model_ids: vec![
+            "fixture:request-label".into(),
+            "fixture-returned-label".into(),
+        ],
+        requested_model: "fixture:request-label".into(),
         credential_env_name: "C1R4_SYNTHETIC_CREDENTIAL".into(),
-        capabilities: vec!["json".into(), "chat_completions".into()],
+        capabilities: vec![
+            "json".into(),
+            "chat_completions".into(),
+            "research_response_label_alias".into(),
+        ],
         sampling: json!({"temperature": 0}),
         limits: ProviderLimits {
             max_completion_tokens: 8192,
@@ -167,7 +174,7 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
         let error = HttpModelTransport::new_with_approved_research_label_variant(
             profile,
             "synthetic-c1r4-credential".into(),
-            "hy4-flash-free",
+            "fixture-returned-label",
         )
         .invoke_with_response_capture(
             &permit,
@@ -180,6 +187,86 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
         .expect_err("fault must fail closed");
         assert_eq!(error.code(), expected_code);
         assert_eq!(sink.captures.len() == 1, expect_capture);
+        assert_eq!(server.request_count(), 1);
+    }
+}
+
+#[test]
+fn research_response_label_requires_exact_profile_and_route_approval() {
+    let cases = [
+        (
+            true,
+            "fixture-returned-label",
+            "fixture-returned-label",
+            true,
+        ),
+        (true, "unapproved-label", "fixture-returned-label", false),
+        (true, "fixture-returned-label", "unapproved-label", false),
+        (
+            false,
+            "fixture-returned-label",
+            "fixture-returned-label",
+            false,
+        ),
+    ];
+    for (profile_allows_alias, explicit_alias, reported, accepted) in cases {
+        let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+            "id": "response-1", "model": reported, "choices": [{
+                "message": {"role": "assistant", "content": r#"{"kind":"idle"}"#},
+                "finish_reason": "stop",
+            }],
+        })));
+        let mut profile = approved_capture_profile(server.url());
+        if !profile_allows_alias {
+            profile
+                .capabilities
+                .retain(|cap| cap != "research_response_label_alias");
+        }
+        let request = approved_capture_request();
+        let permit = ProviderPermit::authorize_for_call(
+            &profile,
+            &approval(&profile),
+            &["6sol-review"],
+            1,
+            ResearchRole::ActorIntent,
+            MATERIAL_DIGEST,
+            &request.job_id,
+            &request.request_digest,
+        )
+        .expect("approved permit");
+        let context =
+            ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST)
+                .expect("context");
+        let reservation = reservation_for(&request);
+        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+            profile,
+            "synthetic-capture-credential".into(),
+            explicit_alias,
+        );
+        let result = transport.invoke(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &CancellationToken::new(),
+        );
+        if accepted {
+            assert_eq!(
+                result
+                    .expect("approved exact configured alias")
+                    .reported_model,
+                reported
+            );
+            assert_eq!(
+                transport.last_diagnostics().unwrap().model_identity_status,
+                "LABEL_VARIANT_UNVERIFIED"
+            );
+        } else {
+            assert_eq!(
+                result.expect_err("unexpected alias").code(),
+                "MODEL_ID_MISMATCH"
+            );
+        }
         assert_eq!(server.request_count(), 1);
     }
 }

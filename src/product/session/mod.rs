@@ -593,7 +593,7 @@ impl ProductSession {
         };
         slots.check_live_binding(approval_id)?;
         if let ProductRunMode::Live(config) = &mode {
-            // Saves predating the persisted profile digest only supported WorkBuddy.
+            // Historical live sessions still require a trustworthy profile binding.
             let profile_matches = match &slots.live_profile_digest {
                 Some(digest) => digest == &config.approval.provider_profile_digest,
                 None => slots.live_binding.is_none() && !slots.has_legacy_live_slots(),
@@ -2435,7 +2435,7 @@ fn provider_exchange(
                 config.profile.clone(),
                 &pending.material_digest,
             )?;
-            let transport = HttpModelTransport::new_with_credential(
+            let transport = HttpModelTransport::new_with_product_credential(
                 config.profile.clone(),
                 config.credential.clone(),
             );

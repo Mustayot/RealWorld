@@ -14,6 +14,8 @@ use crate::provider_http::{HttpModelTransport, ProviderResponseDiagnostics};
 use crate::research_domain::ResearchRole;
 #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
 use crate::research_pilot::{WorkBuddyConfig, assess_local_listener_risk, inspect_tcp_listener};
+#[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+use crate::research_vertical_slice::frozen_research_transport;
 use crate::{
     Action, ActionIntent, ActionResult, ActionStep, AuthContext, Binding, BranchRewriteSpec, Error,
     LiveApproval, MockScenario, ModelRequest, ProviderInvocationContext, ProviderLimits,
@@ -3601,11 +3603,8 @@ pub fn run_three_branch_live_batch(
         &root.join("g3_c1_real_ledger_before_wave_1.sqlite"),
     )
     .map_err(storage_error)?;
-    let transport = HttpModelTransport::new_with_approved_research_label_variant(
-        profile.clone(),
-        credential,
-        real_response_alias(model),
-    );
+    let transport =
+        frozen_research_transport(profile.clone(), credential, real_response_alias(model));
     for prepared in wave_one.drain(..) {
         let index = branches
             .iter()
@@ -4238,7 +4237,7 @@ mod tests {
         let material_digest = digest_bytes(format!("c1r4-{case_name}-material").as_bytes());
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+        let transport = frozen_research_transport(
             profile.clone(),
             format!("synthetic-c1r4-{case_name}-credential"),
             FRESH_BATCH_RESPONSE_ALIAS,
@@ -4579,7 +4578,7 @@ mod tests {
         let material_digest = digest_bytes(b"c1r4-local-synthetic-fixture");
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+        let transport = frozen_research_transport(
             profile.clone(),
             "synthetic-c1r4-credential".into(),
             FRESH_BATCH_RESPONSE_ALIAS,
@@ -4733,7 +4732,7 @@ mod tests {
         let material_digest = digest_bytes(b"c1r4-idle-synthetic-fixture");
         let approval =
             real_approval(&profile, &material_digest, &digest_bytes(b"study")).expect("approval");
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+        let transport = frozen_research_transport(
             profile.clone(),
             "synthetic-c1r4-idle-credential".into(),
             FRESH_BATCH_RESPONSE_ALIAS,
@@ -4942,7 +4941,7 @@ mod tests {
                 )
                 .expect("advance branch");
             }
-            let transport = HttpModelTransport::new_with_approved_research_label_variant(
+            let transport = frozen_research_transport(
                 profile.clone(),
                 format!("synthetic-c1r4-{case_name}-credential"),
                 FRESH_BATCH_RESPONSE_ALIAS,
@@ -5051,7 +5050,7 @@ mod tests {
         let approved_material = digest_bytes(b"approved-material");
         let approval =
             real_approval(&profile, &approved_material, &digest_bytes(b"study")).expect("approval");
-        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+        let transport = frozen_research_transport(
             profile.clone(),
             "synthetic-c1r4-credential".into(),
             FRESH_BATCH_RESPONSE_ALIAS,

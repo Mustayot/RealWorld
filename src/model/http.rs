@@ -39,12 +39,42 @@ pub struct ProviderResponseDiagnostics {
     pub latency_ms: Option<u64>,
 }
 
+enum ResponseLabelPolicy {
+    Strict,
+    #[cfg(feature = "live-model")]
+    Product,
+    #[cfg(feature = "live-model")]
+    Research,
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+    FrozenResearch(crate::research_vertical_slice::FrozenResearchResponseLabel),
+}
+
+impl ResponseLabelPolicy {
+    fn approved_alias<'a>(&'a self, _profile: &'a ProviderProfile) -> Option<&'a str> {
+        match self {
+            Self::Strict => None,
+            #[cfg(feature = "live-model")]
+            Self::Product => _profile.product_response_model_alias(),
+            #[cfg(feature = "live-model")]
+            Self::Research => _profile.research_response_model_alias(),
+            #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+            Self::FrozenResearch(label)
+                if _profile.protocol() == ProviderProtocol::ChatCompletions
+                    && is_loopback_endpoint(&_profile.endpoint_url) =>
+            {
+                label.for_requested_model(&_profile.requested_model)
+            }
+            #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+            Self::FrozenResearch(_) => None,
+        }
+    }
+}
+
 pub struct HttpModelTransport {
     profile: ProviderProfile,
     credential: Option<String>,
     last_diagnostics: Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<String>,
+    response_label_policy: ResponseLabelPolicy,
 }
 
 impl HttpModelTransport {
@@ -53,8 +83,7 @@ impl HttpModelTransport {
             profile,
             credential: None,
             last_diagnostics: Arc::new(Mutex::new(None)),
-            allow_research_label_variant: false,
-            research_response_model_alias: None,
+            response_label_policy: ResponseLabelPolicy::Strict,
         }
     }
 
@@ -64,15 +93,24 @@ impl HttpModelTransport {
             profile,
             credential: Some(credential),
             last_diagnostics: Arc::new(Mutex::new(None)),
-            allow_research_label_variant: false,
-            research_response_model_alias: None,
+            response_label_policy: ResponseLabelPolicy::Strict,
         }
+    }
+
+    #[cfg(feature = "live-model")]
+    pub(crate) fn new_with_product_credential(
+        profile: ProviderProfile,
+        credential: String,
+    ) -> Self {
+        let mut transport = Self::new_with_credential(profile, credential);
+        transport.response_label_policy = ResponseLabelPolicy::Product;
+        transport
     }
 
     #[cfg(feature = "live-model")]
     pub fn new_with_research_label_variant(profile: ProviderProfile, credential: String) -> Self {
         let mut transport = Self::new_with_credential(profile, credential);
-        transport.allow_research_label_variant = true;
+        transport.response_label_policy = ResponseLabelPolicy::Research;
         transport
     }
 
@@ -82,9 +120,21 @@ impl HttpModelTransport {
         credential: String,
         response_model_alias: &str,
     ) -> Self {
+        if profile.research_response_model_alias() == Some(response_model_alias) {
+            Self::new_with_research_label_variant(profile, credential)
+        } else {
+            Self::new_with_credential(profile, credential)
+        }
+    }
+
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+    pub(crate) fn new_with_frozen_research_label(
+        profile: ProviderProfile,
+        credential: String,
+        label: crate::research_vertical_slice::FrozenResearchResponseLabel,
+    ) -> Self {
         let mut transport = Self::new_with_credential(profile, credential);
-        transport.allow_research_label_variant = true;
-        transport.research_response_model_alias = Some(response_model_alias.into());
+        transport.response_label_policy = ResponseLabelPolicy::FrozenResearch(label);
         transport
     }
 
@@ -170,8 +220,7 @@ impl HttpModelTransport {
                 reservation,
                 cancel,
                 &self.last_diagnostics,
-                self.allow_research_label_variant,
-                self.research_response_model_alias.as_deref(),
+                &self.response_label_policy,
                 sink,
             );
         }
@@ -306,8 +355,7 @@ impl HttpModelTransport {
                 request,
                 &capture,
                 &self.last_diagnostics,
-                self.allow_research_label_variant,
-                self.research_response_model_alias.as_deref(),
+                &self.response_label_policy,
                 started.elapsed().as_millis().min(u64::MAX as u128) as u64,
                 cancel,
                 sink,
@@ -393,8 +441,7 @@ fn invoke_reqwest(
     reservation: &ProviderSendReservation,
     cancel: &CancellationToken,
     last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<&str>,
+    response_label_policy: &ResponseLabelPolicy,
     sink: &mut dyn ResponseCaptureSink,
 ) -> Result<ProviderResult> {
     profile.validate()?;
@@ -536,8 +583,7 @@ fn invoke_reqwest(
         request,
         &capture,
         last_diagnostics,
-        allow_research_label_variant,
-        research_response_model_alias,
+        response_label_policy,
         started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         cancel,
         sink,
@@ -790,8 +836,7 @@ fn decode_provider_response(
     request: &ModelRequest,
     capture: &TransportResponseCapture,
     last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<&str>,
+    response_label_policy: &ResponseLabelPolicy,
     latency_ms: u64,
     cancel: &CancellationToken,
     sink: &mut dyn ResponseCaptureSink,
@@ -826,15 +871,8 @@ fn decode_provider_response(
         Some(value) => value,
         None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
-    let label_variant = protocol == ProviderProtocol::ChatCompletions
-        && ((request.model == profile.requested_model
-            && profile.product_response_model_alias() == Some(model))
-            || is_research_label_variant(
-                allow_research_label_variant,
-                &request.model,
-                model,
-                research_response_model_alias,
-            ));
+    let label_variant = request.model == profile.requested_model
+        && response_label_policy.approved_alias(profile) == Some(model);
     record_diagnostics(
         last_diagnostics,
         response_diagnostics(
@@ -1225,57 +1263,6 @@ fn response_diagnostics(
         finish_reason,
         usage,
         latency_ms: Some(latency_ms),
-    }
-}
-
-fn is_research_label_variant(
-    allowed: bool,
-    requested_model: &str,
-    reported_model: &str,
-    approved_response_model_alias: Option<&str>,
-) -> bool {
-    if !allowed {
-        return false;
-    }
-    match approved_response_model_alias {
-        Some(approved) => matches!(
-            (requested_model, approved, reported_model),
-            (
-                "cn:deepseek-v4.1-flash",
-                "deepseek-v4.1-flash",
-                "deepseek-v4.1-flash"
-            ) | ("cn:hy4flash-free", "hy4-flash-free", "hy4-flash-free")
-        ),
-        None => {
-            requested_model == "cn:deepseek-v4.1-flash" && reported_model == "deepseek-v4.1-flash"
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_research_label_variant;
-
-    #[test]
-    fn approved_research_label_variant_accepts_exact_hy4_pair_only() {
-        assert!(is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "hy4-flash-free",
-            Some("hy4-flash-free"),
-        ));
-        assert!(!is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "hy4-flash-free",
-            Some("different-alias"),
-        ));
-        assert!(!is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "unapproved-model",
-            Some("hy4-flash-free"),
-        ));
     }
 }
 

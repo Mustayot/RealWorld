@@ -100,8 +100,8 @@ observation. A receipt or exploratory record does not establish semantic
 acceptance. The legacy lock-study summary now follows the persisted
 research-call disposition when role validation rejects otherwise readable
 transport content. It no longer reports that outcome as valid role output.
-The transport ledger still records the observed receipt. No historical
-files or schemas were edited.
+The transport ledger still records the observed receipt. The frozen
+capture files and their recorded schemas remain intact.
 
 The G3 requests contain `legal_alternatives` as input and no
 `actor_intent_action` field. Neither G3 failed output reaches role JSON
@@ -117,6 +117,19 @@ labels remain unverified upstream.
 
 The historical C1 reconstruction mismatch described in the
 [operator runbook](operator-runbook.md) remains a compatibility stop.
+
+## Issue #3 engineering closure assessment
+
+| Acceptance criterion | Disposition |
+| --- | --- |
+| Inspect current wire and send paths | Product ordering and the L-11 reader fixes have regression coverage. Product calls use the session and permit boundary. Research calls also require a frozen admission and authority binding. |
+| Specify the provider contract | The contract above defines wire order, dispositions, exact label policy, unknown usage, limits and cancellation. A stopped local exchange can leave upstream delivery unknown. |
+| Reconcile ledger and protocol evidence | L-12 is reconciled for accounting. The preserved 004 and 005 captures show one started exchange and one complete capture each, with zero accepted role results and zero model-derived commits. The original C1R3 byte-domain ambiguity is recorded. The exact capture pairs leave historical prompt causality unresolved. Validate the current output schema and keep the input-only affordance separate. |
+| Verify offline and bound A3 | The product and research offline gates below capture the allowed roles, stopped cases and reservation state. The bounded A3 procedure requires a private profile, explicit approval and a new slot. A research send additionally requires its applicable campaign registration. |
+| Record live evidence and limits | A3-P1 rejected prose. A3-P2 and A3-P3 each executed one archive event and replayed with zero sends. The matching warm prefix qualifies that cache case. General reliability, upstream identity and a comparable multi-round cache rate remain unverified. Research live execution remains NOT_RUN. |
+
+Frozen capture files, approval material and their recorded schemas stay
+with the original research evidence. R1 remains CONDITIONAL / NOT_READY.
 
 ## Offline preflight
 
@@ -188,6 +201,23 @@ an operator-maintained private denylist and the repository's secret
 scanning tools. Publish scope, dispositions and measurements in place of
 raw captures, approval packets, endpoint or model identifiers.
 
+## Research response-label configuration
+
+For a fresh research profile, the optional `research_response_label_alias`
+capability selects one exact alternate returned label for loopback Chat
+Completions. Include the requested and returned labels in the private
+profile's allowlist and bind the profile digest in the approval. The
+research route must also select that policy. An explicit alias provided by
+a caller must match the approved profile. Product and research alias
+capabilities are separate. An alternate label remains unverified upstream.
+
+The frozen capture campaigns keep their earlier approved pairs in their
+archive-specific gate. Their request material, profiles and ledger digests
+stay intact. The ordinary research constructor uses exact matching unless
+its private approved profile explicitly enables the research label policy.
+Fresh research admission and current private configuration are required to
+qualify a different model or profile.
+
 ## Publication check
 
 Prepare the proposed PR title and body in a local text file. Use a private
@@ -199,11 +229,19 @@ base, the proposed metadata and each file selected for publication.
 python scripts/check_publication.py --base <main-sha> --private-denylist <private-file> --publication <pr-text>
 ```
 
-The check covers additions in each outgoing commit, staged and working
-changes, commit messages, changed binary files, and explicit publication inputs. Extract archive members or review
-them privately before publication. Keep the denylist and raw evidence out
-of logs and attachments. Resolve any match before submitting. Existing
-historical references remain part of the research record.
+The checker reads affected paths and complete postimages for outgoing
+commits, staged changes and the working tree. It checks commit messages,
+untracked publication candidates and each supplied file. For a tracked
+repository inventory, run `python scripts/check_publication.py --audit-tree
+HEAD --private-denylist <private-file>`. Use `--private-env <name>` to
+check a local credential in memory. Keep the denylist and configuration
+outside the checkout.
+
+Review full-postimage and full-tree findings privately. Compare historical
+findings with the pinned base and preserve verified frozen records. Resolve
+new exposure or credential matches before submitting. Extract archive
+members or review them privately before publication. Keep raw findings out
+of PR descriptions and CI artifacts.
 
 ## Local A3 qualification procedure
 

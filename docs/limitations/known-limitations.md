@@ -55,7 +55,7 @@ failure), **UNRESOLVED** (no conclusion).
 
 - The identical standard request resent before and after midnight reported
   373 and 6,281 input tokens respectively; gateway process and configuration
-  were unchanged. This matches WorkBuddy 1.11.11 restoring system prompts
+  were unchanged. This matches the gateway 1.11.11 restoring system prompts
   at Shanghai midnight. Initial trigger logs and gateway outbound bodies
   are still missing.
 - During the anomaly, final release with explicit compatibility layout
@@ -209,8 +209,8 @@ Four integration cases:
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
 
-- Status: Original batch counts reconciled. Historical prompt-causality
-  attribution remains unresolved.
+- Status: Reconciled for Issue #3 engineering accounting. Historical
+  prompt-causality attribution remains unresolved.
 - Facts: Archived 004 and 005 each show one started exchange and complete
   HTTP capture, followed by a provider-response rejection and no accepted
   role decision. The old success-path byte-domain ambiguity was documented
