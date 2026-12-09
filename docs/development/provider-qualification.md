@@ -216,7 +216,11 @@ archive-specific gate. Their request material, profiles and ledger digests
 stay intact. The ordinary research constructor uses exact matching unless
 its private approved profile explicitly enables the research label policy.
 Fresh research admission and current private configuration are required to
-qualify a different model or profile.
+qualify a different model or profile. The retired research-pilot CLI still
+contains campaign-specific catalog selection and endpoint pins. Those pins
+describe the archived admission path. Any future use requires fresh
+admission and an operator-supplied private profile. Offline pilot tests
+bind synthetic labels to their own approved profiles.
 
 ## Publication check
 
