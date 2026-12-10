@@ -24,7 +24,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ## 概览
 
-原型在单个 SQLite 数据库中运行一个权威世界，含 5 个 NPC 与 3 个地点。模型只被要求给出*语义提案*（某个角色的意图、某个事实的含义、某个 NPC 的认知）；程序保留不能被猜测的部分：身份、数值字段、时间、顺序、幂等、写权归属与事件链。
+原型的研究基线运行一个权威世界，含 5 个 NPC 与 3 个地点；每个独立存储使用自己的 SQLite 数据库或会话文件。模型只被要求给出*语义提案*（某个角色的意图、某个事实的含义、某个 NPC 的认知）；程序保留不能被猜测的部分：身份、数值字段、时间、顺序、幂等、写权归属与事件链。
 
 三个存储彼此分离，各有独立文件：
 
@@ -99,11 +99,11 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ### 未解决
 
-证据不足、尚无定论：模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）；两级账本语义不一致（P0-2）与输入字段命名污染（P0-1）；WP5 ACTIVE 发起入口（E0122、E0176）；五项 SEM（E0105）。逐条列在 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。
+上游模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）、WP5 ACTIVE 独立发起证据（E0122、E0176）以及五项 SEM（E0105）仍未解决。Issue #3 已协调工程侧账本统计差异（P0-2），并区分仅供输入的动作提示与角色输出 schema（P0-1）；历史提示词因果归因仍未解决（L-12）。产品夹具还明确列出了部分权威校验与观察能力缺口。剩余义务、证据及归属以[当前债务清单](../limitations/debt-inventory.md)为准，而非直接把历史限制列表当作现行待办。
 
 ## 快速开始
 
-需要 Rust 工具链（实测为 rustc/cargo 1.99.1），Windows 上另需 MSVC 生成工具。存在本地 registry 缓存时构建可离线完成。
+使用[当前固定的 Rust 工具链](../../rust-toolchain.toml)（本基线为 1.100.1），Windows 上另需 MSVC 生成工具。上文 1.99.1 为历史实测。存在本地 registry 缓存时构建可离线完成。
 
 ```powershell
 # 1. 构建产品可执行文件

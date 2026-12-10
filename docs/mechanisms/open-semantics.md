@@ -120,10 +120,16 @@ These boundaries are essential to interpreting the code:
   satisfy open semantics.
 - Both real G3 batches stopped on failure: one HTTP 200 with empty content,
   another HTTP 200 with invalid provider schema (E0062, E0063, E0129, E0130).
-  There is therefore **no real evidence** that the model freely produces
-  valid semantic changes.
-- Valid proposals in demos and tests come from fixtures or mocks. They
-  establish that mechanisms and gates operate, not model semantic quality.
+  Neither batch establishes the G3 causal or SEM acceptance claims.
+- Offline demonstrations and tests use fixtures or mocks. Subsequent scoped
+  product A3 observations include two accepted ActorIntent events, but do not
+  establish novel semantic operations, general reliability or research
+  qualification. See the [provider qualification](../development/provider-qualification.md)
+  and [debt inventory](../limitations/debt-inventory.md).
+- The product world explicitly advertises blocked cabinet registration and
+  archive access, unsupported authority-level location checks for unlock and
+  communication, and unsupported recipient inventory observation for typed
+  transfers. GAP-014 tracks these separately from general SEM qualification.
 
 This document describes **program-side contracts**, not research conclusions.
 

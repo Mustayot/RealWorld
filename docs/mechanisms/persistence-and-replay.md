@@ -134,7 +134,10 @@ commit atomicity holds at the tested injection points.
 
 **Does not prove:** whether world contents are correct. Semantic correctness
 is a research question (SEM/G3), and those gates are BLOCKED. Replay is an
-engineering property, not a research conclusion.
+engineering property, not a research conclusion. Integrated local recovery
+acceptance does not establish independent cross-device product migration,
+full historical provenance or independent oracle qualification. Follow GAP-004,
+L-15, L-21 and GATE-E in the [debt inventory](../limitations/debt-inventory.md).
 
 ## 8. Where to make changes
 

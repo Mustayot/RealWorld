@@ -7,7 +7,9 @@ This is the shortest executable path for RealWorld `v0.1.0-research`.
 
 ## 0. Prerequisites
 
-- Rust toolchain: measured rustc / cargo 1.99.1, edition 2024.
+- Rust toolchain: use the [repository pin](../../rust-toolchain.toml)
+  (1.100.1 at this baseline), edition 2024. The earlier 1.99.1 measurements
+  are historical.
 - Windows requires MSVC build tools (measured 17.14).
 - Offline builds require a local registry cache; with the cache present,
   `--offline --locked` can be added.
@@ -167,6 +169,13 @@ Repeated /resume retains running state. Only one play process may write to a
 session directory at a time.
 
 ## 7. Engineering verification only
+
+For the current backlog and supported behavior boundaries, see the
+[debt inventory](../limitations/debt-inventory.md). The product seed advertises
+specific unsupported authority and observation operations. A successful local
+session does not establish full open-world semantics or product migration.
+Use the build matrix for candidate-specific validation; the commands and
+counts below do not establish a new research verdict.
 
 ```powershell
 cargo fmt --check

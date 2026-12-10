@@ -45,7 +45,7 @@ Three stores stay separate, and each keeps its own file:
 | Research host store | `research.sqlite` | `open_research_v2_*` calls, tickets, records, mind items |
 | Product session files | `session.json`, `cursor.json`, `product_slots.json`, `product_control.json` (during a transition), `transcript.jsonl`, `trace.jsonl` | session identity, derived cursor, send-slot ledger, lifecycle intent, transcript |
 
-## Verified capabilities
+## Capability classification
 
 Five words are used with fixed meanings throughout this repository, in English
 and Chinese respectively: Implemented / Verified / Experimental / Unsupported /
@@ -115,16 +115,21 @@ These claims are contradicted by the evidence, or are refused by the code:
 
 ### Unresolved
 
-Open, with no verdict either way: model identity (`LABEL_VARIANT_UNVERIFIED`,
-E0219); the two-level ledger semantic mismatch (P0-2) and the input-field naming
-leak (P0-1); WP5 ACTIVE-origin entry (E0122, E0176); and the five SEM cases
-(E0105). All of them are itemised in
-[docs/limitations/known-limitations.md](../limitations/known-limitations.md).
+Upstream model identity (`LABEL_VARIANT_UNVERIFIED`, E0219), independent WP5
+ACTIVE-origin initiation (E0122, E0176), and the five SEM cases (E0105) remain
+unresolved. Issue #3 reconciled the engineering accounting discrepancy (P0-2)
+and distinguished input-only affordances from the role output schema (P0-1);
+historical prompt-causality attribution remains unresolved (L-12). The product
+fixture also declares specific unsupported authority and observation behavior.
+See the [current debt inventory](../limitations/debt-inventory.md) for the
+remaining obligations and their evidence, rather than treating the historical
+limitation list as the current backlog.
 
 ## Quick start
 
-Requires a Rust toolchain (measured with rustc/cargo 1.99.1) and, on Windows, the
-MSVC build tools. The build is offline-capable when a local registry cache is
+Use the current [pinned Rust toolchain](../../rust-toolchain.toml) (1.100.1 at
+this baseline) and, on Windows, the MSVC build tools. The 1.99.1 measurements
+above are historical. The build is offline-capable when a local registry cache is
 present.
 
 ```powershell
