@@ -7,6 +7,11 @@ with verdict and verification status. The key finding is that managed transfer
 and the product layer never coexisted in those 185 versions, explaining their
 closeout integration and lack of historical joint evidence.
 
+The statements below describe historical version archaeology, not current
+source paths or new per-capability verdicts. The [current inventory](../../docs/limitations/debt-inventory.md#capability-archaeology-crosswalk)
+accounts for all 33 IDs and distinguishes integrated capabilities from
+remaining gaps. The original per-row ledger is not in this repository.
+
 ## 1. Version IDs
 
 `V##` is the stable version-lineage ID. Key rows follow; all 185 are in

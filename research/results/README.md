@@ -6,6 +6,12 @@ authoritative cases, 6 are SCOPED_PASS, 15 BLOCKED and 39 NOT_RUN. This
 document records the verdict, gate table, case matrix and credibility
 grading.
 
+The [current debt inventory](../../docs/limitations/debt-inventory.md#research-gates-and-uncovered-obligations)
+maps these frozen gate and case dispositions to remaining work. The public
+summary names 21 cases; the full 60-row E0119 ledger must be retrieved from
+the authorized archive for individual reconciliation. Do not infer the
+missing IDs or re-adjudicate from engineering acceptance.
+
 ## 1. Verdict
 
 **CONDITIONAL / NOT_READY (not GO).**

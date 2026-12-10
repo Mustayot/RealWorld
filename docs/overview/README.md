@@ -195,22 +195,20 @@ Details: [research/results/README.md](../../research/results/README.md),
 
 ## Limitations
 
-Read [docs/limitations/known-limitations.md](../limitations/known-limitations.md)
-before drawing conclusions from this codebase. The short version:
+Use the [debt and capability-gap inventory](../limitations/debt-inventory.md)
+for current status, priorities, ownership and dependencies; the
+[known limitations](../limitations/known-limitations.md) preserve the
+L-01–L-21 technical and historical details.
 
-- The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
-  unproven.
-- Real model verification is authorization-bound: `ProviderPermit` requires an
-  A3 or A4 approval supplied by the operator. The public repository does not bundle an approval. The 2026-12-01 local authorized run received a response that failed JSON parsing; the historical G3-C1R4-005 batch returned HTTP 200 with a payload that failed schema validation.
-- Model identity is `LABEL_VARIANT_UNVERIFIED`: the requested and reported model
-  labels do not match exactly (E0219).
-- A leading UTF-8 BOM in piped `play` input used to make the first line be
-  treated as prose instead of a command (inherited from the pre-closeout
-  binary). Fixed and regression-tested in this release; see L-07.
-- 17 tests carry `#[ignore]` with an operator runbook reason; none of them is
-  ignored to hide a failure.
-- `tests/bundle_export.rs` shells out to `git rev-parse HEAD`, so that target
-  fails in an exported tree without `.git`.
+The R1 verdict remains **CONDITIONAL / NOT_READY**. Issue #3 closed the
+engineering provider contract and recorded two scoped successful product
+A3 cases, not general live reliability or research qualification. Upstream
+model identity remains unverified; historical G3 failures are preserved.
+New live calls require fresh approval and applicable admission. Product
+managed transfer remains unsupported by the legacy chain; the mixed-clause
+prerequisite defect, historical C1 reconstruction stop, independent
+verification and remaining research cases are tracked in the inventory.
+The residual agent-workflow evaluation under #18 is deferred for this phase.
 
 ## Development and testing
 

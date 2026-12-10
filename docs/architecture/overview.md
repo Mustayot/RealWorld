@@ -327,25 +327,14 @@ Created by `src/research/store.rs`: `meta`, `records`, `jobs`, `calls`
 
 ## 8. Known limitations and open issues
 
-See [known limitations](../limitations/known-limitations.md) for the full
-list, statuses and resolution conditions:
-
-- Research verdict CONDITIONAL / NOT_READY; no real SEM-01…05 or G4 evidence.
-- Live verification requires authorization; the public repository provides
-  no valid A3/A4 approval for new calls. Historical product A4 approval
-  does not grant new research calls.
-- Model identity `LABEL_VARIANT_UNVERIFIED`.
-- L-07 BOM command parsing is fixed. Illegal paused writes still return
-  `WRITER_NOT_ACTIVE`; the fix does not establish other reopen/write
-  authority scenarios.
-- 17 `#[ignore]` cases depend on operator material or authorization;
-  `tests/bundle_export.rs` requires `.git`.
-- Legacy provider message readers have regression fixes (L-11). Exact
-  restoration of historical captured material remains constrained by
-  original wire contracts and external evidence; see the operator runbook.
-- Managed transfer and product layer entered one tree only during closeout;
-  historical verification confirms product worlds cannot use the existing
-  WP3C managed-transfer chain (L-15).
+The [debt and capability-gap inventory](../limitations/debt-inventory.md)
+is the current disposition and backlog index. The
+[known limitations](../limitations/known-limitations.md) retain historical
+technical details. Integrated engineering acceptance (#15/#45/#3) is scoped:
+it does not establish product migration, unrestricted live qualification,
+independent research verification or R1 GO. Keep the legacy and open-world
+contracts distinct, preserve exact historical request recovery boundaries,
+and consult the inventory before making a new capability claim.
 
 ## 9. Code navigation by question
 

@@ -158,14 +158,16 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 
 ## 限制
 
-在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。摘要：
+请以[债务与能力缺口清单](../limitations/debt-inventory.md)为当前状态、优先级、
+归属及依赖关系的统一入口；[已知限制](../limitations/known-limitations.md)
+保留 L-01–L-21 的技术细节与历史证据。
 
-- 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
-- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，公开仓库不附带批准。2026-12-01 的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
-- 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
-- 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
-- 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
-- `tests/bundle_export.rs` 会调用 `git rev-parse HEAD`，因此无 `.git` 的导出树中该 target 会失败。
+R1 裁决仍为 **CONDITIONAL / NOT_READY**。Issue #3 已完成工程侧模型接入契约，
+并记录两项限定范围内成功的 A3 产品案例，但不等于普遍的真实模型可靠性或研究资格确认。
+上游模型身份仍未证实，历史 G3 失败记录予以保留。
+新的真实调用必须取得新的批准并符合相应准入条件。既有 legacy 迁移链仍不支持产品世界；
+混合语句前置依赖缺陷、历史 C1 请求重建不兼容、独立验证与剩余研究案例均由统一清单追踪。
+#18 尚未完成的 agent 工作流评估在当前阶段明确延期。
 
 ## 开发与测试
 
