@@ -20,7 +20,10 @@ When changing a disposition, cite the exact source revision and evidence, preser
 | L-13 / P2 | UNRESOLVED: independently evidenced trusted ACTIVE-to-SEALING initiation. | [L-13 detail](known-limitations.md), E0122/E0176, gate X, CAP-014–018; unassigned. | Establish independent legal entry evidence; no registry-write bypass. Coordinate with L-15 and X. |
 | L-14 / P2 | UNSUPPORTED for nonempty resource closure: typed references and resource portability unresolved. | [L-14 detail](known-limitations.md), [import](../../src/migration/import/mod.rs), CAP-033; unassigned. | Explicit resource/reference closure contract, negative path controls and independent verification; do not label nonempty unresolved manifests fully portable. |
 | L-15 / P2 | UNSUPPORTED: product open-world saves do not use the legacy managed-transfer schema; local product branching is not cross-device migration. | [L-15 detail](known-limitations.md), [migration mechanism](../mechanisms/managed-transfer.md), CAP-009/014–019/022/033; unassigned. | Decide product authority/data migration contract first, qualify lifecycle, resource closure and independent cross-device checks. Do not bypass fencing or claim historic WP5 coverage applies to product saves. |
-| GAP-003 / P2 | UNRESOLVED: original product requirements beyond the supported CLI slice, including three editing levels and observation/narration boundaries. The public R0 summary identifies requirements but not their full clauses. | [R0 background](../../research/background/README.md), E0001/E0010/E0026/E0027, CAP-004/005/007/022; #4/#5 cover subsets, no complete product owner. | Recover exact original decisions and map supported/unsupported/unknown behavior to each; establish pre-display bounded rejudgment, explicit post-display correction/branching and immutable history criteria. No assumption that a GUI, arbitrary novel import, or production release was approved. |
+| GAP-003 / P2 | UNRESOLVED: full three-level editing, observation and narration boundary qualification beyond the CLI slice. | [R0 background](../../research/background/README.md), E0001/E0010/E0026/E0027, F15/F27–30/F41, CAP-004/005/007/022; #4/#5 cover subsets, no complete product owner. | Verify noncausal configuration persistence without history mutation, paused audited current-state intervention, checkpoint fork for history changes, and bounded pre-display conflict resolution. Preserve immutable history; post-display substantive correction is explicit, not silent rewriting. |
+| GAP-011 / P2 | UNRESOLVED host/product integration: input-start and focus-loss pause, advance to next meaningful observation, independent interface consumer and eventually local mobile execution. Windows CLI engineering evidence is not proof of these requirements. | E0001/E0010/E0027, F03/04/23/24/30, M1-C, OBS-04/SEAM-01/HOST-01; unassigned. | Qualify core and actual host event integration separately, then portable local execution and lifecycle behavior when selected. Mobile is a long-term requirement, not a first-stage app deliverable; no indefinite background promise. |
+| GAP-012 / P2 | UNRESOLVED long-history memory and narration acceptance: retrieval quality under comparable budgets, privacy-first filtering, authorized narration and durable actionable detail. | E0001/E0010/E0027, F07/37/40, MEM-01/NARR-01; CAP-004/005/022; #4–#6 subsets only. | Compare bounded retrieval baselines and trace provenance, correction and view scope; reject invented player choices and unsupported actionable details. No claim of automatic memory quality. |
+| GAP-013 / P2 | PARTIAL initial-world compilation and open future: scoped manual T0-01 is not broad source extraction or T0-02 behavioral confirmation. | E0001/E0010/E0027/E0119, F19–21/36/38, #5 and CAP-007/022. | Trace source, time and knowledge in reviewed initial facts; test changed initial conditions and non-forced futures. Semi-automatic novel import is a future candidate, not required in this R1 slice. |
 | L-17 / D | CONSTRAINT: legacy and open layers have different storage and evidence contracts. | [L-17 detail](known-limitations.md), [module map](../architecture/module-map.md), #15. | Preserve legacy evidence and separate ownership; revisit only with justified compatibility decision. |
 | L-18 / D | CONSTRAINT: legacy observation CLI can reopen and pause a world; product read-only replay is separate. | [L-18 detail](known-limitations.md), #29/#45. | Keep warnings; any future read-only legacy interface needs explicit side-effect-free acceptance. |
 | GAP-004 / D | RESOLVED within #45 engineering scope: existing-file replay, cursor/slot publication and two-store lifecycle recovery. | [#45 acceptance](https://github.com/Mustayot/RealWorld/issues/45), #29/#31/#40 and PRs #32/#33/#44; CAP-001/002/003/022. | Retain fault, repeated reopen, normal continuation and no-send replay evidence. Not a full H/P adjudication. |
@@ -56,11 +59,11 @@ When changing a disposition, cite the exact source revision and evidence, preser
 | L-16 / P2 | NOT_RUN G4 real study; G4 gate BLOCKED (B_NO_NEW_LIVE_AUTH, B_G4_HUMAN). | E0032/E0106/E0116/E0168, [#6](https://github.com/Mustayot/RealWorld/issues/6), CAP-021; RQ4. | Matched branches, adaptation/memory/personality ablations, delayed retention, second qualified model, two blind human assessors, adjudication and power; explicit A4 approval. |
 | GATE-X / P2 | SCOPED_PASS historical X, B_WP5_PROVENANCE. Joint product migration not run. | E0116/E0122/E0123; L-13–15/L-21; no dedicated full X owner. | Recover WP5 Git metadata and independent end-to-end scope; preserve fence and resource constraints. |
 | GATE-E / P1 | BLOCKED independent oracle, B_ORACLE_QUAL/B_WP5_PROVENANCE. | E0116/E0146; CAP-024, no dedicated owner. | Assign oracle sign-off independent of executor, complete qualification and provenance; prerequisite to stronger H/X/E conclusions. |
-| GAP-010 / P1 | EVIDENCE_UNAVAILABLE: exact 60-case ledger, per-CAP verdicts and full R0 decisions not in public checkout; no exhaustive row-level reconciliation possible here. | E0119/E0105/E0001/E0010; [evidence directory](../evidence/README.md), [history](../../research/history/README.md). #69 inventory blocker. | Authorized access to originals; compare stable IDs and acceptance conditions without copying restricted bytes; record unavailable rows separately. Do not infer missing IDs or individual statuses from summary ranges. |
+| GAP-010 / P1 | PARTIAL: R0 requirements and decisions, and all 55 WP0 protocol case IDs recovered from historical source. Exact later E0119 matrix, E0105 SEM clauses and per-CAP verdict ledger still not located. | E0119/E0105/E0001/E0010/E0027; [evidence directory](../evidence/README.md), [history](../../research/history/README.md). #69 inventory blocker. | Compare the reconstructed crosswalk against the exact later matrix and original per-CAP ledger; do not promote inferred individual dispositions or publish original archive contents. |
 
 ### Authoritative case coverage
 
-Frozen counts: 6 SCOPED_PASS, 15 BLOCKED, 39 NOT_RUN (total 60). The public results identify 21 individual cases; all are mapped below. For the other 39, the public summary gives domains but not a complete authoritative list or individual criteria. This is count reconciliation, not a claim of 60-row review. All 39 remain NOT_RUN in the authoritative matrix; the missing mapping is GAP-010.
+Frozen counts: 6 SCOPED_PASS, 15 BLOCKED, 39 NOT_RUN (total 60). The recovered WP0 test protocol of 2026-10-24 contains 55 unique case IDs. Adding the five later SEM cases yields exactly 60 distinct IDs; subtracting the 21 explicitly named cases yields 39 candidates consistent with the published NOT_RUN count and domains. The WP0 protocol is not the later E0119 adjudication ledger. These 39 individual mappings are reconstructed candidates, not directly verified matrix dispositions; confirm them under GAP-010.
 
 | Case IDs (all public named rows) | Historical disposition | Inventory ownership |
 | --- | --- | --- |
@@ -70,7 +73,17 @@ Frozen counts: 6 SCOPED_PASS, 15 BLOCKED, 39 NOT_RUN (total 60). The public resu
 | ACT-01, ACT-02, ACT-03, AUTO-02 | BLOCKED | GATE-P, #4/#6 |
 | G4-01, G4-02, G4-03, G4-04, G4-05, G4-06 | BLOCKED | L-16, #6 |
 | SEM-01, SEM-02, SEM-03, SEM-04, SEM-05 | BLOCKED | L-03, #5 |
-| Remaining 39 (exact IDs unavailable) | NOT_RUN | GATE-H, GATE-P, GATE-X, GATE-E, GAP-003/009/010; clocks, transactions, epochs, frontend barriers, fairness, editing, observation, narration, memory, migration, seams/wire/host/limits/reuse |
+| CLK-02, TXN-01, TXN-02, EPOCH-01 | NOT_RUN candidate | GATE-H, GAP-004; pause/atomic interruption/idempotency/stale results |
+| FRONT-01, FRONT-02, FRONT-03, FRONT-04 | NOT_RUN candidate | GATE-H, GAP-009; dependency frontier, independent progress, conflict fairness and ordering |
+| FAIR-01, FAIR-02 | NOT_RUN candidate | GATE-H, GAP-009; scheduling opportunity and bounded loops |
+| MIND-02, MIND-03 | NOT_RUN candidate | GATE-H, L-16; one accepted mind update, durable pending obligation and stale attempt rejection |
+| EDIT-01, EDIT-02, EDIT-03 | NOT_RUN candidate | GAP-003; configuration, paused intervention, checkpoint fork and derived cognition |
+| KNOW-01, KNOW-02, KNOW-03, KNOW-04, KNOW-05 | NOT_RUN candidate | GAP-009, GATE-H/P; lawful knowledge, isolation, cache and view scope, positive propagation |
+| OBS-01, OBS-02, OBS-03, OBS-04 | NOT_RUN candidate | GAP-003/011; scoped observation, response barrier, interruption and host input/focus integration |
+| NARR-01, MEM-01 | NOT_RUN candidate | GAP-003/012, GAP-009; narration guard and permission-first retrieval with controlled comparison |
+| T0-02 | NOT_RUN candidate | GAP-013, #5; altered initial conditions permit divergent future |
+| XFER-01, XFER-02, XFER-03, XFER-04, XFER-05, XFER-06, XFER-07 | NOT_RUN candidate | L-13–15, GATE-X; authority handoff, recovery, idempotency, target binding, full closure, rejection and stale-writer fencing |
+| SEAM-01, WIRE-01, HOST-01, LIMIT-01, REUSE-01 | NOT_RUN candidate | GAP-011/007, GATE-H/E/X; second consumer, wire bounds, host integration, budget and license provenance |
 
 ## Capability archaeology crosswalk
 
@@ -93,18 +106,52 @@ All 33 historical IDs are accounted for by public range/individual mapping. The 
 
 ## Original product and decision coverage
 
-The public [background](../../research/background/README.md) cites six original product confirmations M1-C, Q17-A, EDITING-B, OBSERVATION-B, PERSONALITY-B and R1-B plus D01–D10. Only summary requirements are public. Do not reconstruct individual confirmation meanings from identifiers alone. Facts/cognition/narration separation maps to GAP-003/009 and L-16; Windows-first maps to #45 measured local Windows and hosted evidence; fixed research scale maps to #4/#6, not a product capacity ceiling; editing maps to GAP-003/#5; technical-stack preference maps to #15 and ADR-0001. Recover exact clauses under GAP-010. Concurrent multi-device writes are neither an experiment nor a commitment; do not treat them as a missing promised feature.
+The historical R0 requirements and decision records of 2026-10-24, with the 2026-10-26 open-world amendment, were reviewed through authorized archive access. The following is a scoped requirement-to-backlog crosswalk, not a reproduction of the originals or an acceptance verdict. The original requirements enumerate 40 functional IDs (F01–F17 and F19–F41; F18 is absent) and 16 invariants. Grouped rows retain all IDs; status must be interpreted at the individual requirement's scope. See [background](../../research/background/README.md) and E0001/E0010/E0026/E0027.
+
+| Original confirmation | Current disposition and acceptance route |
+| --- | --- |
+| M1-C | Windows, Android and iOS ultimately need independent local world execution and authority, with paused migration. Windows CLI verified within #45; L-13–15 and GAP-011 remain. No mobile application in the first-stage acceptance scope. |
+| Q17-A | Long-term architecture quality is a constraint; #15/#45 completed the recorded phase, GAP-006. It is not a demand for speculative refactoring or a frozen stack. |
+| EDITING-B | Three editing levels: noncausal configuration, paused audited intervention on current state, and new history branch from a checkpoint. GAP-003; distinguish pre-display bounded rejudgment from editing levels. |
+| OBSERVATION-B | Meaningful player-perceptible observations create response opportunities; minor repeats may aggregate. GAP-003/011, #4. |
+| PERSONALITY-B | Inertia and evidence-driven changes affecting actual future behavior, with valid stability. L-16, #6. |
+| R1-B | Fixed research baseline of five NPCs, three locations and one world, all G1–G4; bounded costs with unknown usage explicit. #4/#6, GAP-007/009, L-16; not a product capacity ceiling or approval for numerical limits. |
+
+| Requirement IDs | Current scope / disposition |
+| --- | --- |
+| F01, F02, F12, F13, F14, F26 | Scoped persistence, pause, continuation, audit, replay and fence engineering evidence (#45/GAP-004); broader H/X and product transfer remain. |
+| F03, F04, F23, F24, F30 | Windows CLI scope and long-term local platform/host response integration; GAP-003/011. |
+| F05, F06, F08, F11, F16 | Partial cognition, autonomous action, privacy and role evidence; GAP-009, #4/#6, GATE-H/P. |
+| F07, F37, F40 | Long-memory and narration acceptance unresolved; GAP-012, #4/#5/#6. |
+| F09, F10, F36, F38, F39 | Open actions, world-specific rules, local precedent, dynamic facts and non-forced plot require semantic qualification; L-03, GAP-001/013, #5. |
+| F15, F27, F28, F29, F41 | Three editing levels and conflict/correction boundaries; GAP-003, #5. |
+| F17, F35 | Bounded failures, accounting and explicit limits; engineering scope #3, L-05/12, GAP-007. |
+| F19, F20, F21 | Source-grounded initial facts and open future; GAP-013. Format interoperability is optional. |
+| F22 | Licensing constraint; [dependency and license policy](../development/dependencies-and-licenses.md), REUSE-01 candidate; audit actual selected reuse. |
+| F25 | Full paused migration closure: L-13–15, GATE-X. |
+| F31, F32, F33 | Personality and experience-linked behavioral change; L-16, #6. |
+| F34 | R1-B and full G1–G4 coverage; GATE-H/P, L-16, GAP-009; frozen verdict retained. |
+
+| Invariant IDs | Related verification and remaining scope |
+| --- | --- |
+| I01, I02, I08, I09 | Trusted event/transaction/branch contracts, GAP-004/006, GATE-H; semantic quality L-03 remains distinct. |
+| I03, I04, I05, I12, I14 | Pause, epoch, edit and authority boundaries; GAP-003/004, L-13–15, GATE-H/X. |
+| I06, I07, I10, I11, I16 | Scoped views, model permissions, player agency and narration; GAP-003/007/009/012, #4/#5, GATE-H/P. |
+| I13 | Experience attribution; L-16, #6. |
+| I15 | Open-world semantics rather than fixed action tables; L-03, #5. |
+
+D01–D10 are also retained: D01 trusted facts/cognition/narration (GAP-009/012); D02 platform and migration (M1-C); D03 license (F22); D04 independent core/interface, single writer and preferred persistence (GAP-004/011, L-15); D05 research scale (R1-B); D06–D07 preferred Rust/UI/SQLite route and optional offline preprocessing (Q17-A, GAP-013, not a frozen stack); D08 alternative-core selection recommendation (not a permanent prohibition or defect); D09 method reference and optional interoperability (F21); D10 open semantics with trusted history (L-03, ADR-0001). Preserve the distinction between approved behavior and candidate mechanisms, numerical thresholds or future features. Concurrent multi-device writes, multiplayer, parallel worlds and automatic cloud sync are not first-stage commitments.
 
 ## Dependency-aware backlog
 
 1. Preserve the integrated baseline and reconcile source inventories: GAP-010 and GATE-E evidence/access and independent review ownership can proceed without live execution. GAP-001 is the first discrete product correctness decision before mixed causal scenarios. Resolve GAP-002 only if historical recovery is needed; do not block a fresh authorized campaign merely to recreate old bytes.
 2. #4: design bounded causal loop and scoped G2 controls; #3 engineering is closed but L-05/GAP-007 fresh qualification and actual authorization remain prerequisites. Review identity limitations for claim-specific use. No automatic live approval.
 3. #5: recover exact SEM criteria and design in parallel; live execution depends on workable #4 loop and fresh admission. #6 G1 planning can proceed in parallel and reuse #4; G4 confirmation requires qualified second model, assessors, statistical design and separate A4 authorization.
-4. Define uncovered product editing/observation scope (GAP-003), full G2 and H qualification (GAP-009/GATE-H), independently verified X/E and provenance (L-21/GATE-X/GATE-E). Decide product migration contract before resource closure/activation integration; not a prerequisite to the existing local causal loop unless selected scenario requires it.
+4. Define uncovered product editing/observation, host/mobile integration, memory/narration and initial-world scope (GAP-003/011/012/013), full G2 and H qualification (GAP-009/GATE-H), independently verified X/E and provenance (L-21/GATE-X/GATE-E). Decide product migration contract before resource closure/activation integration; not a prerequisite to the existing local causal loop unless selected scenario requires it.
 5. Address archive build portability and performance/quality maintenance only against explicit acceptance targets. Preserve constraints, historical resolved work and #18 deferral.
 
 No implementation issue is automatically created or closed by this index.
 
 ## Coverage and verification boundary
 
-Baseline tree enumeration and public document/issue inspection establish the listed starting inventory, not a complete file-by-file source and test audit. #15, #45 and #3 acceptance records were reused at their recorded revisions. Source inspection confirms the mixed-clause construction remains present; no new code execution, research, private archive recovery or provider sends were performed. The complete archived CAP rows, original requirements and 39 unnamed cases require authorized evidence access. Review remaining active implementation/test files and original issue/PR acceptance histories before claiming exhaustive reconciliation. The private publication denylist is operator-controlled; its check must be performed against the actual outgoing commit and metadata before final publication acceptance. Documentation CI is separately required on the candidate.
+Baseline tree enumeration and public document/issue inspection establish the listed starting inventory, not a complete file-by-file source and test audit. #15, #45 and #3 acceptance records were reused at their recorded revisions. Source inspection confirms the mixed-clause construction remains present; no new code execution, research experiments or provider sends were performed. Authorized archive inspection recovered R0 requirements, six confirmations, ten decisions and the 55 WP0 protocol cases. The 39 reconstructed NOT_RUN candidate IDs require confirmation against E0119; exact per-CAP verdict rows and the later SEM clauses remain unavailable. Review remaining active implementation/test files and original issue/PR acceptance histories before claiming exhaustive reconciliation. The private publication denylist is operator-controlled; its check must be performed against the actual outgoing commit and metadata before final publication acceptance. Documentation CI is separately required on the candidate.
