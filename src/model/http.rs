@@ -39,12 +39,42 @@ pub struct ProviderResponseDiagnostics {
     pub latency_ms: Option<u64>,
 }
 
+enum ResponseLabelPolicy {
+    Strict,
+    #[cfg(feature = "live-model")]
+    Product,
+    #[cfg(feature = "live-model")]
+    Research,
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+    FrozenResearch(crate::research_vertical_slice::FrozenResearchResponseLabel),
+}
+
+impl ResponseLabelPolicy {
+    fn approved_alias<'a>(&'a self, _profile: &'a ProviderProfile) -> Option<&'a str> {
+        match self {
+            Self::Strict => None,
+            #[cfg(feature = "live-model")]
+            Self::Product => _profile.product_response_model_alias(),
+            #[cfg(feature = "live-model")]
+            Self::Research => _profile.research_response_model_alias(),
+            #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+            Self::FrozenResearch(label)
+                if _profile.protocol() == ProviderProtocol::ChatCompletions
+                    && is_loopback_endpoint(&_profile.endpoint_url) =>
+            {
+                label.for_requested_model(&_profile.requested_model)
+            }
+            #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+            Self::FrozenResearch(_) => None,
+        }
+    }
+}
+
 pub struct HttpModelTransport {
     profile: ProviderProfile,
     credential: Option<String>,
     last_diagnostics: Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<String>,
+    response_label_policy: ResponseLabelPolicy,
 }
 
 impl HttpModelTransport {
@@ -53,8 +83,7 @@ impl HttpModelTransport {
             profile,
             credential: None,
             last_diagnostics: Arc::new(Mutex::new(None)),
-            allow_research_label_variant: false,
-            research_response_model_alias: None,
+            response_label_policy: ResponseLabelPolicy::Strict,
         }
     }
 
@@ -64,15 +93,24 @@ impl HttpModelTransport {
             profile,
             credential: Some(credential),
             last_diagnostics: Arc::new(Mutex::new(None)),
-            allow_research_label_variant: false,
-            research_response_model_alias: None,
+            response_label_policy: ResponseLabelPolicy::Strict,
         }
+    }
+
+    #[cfg(feature = "live-model")]
+    pub(crate) fn new_with_product_credential(
+        profile: ProviderProfile,
+        credential: String,
+    ) -> Self {
+        let mut transport = Self::new_with_credential(profile, credential);
+        transport.response_label_policy = ResponseLabelPolicy::Product;
+        transport
     }
 
     #[cfg(feature = "live-model")]
     pub fn new_with_research_label_variant(profile: ProviderProfile, credential: String) -> Self {
         let mut transport = Self::new_with_credential(profile, credential);
-        transport.allow_research_label_variant = true;
+        transport.response_label_policy = ResponseLabelPolicy::Research;
         transport
     }
 
@@ -82,9 +120,21 @@ impl HttpModelTransport {
         credential: String,
         response_model_alias: &str,
     ) -> Self {
+        if profile.research_response_model_alias() == Some(response_model_alias) {
+            Self::new_with_research_label_variant(profile, credential)
+        } else {
+            Self::new_with_credential(profile, credential)
+        }
+    }
+
+    #[cfg(all(feature = "offline-admission", feature = "research-pilot"))]
+    pub(crate) fn new_with_frozen_research_label(
+        profile: ProviderProfile,
+        credential: String,
+        label: crate::research_vertical_slice::FrozenResearchResponseLabel,
+    ) -> Self {
         let mut transport = Self::new_with_credential(profile, credential);
-        transport.allow_research_label_variant = true;
-        transport.research_response_model_alias = Some(response_model_alias.into());
+        transport.response_label_policy = ResponseLabelPolicy::FrozenResearch(label);
         transport
     }
 
@@ -170,8 +220,7 @@ impl HttpModelTransport {
                 reservation,
                 cancel,
                 &self.last_diagnostics,
-                self.allow_research_label_variant,
-                self.research_response_model_alias.as_deref(),
+                &self.response_label_policy,
                 sink,
             );
         }
@@ -258,15 +307,22 @@ impl HttpModelTransport {
                     })
                 })
                 .unwrap_or_default();
-            let body = raw[split + 4..].to_vec();
+            let body = &raw[split + 4..];
+            validate_loopback_response_framing(&header, body.len())?;
+            if body.len() > self.profile.limits.max_response_bytes as usize {
+                return Err(Error::new("RESPONSE_TOO_LARGE"));
+            }
             let capture = TransportResponseCapture::new(
                 reservation.call_id(),
                 &request.request_digest,
                 status,
                 &content_type,
-                body.clone(),
+                body.to_vec(),
             );
             sink.capture_response_body(&capture)?;
+            if cancel.is_cancelled() {
+                return classify_and_error(sink, &capture, "CANCELLED");
+            }
             if status == 0 {
                 return classify_and_error(sink, &capture, "INVALID_PROVIDER_RESPONSE");
             }
@@ -299,8 +355,7 @@ impl HttpModelTransport {
                 request,
                 &capture,
                 &self.last_diagnostics,
-                self.allow_research_label_variant,
-                self.research_response_model_alias.as_deref(),
+                &self.response_label_policy,
                 started.elapsed().as_millis().min(u64::MAX as u128) as u64,
                 cancel,
                 sink,
@@ -339,6 +394,35 @@ impl ModelTransport for HttpModelTransport {
     }
 }
 
+#[cfg(not(feature = "live-model"))]
+fn validate_loopback_response_framing(header: &str, received_bytes: usize) -> Result<()> {
+    let mut length = None;
+    for (name, value) in header
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+    {
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+        }
+        if name.eq_ignore_ascii_case("content-length") {
+            let value = value.trim();
+            if length.is_some() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
+            }
+            length = Some(
+                value
+                    .parse::<usize>()
+                    .map_err(|_| Error::new("INVALID_PROVIDER_RESPONSE"))?,
+            );
+        }
+    }
+    if length.is_some_and(|declared| declared != received_bytes) {
+        return Err(Error::new("PROVIDER_TRANSPORT"));
+    }
+    Ok(())
+}
+
 fn classify_and_error<T>(
     sink: &mut dyn ResponseCaptureSink,
     capture: &TransportResponseCapture,
@@ -357,8 +441,7 @@ fn invoke_reqwest(
     reservation: &ProviderSendReservation,
     cancel: &CancellationToken,
     last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<&str>,
+    response_label_policy: &ResponseLabelPolicy,
     sink: &mut dyn ResponseCaptureSink,
 ) -> Result<ProviderResult> {
     profile.validate()?;
@@ -378,18 +461,6 @@ fn invoke_reqwest(
     if permit.test_permit_nonce.is_some() && !is_loopback_endpoint(&permit.endpoint_url) {
         return Err(Error::new("TEST_PERMIT_ENDPOINT"));
     }
-    reservation.consume_for_request(&request.request_digest)?;
-    sink.transport_started()?;
-    let client = Client::builder()
-        .redirect(Policy::none())
-        .no_proxy()
-        .http1_only()
-        .retry(reqwest::retry::never())
-        .pool_max_idle_per_host(0)
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(90))
-        .build()
-        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
     let auth = profile.authentication();
     if auth == crate::provider::ProviderAuthentication::NoneLoopback
         && !is_loopback_endpoint(&permit.endpoint_url)
@@ -419,83 +490,74 @@ fn invoke_reqwest(
     };
     let started = std::time::Instant::now();
     let max_response_bytes = profile.limits.max_response_bytes as usize;
-    let (body_tx, body_rx) = std::sync::mpsc::channel();
-    let endpoint = permit.endpoint_url.clone();
-    let request_body = request.body.clone();
-    let test_nonce = permit.test_permit_nonce.clone();
-    let protocol = profile.protocol();
-    let worker_cancel = cancel.clone();
-    std::thread::spawn(move || {
-        let mut builder = client
-            .post(endpoint)
-            .header("Content-Type", "application/json")
-            .body(request_body);
-        if protocol == ProviderProtocol::AnthropicMessages {
-            builder = builder.header("anthropic-version", "2023-06-01");
-        }
-        if let Some(nonce) = test_nonce {
-            builder = builder.header("X-WP4AB-Test-Nonce", nonce);
-        } else if let Some(credential) = credential {
-            builder = match apply_provider_auth(builder, auth, &credential) {
-                Ok(builder) => builder,
-                Err(_) => {
-                    let _ = body_tx.send(Err(()));
-                    return;
+    let client = reqwest::Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .http1_only()
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let mut builder = client
+        .post(&permit.endpoint_url)
+        .header("Content-Type", "application/json")
+        .body(request.body.clone());
+    if profile.protocol() == ProviderProtocol::AnthropicMessages {
+        builder = builder.header("anthropic-version", "2023-06-01");
+    }
+    if let Some(nonce) = &permit.test_permit_nonce {
+        builder = builder.header("X-WP4AB-Test-Nonce", nonce);
+    } else if let Some(credential) = credential
+        && let Some((name, value)) = provider_auth_header(auth, &credential)?
+    {
+        builder = builder.header(name, value);
+    }
+    let outgoing = builder
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    if cancel.is_cancelled() {
+        return Err(Error::new("CANCELLED"));
+    }
+    reservation.consume_for_request(&request.request_digest)?;
+    sink.transport_started()?;
+
+    let cancel_exchange = cancel.clone();
+    // Isolate the I/O runtime from sync callers that already own a runtime.
+    // Join the worker so cancellation closes this local exchange before return.
+    let worker = std::thread::Builder::new()
+        .spawn(move || {
+            let result = runtime.block_on(async {
+                let mut exchange =
+                    std::pin::pin!(read_provider_exchange(client, outgoing, max_response_bytes,));
+                loop {
+                    if cancel_exchange.is_cancelled() {
+                        return Err(Error::new("CANCELLED"));
+                    }
+                    if let Ok(result) =
+                        tokio::time::timeout(Duration::from_millis(25), exchange.as_mut()).await
+                    {
+                        return result;
+                    }
                 }
-            };
-        }
-        if worker_cancel.is_cancelled() {
-            let _ = body_tx.send(Err(()));
-            return;
-        }
-        let result = builder.send().map_err(|_| ()).and_then(|response| {
-            let status = response.status().as_u16();
-            let content_type = response
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if response
-                .content_length()
-                .is_some_and(|length| length > max_response_bytes as u64)
-            {
-                return Ok((status, content_type, vec![0; max_response_bytes + 1]));
-            }
-            let mut body = Vec::new();
-            response
-                .take(max_response_bytes.saturating_add(1) as u64)
-                .read_to_end(&mut body)
-                .map(|_| (status, content_type, body))
-                .map_err(|_| ())
-        });
-        let _ = body_tx.send(result);
-    });
-    let (status, content_type, body) = loop {
-        if cancel.is_cancelled() {
-            return Err(Error::new("CANCELLED"));
-        }
-        match body_rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(Ok((_status, _content_type, body))) if body.len() > max_response_bytes => {
-                return Err(Error::new("RESPONSE_TOO_LARGE"));
-            }
-            Ok(Ok(response)) => break response,
-            Ok(Err(())) => {
-                return Err(if cancel.is_cancelled() {
-                    Error::new("CANCELLED")
-                } else {
-                    Error::new("PROVIDER_TRANSPORT")
-                });
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(if cancel.is_cancelled() {
-                    Error::new("CANCELLED")
-                } else {
-                    Error::new("PROVIDER_TRANSPORT")
-                });
-            }
-        }
+            });
+            // A blocking system DNS lookup may finish independently. The
+            // exchange future and runtime I/O driver have no surviving POST.
+            runtime.shutdown_background();
+            result
+        })
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let exchange = worker
+        .join()
+        .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+    let (status, content_type, body) = match exchange {
+        Err(_) if cancel.is_cancelled() => return Err(Error::new("CANCELLED")),
+        exchange => exchange?,
     };
     let capture = TransportResponseCapture::new(
         reservation.call_id(),
@@ -505,6 +567,9 @@ fn invoke_reqwest(
         body.clone(),
     );
     sink.capture_response_body(&capture)?;
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, &capture, "CANCELLED");
+    }
     if status != 200 {
         let code = if matches!(status, 429 | 502 | 503 | 504) {
             "PROVIDER_RETRYABLE"
@@ -518,8 +583,7 @@ fn invoke_reqwest(
         request,
         &capture,
         last_diagnostics,
-        allow_research_label_variant,
-        research_response_model_alias,
+        response_label_policy,
         started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         cancel,
         sink,
@@ -527,24 +591,53 @@ fn invoke_reqwest(
 }
 
 #[cfg(feature = "live-model")]
-fn apply_provider_auth(
-    builder: reqwest::blocking::RequestBuilder,
+async fn read_provider_exchange(
+    client: reqwest::Client,
+    request: reqwest::Request,
+    max_response_bytes: usize,
+) -> Result<(u16, String, Vec<u8>)> {
+    let transport_error = |_| Error::new("PROVIDER_TRANSPORT");
+    let mut response = client.execute(request).await.map_err(transport_error)?;
+    let status = response.status().as_u16();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let too_large = || Error::new("RESPONSE_TOO_LARGE");
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_response_bytes as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if chunk.len() > max_response_bytes - body.len() {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((status, content_type, body))
+}
+
+#[cfg(feature = "live-model")]
+fn provider_auth_header(
     auth: crate::provider::ProviderAuthentication,
     credential: &str,
-) -> Result<reqwest::blocking::RequestBuilder> {
+) -> Result<Option<(&'static str, reqwest::header::HeaderValue)>> {
     use crate::provider::ProviderAuthentication;
-    if auth == ProviderAuthentication::NoneLoopback {
-        return Ok(builder);
-    }
-    let mut value = reqwest::header::HeaderValue::from_str(credential)
+    let (name, value) = match auth {
+        ProviderAuthentication::Bearer => ("authorization", format!("Bearer {credential}")),
+        ProviderAuthentication::XApiKey => ("x-api-key", credential.to_owned()),
+        ProviderAuthentication::GoogleApiKey => ("x-goog-api-key", credential.to_owned()),
+        ProviderAuthentication::NoneLoopback => return Ok(None),
+    };
+    let mut value = reqwest::header::HeaderValue::from_str(&value)
         .map_err(|_| Error::new("CREDENTIAL_UNAVAILABLE"))?;
     value.set_sensitive(true);
-    Ok(match auth {
-        ProviderAuthentication::Bearer => builder.bearer_auth(credential),
-        ProviderAuthentication::XApiKey => builder.header("x-api-key", value),
-        ProviderAuthentication::GoogleApiKey => builder.header("x-goog-api-key", value),
-        ProviderAuthentication::NoneLoopback => builder,
-    })
+    Ok(Some((name, value)))
 }
 
 /// Explicit catalog requests are GET-only metadata operations. They never
@@ -619,7 +712,9 @@ pub(crate) fn discover_models(
         if credential.trim().is_empty() {
             return Err(Error::new("CREDENTIAL_UNAVAILABLE"));
         }
-        request = apply_provider_auth(request, auth, &credential)?;
+        if let Some((name, value)) = provider_auth_header(auth, &credential)? {
+            request = request.header(name, value);
+        }
     } else if !is_loopback_endpoint(&profile.endpoint_url) {
         return Err(Error::new("PROVIDER_ENDPOINT"));
     }
@@ -741,8 +836,7 @@ fn decode_provider_response(
     request: &ModelRequest,
     capture: &TransportResponseCapture,
     last_diagnostics: &Arc<Mutex<Option<ProviderResponseDiagnostics>>>,
-    allow_research_label_variant: bool,
-    research_response_model_alias: Option<&str>,
+    response_label_policy: &ResponseLabelPolicy,
     latency_ms: u64,
     cancel: &CancellationToken,
     sink: &mut dyn ResponseCaptureSink,
@@ -777,13 +871,8 @@ fn decode_provider_response(
         Some(value) => value,
         None => return classify_and_error(sink, capture, "INVALID_PROVIDER_RESPONSE"),
     };
-    let label_variant = protocol == ProviderProtocol::ChatCompletions
-        && is_research_label_variant(
-            allow_research_label_variant,
-            &request.model,
-            model,
-            research_response_model_alias,
-        );
+    let label_variant = request.model == profile.requested_model
+        && response_label_policy.approved_alias(profile) == Some(model);
     record_diagnostics(
         last_diagnostics,
         response_diagnostics(
@@ -831,6 +920,9 @@ fn decode_provider_response(
         Ok(value) => value,
         Err(error) => return classify_and_error(sink, capture, error.code()),
     };
+    if cancel.is_cancelled() {
+        return classify_and_error(sink, capture, "CANCELLED");
+    }
     Ok(ProviderResult {
         provider_request_id: id.into(),
         request_digest: request.request_digest.clone(),
@@ -861,7 +953,12 @@ fn decode_chat_text(value: &Value) -> Result<String> {
         .filter(|choices| choices.len() == 1)
         .ok_or_else(|| Error::new("INVALID_PROVIDER_RESPONSE"))?;
     let choice = &choices[0];
-    if choice["finish_reason"].as_str() != Some("stop") {
+    if choice["finish_reason"].as_str() != Some("stop")
+        || choice
+            .get("index")
+            .is_some_and(|index| index.as_u64() != Some(0))
+        || !value["error"].is_null()
+    {
         return Err(Error::new("INVALID_PROVIDER_RESPONSE"));
     }
     Ok(response_content(choice)?.to_owned())
@@ -1166,57 +1263,6 @@ fn response_diagnostics(
         finish_reason,
         usage,
         latency_ms: Some(latency_ms),
-    }
-}
-
-fn is_research_label_variant(
-    allowed: bool,
-    requested_model: &str,
-    reported_model: &str,
-    approved_response_model_alias: Option<&str>,
-) -> bool {
-    if !allowed {
-        return false;
-    }
-    match approved_response_model_alias {
-        Some(approved) => matches!(
-            (requested_model, approved, reported_model),
-            (
-                "cn:deepseek-v4.1-flash",
-                "deepseek-v4.1-flash",
-                "deepseek-v4.1-flash"
-            ) | ("cn:hy4flash-free", "hy4-flash-free", "hy4-flash-free")
-        ),
-        None => {
-            requested_model == "cn:deepseek-v4.1-flash" && reported_model == "deepseek-v4.1-flash"
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_research_label_variant;
-
-    #[test]
-    fn approved_research_label_variant_accepts_exact_hy4_pair_only() {
-        assert!(is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "hy4-flash-free",
-            Some("hy4-flash-free"),
-        ));
-        assert!(!is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "hy4-flash-free",
-            Some("different-alias"),
-        ));
-        assert!(!is_research_label_variant(
-            true,
-            "cn:hy4flash-free",
-            "unapproved-model",
-            Some("hy4-flash-free"),
-        ));
     }
 }
 
@@ -1621,6 +1667,20 @@ mod loopback_transport_tests {
     }
 
     #[test]
+    fn valid_json_prefix_cannot_hide_truncated_or_ambiguous_response_framing() {
+        use super::validate_loopback_response_framing;
+        let header = "HTTP/1.1 200 OK\r\nContent-Length: 4";
+        assert!(validate_loopback_response_framing(header, 4).is_ok());
+        let truncated = validate_loopback_response_framing(header, 2).unwrap_err();
+        assert_eq!(truncated.code(), "PROVIDER_TRANSPORT");
+        for extra in ["Content-Length: 4", "Transfer-Encoding: chunked"] {
+            let ambiguous =
+                validate_loopback_response_framing(&format!("{header}\r\n{extra}"), 4).unwrap_err();
+            assert_eq!(ambiguous.code(), "INVALID_PROVIDER_RESPONSE");
+        }
+    }
+
+    #[test]
     fn stalled_response_is_bounded_by_the_absolute_deadline() {
         let (mut client, mut server) = loopback_pair();
         server
@@ -1981,6 +2041,19 @@ mod cache_usage_tests {
     }
 
     #[test]
+    fn chat_rejects_nonzero_choice_index_and_error_with_completed_text() {
+        let valid = serde_json::json!({"choices":[{"index":0,"finish_reason":"stop",
+            "message":{"role":"assistant","content":"{}"}}]});
+        assert!(decode_chat_text(&valid).is_ok());
+        let mut wrong_index = valid.clone();
+        wrong_index["choices"][0]["index"] = serde_json::json!(1);
+        assert!(decode_chat_text(&wrong_index).is_err());
+        let mut conflicting_error = valid;
+        conflicting_error["error"] = serde_json::json!({"message":"failed"});
+        assert!(decode_chat_text(&conflicting_error).is_err());
+    }
+
+    #[test]
     fn responses_rejects_incomplete_refusal_and_tool_output() {
         let body = serde_json::json!({
             "object": "response",
@@ -2135,8 +2208,10 @@ mod cache_usage_tests {
                 "test-key",
             ),
         ] {
-            let request = apply_provider_auth(client.post("http://127.0.0.1:1"), auth, "test-key")
-                .unwrap()
+            let (name, header) = provider_auth_header(auth, "test-key").unwrap().unwrap();
+            let request = client
+                .post("http://127.0.0.1:1")
+                .header(name, header)
                 .build()
                 .unwrap();
             for name in ["authorization", "x-api-key", "x-goog-api-key"] {
@@ -2177,7 +2252,7 @@ mod cache_usage_tests {
     }
 
     #[test]
-    fn preserves_workbuddy_cache_read_miss_and_write_counters() {
+    fn preserves_flat_cache_read_miss_and_write_counters() {
         let value = serde_json::json!({
             "prompt_tokens": 100,
             "completion_tokens": 7,

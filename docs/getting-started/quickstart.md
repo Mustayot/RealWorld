@@ -113,17 +113,16 @@ uses a separate session directory and loads operator JSON through
   must include max_request_bytes, max_response_bytes, max_completion_tokens
   and max_calls. Remote endpoints use HTTPS; local loopback may use HTTP.
   The standard layout is ordered_roles; the service must return pure JSON
-  decisions and a model label equal to requested_model.
+  decisions. By default its model label must equal requested_model.
 - Save the profile object as separate JSON. Run
   `realworld_demo profile-digest --profile <file>` to calculate
   provider_profile_digest in the approval material. Retain valid A3/A4
   approval, both roles, world digest and review references. Inject credentials
   into the process environment variable named by credential_env_name.
-- The historical WorkBuddy experimental profile (workbuddy2api-local-research,
-  http://127.0.0.1:7863/v1/chat/completions, cn:deepseek-v4.1-flash) uses the
-  existing cache key, thinking and explicit returned-label options. When this
-  route drops system messages, set prompt_layout to workbuddy_user_messages.
-  Standard third-party profiles send generic fields.
+- Keep live profiles and approval material in operator-local files. If the
+  endpoint needs user messages, cache hints, or an exact alternate response
+  label, see the [private profile configuration](../development/provider-qualification.md#private-profile-configuration)
+  and get approval for the updated profile digest.
 - Live session restart checks approval ID and profile digest. Switching service
   or model requires a new session and matching approval. Live branches require
   separate approval, with top-level bound_session_id set to the session_id

@@ -172,9 +172,9 @@ that cannot preserve system messages, a new profile may explicitly declare
 `product_user_messages` in its `capabilities` and select
 `"prompt_layout": "user_messages"` in the product configuration. Both must
 agree; a changed profile requires a new approval. This layout rewrites system
-roles to user roles without changing message order or content. It does not
-enable legacy gateway-specific request extensions. Ordered roles remain the
-default; the historical WorkBuddy option remains unchanged.
+roles to user roles without changing message order or content. Ordered roles
+remain the default. Extensions and alternate labels require the approved
+[private profile capabilities](../development/provider-qualification.md#private-profile-configuration).
 
 The loopback and live transports share one response interpretation boundary.
 For Chat Completions, the following envelope rules apply.
@@ -188,21 +188,19 @@ The semantic validator remains separate from the provider envelope.
 
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
-proof of the upstream model. The historical label exceptions do not qualify
-other aliases. A present but blank or mismatched model label retains
+proof of the upstream model. Frozen campaigns keep their approved pairs.
+Fresh research aliases require a private, digest-approved profile and an
+explicit research route policy. A present but blank or mismatched model label retains
 identity diagnostics and is rejected as `MODEL_ID_MISMATCH`; a missing
 or non-string model field is `INVALID_PROVIDER_RESPONSE`.
 
 ### Remaining qualification
 
-Issue #3 remains open. The four product protocols below are implemented;
-none is independently qualified against a real endpoint by offline tests.
-Broader parameter capabilities, transport cancellation guarantees and the
-L-12 two-ledger discrepancy remain open. See the
-[qualification procedure and evidence disposition](../development/provider-qualification.md).
-The historical G3 captures and L-11 readers are unchanged. The public evidence
-index does not supply the original slot-level captures needed to establish a
-root cause for L-12.
+The four product protocols have offline coverage. The archive product
+path has scoped A3 observations. Research live execution remains NOT_RUN.
+Cancellation stops local I/O. A remote provider can still process an
+already received request. See the
+[qualification procedure and historical reconciliation](../development/provider-qualification.md).
 
 The existing G2 capture-aware path records `record_real_http_post` after
 reserving the slot but before entering the transport, so that counter alone
@@ -211,8 +209,7 @@ count is also not a count of all sends, since ambiguous delivery may leave no
 response. Do not equate either with valid semantic results or committed world
 effects. Reconciliation must join the frozen slot identity, provider request
 digest, transport-start witness, raw response capture and authority readback.
-The historical counter and ledger schema are intentionally unchanged pending
-review of the original L-12 evidence.
+The archived counters and schemas retain their original definitions.
 
 A future A3 qualification requires a separately approved endpoint, exact
 model and profile digest, role-scoped material digests, request-byte
@@ -322,8 +319,8 @@ For modern Chat Completions-compatible models, the opt-in capabilities
 `chat_max_completion_tokens` and `chat_omit_temperature` select the newer
 output-limit field and omit the legacy temperature setting respectively.
 The final request bytes are validated against the exact selected fields and
-the approved output budget. These tags are valid only for Chat Completions;
-legacy WorkBuddy requests keep their historical layout and parameters.
+the approved output budget. These tags are valid only for Chat Completions.
+Historical request captures retain their original layout and parameters.
 Arbitrary parameter injection and silent fallback are not supported.
 
 Cancellation is checked again in the live worker before entering HTTP send;

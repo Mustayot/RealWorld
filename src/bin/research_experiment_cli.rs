@@ -1716,9 +1716,13 @@ fn run_lock_study_research_once(
         Err((status, error)) => {
             let snapshot = ledger.snapshot().ok();
             let response_diagnostics = route.last_diagnostics();
-            let outcome_classification = match error.as_str() {
-                "INVALID_SCHEMA" => "LIVE_RESPONSE_SCHEMA_REJECTED",
-                value if value.starts_with("S1_") => "LIVE_VALID_ROLE_NO_WORLD_EFFECT",
+            let outcome_classification = match snapshot.as_ref().map(|entry| entry.status.as_str())
+            {
+                Some("RESPONSE_QUARANTINED_MODEL_ID") => "LIVE_PROVIDER_RESPONSE_REJECTED",
+                Some("RESPONSE_RECORDED" | "RESPONSE_RECORDED_EXPLORATORY") => {
+                    "LIVE_CASE_UNVERIFIED_AFTER_CAPTURE"
+                }
+                None if route.request_count() == 0 => "LIVE_STOPPED_BEFORE_SEND",
                 _ => "UNKNOWN_SEND",
             };
             write_json(
@@ -1744,19 +1748,7 @@ fn run_lock_study_research_once(
         .snapshot()
         .map_err(|error| (1, error.code().into()))?;
     let response_diagnostics = route.last_diagnostics();
-    let world_effect_observed = case_result.get("world_commit").and_then(Value::as_bool)
-        == Some(true)
-        && case_result.get("world_mutation").and_then(Value::as_bool) == Some(true);
-    let outcome_classification = if case_result
-        .get("rejected")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || !world_effect_observed
-    {
-        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
-    } else {
-        "LIVE_S1_WORLD_EFFECT_OBSERVED_WITH_MODEL_PROVENANCE_UNVERIFIED"
-    };
+    let outcome_classification = lock_study_live_outcome(&case_result);
     write_json(
         &output.join("research_pilot_result.json"),
         &json!({
@@ -2791,7 +2783,7 @@ fn run_multi_actor_live_bounded(
             let model_label_status = diagnostics
                 .as_ref()
                 .map(|value| value.model_identity_status.clone())
-                .unwrap_or_else(|| "EXACT".into());
+                .unwrap_or_else(|| "UNKNOWN_UNVERIFIED".into());
             let ledger_state = multi_actor_live_response_state(&result, &pending.job_id);
             let usage_json = serde_json::to_string(&result.usage)
                 .map_err(|_| Error::from_code("SERIALIZE_ERROR"))?;
@@ -4533,6 +4525,40 @@ fn run_lock_study_case(
         "npc-a",
         case.name(),
     )
+}
+
+#[cfg(feature = "research-pilot")]
+fn lock_study_live_outcome(case_result: &Value) -> &'static str {
+    if case_result["research_call_state"] == "response_received_protocol_invalid" {
+        "LIVE_RESPONSE_SCHEMA_REJECTED"
+    } else if case_result["world_commit"] == true && case_result["world_mutation"] == true {
+        "LIVE_S1_WORLD_EFFECT_OBSERVED_WITH_MODEL_PROVENANCE_UNVERIFIED"
+    } else if case_result["research_call_state"] == "response_stored" {
+        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
+    } else {
+        "LIVE_CASE_UNVERIFIED_AFTER_CAPTURE"
+    }
+}
+
+#[cfg(all(test, feature = "research-pilot"))]
+#[test]
+fn lock_study_summary_keeps_protocol_rejection_distinct_from_valid_role() {
+    let mut case = json!({
+        "rejected": true,
+        "reason_code": "INVALID_SCHEMA",
+        "research_call_state": "response_received_protocol_invalid",
+        "world_commit": false,
+        "world_mutation": false
+    });
+    assert_eq!(
+        lock_study_live_outcome(&case),
+        "LIVE_RESPONSE_SCHEMA_REJECTED"
+    );
+    case["research_call_state"] = json!("response_stored");
+    assert_eq!(
+        lock_study_live_outcome(&case),
+        "LIVE_VALID_ROLE_NO_WORLD_EFFECT"
+    );
 }
 
 fn lock_study_action_intent_role_output_schema() -> Value {
@@ -6985,7 +7011,9 @@ mod research_pilot_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    const SELECTED_MODEL: &str = "cn:deepseek-v4.1-flash";
+    const SELECTED_MODEL: &str = "fixture:pilot-model";
+    const APPROVED_RESPONSE_LABEL: &str = "fixture:pilot-response";
+    const OTHER_MODEL: &str = "fixture:unapproved-model";
 
     #[test]
     fn research_role_output_contract_is_source_accurate_and_does_not_seed_an_action() {
@@ -7147,51 +7175,8 @@ mod research_pilot_tests {
         LockStudyAuthorizationContext,
         String,
     ) {
-        let job_id = "g1-s1-research-pilot-integration-job";
-        let intent = lock_study_action_intent(materials, LockStudyCase::Positive)
-            .expect("valid action intent");
-        let intent_text = serde_json::to_string(&intent).expect("intent JSON");
-        let role_output = lock_study_role_output(job_id, "act", &intent_text);
-        let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
-            "id": "g1-s1-research-pilot-fake-response",
-            "model": reported_model,
-            "choices": [{
-                "message": {
-                    "role": "assistant",
-                    "content": serde_json::to_string(&role_output).expect("role output JSON")
-                },
-                "finish_reason": "stop"
-            }],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 4}
-        })));
-        let mut profile = research_pilot_profile(
-            SELECTED_MODEL.into(),
-            vec![SELECTED_MODEL.into(), "cn:hy4flash".into()],
-        );
-        profile.endpoint_url = server.url();
-        let approval =
-            research_pilot_approval(&profile, &materials.fixture_digest).expect("pilot approval");
-        let review_catalog = ReviewCatalog {
-            review_refs: approval.review_attestation_refs.clone(),
-            approved_material_digests: vec![materials.fixture_digest.clone()],
-        };
-        let authorization =
-            LockStudyAuthorizationContext::ResearchPilot(LockStudyAuthorizationDetails {
-                profile: profile.clone(),
-                approval,
-                review_catalog,
-                source: "research_pilot_test",
-            });
-        let route = LockStudyResearchPilotRoute::new(
-            profile,
-            "test-credential-not-delivered".into(),
-            Arc::new(OneShotLedger::new(
-                ledger_path,
-                super::LOCK_STUDY_RESEARCH_PILOT_RUN_ID,
-                super::LOCK_STUDY_RESEARCH_PILOT_NONCE,
-            )),
-        );
-        (server, route, authorization, job_id.into())
+        let response = valid_provider_response(materials, reported_model);
+        test_route_with_response(materials, response, ledger_path)
     }
 
     fn valid_provider_response(materials: &LockStudyPilotMaterials, reported_model: &str) -> Value {
@@ -7226,11 +7211,15 @@ mod research_pilot_tests {
     ) {
         let job_id = "g1-s1-research-pilot-integration-job";
         let server = FakeHttpServer::start(FakeHttpResponse::json(response));
-        let mut profile = research_pilot_profile(
-            SELECTED_MODEL.into(),
-            vec![SELECTED_MODEL.into(), "cn:hy4flash".into()],
-        );
+        let mut profile = research_pilot_profile(SELECTED_MODEL.into(), Vec::new());
+        profile.provider_alias = "synthetic-loopback-pilot".into();
         profile.endpoint_url = server.url();
+        profile
+            .allowed_model_ids
+            .push(APPROVED_RESPONSE_LABEL.into());
+        profile
+            .capabilities
+            .push("research_response_label_alias".into());
         let approval =
             research_pilot_approval(&profile, &materials.fixture_digest).expect("pilot approval");
         let review_catalog = ReviewCatalog {
@@ -7259,13 +7248,10 @@ mod research_pilot_tests {
     #[test]
     fn research_pilot_profile_pins_only_the_selected_model() {
         let profile = research_pilot_profile(
-            "cn:deepseek-v4.1-flash".into(),
-            vec!["cn:deepseek-v4.1-flash".into(), "cn:hy4flash".into()],
+            SELECTED_MODEL.into(),
+            vec![SELECTED_MODEL.into(), OTHER_MODEL.into()],
         );
-        assert_eq!(
-            profile.allowed_model_ids,
-            vec!["cn:deepseek-v4.1-flash".to_string()]
-        );
+        assert_eq!(profile.allowed_model_ids, vec![SELECTED_MODEL.to_string()]);
     }
 
     #[test]
@@ -7327,7 +7313,7 @@ mod research_pilot_tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("integration root");
         let ledger_path = root.join("ledger.sqlite");
-        let mut response = valid_provider_response(&materials, "deepseek-v4.1-flash");
+        let mut response = valid_provider_response(&materials, SELECTED_MODEL);
         response["choices"][0]["message"]["content"] = json!(
             r#"{"request_id":"research-request-0","principal":"npc-a","role":"ActorIntent","intent":{"action":"opaque"}}"#
         );
@@ -7366,7 +7352,7 @@ mod research_pilot_tests {
         std::fs::create_dir_all(&root).expect("integration root");
         let ledger_path = root.join("ledger.sqlite");
         let (server, route, authorization, job_id) =
-            test_route(&materials, "deepseek-v4.1-flash", &ledger_path);
+            test_route(&materials, APPROVED_RESPONSE_LABEL, &ledger_path);
         let output = root.join("variant");
         std::fs::create_dir_all(&output).expect("variant output");
         let result = run_lock_study_core_case(
@@ -7388,7 +7374,7 @@ mod research_pilot_tests {
         let diagnostic = route.last_diagnostics().expect("variant diagnostics");
         assert_eq!(
             diagnostic.reported_response_model.as_deref(),
-            Some("deepseek-v4.1-flash")
+            Some(APPROVED_RESPONSE_LABEL)
         );
         assert_eq!(diagnostic.requested_model, SELECTED_MODEL);
         assert_eq!(diagnostic.model_identity_status, "LABEL_VARIANT_UNVERIFIED");
@@ -7465,13 +7451,13 @@ mod research_pilot_tests {
     fn research_pilot_protocol_failures_do_not_bypass_world_validation() {
         let materials = materials();
         let mut responses = Vec::new();
-        let mut tool_calls = valid_provider_response(&materials, "deepseek-v4.1-flash");
+        let mut tool_calls = valid_provider_response(&materials, SELECTED_MODEL);
         tool_calls["choices"][0]["message"]["tool_calls"] = json!([]);
         responses.push(tool_calls);
-        let mut incomplete = valid_provider_response(&materials, "deepseek-v4.1-flash");
+        let mut incomplete = valid_provider_response(&materials, SELECTED_MODEL);
         incomplete["choices"][0]["finish_reason"] = json!("length");
         responses.push(incomplete);
-        let mut empty_choices = valid_provider_response(&materials, "deepseek-v4.1-flash");
+        let mut empty_choices = valid_provider_response(&materials, SELECTED_MODEL);
         empty_choices["choices"] = json!([]);
         responses.push(empty_choices);
 
@@ -7518,7 +7504,7 @@ mod research_pilot_tests {
         std::fs::create_dir_all(&root).expect("integration root");
         let ledger_path = root.join("ledger.sqlite");
         let (server, route, authorization, job_id) =
-            test_route(&materials, "cn:hy4flash", &ledger_path);
+            test_route(&materials, OTHER_MODEL, &ledger_path);
         let output = root.join("mismatch");
         std::fs::create_dir_all(&output).expect("mismatch output");
         let result = run_lock_study_core_case(
@@ -7549,7 +7535,7 @@ mod research_pilot_tests {
         std::fs::create_dir_all(&root).expect("integration root");
         let ledger_path = root.join("ledger.sqlite");
         let (server, route, authorization, job_id) =
-            test_route(&materials, "cn:hy4flash", &ledger_path);
+            test_route(&materials, OTHER_MODEL, &ledger_path);
         let output = root.join("mismatch");
         std::fs::create_dir_all(&output).expect("mismatch output");
         let result = run_lock_study_core_case(
@@ -7572,7 +7558,7 @@ mod research_pilot_tests {
         assert_eq!(diagnostic.http_status, 200);
         assert_eq!(
             diagnostic.reported_response_model.as_deref(),
-            Some("cn:hy4flash")
+            Some(OTHER_MODEL)
         );
         assert_eq!(diagnostic.model_identity_status, "DIFFERENT_MODEL");
         assert!(diagnostic.response_body_sha256.starts_with("sha256:"));
@@ -7591,7 +7577,7 @@ mod research_pilot_tests {
             .expect("persisted response diagnostics");
         assert_eq!(
             persisted.reported_response_model.as_deref(),
-            Some("cn:hy4flash")
+            Some(OTHER_MODEL)
         );
         let _ = std::fs::remove_dir_all(root);
     }

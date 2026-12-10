@@ -3,7 +3,7 @@
 //! ProductSession owns actor selection, durable slots and audience; the host
 //! and runtime retain reservation, response capture and commit authority.
 
-use crate::actor_request::{DEFAULT_ACTOR_MODEL_ID, actor_decision_request_with_product_state};
+use crate::actor_request::actor_decision_request_with_product_state;
 use crate::actor_response::{
     ModelDecisionNormalization, MultiActorProviderExchange, accept_normalized_actor_response,
     commit_actor_provider_action, normalize_captured_actor_response,
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// Model alias used by the product actor decision request.
-pub const PRODUCT_ACTOR_MODEL_ID: &str = DEFAULT_ACTOR_MODEL_ID;
+pub const PRODUCT_ACTOR_MODEL_ID: &str = "fixture:product-actor";
 
 /// A single scheduled actor call. The session owns the durable cursor and
 /// assigns a stable, unique job/slot pair for each session, branch, round and
@@ -139,7 +139,7 @@ where
         ProductProviderWire {
             model: PRODUCT_ACTOR_MODEL_ID,
             layout: ProductPromptLayout::OrderedRoles,
-            workbuddy_extensions: true,
+            chat_extensions: true,
             protocol: crate::provider::ProviderProtocol::ChatCompletions,
             chat_parameters: crate::provider::ChatParameterPolicy::default(),
         },

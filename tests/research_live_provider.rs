@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 struct RecordingCaptureSink {
     captures: Vec<TransportResponseCapture>,
     classifications: Vec<String>,
+    cancel_on_capture: Option<CancellationToken>,
 }
 
 impl RecordingCaptureSink {
@@ -24,6 +25,7 @@ impl RecordingCaptureSink {
         Self {
             captures: Vec::new(),
             classifications: Vec::new(),
+            cancel_on_capture: None,
         }
     }
 }
@@ -34,6 +36,9 @@ impl ResponseCaptureSink for RecordingCaptureSink {
         capture: &TransportResponseCapture,
     ) -> realworld::Result<()> {
         self.captures.push(capture.clone());
+        if let Some(cancel) = &self.cancel_on_capture {
+            cancel.cancel();
+        }
         Ok(())
     }
 
@@ -107,8 +112,8 @@ fn approved_capture_request() -> ModelRequest {
         "c1r4-request-1",
         "c1r4-job-1",
         ResearchRole::ActorIntent,
-        "cn:hy4flash-free",
-        br#"{"model":"cn:hy4flash-free","messages":[{"role":"system","content":"Return one ModelDecisionWireV2 JSON object."},{"role":"user","content":"visible actor context"}],"stream":false,"temperature":0,"max_tokens":8192}"#.to_vec(),
+        "fixture:request-label",
+        br#"{"model":"fixture:request-label","messages":[{"role":"system","content":"Return one ModelDecisionWireV2 JSON object."},{"role":"user","content":"visible actor context"}],"stream":false,"temperature":0,"max_tokens":8192}"#.to_vec(),
     )
     .expect("approved request")
 }
@@ -116,12 +121,19 @@ fn approved_capture_request() -> ModelRequest {
 fn approved_capture_profile(endpoint: String) -> ProviderProfile {
     ProviderProfile {
         version: "r1.provider/1.0".into(),
-        provider_alias: "workbuddy2api-local-g3-c1r4-test".into(),
+        provider_alias: "loopback-capture-fixture".into(),
         endpoint_url: endpoint,
-        allowed_model_ids: vec!["cn:hy4flash-free".into()],
-        requested_model: "cn:hy4flash-free".into(),
+        allowed_model_ids: vec![
+            "fixture:request-label".into(),
+            "fixture-returned-label".into(),
+        ],
+        requested_model: "fixture:request-label".into(),
         credential_env_name: "C1R4_SYNTHETIC_CREDENTIAL".into(),
-        capabilities: vec!["json".into(), "chat_completions".into()],
+        capabilities: vec![
+            "json".into(),
+            "chat_completions".into(),
+            "research_response_label_alias".into(),
+        ],
         sampling: json!({"temperature": 0}),
         limits: ProviderLimits {
             max_completion_tokens: 8192,
@@ -162,7 +174,7 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
         let error = HttpModelTransport::new_with_approved_research_label_variant(
             profile,
             "synthetic-c1r4-credential".into(),
-            "hy4-flash-free",
+            "fixture-returned-label",
         )
         .invoke_with_response_capture(
             &permit,
@@ -177,6 +189,239 @@ fn c1r4_approved_reqwest_faults_keep_http_capture_distinct_from_unknown() {
         assert_eq!(sink.captures.len() == 1, expect_capture);
         assert_eq!(server.request_count(), 1);
     }
+}
+
+#[test]
+fn research_response_label_requires_exact_profile_and_route_approval() {
+    let cases = [
+        (
+            true,
+            "fixture-returned-label",
+            "fixture-returned-label",
+            true,
+        ),
+        (true, "unapproved-label", "fixture-returned-label", false),
+        (true, "fixture-returned-label", "unapproved-label", false),
+        (
+            false,
+            "fixture-returned-label",
+            "fixture-returned-label",
+            false,
+        ),
+    ];
+    for (profile_allows_alias, explicit_alias, reported, accepted) in cases {
+        let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+            "id": "response-1", "model": reported, "choices": [{
+                "message": {"role": "assistant", "content": r#"{"kind":"idle"}"#},
+                "finish_reason": "stop",
+            }],
+        })));
+        let mut profile = approved_capture_profile(server.url());
+        if !profile_allows_alias {
+            profile
+                .capabilities
+                .retain(|cap| cap != "research_response_label_alias");
+        }
+        let request = approved_capture_request();
+        let permit = ProviderPermit::authorize_for_call(
+            &profile,
+            &approval(&profile),
+            &["6sol-review"],
+            1,
+            ResearchRole::ActorIntent,
+            MATERIAL_DIGEST,
+            &request.job_id,
+            &request.request_digest,
+        )
+        .expect("approved permit");
+        let context =
+            ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST)
+                .expect("context");
+        let reservation = reservation_for(&request);
+        let transport = HttpModelTransport::new_with_approved_research_label_variant(
+            profile,
+            "synthetic-capture-credential".into(),
+            explicit_alias,
+        );
+        let result = transport.invoke(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &CancellationToken::new(),
+        );
+        if accepted {
+            assert_eq!(
+                result
+                    .expect("approved exact configured alias")
+                    .reported_model,
+                reported
+            );
+            assert_eq!(
+                transport.last_diagnostics().unwrap().model_identity_status,
+                "LABEL_VARIANT_UNVERIFIED"
+            );
+        } else {
+            assert_eq!(
+                result.expect_err("unexpected alias").code(),
+                "MODEL_ID_MISMATCH"
+            );
+        }
+        assert_eq!(server.request_count(), 1);
+    }
+}
+
+#[test]
+fn cancellation_before_start_and_after_capture_preserves_the_boundary() {
+    let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+        "id":"response-1","model":"fake-model","choices":[{
+            "message":{"role":"assistant","content":"{}"},"finish_reason":"stop"
+        }]
+    })));
+    let profile = profile(server.url());
+    let request = request();
+    let permit = ProviderPermit::authorize_for_call(
+        &profile,
+        &approval(&profile),
+        &["6sol-review"],
+        1,
+        ResearchRole::ActorIntent,
+        MATERIAL_DIGEST,
+        &request.job_id,
+        &request.request_digest,
+    )
+    .unwrap();
+    let context =
+        ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST).unwrap();
+    let transport = HttpModelTransport::new(profile);
+    for cancel_before_start in [true, false] {
+        let reservation = reservation_for(&request);
+        let cancel = CancellationToken::new();
+        let mut sink = RecordingCaptureSink::new();
+        if cancel_before_start {
+            cancel.cancel();
+        } else {
+            sink.cancel_on_capture = Some(cancel.clone());
+        }
+        let error = transport
+            .invoke_with_response_capture(
+                &permit,
+                &request,
+                &context,
+                &reservation,
+                &cancel,
+                &mut sink,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "CANCELLED");
+        assert_eq!(sink.captures.len(), usize::from(!cancel_before_start));
+        assert_eq!(server.request_count(), usize::from(!cancel_before_start));
+        if !cancel_before_start {
+            assert_eq!(sink.classifications, ["CANCELLED"]);
+        }
+    }
+}
+
+#[test]
+fn cancelled_live_transport_closes_stalled_body_without_accepting_or_resending() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!(
+        "http://{}/v1/chat/completions",
+        listener.local_addr().unwrap()
+    );
+    let cancel = CancellationToken::new();
+    let peer_cancel = cancel.clone();
+    let request = request();
+    let body_len = request.body.len();
+    let peer = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "POST did not reach loopback");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("accept: {error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut received = Vec::new();
+        let mut buf = [0; 1024];
+        loop {
+            let count = stream.read(&mut buf).unwrap();
+            assert!(count > 0, "POST closed before the request was read");
+            received.extend_from_slice(&buf[..count]);
+            if let Some(split) = received.windows(4).position(|w| w == b"\r\n\r\n")
+                && received.len() >= split + 4 + body_len
+            {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{")
+            .unwrap();
+        peer_cancel.cancel();
+        match stream.read(&mut buf) {
+            Ok(0) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+            result => panic!("cancelled exchange left its connection open: {result:?}"),
+        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+    let profile = profile(endpoint);
+    let permit = ProviderPermit::authorize_for_call(
+        &profile,
+        &approval(&profile),
+        &["6sol-review"],
+        1,
+        ResearchRole::ActorIntent,
+        MATERIAL_DIGEST,
+        &request.job_id,
+        &request.request_digest,
+    )
+    .unwrap();
+    let context =
+        ProviderInvocationContext::from_trusted_clock(profile.clone(), MATERIAL_DIGEST).unwrap();
+    let reservation = reservation_for(&request);
+    let transport = HttpModelTransport::new(profile);
+    let mut sink = RecordingCaptureSink::new();
+    let error = transport
+        .invoke_with_response_capture(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &cancel,
+            &mut sink,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "CANCELLED");
+    assert!(sink.captures.is_empty());
+    assert!(sink.classifications.is_empty());
+    let error = transport
+        .invoke_with_response_capture(
+            &permit,
+            &request,
+            &context,
+            &reservation,
+            &CancellationToken::new(),
+            &mut sink,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "PROVIDER_CALL_NOT_AVAILABLE");
+    peer.join().unwrap();
 }
 
 #[test]

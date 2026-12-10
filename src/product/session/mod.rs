@@ -57,8 +57,6 @@ pub const PRODUCT_SESSION_SCHEMA: &str = "realworld-demo.session/1";
 pub const PRODUCT_MAX_LIVE_SLOTS: u64 = u64::MAX;
 pub const PRODUCT_LIVE_MAX_POSTS: u64 = PRODUCT_MAX_LIVE_SLOTS;
 pub const PRODUCT_DEFAULT_MAX_TOKENS: u32 = 32768;
-pub const PRODUCT_LIVE_ENDPOINT: &str = "http://127.0.0.1:7863/v1/chat/completions";
-pub const PRODUCT_LIVE_PROVIDER_ALIAS: &str = "workbuddy2api-local-research";
 
 const PRODUCT_PLAYER_RUNTIME_PRINCIPAL: &str = "player";
 const PRODUCT_PLAYER_ID_PREFIX: &str = "player-";
@@ -273,7 +271,6 @@ struct LiveConfig {
     profile: ProviderProfile,
     approval: LiveApproval,
     review_catalog: Vec<String>,
-    response_model_alias: Option<String>,
     prompt_layout: ProductPromptLayout,
     credential: String,
 }
@@ -319,17 +316,17 @@ impl ProductRunMode {
     }
 
     fn provider_wire(&self) -> ProductProviderWire<'_> {
-        let (model, workbuddy_extensions) = match self {
+        let (model, chat_extensions) = match self {
             Self::OfflineFixture => (PRODUCT_ACTOR_MODEL_ID, true),
             Self::Live(config) => (
                 config.profile.requested_model.as_str(),
-                legacy_workbuddy_profile(&config.profile),
+                config.profile.product_chat_extensions(),
             ),
         };
         ProductProviderWire {
             model,
             layout: self.prompt_layout(),
-            workbuddy_extensions,
+            chat_extensions,
             protocol: match self {
                 Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,
                 Self::Live(config) => config.profile.protocol(),
@@ -381,7 +378,6 @@ impl ProductRunMode {
         #[cfg(feature = "live-model")]
         crate::provider_http::validate_http_endpoint(&input.profile.endpoint_url)
             .map_err(|_| Error::new("LIVE_AUTH_BLOCKED"))?;
-        let workbuddy = legacy_workbuddy_profile(&input.profile);
         let profile_digest = input
             .profile
             .digest()
@@ -393,28 +389,15 @@ impl ProductRunMode {
             || (requires_session_binding && input.bound_session_id.is_none())
             || input.approval.approval_id.trim().is_empty()
             || input.profile.test_permit_nonce.is_some()
-            || (workbuddy
-                && (input.profile.protocol() != crate::provider::ProviderProtocol::ChatCompletions
-                    || input.profile.chat_parameters()
-                        != crate::provider::ChatParameterPolicy::default()
-                    || input.profile.authentication()
-                        != crate::provider::ProviderAuthentication::Bearer))
             || input.profile.limits.max_calls == 0
             || input.profile.limits.max_completion_tokens == 0
-            || (matches!(
-                input.prompt_layout,
-                ProductPromptLayout::WorkbuddyUserMessages
-            ) && !workbuddy)
             || (matches!(input.prompt_layout, ProductPromptLayout::UserMessages)
                 != input
                     .profile
                     .capabilities
                     .iter()
                     .any(|capability| capability == "product_user_messages"))
-            || input
-                .response_model_alias
-                .as_deref()
-                .is_some_and(|alias| !workbuddy || alias != "deepseek-v4.1-flash")
+            || input.response_model_alias.as_deref() != input.profile.product_response_model_alias()
             || input.approval.provider_profile_digest != profile_digest
             || input.approval.allowed_roles.len() != 2
             || !input
@@ -470,17 +453,10 @@ impl ProductRunMode {
             profile: input.profile,
             approval: input.approval,
             review_catalog: input.review_catalog,
-            response_model_alias: input.response_model_alias,
             prompt_layout: input.prompt_layout,
             credential,
         }))
     }
-}
-
-fn legacy_workbuddy_profile(profile: &ProviderProfile) -> bool {
-    profile.provider_alias == PRODUCT_LIVE_PROVIDER_ALIAS
-        && profile.endpoint_url == PRODUCT_LIVE_ENDPOINT
-        && profile.requested_model == PRODUCT_ACTOR_MODEL_ID
 }
 
 pub struct ProductSession {
@@ -617,13 +593,10 @@ impl ProductSession {
         };
         slots.check_live_binding(approval_id)?;
         if let ProductRunMode::Live(config) = &mode {
-            // Saves predating the persisted profile digest only supported WorkBuddy.
+            // Historical live sessions still require a trustworthy profile binding.
             let profile_matches = match &slots.live_profile_digest {
                 Some(digest) => digest == &config.approval.provider_profile_digest,
-                None if slots.live_binding.is_some() || slots.has_legacy_live_slots() => {
-                    legacy_workbuddy_profile(&config.profile)
-                }
-                None => true,
+                None => slots.live_binding.is_none() && !slots.has_legacy_live_slots(),
             };
             if !profile_matches {
                 return Err(Error::new("LIVE_AUTH_BLOCKED"));
@@ -2462,17 +2435,10 @@ fn provider_exchange(
                 config.profile.clone(),
                 &pending.material_digest,
             )?;
-            let transport = match &config.response_model_alias {
-                Some(alias) => HttpModelTransport::new_with_approved_research_label_variant(
-                    config.profile.clone(),
-                    config.credential.clone(),
-                    alias,
-                ),
-                None => HttpModelTransport::new_with_credential(
-                    config.profile.clone(),
-                    config.credential.clone(),
-                ),
-            };
+            let transport = HttpModelTransport::new_with_product_credential(
+                config.profile.clone(),
+                config.credential.clone(),
+            );
             let result = transport.invoke_with_response_capture(
                 &permit,
                 request,
@@ -2485,11 +2451,12 @@ fn provider_exchange(
                 fs::write(prefix.with_extension("response.json"), raw_body)
                     .map_err(|_| Error::new("STORAGE_ERROR"))?;
             }
+            let label_variant = result.reported_model != config.profile.requested_model;
             Ok(MultiActorProviderExchange {
                 result,
                 decision_basis: json!({"mode": "LIVE", "actor_id": actor_id}),
                 provider_mode: "LIVE".into(),
-                model_label_status: if config.response_model_alias.is_some() {
+                model_label_status: if label_variant {
                     "APPROVED_LABEL_VARIANT"
                 } else {
                     "EXACT_MODEL_PIN"

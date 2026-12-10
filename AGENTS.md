@@ -109,6 +109,16 @@ scope, bilingual surfaces and evidence exceptions.
   `pwsh -File scripts/gen_source_lineage.ps1` when source paths or bytes change.
   The runtime fingerprint is computed by `build.rs`, not read from Markdown.
 
+## Confidentiality
+
+- Keep operational provider profiles, model IDs, endpoints, credentials and
+  raw qualification evidence outside the checkout. Preserve frozen research
+  records and required protocol attribution.
+- Before publishing provider or evidence changes, follow the
+  [publication check](docs/development/provider-qualification.md#publication-check).
+  Check the outgoing commits, PR text and each intended attachment against
+  the operator's private denylist. Share scoped findings and limitations.
+
 ## Evidence and claim boundaries
 
 - Preserve the recorded R1 verdict, CONDITIONAL / NOT_READY; do not present

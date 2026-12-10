@@ -6,7 +6,6 @@ use crate::{Error, ModelRequest, ResearchRole, Result, canonical_json};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub(crate) const DEFAULT_ACTOR_MODEL_ID: &str = "cn:deepseek-v4.1-flash";
 pub(crate) const LOCATION_IDS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];
 #[cfg(feature = "offline-admission")]
 pub(crate) const CANARY_LOCATIONS: [&str; 3] = ["loc-archive", "loc-mirror", "loc-commons"];

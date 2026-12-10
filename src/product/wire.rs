@@ -21,7 +21,6 @@ const PRODUCT_HISTORY_WIRE_SCHEMA: &str = "realworld-demo.authorized-history/2";
 pub(crate) enum ProductPromptLayout {
     #[default]
     OrderedRoles,
-    WorkbuddyUserMessages,
     UserMessages,
 }
 
@@ -51,7 +50,7 @@ impl ProductPromptLayout {
 pub(crate) struct ProductProviderWire<'a> {
     pub model: &'a str,
     pub layout: ProductPromptLayout,
-    pub workbuddy_extensions: bool,
+    pub chat_extensions: bool,
     pub protocol: crate::provider::ProviderProtocol,
     pub chat_parameters: crate::provider::ChatParameterPolicy,
 }
@@ -66,7 +65,7 @@ pub(crate) fn finalize_product_provider_request(
     body["max_tokens"] = json!(max_tokens);
     body["temperature"] = json!(0);
     wire.layout.apply(&mut body)?;
-    if wire.workbuddy_extensions {
+    if wire.chat_extensions {
         body["thinking"] = json!({"type": "disabled"});
     } else {
         body.as_object_mut()
@@ -74,7 +73,7 @@ pub(crate) fn finalize_product_provider_request(
             .remove("prompt_cache_key");
     }
     if wire.chat_parameters != crate::provider::ChatParameterPolicy::default() {
-        if wire.workbuddy_extensions
+        if wire.chat_extensions
             || wire.protocol != crate::provider::ProviderProtocol::ChatCompletions
         {
             return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
@@ -93,7 +92,7 @@ pub(crate) fn finalize_product_provider_request(
         }
     }
     if wire.protocol == crate::provider::ProviderProtocol::OpenAiResponses {
-        if wire.workbuddy_extensions {
+        if wire.chat_extensions {
             return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
         }
         body = json!({
@@ -105,13 +104,13 @@ pub(crate) fn finalize_product_provider_request(
         });
     }
     if wire.protocol == crate::provider::ProviderProtocol::AnthropicMessages {
-        if wire.workbuddy_extensions {
+        if wire.chat_extensions {
             return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
         }
         body = anthropic_product_body(&body)?;
     }
     if wire.protocol == crate::provider::ProviderProtocol::GeminiGenerateContent {
-        if wire.workbuddy_extensions {
+        if wire.chat_extensions {
             return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
         }
         body = gemini_product_body(&body)?;
@@ -1048,9 +1047,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workbuddy_user_messages_preserve_ordered_content_and_isolate_cache_key() {
+    fn user_messages_preserve_ordered_content_and_isolate_cache_key() {
         let standard = json!({
-            "model": "cn:deepseek-v4.1-flash",
+            "model": "fixture:chat",
             "stream": false,
             "prompt_cache_key": "rw1-0123456789abcdef",
             "messages": [
@@ -1062,7 +1061,7 @@ mod tests {
             ]
         });
         let mut compatible = standard.clone();
-        ProductPromptLayout::WorkbuddyUserMessages
+        ProductPromptLayout::UserMessages
             .apply(&mut compatible)
             .unwrap();
         for (original, adapted) in standard["messages"]
