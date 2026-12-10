@@ -2,6 +2,10 @@
 
 ## Integrated baseline
 
+For current dispositions and follow-up acceptance conditions, see the
+[debt inventory](../limitations/debt-inventory.md) (GAP-016–018 and L-20).
+The measurements below retain their recorded historical scope.
+
 Issue #16 starts from `8a8bb81a45be8185b297f242234033daf10f6189` after
 PR #9, #11 and #14. The [provider PR gate](https://github.com/Mustayot/RealWorld/actions/runs/47265448627)
 used Rust 1.100.1 and recorded 666 Windows default and 798 Windows research
@@ -145,8 +149,10 @@ See [build and test](build-and-test.md) for local CI prerequisites,
 nextest installation and the complete feature matrix. Raising the floor,
 adding per-module targets, and tracking condition or branch coverage need
 repeat measurements and a review of high-risk blind spots. A percentage
-does not establish persistence or authorization correctness. Fixing the
-existing broad Clippy warning backlog belongs with Issue #15.
+does not establish persistence or authorization correctness. The historical
+Clippy warning backlog is recorded as L-20 in the
+[debt inventory](../limitations/debt-inventory.md); Issue #15 is closed and
+no zero-warning policy or current warning count is established.
 
 ## Repository protection
 
