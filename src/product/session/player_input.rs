@@ -849,7 +849,10 @@ mod tests {
         else {
             panic!("expected model routing for the compound plan");
         };
-        let hint = plan.action_intent.as_ref().expect("unconditional typed hint");
+        let hint = plan
+            .action_intent
+            .as_ref()
+            .expect("unconditional typed hint");
         assert_eq!(hint.steps.len(), 3);
         for (index, step) in hint.steps.iter().enumerate() {
             assert_eq!(step.step_id, plan.steps[index].step_id);
