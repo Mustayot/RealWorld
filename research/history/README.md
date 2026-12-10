@@ -10,7 +10,7 @@ closeout integration and lack of historical joint evidence.
 The statements below describe historical version archaeology, not current
 source paths or new per-capability verdicts. The [current inventory](../../docs/limitations/debt-inventory.md#capability-archaeology-crosswalk)
 accounts for all 33 IDs and distinguishes integrated capabilities from
-remaining gaps. The original per-row ledger is not in this repository.
+remaining gaps. The 2026-12-10 operator-side recovery report establishes the historical verdict and verification summary below. The original ledger remains outside this repository.
 
 ## 1. Version IDs
 
@@ -62,6 +62,54 @@ archived `versions.jsonl`.
 | CAP-027…031 | Full-state continuation, cross-store crash probe, counterfactual gate, multi-NPC bridge, WP3 compatibility bridge | `tests/*`, `src/wp3_*.rs` |
 | CAP-032 | Cache closeout evidence sessions (archive only) | Archive |
 | CAP-033 | Bundle resource closure and typed-reference resolution | `src/bundle_import.rs`, verdict `UNRESOLVED` |
+
+### Historical dispositions recovered on 2026-12-10
+
+The operator-side recovery report reconciled all 33 ledger entries. This
+sanitized classification summary is not a new assessment of current
+implementation or research acceptance. No raw ledger is published.
+
+| ID | Historical verdict | Historical verification |
+| --- | --- | --- |
+| CAP-001 | KEEP | executed_verified |
+| CAP-002 | KEEP | executed_verified |
+| CAP-003 | KEEP | executed_verified |
+| CAP-004 | KEEP | executed_verified |
+| CAP-005 | KEEP | executed_verified |
+| CAP-006 | KEEP | executed_verified |
+| CAP-007 | KEEP | executed_verified |
+| CAP-008 | KEEP | executed_verified |
+| CAP-009 | KEEP | executed_verified |
+| CAP-010 | KEEP | executed_verified |
+| CAP-011 | KEEP | executed_verified |
+| CAP-012 | KEEP | executed_verified |
+| CAP-013 | MERGE | reachable |
+| CAP-014 | KEEP | executed_verified |
+| CAP-015 | KEEP | executed_verified |
+| CAP-016 | KEEP | executed_verified |
+| CAP-017 | KEEP | executed_verified |
+| CAP-018 | KEEP | executed_verified |
+| CAP-019 | MERGE | executed_verified |
+| CAP-020 | MERGE | reachable |
+| CAP-021 | FIX | executed_verified |
+| CAP-022 | KEEP | executed_verified |
+| CAP-023 | KEEP | executed_verified |
+| CAP-024 | KEEP | executed_verified |
+| CAP-025 | KEEP | executed_verified |
+| CAP-026 | MERGE | reachable |
+| CAP-027 | MERGE | reachable |
+| CAP-028 | MERGE | implemented_only |
+| CAP-029 | MERGE | implemented_only |
+| CAP-030 | MERGE | implemented_only |
+| CAP-031 | KEEP | executed_verified |
+| CAP-032 | ARCHIVE_ONLY | executed_verified |
+| CAP-033 | UNRESOLVED | implemented_only |
+
+Totals: 22 KEEP, 8 MERGE, 1 FIX, 1 ARCHIVE_ONLY, 1 UNRESOLVED;
+25 executed_verified, 4 reachable, 4 implemented_only. The historical
+verification column does not establish current HEAD verification. See the
+[current debt crosswalk](../../docs/limitations/debt-inventory.md#capability-archaeology-crosswalk)
+for remaining obligations.
 
 ## 4. Three hard findings
 

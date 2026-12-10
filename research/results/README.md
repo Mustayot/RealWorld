@@ -7,10 +7,10 @@ document records the verdict, gate table, case matrix and credibility
 grading.
 
 The [current debt inventory](../../docs/limitations/debt-inventory.md#research-gates-and-uncovered-obligations)
-maps these frozen gate and case dispositions to remaining work. The public
-summary names 21 cases; the full 60-row E0119 ledger must be retrieved from
-the authorized archive for individual reconciliation. Do not infer the
-missing IDs or re-adjudicate from engineering acceptance.
+maps these frozen gate and case dispositions to remaining work. The inventory now accounts for every case identifier and disposition using the
+2026-12-10 operator-side recovery report. The authoritative E0119 original
+was recovered locally with reported hash and provenance agreement; it remains
+restricted. No re-adjudication or new execution is implied.
 
 ## 1. Verdict
 
@@ -67,10 +67,8 @@ All six matrix notes exclude real-model proof, a full G2 gate or full
 research confirmation. Changing SCOPED_PASS to PASS misrepresents evidence.
 
 Fifteen BLOCKED cases: `ACT-01..03`, `AUTO-02`, `G4-01..06`,
-`SEM-01..05`. The remaining 39 NOT_RUN cases include clocks, transactions,
-epochs, frontend barriers, fairness, three editing levels, four observation
-points, narration, memory, seven cross-device migration cases, seams/wire/host/
-limits/reuse and others.
+`SEM-01..05`. All 39 NOT_RUN identifiers are confirmed in the recovered
+matrix summary and enumerated in the [authoritative case crosswalk](../../docs/limitations/debt-inventory.md#authoritative-case-coverage).
 
 ## 4. Layered conclusions
 
@@ -122,7 +120,28 @@ CONDITIONAL / NOT_READY follows directly from the contract.
 | G4 | A4 authorization + second model + two independent blind assessors + statistical power confirmation |
 | E | Assign an oracle sign-off owner independent of execution and complete qualification records |
 | H / X | Full historical reruns + WP5 snapshot with Git metadata + full reconciliation |
-| SEM | Construct and trace live batches against each SEM-01…05 criterion |
+| SEM | Apply the recovered E0105 acceptance conditions below with applicable authorization and independent review |
+
+### SEM acceptance conditions
+
+This is a summary of E0105 section 6 from the 2026-12-10 operator-side
+recovery report, not verbatim contract text or a new adjudication.
+All five remain BLOCKED under E0119.
+
+| Case | Discriminating condition | Evidence required |
+| --- | --- | --- |
+| SEM-01 | Novel legal natural-language action versus illegal and ambiguous controls | Real model proposal, trusted acceptance and traceable consequence; an action list or predetermined outcome is insufficient. |
+| SEM-02 | Matched branches differing only in a sourced and scoped setting rule | Real model judgments consistent with the respective rules and accepted facts; unrelated changes do not qualify. |
+| SEM-03 | Novel object, relation or event detail followed by independent later interaction | Real model evidence, stable identity, time, source, scoped knowledge, conflict handling, reopen and model-free replay. |
+| SEM-04 | Local judgment under incomplete rules, reused under matching conditions but not generalized beyond them | Real model evidence of source-bound, scope-bound precedent, with branch and privacy isolation. |
+| SEM-05 | Pre-display contradiction, bounded re-judgment failure and material post-display error | Recorded pause/rejection, or explicit correction/new branch; no silent history mutation. Qualified targeted fault injection can support safety, but real re-judgment claims require original real-call evidence. |
+
+SEM-01 through SEM-04 require real-model semantic evidence. The Owner
+demonstration must include actual legal SEM-01 and SEM-03 paths. Unproven
+SEM cases block a full open-core GO; counterevidence must be attributed to
+the affected mechanism rather than invalidate independent deterministic
+evidence. Recovery establishes criteria, not their satisfaction or
+authorization for new calls.
 
 See [known limitations](../../docs/limitations/known-limitations.md) and
 [experiments](../experiments/README.md).

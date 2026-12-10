@@ -55,7 +55,7 @@ engineering subset from remaining evidence or capability gaps.
   consequences.
 - Implication: valid proposals in demos/tests come from fixtures or mocks,
   demonstrating gates rather than model semantic quality.
-- Resolution: construct live batches against SEM criteria and trace each.
+- Resolution: apply the recovered [SEM acceptance conditions](../../research/results/README.md#sem-acceptance-conditions). SEM-01–04 require real-model evidence; qualified targeted fault injection may support the SEM-05 safety path, but real re-judgment claims require original real-call evidence. The original historical dispositions are unchanged.
 
 ## L-04 Real-model outputs and cache measurement scope
 

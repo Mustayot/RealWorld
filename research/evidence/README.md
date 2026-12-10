@@ -58,6 +58,12 @@ classified as failed; it **does not establish the research conclusion**.
    and purpose in prose.
 7. **Internal circulation does not imply permission to publish.**
 
+The claim classification and the raw preservation asset classification are
+separate. The 2026-12-10 recovery report records E0105 and E0119 as confirmed
+claims with restricted raw preservation copies. Publish only sanitized
+acceptance and disposition summaries; do not attach the originals. See the
+[evidence directory](../../docs/evidence/README.md#recovery-and-index-reconciliation-2026-12-10).
+
 ### Redaction rules for `restricted`
 
 - Remove account/key/token/authentication-header values, process identifiers,
