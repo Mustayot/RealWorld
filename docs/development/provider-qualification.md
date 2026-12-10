@@ -1,5 +1,13 @@
 # Provider qualification: offline review and A3 handoff
 
+Current disposition: Issue #3 is closed for its engineering scope; the
+bounded A3 product results below do not establish general live reliability,
+upstream model identity, comparable multi-round cache rates or research
+qualification. L-12 is partial: engineering accounting is reconciled, but
+historical prompt-causality attribution remains unresolved. Historical C1
+request reconstruction is a distinct compatibility stop. Track these and
+future authorization-dependent work in the [debt inventory](../limitations/debt-inventory.md#provider-operations-and-quality).
+
 Refs [Issue #3](https://github.com/Mustayot/RealWorld/issues/3). This is an
 engineering procedure, not an approval, release verdict, or completed live
 qualification. R1 remains CONDITIONAL / NOT_READY. Issues #4–#6 are excluded.

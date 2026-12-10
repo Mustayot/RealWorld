@@ -10,6 +10,11 @@ inspection (mechanisms exist, build and replay) cannot substitute for
 research conclusions (whether semantics hold, personality is effective,
 or the open-world claim is established).
 
+The [debt and capability-gap inventory](../docs/limitations/debt-inventory.md)
+links the frozen research record to current backlog ownership, gate obligations
+and evidence-access limits. It does not change the adjudication or authorize
+new research.
+
 ## 1. Structure
 
 | Directory | Questions answered |

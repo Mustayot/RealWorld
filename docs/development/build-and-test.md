@@ -1,5 +1,10 @@
 # Build and test
 
+For current engineering acceptance dispositions, remaining verification
+obligations and dependencies, use the [debt inventory](../limitations/debt-inventory.md).
+Measurements and historical test inventories below apply to their recorded
+source revisions; they are not fresh execution results or research gate passes.
+
 Historical measurements cover two feature configurations: empty (default)
 and `research-pilot,offline-admission`. Fourteen integration test files
 compile only under `offline-admission`, two only under `live-model`, and
