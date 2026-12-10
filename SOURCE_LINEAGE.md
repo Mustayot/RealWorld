@@ -106,7 +106,7 @@ Files covered: 110
      30808  src/product/mind.rs
         52  src/product/mod.rs
     140430  src/product/session/mod.rs
-     34424  src/product/session/player_input.rs
+     34463  src/product/session/player_input.rs
      39427  src/product/session/session_lifecycle.rs
      26831  src/product/view.rs
      69231  src/product/wire.rs
