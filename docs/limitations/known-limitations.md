@@ -1,16 +1,22 @@
 # Known limitations and open issues
 
+The [debt and capability-gap inventory](debt-inventory.md) is the canonical
+current-status and backlog index. The L-01–L-21 records below retain the
+technical details and historical evidence; read their current dispositions
+in the inventory.
+
 Apply these limitations when interpreting the codebase. The research verdict
 is CONDITIONAL / NOT_READY; live verification is authorization-bound. The
 user-message compatibility layout completed a scoped product run. Model identity
-is unverified. Seventeen tests require operator materials or authorization.
+is unverified. The last integrated research test inventory recorded 17 operator-gated cases.
 Each limitation states its status and, where applicable, resolution action.
 The inherited piped-input UTF-8 BOM defect was reproduced, fixed and
 regression-tested (L-07).
 
-Status terms: **FIXED** (fixed with regression tests), **STILL OPEN**
+Historical status terms: **FIXED** (fixed with regression tests), **STILL OPEN**
 (unfixed), **BY DESIGN** (intentional), **NOT RUN** (no evidence, not a
-failure), **UNRESOLVED** (no conclusion).
+failure), **UNRESOLVED** (no conclusion). PARTIAL separates the resolved
+engineering subset from remaining evidence or capability gaps.
 
 ---
 
@@ -49,7 +55,7 @@ failure), **UNRESOLVED** (no conclusion).
   consequences.
 - Implication: valid proposals in demos/tests come from fixtures or mocks,
   demonstrating gates rather than model semantic quality.
-- Resolution: construct live batches against SEM criteria and trace each.
+- Resolution: apply the recovered [SEM acceptance conditions](../../research/results/README.md#sem-acceptance-conditions). SEM-01–04 require real-model evidence; qualified targeted fault injection may support the SEM-05 safety path, but real re-judgment claims require original real-call evidence. The original historical dispositions are unchanged.
 
 ## L-04 Real-model outputs and cache measurement scope
 
@@ -70,7 +76,8 @@ failure), **UNRESOLVED** (no conclusion).
 
 ## L-05 Historical live failure boundary: HTTP 200 with invalid content
 
-- Status: STILL OPEN (evidence gap).
+- Status: PARTIAL. Issue #3 closed the engineering provider contract;
+  the historical stops and research qualification remain unresolved.
 - Facts:
   - G3-C1R3 / 004: HTTP 200, empty content, `finish_reason=length`,
     stopped on failure (E0062, E0129).
@@ -79,7 +86,8 @@ failure), **UNRESOLVED** (no conclusion).
 - Implication: neither retried nor automatically continued. Failure originals
   are preserved but must not be replayed. G3 H3 is explicitly
   `G3_REAL_H3_UNPROVEN`, `R1_GO_NOT_MET` (E0129).
-- Resolution: rebuild provider schema contract and obtain new batch approval.
+- Resolution: use the qualified provider contract with fresh campaign-specific
+  approval and admission; the original stopped batches remain immutable.
 
 ## L-06 Unverified model identity: `LABEL_VARIANT_UNVERIFIED`
 
@@ -209,8 +217,10 @@ Four integration cases:
 
 ## L-12 Two-level ledger semantic discrepancy and input field naming contamination
 
-- Status: Reconciled for Issue #3 engineering accounting. Historical
-  prompt-causality attribution remains unresolved.
+- Status: PARTIAL. Issue #3 reconciled engineering accounting, including
+  raw/content byte domains and semantic/authority outcomes. Historical
+  prompt-causality attribution remains unresolved; historical C1 request
+  reconstruction is a separate compatibility stop (GAP-002).
 - Facts: Archived 004 and 005 each show one started exchange and complete
   HTTP capture, followed by a provider-response rejection and no accepted
   role decision. The old success-path byte-domain ambiguity was documented
@@ -305,7 +315,7 @@ Four integration cases:
 
 ## L-20 Static quality baseline: about 419 existing Clippy style warnings
 
-- Status: BY DESIGN (historical record).
+- Status: HISTORICAL (not a current warning count).
 - Facts: `cargo clippy --all-targets --features research-pilot,offline-admission`
   recorded zero errors and about 419 existing style warnings.
   `cargo fmt --check` passed.

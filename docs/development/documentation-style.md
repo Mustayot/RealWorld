@@ -50,8 +50,9 @@ and narrow.
 - Cite originals using stable evidence IDs, capability IDs and test ledgers.
   Identify historical index coverage separately from later records; do not
   duplicate original ledgers or renumber them.
-- Use [known limitations](../limitations/known-limitations.md) as the entry point
-  for limitations, [build and test](build-and-test.md) for build commands, and
+- Use the [debt inventory](../limitations/debt-inventory.md) for current backlog
+  status, ownership, dependency and disposition. [Known limitations](../limitations/known-limitations.md)
+  retains the technical and historical L-01–L-21 record. Use [build and test](build-and-test.md) for build commands, and
   [CONTRIBUTING.md](../../CONTRIBUTING.md) for contribution and release procedures.
 - Check commands, paths, modules, features and error codes against source. Mark
   unverified commands and results explicitly; do not present design intent as

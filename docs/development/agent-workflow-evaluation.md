@@ -1,5 +1,12 @@
 # Agent workflow evaluation
 
+**Current disposition (Issue #69): DEFERRED / NOT PLANNED FOR THE CURRENT
+PHASE** for the remaining skill activation, behavioral compliance and
+efficiency measurements. Issue #18 remains closed. The implementation,
+static verification and completed engineering work below are preserved;
+no new activation or measurement work is authorized by this disposition.
+See [GAP-008](../limitations/debt-inventory.md#provider-operations-and-quality).
+
 ## Baseline and observed friction
 
 Issue #18 was inspected at integrated main

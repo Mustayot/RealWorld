@@ -45,7 +45,7 @@ Three stores stay separate, and each keeps its own file:
 | Research host store | `research.sqlite` | `open_research_v2_*` calls, tickets, records, mind items |
 | Product session files | `session.json`, `cursor.json`, `product_slots.json`, `product_control.json` (during a transition), `transcript.jsonl`, `trace.jsonl` | session identity, derived cursor, send-slot ledger, lifecycle intent, transcript |
 
-## Verified capabilities
+## Capability classification
 
 Five words are used with fixed meanings throughout this repository, in English
 and Chinese respectively: Implemented / Verified / Experimental / Unsupported /
@@ -115,16 +115,21 @@ These claims are contradicted by the evidence, or are refused by the code:
 
 ### Unresolved
 
-Open, with no verdict either way: model identity (`LABEL_VARIANT_UNVERIFIED`,
-E0219); the two-level ledger semantic mismatch (P0-2) and the input-field naming
-leak (P0-1); WP5 ACTIVE-origin entry (E0122, E0176); and the five SEM cases
-(E0105). All of them are itemised in
-[docs/limitations/known-limitations.md](../limitations/known-limitations.md).
+Upstream model identity (`LABEL_VARIANT_UNVERIFIED`, E0219), independent WP5
+ACTIVE-origin initiation (E0122, E0176), and the five SEM cases (E0105) remain
+unresolved. Issue #3 reconciled the engineering accounting discrepancy (P0-2)
+and distinguished input-only affordances from the role output schema (P0-1);
+historical prompt-causality attribution remains unresolved (L-12). The product
+fixture also declares specific unsupported authority and observation behavior.
+See the [current debt inventory](../limitations/debt-inventory.md) for the
+remaining obligations and their evidence, rather than treating the historical
+limitation list as the current backlog.
 
 ## Quick start
 
-Requires a Rust toolchain (measured with rustc/cargo 1.99.1) and, on Windows, the
-MSVC build tools. The build is offline-capable when a local registry cache is
+Use the current [pinned Rust toolchain](../../rust-toolchain.toml) (1.100.1 at
+this baseline) and, on Windows, the MSVC build tools. The 1.99.1 measurements
+above are historical. The build is offline-capable when a local registry cache is
 present.
 
 ```powershell
@@ -195,22 +200,20 @@ Details: [research/results/README.md](../../research/results/README.md),
 
 ## Limitations
 
-Read [docs/limitations/known-limitations.md](../limitations/known-limitations.md)
-before drawing conclusions from this codebase. The short version:
+Use the [debt and capability-gap inventory](../limitations/debt-inventory.md)
+for current status, priorities, ownership and dependencies; the
+[known limitations](../limitations/known-limitations.md) preserve the
+L-01–L-21 technical and historical details.
 
-- The research verdict is CONDITIONAL / NOT_READY; the open-semantics cases are
-  unproven.
-- Real model verification is authorization-bound: `ProviderPermit` requires an
-  A3 or A4 approval supplied by the operator. The public repository does not bundle an approval. The 2026-12-01 local authorized run received a response that failed JSON parsing; the historical G3-C1R4-005 batch returned HTTP 200 with a payload that failed schema validation.
-- Model identity is `LABEL_VARIANT_UNVERIFIED`: the requested and reported model
-  labels do not match exactly (E0219).
-- A leading UTF-8 BOM in piped `play` input used to make the first line be
-  treated as prose instead of a command (inherited from the pre-closeout
-  binary). Fixed and regression-tested in this release; see L-07.
-- 17 tests carry `#[ignore]` with an operator runbook reason; none of them is
-  ignored to hide a failure.
-- `tests/bundle_export.rs` shells out to `git rev-parse HEAD`, so that target
-  fails in an exported tree without `.git`.
+The R1 verdict remains **CONDITIONAL / NOT_READY**. Issue #3 closed the
+engineering provider contract and recorded two scoped successful product
+A3 cases, not general live reliability or research qualification. Upstream
+model identity remains unverified; historical G3 failures are preserved.
+New live calls require fresh approval and applicable admission. Product
+managed transfer remains unsupported by the legacy chain; the mixed-clause
+prerequisite defect, historical C1 reconstruction stop, independent
+verification and remaining research cases are tracked in the inventory.
+The residual agent-workflow evaluation under #18 is deferred for this phase.
 
 ## Development and testing
 

@@ -35,6 +35,24 @@ local `workspace/closeout/evidence.jsonl`. Consequently, **readers cannot
 reproduce historical conclusions byte for byte from the public repository
 alone**. This is intentional; see `docs/limitations/known-limitations.md`.
 
+## Recovery and index reconciliation (2026-12-10)
+
+The operator-side recovery report records SHA-256 and provenance agreement
+for E0105 (11,884 bytes) and the authoritative E0119 matrix (9,638 bytes),
+and reconciliation of all 33 historical CAP verdict and verification
+statuses. A different companion matrix was not substituted for E0119.
+The raw preservation copies are restricted even when the corresponding
+claim is classified as public. See the [results](../../research/results/README.md)
+and [capability ledger](../../research/history/README.md#3-capability-ledger)
+for sanitized summaries.
+
+The report records 293,732 manifest entries against 290,519 in older
+closeout indexes, a difference of 3,213. This is a versioned index
+discrepancy, not proof of missing payloads. Preserve the older counts as
+historical observations and reconcile membership and final audit privately
+under [GAP-015](../limitations/debt-inventory.md). The report's sample
+restorations are not a fresh exhaustive archive integrity audit.
+
 ## Restoring originals from local archives
 
 Run the following commands from the formal repository root. The restoration

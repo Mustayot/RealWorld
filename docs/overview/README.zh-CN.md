@@ -24,7 +24,7 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ## 概览
 
-原型在单个 SQLite 数据库中运行一个权威世界，含 5 个 NPC 与 3 个地点。模型只被要求给出*语义提案*（某个角色的意图、某个事实的含义、某个 NPC 的认知）；程序保留不能被猜测的部分：身份、数值字段、时间、顺序、幂等、写权归属与事件链。
+原型的研究基线运行一个权威世界，含 5 个 NPC 与 3 个地点；每个独立存储使用自己的 SQLite 数据库或会话文件。模型只被要求给出*语义提案*（某个角色的意图、某个事实的含义、某个 NPC 的认知）；程序保留不能被猜测的部分：身份、数值字段、时间、顺序、幂等、写权归属与事件链。
 
 三个存储彼此分离，各有独立文件：
 
@@ -99,11 +99,11 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 ### 未解决
 
-证据不足、尚无定论：模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）；两级账本语义不一致（P0-2）与输入字段命名污染（P0-1）；WP5 ACTIVE 发起入口（E0122、E0176）；五项 SEM（E0105）。逐条列在 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。
+上游模型身份（`LABEL_VARIANT_UNVERIFIED`，E0219）、WP5 ACTIVE 独立发起证据（E0122、E0176）以及五项 SEM（E0105）仍未解决。Issue #3 已协调工程侧账本统计差异（P0-2），并区分仅供输入的动作提示与角色输出 schema（P0-1）；历史提示词因果归因仍未解决（L-12）。产品夹具还明确列出了部分权威校验与观察能力缺口。剩余义务、证据及归属以[当前债务清单](../limitations/debt-inventory.md)为准，而非直接把历史限制列表当作现行待办。
 
 ## 快速开始
 
-需要 Rust 工具链（实测为 rustc/cargo 1.99.1），Windows 上另需 MSVC 生成工具。存在本地 registry 缓存时构建可离线完成。
+使用[当前固定的 Rust 工具链](../../rust-toolchain.toml)（本基线为 1.100.1），Windows 上另需 MSVC 生成工具。上文 1.99.1 为历史实测。存在本地 registry 缓存时构建可离线完成。
 
 ```powershell
 # 1. 构建产品可执行文件
@@ -158,14 +158,16 @@ case 矩阵：60 项中 SCOPED_PASS 6 / BLOCKED 15 / NOT_RUN 39（E0119）。六
 
 ## 限制
 
-在从本代码库下结论之前，请先读 [docs/limitations/known-limitations.md](../limitations/known-limitations.md)。摘要：
+请以[债务与能力缺口清单](../limitations/debt-inventory.md)为当前状态、优先级、
+归属及依赖关系的统一入口；[已知限制](../limitations/known-limitations.md)
+保留 L-01–L-21 的技术细节与历史证据。
 
-- 研究裁决为 CONDITIONAL / NOT_READY，开放语义各项均未证。
-- 真实模型验证受授权约束：`ProviderPermit` 需要 A3 或 A4 批准，公开仓库不附带批准。2026-12-01 的本机授权验证收到了真实响应，模型内容仍未通过 JSON 解析。历史 G3-C1R4-005 批次返回 HTTP 200，但 provider 负载未通过 schema 校验。
-- 模型身份为 `LABEL_VARIANT_UNVERIFIED`：请求标签与回报标签不完全一致（E0219）。
-- 管道喂入 `play` 输入时，首行的 UTF-8 BOM 曾会导致该行被当作正文而不是命令（从收官前二进制继承）。本版本已修复并有回归测试，见 L-07。
-- 17 条测试带 `#[ignore]` 并有操作者 runbook 理由，没有一条是为了掩盖失败。
-- `tests/bundle_export.rs` 会调用 `git rev-parse HEAD`，因此无 `.git` 的导出树中该 target 会失败。
+R1 裁决仍为 **CONDITIONAL / NOT_READY**。Issue #3 已完成工程侧模型接入契约，
+并记录两项限定范围内成功的 A3 产品案例，但不等于普遍的真实模型可靠性或研究资格确认。
+上游模型身份仍未证实，历史 G3 失败记录予以保留。
+新的真实调用必须取得新的批准并符合相应准入条件。既有 legacy 迁移链仍不支持产品世界；
+混合语句前置依赖缺陷、历史 C1 请求重建不兼容、独立验证与剩余研究案例均由统一清单追踪。
+#18 尚未完成的 agent 工作流评估在当前阶段明确延期。
 
 ## 开发与测试
 

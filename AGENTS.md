@@ -16,7 +16,7 @@ Use the references relevant to your change:
 
 1. [docs/development/build-and-test.md](docs/development/build-and-test.md) — the real commands and the feature matrix.
 2. [docs/architecture/module-map.md](docs/architecture/module-map.md) — where code lives.
-3. [docs/limitations/known-limitations.md](docs/limitations/known-limitations.md) — what is not proven and what is broken.
+3. [docs/limitations/debt-inventory.md](docs/limitations/debt-inventory.md) — current debt, capability gaps, priority, evidence and ownership; [known limitations](docs/limitations/known-limitations.md) retain technical and historical detail.
 4. [docs/decisions/adr-0001-llm-world-semantics.md](docs/decisions/adr-0001-llm-world-semantics.md) — the architectural decision everything else follows from.
 
 ## Agent skills

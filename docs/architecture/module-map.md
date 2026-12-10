@@ -1,5 +1,9 @@
 # Module map
 
+For current capability dispositions and remaining compatibility obligations,
+see the [debt inventory](../limitations/debt-inventory.md). This map describes
+module ownership, not an independent assessment of capability readiness.
+
 An ownership-oriented inventory of crate modules, binaries and test targets.
 Physical directories identify the subsystem responsible for each contract.
 Use this when you know what to change but not where it lives.
