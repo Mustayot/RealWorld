@@ -381,8 +381,13 @@ fn common_history_intervention_observation_and_replay_preflight() {
             "an NPC round must not move the player"
         );
         let active = product_result(&mut session, &root, "/status");
-        assert!(active["open_seq"].as_u64().unwrap() > after_input["open_seq"].as_u64().unwrap());
-        assert_eq!(product_result(&mut session, &root, "/pause")["status"], "paused");
+        assert!(
+            active["open_seq"].as_u64().unwrap() > after_input["open_seq"].as_u64().unwrap()
+        );
+        assert_eq!(
+            product_result(&mut session, &root, "/pause")["status"],
+            "paused"
+        );
         drop(session);
 
         let paused = snapshot(&root);
@@ -396,7 +401,10 @@ fn common_history_intervention_observation_and_replay_preflight() {
         assert_eq!(replay["live_posts"], 0);
         assert_eq!(replay["replayed_seq"], active["open_seq"]);
         assert_eq!(replay["player_view"], view["view"]);
-        assert_eq!(product_result(&mut reopened, &root, "/resume")["status"], "running");
+        assert_eq!(
+            product_result(&mut reopened, &root, "/resume")["status"],
+            "running"
+        );
         let resumed = product_result(&mut reopened, &root, "/status");
         assert_eq!(resumed["open_seq"], active["open_seq"]);
         assert_eq!(resumed["next_step"], active["next_step"]);
@@ -405,8 +413,13 @@ fn common_history_intervention_observation_and_replay_preflight() {
         assert_eq!(continued["real_post_count"], 0);
         let final_view = product_result(&mut reopened, &root, "/look");
         let final_status = product_result(&mut reopened, &root, "/status");
-        assert!(final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap());
-        assert_eq!(product_result(&mut reopened, &root, "/quit")["status"], "closed");
+        assert!(
+            final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap()
+        );
+        assert_eq!(
+            product_result(&mut reopened, &root, "/quit")["status"],
+            "closed"
+        );
         drop(reopened);
         let replay = realworld::product_demo::replay_session(&root).unwrap();
         assert_eq!(replay["live_posts"], 0);
