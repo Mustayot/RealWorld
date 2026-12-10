@@ -109,29 +109,25 @@ fn parse_bounded_player_intent(
         });
     }
 
-    let action_steps = steps
-        .iter()
-        .filter(|step| step.condition.is_none())
-        .filter_map(|step| {
-            step.action
-                .clone()
-                .map(|action| (step.step_id.clone(), action))
-        })
-        .enumerate()
-        .map(|(index, (step_id, action))| ActionStep {
-            step_id,
-            depends_on: if index == 0 {
-                Vec::new()
-            } else {
-                vec![format!(
-                    "product-player-plan-step-{}-{}",
-                    &digest[..32],
-                    index - 1
-                )]
-            },
-            action,
-        })
-        .collect::<Vec<_>>();
+    // The typed hint covers only the contiguous, unconditional prefix.
+    // An unresolved or conditional clause may be a prerequisite for later
+    // actions. Do not silently skip it or invent a dependency: the model
+    // receives the complete plan and the authority adjudicates its response.
+    let mut action_steps: Vec<ActionStep> = Vec::new();
+    for step in &steps {
+        let Some(action) = step.action.as_ref().filter(|_| step.condition.is_none()) else {
+            break;
+        };
+        let depends_on = action_steps
+            .last()
+            .map(|previous| vec![previous.step_id.clone()])
+            .unwrap_or_default();
+        action_steps.push(ActionStep {
+            step_id: step.step_id.clone(),
+            depends_on,
+            action: action.clone(),
+        });
+    }
     let action_intent = if action_steps.is_empty() {
         None
     } else {
@@ -844,6 +840,87 @@ mod tests {
             summary["unfinished_steps"][0]["condition"],
             plan.conditions[0]
         );
+    }
+
+    #[test]
+    fn bounded_hint_preserves_actual_step_ids_for_unconditional_plan() {
+        let PlayerInput::Model(plan) =
+            classify_archive("去门厅，然后查看纸条，然后去阅览室").unwrap()
+        else {
+            panic!("expected model routing for the compound plan");
+        };
+        let hint = plan
+            .action_intent
+            .as_ref()
+            .expect("unconditional typed hint");
+        assert_eq!(hint.steps.len(), 3);
+        for (index, step) in hint.steps.iter().enumerate() {
+            assert_eq!(step.step_id, plan.steps[index].step_id);
+            assert_eq!(Some(&step.action), plan.steps[index].action.as_ref());
+            let expected = if index == 0 {
+                Vec::new()
+            } else {
+                vec![plan.steps[index - 1].step_id.clone()]
+            };
+            assert_eq!(step.depends_on, expected);
+        }
+    }
+
+    #[test]
+    fn mixed_plan_does_not_skip_unresolved_or_conditional_predecessors() {
+        for (input, prefix_len, barrier_index, conditional) in [
+            ("观察天气，然后去门厅，然后查看纸条", 0, 0, false),
+            ("去门厅，然后观察天气，然后查看纸条", 1, 1, false),
+            ("去门厅，然后去不存在的地点，然后查看纸条", 1, 1, false),
+            ("如果下雪就去阅览室，然后去门厅，然后查看纸条", 0, 0, true),
+            ("去门厅，然后如果下雪就去阅览室，然后查看纸条", 1, 1, true),
+            ("去门厅，然后查看纸条，然后观察天气", 2, 2, false),
+        ] {
+            let PlayerInput::Model(plan) = classify_archive(input).unwrap() else {
+                panic!("expected model routing for {input}");
+            };
+            assert_eq!(plan.original_text(), input);
+            assert_eq!(plan.steps.len(), 3, "{input}");
+            assert_eq!(
+                plan.steps
+                    .iter()
+                    .map(|step| step.text.as_str())
+                    .collect::<Vec<_>>(),
+                input.split("，然后").collect::<Vec<_>>(),
+                "{input}"
+            );
+            let barrier = &plan.steps[barrier_index];
+            assert_eq!(barrier.condition.is_some(), conditional, "{input}");
+            assert_eq!(barrier.action.is_some(), conditional, "{input}");
+            if conditional {
+                assert_eq!(plan.conditions, [barrier.text.clone()]);
+            } else {
+                assert!(plan.conditions.is_empty(), "{input}");
+            }
+            if barrier_index < 2 {
+                assert!(plan.steps[2].action.is_some(), "{input}");
+            }
+            if prefix_len == 0 {
+                assert!(plan.action_intent.is_none(), "{input}");
+            } else {
+                let hint = plan.action_intent.as_ref().expect("typed prefix");
+                assert_eq!(hint.steps.len(), prefix_len, "{input}");
+                for (index, step) in hint.steps.iter().enumerate() {
+                    assert_eq!(step.step_id, plan.steps[index].step_id, "{input}");
+                    assert_eq!(Some(&step.action), plan.steps[index].action.as_ref());
+                    let expected = if index == 0 {
+                        Vec::new()
+                    } else {
+                        vec![hint.steps[index - 1].step_id.clone()]
+                    };
+                    assert_eq!(step.depends_on, expected, "{input}");
+                }
+            }
+            let summary = plan.execution_summary(None);
+            assert_eq!(summary["requested_plan_complete"], false);
+            assert_eq!(summary["completed_steps"], json!([]));
+            assert_eq!(summary["unfinished_steps"].as_array().unwrap().len(), 3);
+        }
     }
 
     #[test]
