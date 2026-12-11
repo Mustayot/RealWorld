@@ -7,7 +7,9 @@ use sha2::Digest;
 use std::collections::BTreeMap;
 
 pub(crate) const V1_OPEN_REDUCER_VERSION: &str = "open-reducer/1";
+/// Baseline writer version for histories without scoped governing material.
 pub const OPEN_REDUCER_VERSION: &str = "open-reducer/2";
+pub(crate) const SCOPED_MATERIAL_REDUCER: &str = "open-reducer/3";
 
 mod u64_string {
     use serde::{Deserialize, Deserializer, Serializer};
@@ -64,7 +66,21 @@ impl OpenFact {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct LocalRule {
+    pub rule_id: String,
+    pub scope_ref: String,
+    pub text: String,
+    pub source_refs: Vec<String>,
+    pub source_event_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OpenPrecedent {
+    // Historical rulings did not retain operation-level provenance. They
+    // remain replayable but are not promoted into a new product role view.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_refs: Vec<String>,
     pub precedent_id: String,
     pub scope_refs: Vec<String>,
     pub conditions_text: String,
@@ -117,6 +133,8 @@ pub struct OpenProjection {
     /// the first v2 event has already incorporated retained v1 proof.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) bound_fact_subjects: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_rules: BTreeMap<String, LocalRule>,
     pub precedents: BTreeMap<String, OpenPrecedent>,
     pub utterances: BTreeMap<String, OpenUtterance>,
     pub knowledge_receipts: BTreeMap<String, OpenVisibilityReceipt>,
@@ -140,12 +158,40 @@ impl OpenProjection {
             entities: BTreeMap::new(),
             current_facts: BTreeMap::new(),
             bound_fact_subjects: None,
+            local_rules: BTreeMap::new(),
             precedents: BTreeMap::new(),
             utterances: BTreeMap::new(),
             knowledge_receipts: BTreeMap::new(),
             pending_jobs: BTreeMap::new(),
             head_digest: "genesis".into(),
         }
+    }
+
+    pub(crate) fn reducer_for_append(&self, changes: &[OpenAcceptedChange]) -> &'static str {
+        if !self.local_rules.is_empty()
+            || self.precedents.values().any(|p| !p.source_refs.is_empty())
+            || changes.iter().any(|c| {
+                c.op == "local_rule_enact"
+                    || (c.op == "precedent_add" && c.data.get("source_refs").is_some())
+            })
+        {
+            SCOPED_MATERIAL_REDUCER
+        } else {
+            OPEN_REDUCER_VERSION
+        }
+    }
+
+    pub(crate) fn local_rule_applies_to(&self, rule: &LocalRule, actor: &str) -> bool {
+        let mut locations = self.current_facts.values().filter(|f| {
+            !f.retired
+                && f.subject_ref == actor
+                && matches!(f.predicate.as_str(), "position" | "position_changed")
+                && f.object.kind == crate::open_wire::OpenObjectKind::Ref
+        });
+        locations
+            .next()
+            .is_some_and(|f| f.object.value == rule.scope_ref)
+            && locations.next().is_none()
     }
 
     pub fn semantic_digest(&self) -> Result<String> {

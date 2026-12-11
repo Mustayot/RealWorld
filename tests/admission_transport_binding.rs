@@ -386,8 +386,11 @@ fn uncertain_transport_freezes_and_reopen_prevents_retry() {
 
 #[test]
 fn expired_approval_stops_before_transport() {
-    let (ledger, attempt, permit, request, context) = prepared_until(now() + 1);
-    std::thread::sleep(Duration::from_millis(1_200));
+    // Allow setup to cross a wall-clock second boundary without expiring.
+    let valid_until = now() + 10;
+    let (ledger, attempt, permit, request, context) = prepared_until(valid_until);
+    // Wait for the actual deadline, not a fixed delay after setup.
+    std::thread::sleep(Duration::from_secs(valid_until.saturating_sub(now())));
     let spy = SpyTransport::new(false);
     let error = invoke_admitted_request(
         &ledger,

@@ -3,8 +3,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use crate::{
@@ -3458,12 +3458,11 @@ fn capture_family(path: &Path, required: bool) -> Result<FileFamilySnapshot, Bun
 }
 
 fn family_paths(path: &Path) -> [PathBuf; 4] {
-    [
-        path.to_path_buf(),
-        PathBuf::from(format!("{}-wal", path.display())),
-        PathBuf::from(format!("{}-shm", path.display())),
-        PathBuf::from(format!("{}-journal", path.display())),
-    ]
+    ["", "-wal", "-shm", "-journal"].map(|suffix| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    })
 }
 
 fn capture_file_state(path: &Path) -> Result<FileState, BundleError> {
@@ -3487,11 +3486,8 @@ fn capture_file_state(path: &Path) -> Result<FileState, BundleError> {
 }
 
 fn validate_sqlite_header(path: &Path) -> Result<(), BundleError> {
-    let mut file =
-        File::open(path).map_err(|_| BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"))?;
-    let mut header = [0_u8; 100];
-    file.read_exact(&mut header)
-        .map_err(|_| BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"))?;
+    let header = crate::foundation::sqlite_file::header(path)
+        .ok_or_else(|| BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"))?;
     if &header[..16] != b"SQLite format 3\0" {
         return Err(BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"));
     }
@@ -3502,18 +3498,15 @@ fn validate_sqlite_header(path: &Path) -> Result<(), BundleError> {
 }
 
 fn hash_file(path: &Path) -> Result<String, BundleError> {
-    let mut file =
-        File::open(path).map_err(|_| BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"))?;
+    let uncertain = || BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN");
+    let connection = crate::foundation::sqlite_file::open_raw(path).ok_or_else(uncertain)?;
+    let length = fs::symlink_metadata(path).map_err(|_| uncertain())?.len();
     let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(|_| BundleError::new("SOURCE_FILE_FAMILY_UNCERTAIN"))?;
-        if count == 0 {
-            break;
-        }
-        digest.update(&buffer[..count]);
+    crate::foundation::sqlite_file::main_bytes(&connection, length, &mut digest)
+        .ok_or_else(uncertain)?;
+    #[cfg(unix)]
+    if !crate::foundation::sqlite_file::still_at_path(&connection) {
+        return Err(uncertain());
     }
     Ok(format!(
         "sha256:{:x}",

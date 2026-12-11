@@ -1918,6 +1918,7 @@ impl OpenStore {
             pack_digest: binding.world_pack_digest.clone(),
             semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
             source_refs: validated.source_refs().to_vec(),
+            reducer_version: current.reducer_for_append(&normalized).into(),
             normalized_changes: normalized,
             resolved_refs: event_resolved_refs,
             visibility_receipts: Vec::new(),
@@ -1926,7 +1927,6 @@ impl OpenStore {
             post_state_digest: String::new(),
             previous_event_digest: current.head_digest.clone(),
             event_digest: String::new(),
-            reducer_version: OPEN_REDUCER_VERSION.into(),
         };
         let observers = visibility_observers(&event)?;
         event.visibility_receipts = observers
@@ -2979,6 +2979,7 @@ impl OpenStore {
             pack_digest: binding.world_pack_digest.clone(),
             semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
             source_refs: validated.source_refs().to_vec(),
+            reducer_version: current.reducer_for_append(&normalized).into(),
             normalized_changes: normalized,
             resolved_refs: event_resolved_refs,
             visibility_receipts: Vec::new(),
@@ -2987,7 +2988,6 @@ impl OpenStore {
             post_state_digest: String::new(),
             previous_event_digest: previous,
             event_digest: String::new(),
-            reducer_version: OPEN_REDUCER_VERSION.into(),
         };
         let observers = visibility_observers(&event)?;
         event.visibility_receipts = observers
@@ -3382,6 +3382,7 @@ fn commit_trusted_event_in_tx(
         pack_digest: binding.world_pack_digest.clone(),
         semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
         source_refs: validated.source_refs().to_vec(),
+        reducer_version: current.reducer_for_append(&normalized).into(),
         normalized_changes: normalized,
         resolved_refs: event_resolved_refs,
         visibility_receipts: Vec::new(),
@@ -3390,7 +3391,6 @@ fn commit_trusted_event_in_tx(
         post_state_digest: String::new(),
         previous_event_digest: previous,
         event_digest: String::new(),
-        reducer_version: OPEN_REDUCER_VERSION.into(),
     };
     let observers = visibility_observers(&event)?;
     event.visibility_receipts = observers
@@ -4181,7 +4181,9 @@ fn identifiers_for(change: &OpenChange, seq: u64) -> BTreeMap<String, String> {
         OpenChange::PrecedentAdd { .. } => {
             map.insert("precedent_id".into(), format!("precedent-{seq}-{suffix}"));
         }
-        OpenChange::ActorActivate { .. } | OpenChange::ActionWait { .. } => {}
+        OpenChange::LocalRuleEnact { .. }
+        | OpenChange::ActorActivate { .. }
+        | OpenChange::ActionWait { .. } => {}
     }
     map
 }

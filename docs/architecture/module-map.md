@@ -188,8 +188,10 @@ entry points. This is an engineering ownership change, not new study evidence.
 | `src/migration/export.rs` | Bundle export: directory, digest manifest, managed-source export and sealing finalization |
 | `src/migration/import/mod.rs` | Strict precheck, staged import, activation publication, source release |
 | `src/migration/import/staged_verification_reads.rs` | Fresh staged verification reads and reads bound to an acquired source/destination reservation |
-| `src/migration/import/registry_family.rs` | Registry family digests, including descriptor-free path checks and SQLite file reads under a Unix reservation |
-| `src/migration/import/unix_reserved_lock_regressions.rs` | Unix-only private reservation-reader and OS-lock regression cases (`unix_reserved_lock_regressions`) |
+| `src/foundation/sqlite_file.rs` | Raw SQLite VFS reads for lock-preserving preflight and family hashing; no SQL or recovery |
+| `src/migration/import/registry_family/windows_journal.rs` | Windows cold-journal identity and content binding without pinning a journal across pager recovery |
+| `src/migration/import/registry_family.rs` | Streaming registry-family digests and recognition of a bound, inactive rollback journal |
+| `src/migration/import/unix_reserved_lock_regressions.rs` | Platform-matched reservation-reader and OS-lock regression cases; retains registered Unix test identities |
 
 ## 7. Legacy core and compatibility bridges
 

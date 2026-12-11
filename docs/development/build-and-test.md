@@ -8,7 +8,7 @@ source revisions; they are not fresh execution results or research gate passes.
 Historical measurements cover two feature configurations: empty (default)
 and `research-pilot,offline-admission`. Fourteen integration test files
 compile only under `offline-admission`, two only under `live-model`, and
-two gate individual cases on `fault-injection`. A compile-time guard makes
+two gated individual cases on `fault-injection` in that historical inventory. A compile-time guard makes
 `test-authority` and `live-model` mutually exclusive. This document records
 commands, measured results and ways to run individual test groups.
 
@@ -388,8 +388,8 @@ The original Windows quality gate established default and research feature
 sets in separate jobs. The current matrix additionally includes Ubuntu. Each configuration
 compiles all targets, builds test binaries with Cargo timings, runs the
 pinned nextest 0.9.152 profile and executes Cargo doctests. Windows ordinary
-tests run in two complementary partitions per configuration. The default job also compiles the legal fault-injection and
-test-authority configurations and runs both designated fault test targets.
+tests run in two complementary partitions per configuration. The primary default jobs also compile the legal fault-injection and
+test-authority configurations and run the managed fault suite described below.
 The research job runs Clippy with its established warning policy. A parallel
 Windows job builds the research release and runs the separate offline Demo
 smoke. The gate requires every applicable job to succeed. The workflows check
@@ -460,7 +460,10 @@ comparisons, not unmodified revisions or a full integrated merge gate.
 The fixture guard is applied to the ordinary CLI, bundle, source inventory,
 import and managed transfer tests, including fault-injection child harnesses.
 These migrations preserve the existing commands, environments, exit statuses
-and assertions. The fault-feature gate exercises the two designated targets.
+and assertions. The current fault-feature gate runs four complete integration
+targets and the platform-specific reservation cases. Independent named
+requirements protect crash and serialization cases in each target even if they
+disappear from (or are marked ignored in) both discovery and JUnit.
 
 The bounded original-provider run
 [144336890387](https://github.com/Mustayot/RealWorld/actions/runs/47130029574/job/144336890387)
@@ -565,12 +568,24 @@ caller expected its normal conflict disposition.
 
 The reserved verifier reads logical state through the SQLite connections
 that hold the source and destination locks. Before registry writes,
-admission and publication read the exact registry family through SQLite's
-file interface on Unix and verify that the main file still matches its
-path. A sidecar without an available SQLite file object fails closed.
-Closing a separately opened file descriptor can release a process's
-advisory locks, as described in the
-[SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
+admission and publication hash the exact registry family. A linked authority
+root is rejected on open, before staged readback; supported callers use the
+actual directory. Registry preflight, export and diagnostic readers use the
+same SQLite VFS for raw bytes: no SQL or recovery runs merely to read a
+header. Opening and closing a separate
+non-SQLite descriptor on Unix can invalidate process locks, as described in
+the [SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
+
+SQLite handles hot journal replay itself. If a process dies before the pager
+syncs, an inactive rollback journal can instead remain present. On Unix the
+verifier uses a pre-reservation VFS handle and checks its inode and metadata.
+On Windows it records file identity, generation metadata and SHA-256 without
+holding the journal across pager recovery, then compares them through a
+read handle denying concurrent writes and deletion during verification.
+Both recognize the same unsynced rollback header and complete, in-range
+page records matching SQLite's sampled checksum. This is not authentication
+and does not detect all corruption. Neither verifier replays or deletes a
+sidecar to make verification pass.
 
 With the admission fix, the
 [Ubuntu default comparison](https://github.com/Mustayot/RealWorld/actions/runs/47187815892/job/144544614082)
@@ -578,8 +593,15 @@ passed both original race assertions under Cargo and nextest. The
 comparison matched 651 ordinary passes and four ignored tests. Unix
 coverage also compares the reserved digest with the ordinary path digest,
 observes the reservation from a separate process, and checks that a
-same-size file replacement is rejected. The Linux comparison is separate
-from the required Windows gate.
+same-size file replacement is rejected. The default Windows and Linux
+fault suites run all four managed runtime-authority, seal/pause, verified
+activation admission and publication targets and the native reservation
+regressions. The gate compares binary-qualified JUnit outcomes with the
+discovered inventory and requires named crash, lock and retry cases to
+remain present and pass. They include a synchronized hot-journal process
+kill followed directly by the product retry and the full six-window
+publication recovery matrix.
+The historical Linux comparison is separate from the required Windows gate.
 
 ### Planner hotspot
 

@@ -13,6 +13,11 @@ test-authority = []
 research-pilot = ["live-model"]
 offline-admission = []
 
+# Bind a cold journal to the filesystem's handle identity without keeping it
+# open across normal Windows pager rollback. This same version is already locked.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 # Test-only: tests/support/managed_job.rs owns the child process tree through a
 # Job Object. The version is already pinned by the dependency graph.
 [target.'cfg(windows)'.dev-dependencies]

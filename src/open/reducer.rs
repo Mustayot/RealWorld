@@ -146,10 +146,11 @@ pub(crate) fn derive_projection_only_position_reconciliation(
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ReducerVersion {
     V1,
     V2,
+    ScopedMaterial,
 }
 
 impl ReducerVersion {
@@ -157,13 +158,14 @@ impl ReducerVersion {
         match version {
             V1_OPEN_REDUCER_VERSION => Ok(Self::V1),
             OPEN_REDUCER_VERSION => Ok(Self::V2),
+            SCOPED_MATERIAL_REDUCER => Ok(Self::ScopedMaterial),
             _ => Err(Error::new("UNSUPPORTED_VERSION")),
         }
     }
 
     fn observe(&mut self, version: &str) -> Result<()> {
         let next = Self::parse(version)?;
-        if *self == Self::V2 && next == Self::V1 {
+        if next < *self {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
         *self = next;
@@ -261,7 +263,15 @@ pub(crate) fn apply_event(
         ReducerVersion::V1 if projection.bound_fact_subjects.is_some() => {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        ReducerVersion::V2 if projection.bound_fact_subjects.is_none() => {
+        _ if version != ReducerVersion::ScopedMaterial
+            && projection.reducer_for_append(&event.normalized_changes)
+                == SCOPED_MATERIAL_REDUCER =>
+        {
+            return Err(Error::new("UNSUPPORTED_VERSION"));
+        }
+        ReducerVersion::V2 | ReducerVersion::ScopedMaterial
+            if projection.bound_fact_subjects.is_none() =>
+        {
             projection.bound_fact_subjects = Some(std::mem::take(v1_bindings));
         }
         _ => {}
@@ -306,7 +316,7 @@ pub(crate) fn apply_event(
                                     || label_for(&previous.subject_ref)
                                         == label_for(&fact.subject_ref)
                             }
-                            ReducerVersion::V2 => {
+                            ReducerVersion::V2 | ReducerVersion::ScopedMaterial => {
                                 let previous_id = projection
                                     .bound_fact_subjects
                                     .as_ref()
@@ -365,6 +375,19 @@ pub(crate) fn apply_event(
                 projection
                     .utterances
                     .insert(utterance.utterance_id.clone(), utterance);
+            }
+            "local_rule_enact" => {
+                let rule: LocalRule = serde_json::from_value(change.data.clone())
+                    .map_err(|_| Error::new("CORRUPT_STATE"))?;
+                if event.actor_ref_or_none.is_some()
+                    || !event.job_ref.starts_with("host-local-rule:")
+                    || rule.source_event_id != event.event_id
+                    || rule.source_refs != event.source_refs
+                    || rule.rule_id != format!("local-rule-{}-{}", event.seq, change.op_key)
+                {
+                    return Err(Error::new("CORRUPT_STATE"));
+                }
+                projection.local_rules.insert(rule.scope_ref.clone(), rule);
             }
             "precedent_add" => {
                 let precedent: OpenPrecedent = serde_json::from_value(change.data.clone())
@@ -604,7 +627,21 @@ pub(crate) fn normalized_data(
             source_refs: source_refs.clone(),
         })
         .map_err(|_| Error::new("INVALID_SCHEMA"))?,
+        crate::open_wire::OpenChange::LocalRuleEnact {
+            scope_ref,
+            text,
+            source_refs,
+            ..
+        } => serde_json::to_value(LocalRule {
+            rule_id: format!("local-rule-{seq}-{op_key}"),
+            scope_ref: scope_ref.clone(),
+            text: text.clone(),
+            source_refs: source_refs.clone(),
+            source_event_id: format!("open-event-{seq}"),
+        })
+        .map_err(|_| Error::new("INVALID_SCHEMA"))?,
         crate::open_wire::OpenChange::PrecedentAdd {
+            source_refs,
             scope_refs,
             conditions_text,
             result_text,
@@ -612,6 +649,7 @@ pub(crate) fn normalized_data(
             exclusions_text,
             ..
         } => serde_json::to_value(OpenPrecedent {
+            source_refs: source_refs.clone(),
             precedent_id: resolved_refs
                 .get("precedent_id")
                 .cloned()

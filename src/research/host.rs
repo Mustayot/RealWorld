@@ -894,6 +894,10 @@ impl ResearchHost {
         ))
     }
 
+    pub(crate) fn has_unsettled_provider_send(&self) -> Result<bool> {
+        self.store.has_unsettled_provider_send()
+    }
+
     pub(crate) fn reserved_provider_call_count(&self) -> Result<u64> {
         self.store.reserved_provider_call_count()
     }
@@ -1588,6 +1592,45 @@ impl ResearchHost {
         Ok(())
     }
 
+    /// Recheck the persisted product snapshot before a fresh Open admission.
+    /// The research head alone cannot detect an intervening Open-only event.
+    pub(crate) fn verify_product_open_context(
+        &self,
+        outcome: &RoleOutcome,
+        projection: &crate::open_domain::OpenProjection,
+    ) -> Result<()> {
+        let pending = self
+            .pending
+            .get(&outcome.call_id)
+            .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+        let request: Value = serde_json::from_slice(&pending.request_bytes)
+            .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        let context: ResearchContextEnvelope = serde_json::from_value(request["context"].clone())
+            .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        context.verify()?;
+        if context.context_digest != outcome.context_digest {
+            return Err(Error::new("PROVIDER_AUTHORITY_MISMATCH"));
+        }
+        for source in &context.visible_sources {
+            if source.kind != "persisted_open_projection"
+                || source.payload["schema"] != "realworld-demo.authoritative-public/1"
+            {
+                continue;
+            }
+            let head = &source.payload["open_head"];
+            if source.world_id != projection.world_id
+                || source.branch_origin != projection.branch_id
+                || head["seq"].as_u64() != Some(projection.seq)
+                || head["head_digest"].as_str() != Some(projection.head_digest.as_str())
+                || head["projection_digest"].as_str()
+                    != Some(projection.semantic_digest()?.as_str())
+            {
+                return Err(Error::new("STALE_READ_SET"));
+            }
+        }
+        Ok(())
+    }
+
     /// Issue a durable one-use handoff only after the reserved response has
     /// passed the full ResearchHost authority and persisted-output checks.
     pub fn prepare_provider_commit(
@@ -1634,6 +1677,33 @@ impl ResearchHost {
         );
         self.store.issue_provider_commit_ticket(&ticket)?;
         Ok(ticket)
+    }
+
+    /// Obtain the persisted source manifest for a verified commit ticket. The
+    /// product may cite an observation only if this call actually received it.
+    pub(crate) fn proposal_context(
+        &self,
+        ticket: &ProviderCommitTicket,
+    ) -> Result<ResearchContextEnvelope> {
+        let record = self
+            .store
+            .call_binding(&ticket.call_id)?
+            .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+        let request: Value = serde_json::from_slice(&record.request_bytes)
+            .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        let context: ResearchContextEnvelope = serde_json::from_value(request["context"].clone())
+            .map_err(|_| Error::new("CORRUPT_STATE"))?;
+        context.verify()?;
+        if context.principal != ticket.principal
+            || context.context_digest != ticket.context_digest
+            || context.head.world_id != ticket.world_id
+            || context.head.branch_id != ticket.branch_id
+            || context.role != ResearchRole::ActorIntent
+            || record.request_digest != ticket.request_digest
+        {
+            return Err(Error::new("PROVIDER_AUTHORITY_MISMATCH"));
+        }
+        Ok(context)
     }
 
     pub fn verify_provider_commit_ticket(

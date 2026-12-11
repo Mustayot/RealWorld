@@ -151,6 +151,12 @@ Inside `play`, the available commands are `/look`, `/say <text>`, `/wait`,
 as natural language and goes through the model path. `init` also accepts
 `--world product-demo-snowbound-mountain-inn-v1`.
 
+For a predeclared command schedule use `command-stream --session <dir>`:
+it reads the same commands from stdin without background rounds and stops
+on an operational failure rather than advancing another actor. The matched
+[preflight](../../research/experiments/matched-product-causal-loop.md) describes
+the controls and remaining live-authorization requirements.
+
 Without any feature the same binaries build and the offline path still works, but
 a live session fails closed with `LIVE_MODEL_UNAVAILABLE`. A walk-through with
 expected output and operator live configuration are in
@@ -210,9 +216,9 @@ engineering provider contract and recorded two scoped successful product
 A3 cases, not general live reliability or research qualification. Upstream
 model identity remains unverified; historical G3 failures are preserved.
 New live calls require fresh approval and applicable admission. Product
-managed transfer remains unsupported by the legacy chain; the mixed-clause
-prerequisite defect, historical C1 reconstruction stop, independent
-verification and remaining research cases are tracked in the inventory.
+managed transfer remains unsupported by the legacy chain. The inventory
+records the scoped mixed-clause prerequisite fix, the historical C1
+reconstruction stop, independent verification and remaining research cases.
 The residual agent-workflow evaluation under #18 is deferred for this phase.
 
 ## Development and testing

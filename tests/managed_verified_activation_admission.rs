@@ -2740,6 +2740,74 @@ fn a15_after_insert_real_kill_rolls_back_pending() {
 
 #[cfg(all(feature = "fault-injection", debug_assertions))]
 #[test]
+fn hot_registry_rollback_uses_the_actual_retry_without_a_preliminary_open() {
+    let fixture = fixture("pager-spill");
+    let (grant, target, prepare, stage) = staged_fixture(&fixture, "pager-spill");
+    let ready = fixture.root.join("spill-ready");
+    let release = fixture.root.join("spill-release");
+    let result = fixture.root.join("spill-result");
+    let before = fixture
+        .destination_registry
+        .read_control()
+        .expect("staged destination");
+    let mut child = spawn_admission_child(
+        &fixture,
+        &grant,
+        &target,
+        &prepare,
+        &stage,
+        "activation-spill",
+        "probe-spill",
+        &result,
+        Some(("AFTER_PAGER_SPILL_BEFORE_COMMIT", &ready, &release)),
+        false,
+    );
+    wait_for_ready(&ready, &mut child);
+    child.kill().expect("interrupt uncommitted transaction");
+    child.wait_with_output().expect("reap interrupted writer");
+    let mut journal = fixture.destination_registry.path().as_os_str().to_owned();
+    journal.push("-journal");
+    let bytes = fs::read(&journal).expect("rollback journal retained");
+    assert_eq!(
+        &bytes[..8],
+        &[0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7],
+        "pager must have synchronized the rollback header"
+    );
+    assert!(!result.exists());
+    // No SQL read, pending_count or open_existing before the actual retry:
+    // those would themselves let SQLite recover and hide an ingress defect.
+    let report = call_admit(
+        &fixture,
+        &grant,
+        &target,
+        &prepare,
+        &stage,
+        "activation-spill",
+        "probe-spill",
+    )
+    .expect("recover and admit once");
+    assert_eq!(report.pending_revision, before.revision + 1);
+    assert_eq!(pending_count(&fixture.destination_registry), 1);
+    assert_eq!(
+        fixture
+            .destination_registry
+            .read_control()
+            .expect("destination")
+            .destination_state,
+        DestinationState::Staged
+    );
+    assert!(
+        fixture
+            .source_registry
+            .read_control()
+            .expect("source")
+            .state
+            == realworld::AuthorityState::Sealed
+    );
+}
+
+#[cfg(all(feature = "fault-injection", debug_assertions))]
+#[test]
 fn a16_after_commit_real_kill_leaves_one_pending_and_retry_denies() {
     let fixture = fixture("a16");
     let (grant, target, prepare_id, stage_id) = staged_fixture(&fixture, "a16");

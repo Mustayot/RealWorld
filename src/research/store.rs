@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod product_call_evidence;
+
 const MOCK_MEASUREMENT_ORIGIN: &str = "mock.measurement";
 const RECONCILIATION_REQUIRED: &str = "RECONCILIATION_REQUIRED";
 
@@ -1896,6 +1898,21 @@ impl ResearchStore {
                 row.get::<_, i64>(0)
             })
             .map(|count| count.max(0) as u64)
+            .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
+    /// Controlled command streams may not start over on a branch with a
+    /// reserved send whose final disposition is still unknown. The durable
+    /// research ledger includes both ActorIntent and MindInterpreter calls.
+    pub(crate) fn has_unsettled_provider_send(&self) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM open_research_v2_calls
+             WHERE provider_request_digest IS NOT NULL
+             AND state NOT IN ('consumed','response_received_protocol_invalid'))",
+                [],
+                |row| row.get(0),
+            )
             .map_err(|_| Error::new("STORAGE_ERROR"))
     }
 
