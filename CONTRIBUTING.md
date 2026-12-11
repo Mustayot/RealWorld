@@ -95,6 +95,14 @@ and its verification. Omit optional sections that do not apply. Report actual
 validation commands and results, including skipped or blocked checks. Do not
 claim unexecuted checks passed. Describe compatibility impacts and changes to
 public claims where applicable. A CI success is not an R1 research GO.
+The independent PR metadata workflow checks the title and requires one
+nonempty level-two Summary section followed by one nonempty level-two
+Validation section. Template comments do not count as content. It runs on
+creation, code updates, reopening and metadata edits, including draft PRs.
+Changing draft status alone does not rerun either workflow. Structural
+conformance does not verify the reported commands, results or claims.
+Require both the Quality gate and PR metadata check before merging; see
+[CI protection and rollout](docs/development/ci-infrastructure.md#repository-protection).
 
 ## Versions and artifacts
 

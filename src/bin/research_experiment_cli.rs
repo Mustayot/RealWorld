@@ -1087,6 +1087,20 @@ fn run_admitted_offline_study(
 
 fn run_mock(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, String)> {
     let output = fresh_output(flags)?;
+    let output = fs::canonicalize(output).map_err(|_| (1, "STORAGE_ERROR".into()))?;
+    let mut anchor_name = output
+        .file_name()
+        .ok_or((2, "INVALID_SCHEMA".into()))?
+        .to_os_string();
+    anchor_name.push(".evidence_manifest.sha256");
+    let external_anchor = output.with_file_name(anchor_name);
+    // Refuse a known collision before generating evidence; exclusive creation
+    // at publication also protects against a concurrent creator.
+    match fs::symlink_metadata(&external_anchor) {
+        Ok(_) => return Err((1, "OUTPUT_ALREADY_EXISTS".into())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err((1, "STORAGE_ERROR".into())),
+    }
     let plan = if let Some(plan_path) = flags.get("--study-plan") {
         StudyPlanV2::parse(&fs::read(plan_path).map_err(|_| (2, "INVALID_SCHEMA".into()))?)
             .map_err(|error| (2, error.code().into()))?
@@ -1235,7 +1249,6 @@ fn run_mock(flags: &BTreeMap<String, String>) -> Result<(i32, String), (i32, Str
     )
     .map_err(|e| (1, e.code().into()))?;
     write_json(&output.join("evidence_manifest.json"), &evidence_manifest)?;
-    let external_anchor = output.with_extension("evidence_manifest.sha256");
     realworld::evidence_verifier::write_manifest_anchor_to(&output, &external_anchor)
         .map_err(|e| (1, e.code().into()))?;
     Ok((
@@ -5090,16 +5103,26 @@ fn run_lock_study_core_case(
         .last()
         .cloned()
         .ok_or((1, "S1_EVENT_MISSING".into()))?;
+    let research_head_before_reopen = research_host.head().clone();
+    let research_projection_before_reopen = research_host.projection();
     drop(research_host);
     drop(open_runtime);
 
-    let mut research_host = ResearchHost::create(
-        &research_path,
-        research_pack.clone(),
-        &branch_id,
-        &format!("g1-wla-s1-reopened-session-{}-{stamp}", case.name()),
-    )
-    .map_err(|error| (1, error.code().into()))?;
+    let reopened_session = format!("g1-wla-s1-reopened-session-{}-{stamp}", case.name());
+    let mut research_host = ResearchHost::open(&research_path, &reopened_session)
+        .map_err(|error| (1, error.code().into()))?;
+    // Ordinary recovery deliberately pauses the writer. Explicitly resume
+    // this owned case before testing source authorization or preparing calls.
+    // Resume must not bypass an unresolved provider reconciliation.
+    research_host
+        .resume(&reopened_session)
+        .map_err(|error| (1, error.code().into()))?;
+    if research_host.head().record_seq != research_head_before_reopen.record_seq
+        || research_host.head().record_digest != research_head_before_reopen.record_digest
+        || research_host.projection() != research_projection_before_reopen
+    {
+        return Err((1, "S1_REOPENED_RESEARCH_HISTORY_MISMATCH".into()));
+    }
     let open_runtime =
         OpenRuntime::open_with_branch(&open_path, research_pack.pack.clone(), &branch_id)
             .map_err(|error| (1, error.code().into()))?;
@@ -6992,6 +7015,71 @@ fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, String> {
     Ok(result)
 }
 
+#[cfg(test)]
+mod mock_output_tests {
+    use super::*;
+
+    #[test]
+    fn dotted_mock_outputs_have_distinct_verifiable_anchors() {
+        let root = std::env::temp_dir().join(format!(
+            "rw-mock-anchors-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let mut runs = Vec::new();
+        for name in ["series.a", "series.b"] {
+            let output = root.join(name);
+            let anchor = root.join(format!("{name}.evidence_manifest.sha256"));
+            let plan_path = root.join(format!("{name}.json"));
+            let mut plan = StudyPlanV2::full_mock(name);
+            plan.cells.truncate(1);
+            plan.block_specs
+                .retain(|block| block.block_id == plan.cells[0].block_id);
+            plan.probes
+                .retain(|probe| probe.kind == "source_verification");
+            for window in &mut plan.windows {
+                window.min_sim_time_ms = "0".into();
+                window.min_eligible_opportunities = "0".into();
+                window.max_eligible_opportunities = "0".into();
+            }
+            fs::write(&plan_path, serde_json::to_vec(&plan).unwrap()).unwrap();
+            let flags = BTreeMap::from([
+                ("--output".to_owned(), output.to_str().unwrap().to_owned()),
+                (
+                    "--study-plan".to_owned(),
+                    plan_path.to_str().unwrap().to_owned(),
+                ),
+            ]);
+            let (code, status) = run_mock(&flags).unwrap();
+            assert_eq!(code, 0);
+            assert_eq!(status, "MOCK_REHEARSAL_ONLY real_model_calls=0");
+            let anchor_bytes = fs::read(&anchor).expect("anchor keeps full output basename");
+            runs.push((output, anchor, anchor_bytes));
+        }
+        assert_ne!(runs[0].2, runs[1].2);
+        for (output, anchor, bytes) in &runs {
+            assert_eq!(&fs::read(anchor).unwrap(), bytes);
+            realworld::evidence_verifier::verify_directory_with_external_anchor(output, anchor)
+                .unwrap();
+        }
+        let unused_output = root.join("ordinary");
+        let existing_anchor = root.join("ordinary.evidence_manifest.sha256");
+        fs::write(&existing_anchor, b"unrelated inert bytes").unwrap();
+        let flags = BTreeMap::from([("--output".into(), unused_output.to_str().unwrap().into())]);
+        assert_eq!(
+            run_mock(&flags).unwrap_err(),
+            (1, "OUTPUT_ALREADY_EXISTS".into())
+        );
+        assert_eq!(fs::read(existing_anchor).unwrap(), b"unrelated inert bytes");
+        assert_eq!(fs::read_dir(unused_output).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[cfg(all(test, feature = "research-pilot"))]
 mod research_pilot_tests {
     use super::{
@@ -7281,6 +7369,11 @@ mod research_pilot_tests {
         .expect("first local research-pilot execution");
         assert_eq!(first["execution_status"], "executed");
         assert_eq!(first["reason_code"], "LOCK_UNLOCKED");
+        assert_eq!(first["forged_public_source_error"], "UNAUTHORIZED_SOURCE");
+        assert_eq!(first["stale_source_error"], "UNAUTHORIZED_SOURCE");
+        assert_eq!(first["stale_source_request_bytes_created"], 0);
+        assert_eq!(first["stale_source_world_mutation"], false);
+        assert_eq!(first["npc_b_input_lock_state"], "unlocked");
         assert_eq!(route.request_count(), 1);
         assert_eq!(server.request_count(), 1);
 

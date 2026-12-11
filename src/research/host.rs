@@ -152,12 +152,20 @@ impl ResearchHost {
         Self::from_store(store, world_pack, session_id, false)
     }
 
+    /// Create a new research ledger. For an initialized database, use `open`
+    /// instead; a repeated creation fails without taking writer ownership.
     pub fn create(
         path: impl AsRef<Path>,
         world_pack: ResearchWorldPack,
         branch_id: &str,
         session_id: &str,
     ) -> Result<Self> {
+        if session_id.is_empty() || branch_id.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        world_pack.validate()?;
+        // The ledger must not publish a genesis the host cannot load.
+        scheduler_from_projection(&ResearchHead::genesis_projection(&world_pack), &world_pack)?;
         let store = ResearchStore::create(path, &world_pack, branch_id)?;
         Self::from_store(store, world_pack, session_id, false)
     }
@@ -202,24 +210,7 @@ impl ResearchHost {
         if session_id.is_empty() {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        let tasks = match store.projection().get("tasks") {
-            Some(value) => serde_json::from_value::<Vec<ResearchTask>>(value.clone())
-                .map_err(|_| Error::new("CORRUPT_STATE"))?,
-            None => Vec::new(),
-        };
-        let tasks = if tasks.is_empty() {
-            initial_tasks(&world_pack)
-        } else {
-            tasks
-        };
-        let scheduler = match store.projection().get("scheduler") {
-            Some(value) => {
-                let state: ResearchSchedulerState = serde_json::from_value(value.clone())
-                    .map_err(|_| Error::new("CORRUPT_STATE"))?;
-                ResearchScheduler::from_tasks_with_state(tasks.clone(), state)?
-            }
-            None => ResearchScheduler::from_tasks(tasks.clone())?,
-        };
+        let scheduler = scheduler_from_projection(store.projection(), &world_pack)?;
         let sim_time_ms = store
             .projection()
             .get("sim_time_ms")
@@ -401,37 +392,8 @@ impl ResearchHost {
             .get("actor_id")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
-        let record = ResearchRecord::new_at(
-            self.store.head(),
-            "world_outcome",
-            "mock.measurement",
-            actor_id,
-            payload.clone(),
-            sim_time_ms,
-        )?;
-        let mut projection = self.store.projection().clone();
-        projection["last_record"] = payload.clone();
-        projection["record_count"] = Value::from(self.store.records().len() as u64 + 1);
-        projection["sim_time_ms"] = Value::String(sim_time_ms.into());
-        let mut measurements = projection
-            .get("measurement_records")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        measurements.push(payload.clone());
-        projection["measurement_records"] = Value::Array(measurements);
-        if let Some(world_facts) = payload.get("world_facts_after") {
-            projection["world_facts"] = world_facts.clone();
-        }
-        let mut accepted_actions = projection
-            .get("accepted_actions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        accepted_actions.push(payload);
-        projection["accepted_actions"] = Value::Array(accepted_actions);
-        self.store.append_record(record.clone(), &projection)?;
-        Ok(record)
+        self.store
+            .append_mock_measurement(actor_id, payload, sim_time_ms)
     }
 
     /// Consume a normalized provider decision that is semantically valid but
@@ -2235,6 +2197,30 @@ impl ResponseCaptureSink for ResearchHost {
     }
 }
 
+fn scheduler_from_projection(
+    projection: &Value,
+    world_pack: &ResearchWorldPack,
+) -> Result<ResearchScheduler> {
+    let tasks = match projection.get("tasks") {
+        Some(value) => serde_json::from_value::<Vec<ResearchTask>>(value.clone())
+            .map_err(|_| Error::new("CORRUPT_STATE"))?,
+        None => Vec::new(),
+    };
+    let tasks = if tasks.is_empty() {
+        initial_tasks(world_pack)
+    } else {
+        tasks
+    };
+    match projection.get("scheduler") {
+        Some(value) => {
+            let state: ResearchSchedulerState =
+                serde_json::from_value(value.clone()).map_err(|_| Error::new("CORRUPT_STATE"))?;
+            ResearchScheduler::from_tasks_with_state(tasks, state)
+        }
+        None => ResearchScheduler::from_tasks(tasks),
+    }
+}
+
 fn initial_tasks(pack: &ResearchWorldPack) -> Vec<ResearchTask> {
     pack.npc_ids
         .iter()
@@ -2507,5 +2493,137 @@ mod derived_receipt_tests {
             &outcome("act", ResearchRole::ActorIntent),
             &other,
         ));
+    }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::ResearchHost;
+    use crate::product_world::ProductWorldFixture;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn database_path(case: &str) -> PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "research-{case}-{}-{nonce}.sqlite",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn invalid_session_does_not_publish_genesis_before_a_corrected_retry() {
+        let path = database_path("invalid-session");
+        let pack = ProductWorldFixture::new().unwrap().research_pack().clone();
+
+        let invalid = ResearchHost::create(&path, pack.clone(), "branch", "");
+        assert_eq!(invalid.err().map(|e| e.code()), Some("INVALID_SCHEMA"));
+        let mut host = ResearchHost::create(&path, pack, "branch", "writer").unwrap();
+        let accepted = host
+            .commit_mock_measurement_record("first", json!({"observation":"rain"}), "10")
+            .unwrap();
+        let expected = host.projection();
+        drop(host);
+
+        let reopened = ResearchHost::open(&path, "reader").unwrap();
+        assert_eq!(reopened.records().unwrap(), vec![accepted]);
+        assert_eq!(reopened.replay_projection().unwrap(), expected);
+        drop(reopened);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_initial_scheduler_does_not_publish_genesis_before_a_corrected_retry() {
+        let path = database_path("duplicate-initial-actor");
+        let pack = ProductWorldFixture::new().unwrap().research_pack().clone();
+        let mut invalid_pack = pack.clone();
+        invalid_pack.npc_ids[1] = invalid_pack.npc_ids[0].clone();
+
+        let invalid = ResearchHost::create(&path, invalid_pack, "branch", "writer");
+        assert_eq!(invalid.err().map(|e| e.code()), Some("INVALID_SCHEMA"));
+        let host = ResearchHost::create(&path, pack, "branch", "writer").unwrap();
+        assert_eq!(host.head().record_seq, "0");
+        assert_eq!(host.replay_projection().unwrap(), host.projection());
+        drop(host);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn repeated_create_preserves_history_and_writer() {
+        let path = database_path("repeated-create");
+        let pack = ProductWorldFixture::new().unwrap().research_pack().clone();
+        let mut writer = ResearchHost::create(&path, pack.clone(), "original", "writer").unwrap();
+        let first = writer
+            .commit_mock_measurement_record(
+                "first",
+                json!({"completion_state":"done", "value":1}),
+                "10",
+            )
+            .unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        for (branch, session) in [("original", "writer"), ("other", "other-writer")] {
+            let duplicate = ResearchHost::create(&path, pack.clone(), branch, session);
+            assert_eq!(duplicate.err().map(|e| e.code()), Some("ALREADY_EXISTS"));
+            assert_eq!(std::fs::read(&path).unwrap(), saved);
+        }
+        let second = writer
+            .commit_mock_measurement_record(
+                "second",
+                json!({"completion_state":"done", "value":2}),
+                "20",
+            )
+            .unwrap();
+        let expected_records = vec![first, second];
+        let expected_projection = writer.projection();
+        assert_eq!(writer.records().unwrap(), expected_records);
+        drop(writer);
+        for session in ["reopened", "reopened-again"] {
+            let reopened = ResearchHost::open(&path, session).unwrap();
+            assert_eq!(reopened.head().branch_id, "original");
+            assert_eq!(reopened.records().unwrap(), expected_records);
+            assert_eq!(reopened.replay_projection().unwrap(), expected_projection);
+            assert_eq!(reopened.projection(), expected_projection);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mock_measurements_replay_from_their_origin_not_optional_payload_fields() {
+        let path = database_path("mock-measurements");
+        let pack = ProductWorldFixture::new().unwrap().research_pack().clone();
+        let mut host = ResearchHost::create(&path, pack, "branch", "writer").unwrap();
+        let initial = host.projection();
+        let payloads = [
+            json!({"observation":"rain","completion_state":"completed"}),
+            json!({"observation":"snow","world_facts_after":{"weather":"snow"}}),
+            json!({"observation":"queue","tasks":["annotation"],"scheduler":"annotation"}),
+        ];
+        for (index, payload) in payloads.iter().enumerate() {
+            host.commit_mock_measurement_record(
+                &format!("measurement-{index}"),
+                payload.clone(),
+                &(index + 1).to_string(),
+            )
+            .unwrap();
+            assert_eq!(host.replay_projection().unwrap(), host.projection());
+        }
+        let expected = host.projection();
+        assert_eq!(expected["measurement_records"], json!(payloads));
+        assert_eq!(expected["accepted_actions"], json!(payloads));
+        assert_eq!(expected["world_facts"], json!({"weather":"snow"}));
+        assert_eq!(expected["tasks"], initial["tasks"]);
+        assert_eq!(expected["scheduler"], initial["scheduler"]);
+        let records = host.records().unwrap();
+        drop(host);
+        for session in ["first-reopen", "second-reopen"] {
+            let reopened = ResearchHost::open(&path, session).unwrap();
+            assert_eq!(reopened.records().unwrap(), records);
+            assert_eq!(reopened.replay_projection().unwrap(), expected);
+            assert_eq!(reopened.projection(), expected);
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }

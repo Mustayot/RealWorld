@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+const MOCK_MEASUREMENT_ORIGIN: &str = "mock.measurement";
 const RECONCILIATION_REQUIRED: &str = "RECONCILIATION_REQUIRED";
 
 const SCHEMA: &str = r#"
@@ -497,39 +498,51 @@ impl ResearchStore {
     }
 
     fn initialize(
-        conn: Connection,
+        mut conn: Connection,
         path: Option<PathBuf>,
         pack: &ResearchWorldPack,
         branch_id: &str,
     ) -> Result<Self> {
-        conn.execute_batch(SCHEMA)
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        ensure_attempt_id_column(&conn)?;
-        ensure_provider_request_digest_column(&conn)?;
-        ensure_provider_request_bytes_column(&conn)?;
-        ensure_material_digest_column(&conn)?;
-        ensure_content_digest_column(&conn)?;
-        ensure_content_body_column(&conn)?;
         let head = ResearchHead::genesis(pack, branch_id)?;
         let projection = ResearchHead::genesis_projection(pack);
         let projection_json =
             serde_json::to_string(&projection).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let projection_digest = research_projection_digest(&projection)?;
+        // Serialize the namespace check with genesis. A failed second create must
+        // neither update the old schema nor claim the existing writer's session.
         let tx = conn
-            .unchecked_transaction()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        tx.execute("INSERT OR IGNORE INTO open_research_v2_meta(key,value) VALUES ('schema_version','r1.research/2'),('head_json',?1),('paused','0'),('closed','0'),('pause_reason',''),('run_epoch','1'),('session_id',''),('lineage_head_digest',?2),('lineage_record_seq','0'),('lineage_projection',?3)", params![
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name GLOB 'open_research_v2_*')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        if exists {
+            return Err(Error::new("ALREADY_EXISTS"));
+        }
+        tx.execute_batch(SCHEMA)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        ensure_attempt_id_column(&tx)?;
+        ensure_provider_request_digest_column(&tx)?;
+        ensure_provider_request_bytes_column(&tx)?;
+        ensure_material_digest_column(&tx)?;
+        ensure_content_digest_column(&tx)?;
+        ensure_content_body_column(&tx)?;
+        tx.execute("INSERT INTO open_research_v2_meta(key,value) VALUES ('schema_version','r1.research/2'),('head_json',?1),('paused','0'),('closed','0'),('pause_reason',''),('run_epoch','1'),('session_id',''),('lineage_head_digest',?2),('lineage_record_seq','0'),('lineage_projection',?3)", params![
             serde_json::to_string(&head).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
             head.record_digest.clone(),
             serde_json::to_string(&projection).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
         ]).map_err(|_| Error::new("STORAGE_ERROR"))?;
         tx.execute(
-            "INSERT OR IGNORE INTO open_research_v2_meta(key,value) VALUES ('pack_json',?1)",
+            "INSERT INTO open_research_v2_meta(key,value) VALUES ('pack_json',?1)",
             params![serde_json::to_string(pack).map_err(|_| Error::new("SERIALIZE_ERROR"))?],
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
         tx.execute(
-            "INSERT OR IGNORE INTO open_research_v2_projection(id,json,digest) VALUES (0,?1,?2)",
+            "INSERT INTO open_research_v2_projection(id,json,digest) VALUES (0,?1,?2)",
             params![projection_json, projection_digest],
         )
         .map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -756,6 +769,26 @@ impl ResearchStore {
             return Err(Error::new("STALE_HEAD"));
         }
         Ok(())
+    }
+
+    pub(crate) fn append_mock_measurement(
+        &mut self,
+        actor_id: Option<String>,
+        payload: Value,
+        sim_time_ms: &str,
+    ) -> Result<ResearchRecord> {
+        let record = ResearchRecord::new_at(
+            &self.head,
+            "world_outcome",
+            MOCK_MEASUREMENT_ORIGIN,
+            actor_id,
+            payload,
+            sim_time_ms,
+        )?;
+        let mut projection = self.projection.clone();
+        apply_record_projection(&mut projection, &record, self.records.len() + 1);
+        self.append_record(record.clone(), &projection)?;
+        Ok(record)
     }
 
     pub(crate) fn append_record(
@@ -2402,54 +2435,60 @@ impl ResearchStore {
 fn replay_projection_from(lineage_projection: &Value, records: &[ResearchRecord]) -> Result<Value> {
     let mut projection = lineage_projection.clone();
     for (index, record) in records.iter().enumerate() {
-        let payload = record.accepted_payload.clone();
-        projection["last_record"] = payload.clone();
-        projection["record_count"] = Value::from(index as u64 + 1);
-        projection["sim_time_ms"] = Value::String(record.sim_time_ms.clone());
+        apply_record_projection(&mut projection, record, index + 1);
+    }
+    Ok(projection)
+}
+
+fn apply_record_projection(projection: &mut Value, record: &ResearchRecord, record_count: usize) {
+    let payload = record.accepted_payload.clone();
+    projection["last_record"] = payload.clone();
+    projection["record_count"] = Value::from(record_count as u64);
+    projection["sim_time_ms"] = Value::String(record.sim_time_ms.clone());
+    let is_measurement = record.kind == "world_outcome" && record.origin == MOCK_MEASUREMENT_ORIGIN;
+    // Measurement payloads are observations, not scheduler snapshots.
+    if !is_measurement {
         if let Some(tasks) = payload.get("tasks") {
             projection["tasks"] = tasks.clone();
         }
         if let Some(scheduler) = payload.get("scheduler") {
             projection["scheduler"] = scheduler.clone();
         }
-        match record.kind.as_str() {
-            "time_advance" => projection["last_time_advance"] = payload,
-            "provider_semantic_observation" => {
-                let mut observations = projection
-                    .get("provider_semantic_observations")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                observations.push(payload);
-                projection["provider_semantic_observations"] = Value::Array(observations);
-            }
-            "world_outcome" | "action_proposal" => {
-                if let Some(world_facts) = record.accepted_payload.get("world_facts_after") {
-                    projection["world_facts"] = world_facts.clone();
-                }
-                if record.kind == "world_outcome"
-                    && record.accepted_payload.get("completion_state").is_some()
-                {
-                    let mut measurements = projection
-                        .get("measurement_records")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    measurements.push(record.accepted_payload.clone());
-                    projection["measurement_records"] = Value::Array(measurements);
-                }
-                let mut actions = projection
-                    .get("accepted_actions")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                actions.push(payload);
-                projection["accepted_actions"] = Value::Array(actions);
-            }
-            _ => {}
-        }
     }
-    Ok(projection)
+    match record.kind.as_str() {
+        "time_advance" => projection["last_time_advance"] = payload,
+        "provider_semantic_observation" => {
+            let mut observations = projection
+                .get("provider_semantic_observations")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            observations.push(payload);
+            projection["provider_semantic_observations"] = Value::Array(observations);
+        }
+        "world_outcome" | "action_proposal" => {
+            if let Some(world_facts) = record.accepted_payload.get("world_facts_after") {
+                projection["world_facts"] = world_facts.clone();
+            }
+            if is_measurement {
+                let mut measurements = projection
+                    .get("measurement_records")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                measurements.push(record.accepted_payload.clone());
+                projection["measurement_records"] = Value::Array(measurements);
+            }
+            let mut actions = projection
+                .get("accepted_actions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            actions.push(payload);
+            projection["accepted_actions"] = Value::Array(actions);
+        }
+        _ => {}
+    }
 }
 
 fn same_persisted_world_prefix(left: &ResearchHead, right: &ResearchHead) -> bool {

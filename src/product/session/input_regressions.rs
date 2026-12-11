@@ -1,0 +1,293 @@
+//! Offline regressions at the actual product dispatch, durable store and presentation boundaries.
+use super::tests::test_session;
+use super::*;
+
+#[test]
+fn repeating_explicit_speech_records_distinct_authorized_occurrences_after_reopen() {
+    let (root, mut session) = test_session("same-explicit-speech");
+    let text = "I still have not verified the registration.";
+    let first = session.dispatch(&format!("/say {text}")).unwrap();
+    assert_eq!(first["recipients"], json!(["npc-a"]));
+    let first_id = first["event_id"].as_str().unwrap().to_owned();
+    session.dispatch("/quit").unwrap();
+    drop(session);
+
+    let mut session = ProductSession::open(&root, None).unwrap();
+    session.dispatch("/resume").unwrap();
+    let before = session.status().unwrap();
+    let second = session.dispatch(&format!("/say {text}")).unwrap();
+    assert_eq!(second["recipients"], first["recipients"]);
+    let second_id = second["event_id"].as_str().unwrap().to_owned();
+    assert_ne!(first_id, second_id);
+    assert_eq!(
+        session.status().unwrap()["open_seq"].as_u64().unwrap(),
+        before["open_seq"].as_u64().unwrap() + 1
+    );
+    let view = read_product_actor(&session.runtime, &session.fixture, "npc-a").unwrap();
+    let received: Vec<_> = view
+        .received_messages
+        .iter()
+        .filter(|message| message.text == text)
+        .map(|message| message.receipt.event_id.as_str())
+        .collect();
+    assert_eq!(received, [first_id.as_str(), second_id.as_str()]);
+    let view = read_product_actor(&session.runtime, &session.fixture, "npc-b").unwrap();
+    assert!(
+        !view
+            .received_messages
+            .iter()
+            .any(|message| message.text == text)
+    );
+    assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+    session.dispatch("/quit").unwrap();
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn repeated_typed_commands_survive_reopen_and_do_not_stall_the_queue() {
+    let (root, mut session) = test_session("intent-occurrence");
+    let mut ids = std::collections::BTreeSet::new();
+    let mut time = session.runtime.projection().unwrap().sim_time_ms;
+    for duration in [6, 7, 6, 8] {
+        let value = session.dispatch(&format!("wait {duration} ms")).unwrap();
+        assert_eq!(value["status"], "Accepted");
+        time += duration;
+        assert_eq!(value["sim_time_ms"], time);
+        assert!(ids.insert(value["intent_id"].as_str().unwrap().to_owned()));
+    }
+    session.dispatch("/quit").unwrap();
+    drop(session);
+    let mut reopened = ProductSession::open(&root, None).unwrap();
+    reopened.dispatch("/resume").unwrap();
+    let last = reopened.dispatch("wait 6 ms").unwrap();
+    assert!(ids.insert(last["intent_id"].as_str().unwrap().to_owned()));
+    assert_eq!(last["sim_time_ms"], time + 6);
+    assert_eq!(last["status"], "Accepted");
+    reopened.dispatch("/quit").unwrap();
+    drop(reopened);
+    let replay = replay_session(&root).unwrap();
+    assert_eq!(replay["live_posts"], 0);
+    assert_eq!(replay, replay_session(&root).unwrap());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn retrying_a_bound_occurrence_returns_the_original_effect_without_advancing() {
+    let (root, mut session) = test_session("retry-bound-occurrence");
+    let value = session.dispatch("wait 9 ms").unwrap();
+    let intent: ActionIntent = serde_json::from_value(json!({
+        "intent_id": value["intent_id"],
+        "steps": value["intent"]["steps"],
+    }))
+    .unwrap();
+    let before = session.status().unwrap();
+    let retry = session
+        .player_typed_action("wait 9 ms", "WAIT", intent.clone())
+        .unwrap();
+    assert_eq!(retry["status"], "IdempotentReplay");
+    assert_eq!(retry["intent_id"], value["intent_id"]);
+    assert_eq!(retry["execution"], value["execution"]);
+    assert_eq!(session.status().unwrap(), before);
+    session.dispatch("/quit").unwrap();
+    drop(session);
+    let mut session = ProductSession::open(&root, None).unwrap();
+    session.dispatch("/resume").unwrap();
+    let before = session.status().unwrap();
+    let retry = session
+        .player_typed_action("wait 9 ms", "WAIT", intent)
+        .unwrap();
+    assert_eq!(retry["status"], "IdempotentReplay");
+    assert_eq!(retry["execution"], value["execution"]);
+    assert_eq!(session.status().unwrap(), before);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_rolled_back_interactive_command_cannot_block_the_next_one() {
+    let (root, mut session) = test_session("interactive-command-rollback");
+    let conn = rusqlite::Connection::open(root.join(OPEN_DB)).unwrap();
+    conn.execute_batch("CREATE TRIGGER fail_product_write BEFORE INSERT ON open_v1_action_intents BEGIN SELECT RAISE(ABORT,'fixture interruption'); END").unwrap();
+    let before = session.runtime.projection().unwrap();
+    assert!(session.dispatch("wait 11 ms").is_err());
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    conn.execute_batch("DROP TRIGGER fail_product_write")
+        .unwrap();
+    let next = session.dispatch("wait 12 ms").unwrap();
+    assert_eq!(next["status"], "Accepted");
+    assert_eq!(next["sim_time_ms"], before.sim_time_ms + 12);
+    assert_eq!(session.runtime.projection().unwrap().seq, before.seq + 1);
+    drop(conn);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn explicit_wait_durations_are_exact_or_clarified_without_mutation() {
+    let (root, mut session) = test_session("duration-contract");
+    let before = session.status().unwrap();
+    for invalid in [
+        "wait 0 ms",
+        "wait 3601 seconds",
+        "wait 2 fortnights",
+        "wait 1.75 seconds",
+        "wait -5s",
+        "wait 2s then 3s",
+        "wait 9999999999999999999999999h",
+    ] {
+        assert_eq!(
+            session.dispatch(invalid).unwrap()["player_action"],
+            "CLARIFY",
+            "{invalid}"
+        );
+        assert_eq!(session.status().unwrap(), before);
+    }
+    let mut time = session.runtime.projection().unwrap().sim_time_ms;
+    for (command, delta) in [
+        ("wait 1 ms", 1),
+        ("wait 3600 seconds", 3_600_000),
+        ("wait", 30_000),
+    ] {
+        let result = session.dispatch(command).unwrap();
+        time += delta;
+        assert_eq!(result["sim_time_ms"], time, "{command}");
+        assert_eq!(result["player_action"], "WAIT");
+    }
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn mandarin_imperative_wait_preserves_both_worlds_and_conditional_routing() {
+    for world in [PRODUCT_WORLD_ID, SNOWBOUND_INN_WORLD_ID] {
+        let (root, mut session) = super::tests::test_session_for_world("zh-wait", world);
+        let before = session.status().unwrap();
+        let start = session.runtime.projection().unwrap().sim_time_ms;
+        for (index, command) in ["等待4秒", "等4秒", "休息4秒"].into_iter().enumerate() {
+            let outcome = session.dispatch(command).unwrap();
+            assert_eq!(outcome["player_action"], "WAIT", "{world}:{command}");
+            assert_eq!(outcome["sim_time_ms"], start + 4000 * (index as u64 + 1));
+        }
+        assert_eq!(
+            session.status().unwrap()["attempted_slots"],
+            before["attempted_slots"]
+        );
+        let conditional = session.dispatch("等他回来再去阅览室").unwrap();
+        assert_eq!(conditional["player_action"], "MODEL_PROPOSED");
+        assert!(
+            !conditional["intent"]["conditions"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn modeled_step_gets_credit_only_for_its_committed_action() {
+    for (command, matched) in [
+        ("请去阅览室", true),
+        ("请去档案室", false),
+        ("等他回来再去阅览室", false),
+        ("先观察天气，然后去阅览室", false),
+    ] {
+        let (root, mut session) = test_session("intent-correlation");
+        let value = session.dispatch(command).unwrap();
+        assert_eq!(value["real_model_call"], false);
+        let summary = &value["execution_summary"];
+        assert_eq!(
+            summary["requested_plan_complete"], matched,
+            "{command}: {summary}"
+        );
+        if matched {
+            assert_eq!(summary["requested_plan_steps"][0]["status"], "accepted");
+            assert_eq!(summary["partial_failure"], false);
+            assert_eq!(value["event_id"], summary["completed_steps"][0]["event_id"]);
+            assert_eq!(
+                replay_session(&root).unwrap()["player_view"]["location_id"],
+                "loc-mirror"
+            );
+        }
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn modeled_command_console_states_the_actual_offline_provenance() {
+    let (root, mut session) = test_session("model-provenance");
+    assert!(
+        !session.banner()["player_input"]
+            .as_str()
+            .unwrap()
+            .contains("由真实模型")
+    );
+    let output = session.handle_line("请去阅览室");
+    assert!(
+        output.contains("离线") && !output.contains("真实模型"),
+        "{output}"
+    );
+    assert_eq!(session.status().unwrap()["real_post_count"], 0);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn human_status_reflects_both_heads_and_epochs_across_lifecycle() {
+    fn verify(session: &mut ProductSession) {
+        let status = session.status().unwrap();
+        let rendered = session.handle_line("/status");
+        for (key, label) in [
+            ("open_seq", "世界序号"),
+            ("research_record_seq", "研究序号"),
+            ("open_run_epoch", "世界写入代次"),
+            ("research_run_epoch", "研究写入代次"),
+        ] {
+            let value = &status[key];
+            let expected = format!(
+                "{label} {}",
+                value
+                    .as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| value.to_string())
+            );
+            assert!(rendered.contains(&expected), "{rendered} lacks {expected}");
+        }
+    }
+    let (root, mut session) = test_session("status-revisions");
+    verify(&mut session);
+    session.dispatch("/wait").unwrap();
+    verify(&mut session);
+    session.dispatch("/pause").unwrap();
+    verify(&mut session);
+    drop(session);
+    let mut session = ProductSession::open(&root, None).unwrap();
+    verify(&mut session);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn invalid_world_allows_retry_and_preserves_unrelated_files() {
+    let (root, session) = test_session("world-validation");
+    drop(session);
+    let victim = root.join("new-world");
+    assert!(init_session_for_world(&victim, "mistyped").is_err());
+    assert!(init_session_for_world(&victim, PRODUCT_WORLD_ID).is_ok());
+    assert!(replay_session(&victim).is_ok());
+    let existing = root.join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("keep"), b"preserve").unwrap();
+    assert_eq!(
+        init_session_for_world(&existing, PRODUCT_WORLD_ID)
+            .unwrap_err()
+            .code(),
+        "OUTPUT_NOT_EMPTY"
+    );
+    assert_eq!(fs::read(existing.join("keep")).unwrap(), b"preserve");
+    fs::remove_dir_all(root).unwrap();
+}

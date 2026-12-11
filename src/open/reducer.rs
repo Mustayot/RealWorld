@@ -46,7 +46,7 @@ pub(crate) fn derive_projection_only_position_reconciliation(
         BTreeMap::new();
     let mut retired_by_event = BTreeSet::new();
     for event in events {
-        if event.reducer_version != OPEN_REDUCER_VERSION
+        if event.reducer_version != V1_OPEN_REDUCER_VERSION
             || event.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION
             || event.origin_command_digest.is_empty()
             || event.event_digest.is_empty()
@@ -146,13 +146,74 @@ pub(crate) fn derive_projection_only_position_reconciliation(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReducerVersion {
+    V1,
+    V2,
+}
+
+impl ReducerVersion {
+    fn parse(version: &str) -> Result<Self> {
+        match version {
+            V1_OPEN_REDUCER_VERSION => Ok(Self::V1),
+            OPEN_REDUCER_VERSION => Ok(Self::V2),
+            _ => Err(Error::new("UNSUPPORTED_VERSION")),
+        }
+    }
+
+    fn observe(&mut self, version: &str) -> Result<()> {
+        let next = Self::parse(version)?;
+        if *self == Self::V2 && next == Self::V1 {
+            return Err(Error::new("UNSUPPORTED_VERSION"));
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
+/// Resolve a display alias only when there is one target and the spelling is
+/// not itself an entity ID. Opaque host references retain their exact identity.
+fn unique_subject_alias<'a>(
+    entities: &'a BTreeMap<String, OpenEntity>,
+    reference: &str,
+) -> Option<&'a str> {
+    if reference.is_empty() || entities.contains_key(reference) {
+        return None;
+    }
+    let mut candidates = entities
+        .iter()
+        .filter(|(_, entity)| entity.label == reference);
+    let (id, _) = candidates.next()?;
+    candidates.next().is_none().then_some(id.as_str())
+}
+
+/// Transient assertion-time proof from the retained v1 event prefix. It is
+/// never stored or digested as v1 state. An anchor is not an assertion.
+pub(crate) type V1SubjectBindings = BTreeMap<String, String>;
+
 impl OpenReplay for DeterministicOpenReplay {
     fn replay_from(
         &self,
         anchor: &LegacyAnchor,
         events: &[OpenAcceptedEvent],
     ) -> Result<OpenProjection> {
+        self.replay_with_v1_bindings(anchor, events)
+            .map(|(projection, _)| projection)
+    }
+}
+
+impl DeterministicOpenReplay {
+    pub(crate) fn replay_with_v1_bindings(
+        &self,
+        anchor: &LegacyAnchor,
+        events: &[OpenAcceptedEvent],
+    ) -> Result<(OpenProjection, V1SubjectBindings)> {
+        if anchor.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION {
+            return Err(Error::new("UNSUPPORTED_VERSION"));
+        }
+        let mut version = ReducerVersion::parse(&anchor.reducer_version)?;
         let mut projection = anchor.initial_projection.clone();
+        let mut v1_bindings = V1SubjectBindings::new();
         let mut expected_seq = anchor.head_seq + 1;
         let mut expected_prev = anchor.head_digest.clone();
         for event in events {
@@ -163,8 +224,8 @@ impl OpenReplay for DeterministicOpenReplay {
             {
                 return Err(Error::new("CORRUPT_STATE"));
             }
-            if event.reducer_version != OPEN_REDUCER_VERSION
-                || event.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION
+            version.observe(&event.reducer_version)?;
+            if event.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION
                 || event.origin_command_digest.is_empty()
             {
                 return Err(Error::new("UNSUPPORTED_VERSION"));
@@ -175,7 +236,7 @@ impl OpenReplay for DeterministicOpenReplay {
             if projection.semantic_digest()? != event.expected_pre_state_digest {
                 return Err(Error::new("CORRUPT_STATE"));
             }
-            apply_event(&mut projection, event)?;
+            apply_event(&mut projection, event, &mut v1_bindings)?;
             if projection.semantic_digest()? != event.post_state_digest {
                 return Err(Error::new("CORRUPT_STATE"));
             }
@@ -183,16 +244,27 @@ impl OpenReplay for DeterministicOpenReplay {
             expected_prev = event.event_digest.clone();
             expected_seq += 1;
         }
-        Ok(projection)
+        Ok((projection, v1_bindings))
     }
 }
 
 pub(crate) fn apply_event(
     projection: &mut OpenProjection,
     event: &OpenAcceptedEvent,
+    v1_bindings: &mut V1SubjectBindings,
 ) -> Result<()> {
+    let version = ReducerVersion::parse(&event.reducer_version)?;
     if projection.seq + 1 != event.seq {
         return Err(Error::new("CORRUPT_STATE"));
+    }
+    match version {
+        ReducerVersion::V1 if projection.bound_fact_subjects.is_some() => {
+            return Err(Error::new("UNSUPPORTED_VERSION"));
+        }
+        ReducerVersion::V2 if projection.bound_fact_subjects.is_none() => {
+            projection.bound_fact_subjects = Some(std::mem::take(v1_bindings));
+        }
+        _ => {}
     }
     for change in &event.normalized_changes {
         match change.op.as_str() {
@@ -210,37 +282,56 @@ pub(crate) fn apply_event(
             "fact_assert" => {
                 let fact: OpenFact = serde_json::from_value(change.data.clone())
                     .map_err(|_| Error::new("CORRUPT_STATE"))?;
-                if matches!(
-                    fact.predicate.as_str(),
-                    "credit_balance"
-                        | "credential_owner"
-                        | "commitment_status"
-                        | "ownership_transferred"
-                        | "position"
-                        | "position_changed"
-                ) {
-                    let same_subject = |left: &str, right: &str| {
-                        if left == right {
-                            return true;
-                        }
-                        let label_for = |reference: &str| {
-                            projection
-                                .entities
-                                .get(reference)
-                                .map(|entity| entity.label.clone())
-                                .unwrap_or_else(|| reference.to_string())
-                        };
-                        label_for(left) == label_for(right)
-                    };
+                if fact.has_last_writer_subject() {
+                    let entities = &projection.entities;
+                    let alias_target = unique_subject_alias(entities, &fact.subject_ref);
+                    let incoming = alias_target.unwrap_or(&fact.subject_ref);
                     for previous in projection.current_facts.values_mut().filter(|previous| {
                         !previous.retired
-                            && same_subject(&previous.subject_ref, &fact.subject_ref)
                             && previous.predicate == fact.predicate
                             && (fact.predicate != "commitment_status"
                                 || previous.qualifiers.get("unit_id")
                                     == fact.qualifiers.get("unit_id"))
                     }) {
+                        let same_subject = match version {
+                            ReducerVersion::V1 => {
+                                // Frozen v1 compared labels even for distinct canonical IDs.
+                                let label_for = |reference: &str| {
+                                    entities
+                                        .get(reference)
+                                        .map(|entity| entity.label.clone())
+                                        .unwrap_or_else(|| reference.to_owned())
+                                };
+                                previous.subject_ref == fact.subject_ref
+                                    || label_for(&previous.subject_ref)
+                                        == label_for(&fact.subject_ref)
+                            }
+                            ReducerVersion::V2 => {
+                                let previous_id = projection
+                                    .bound_fact_subjects
+                                    .as_ref()
+                                    .and_then(|bindings| bindings.get(&previous.fact_id))
+                                    .map(String::as_str)
+                                    .unwrap_or(&previous.subject_ref);
+                                previous_id == incoming
+                            }
+                        };
+                        if !same_subject {
+                            continue;
+                        }
+                        if let Some(bindings) = &mut projection.bound_fact_subjects {
+                            bindings.remove(&previous.fact_id);
+                        } else {
+                            v1_bindings.remove(&previous.fact_id);
+                        }
                         previous.retired = true;
+                    }
+                    if let Some(id) = alias_target.filter(|_| !fact.retired) {
+                        let bindings = projection
+                            .bound_fact_subjects
+                            .as_mut()
+                            .unwrap_or(v1_bindings);
+                        bindings.insert(fact.fact_id.clone(), id.to_owned());
                     }
                 }
                 if projection
@@ -262,6 +353,11 @@ pub(crate) fn apply_event(
                     .get_mut(fact_id)
                     .ok_or_else(|| Error::new("INVALID_REFERENCE"))?
                     .retired = true;
+                if let Some(bindings) = &mut projection.bound_fact_subjects {
+                    bindings.remove(fact_id);
+                } else {
+                    v1_bindings.remove(fact_id);
+                }
             }
             "utterance_record" => {
                 let utterance: OpenUtterance = serde_json::from_value(change.data.clone())
@@ -577,7 +673,7 @@ mod tests {
         }
     }
 
-    fn position_event(
+    pub(super) fn position_event(
         projection: &OpenProjection,
         seq: u64,
         previous_event_digest: &str,
@@ -612,11 +708,63 @@ mod tests {
             "post_state_digest": format!("sha256:{:064x}", seq + 100),
             "previous_event_digest": previous_event_digest,
             "event_digest": "",
-            "reducer_version": OPEN_REDUCER_VERSION
+            "reducer_version": V1_OPEN_REDUCER_VERSION
         }))
         .unwrap();
         event.event_digest = event_digest(&event).unwrap();
         event
+    }
+
+    // These synthetic accepted-event chains were emitted by the unmodified
+    // fcfe6fcb reducer. Do not regenerate them with the implementation under
+    // test: even the historical mis-retirement is part of the committed digest.
+    #[test]
+    fn strict_replay_preserves_v1_position_histories() {
+        for (bytes, expected_positions, expected_digest) in [
+            (
+                include_bytes!("../../tests/fixtures/open-reducer-v1/distinct-labels.json")
+                    .as_slice(),
+                &["hall", "library"][..],
+                "sha256:aa33e42fcb3d3f71c73de83b07ffa436b99bc800e55b16290b683ded7bc03c1d",
+            ),
+            (
+                include_bytes!("../../tests/fixtures/open-reducer-v1/equal-labels.json").as_slice(),
+                &["library"][..],
+                "sha256:60c402dff681b7606fe0078ddfa2e0eb0bbe388679e1929ba0d01ebee71a2933",
+            ),
+        ] {
+            let events: Vec<OpenAcceptedEvent> = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(events.len(), 2);
+            assert!(
+                events
+                    .iter()
+                    .all(|event| event.reducer_version == "open-reducer/1")
+            );
+            let first = &events[0];
+            let initial_projection =
+                OpenProjection::new(&first.world_id, &first.branch_id, &first.pack_digest);
+            let anchor = LegacyAnchor {
+                world_id: first.world_id.clone(),
+                branch_id: first.branch_id.clone(),
+                head_seq: 0,
+                head_digest: initial_projection.head_digest.clone(),
+                schema_version: first.schema_version.clone(),
+                reducer_version: "open-reducer/1".into(),
+                initial_projection,
+            };
+            let state = DeterministicOpenReplay
+                .replay_from(&anchor, &events)
+                .unwrap();
+            assert_eq!(state.semantic_digest().unwrap(), expected_digest);
+            let mut positions = state
+                .current_facts
+                .values()
+                .filter(|fact| !fact.retired && fact.predicate == "position")
+                .map(|fact| fact.object.value.as_str())
+                .collect::<Vec<_>>();
+            positions.sort_unstable();
+            assert_eq!(positions, expected_positions);
+        }
     }
 
     #[test]
@@ -665,3 +813,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "reducer/position_identity_tests.rs"]
+mod position_identity_tests;

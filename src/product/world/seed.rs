@@ -220,7 +220,7 @@ fn commit_seed_batch(
     } else {
         AuthContext::Npc(actor.into())
     };
-    let queued = runtime.submit_text(auth, seed_mode)?;
+    let queued = runtime.submit_seed_batch(auth, seed_mode, actor)?;
     let raw = seed_proposal(&queued.job_id, actor, source, &changes, seed_mode)?;
     OpenProposal::parse(&raw)?;
     let committed = runtime.mock_return_with_trusted_action_intent(
@@ -325,6 +325,37 @@ mod tests {
         assert_eq!(error.code(), "INVALID_PRODUCT_SEED_PREFIX");
         assert_eq!(runtime.events().unwrap(), history);
         assert_eq!(runtime.projection().unwrap(), projection);
+    }
+
+    #[test]
+    fn a_peer_with_identical_actor_and_text_is_not_a_seed_job() {
+        let fixture = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID).unwrap();
+        let mut runtime = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
+        let definition = fixture.definition;
+        let auth = if definition.seed_actor == "player" {
+            AuthContext::Player
+        } else {
+            AuthContext::Npc(definition.seed_actor.into())
+        };
+        let peer = runtime.submit_text(auth, definition.seed_mode).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                seed_open_runtime(&mut runtime, &fixture)
+                    .unwrap_err()
+                    .code(),
+                "PRODUCT_JOB_CONFLICT"
+            );
+            assert!(runtime.events().unwrap().is_empty());
+        }
+        runtime
+            .cancel_job(&peer.job_id, "withdraw unrelated input")
+            .unwrap();
+        assert!(
+            !seed_open_runtime(&mut runtime, &fixture)
+                .unwrap()
+                .event_ids
+                .is_empty()
+        );
     }
 
     #[test]

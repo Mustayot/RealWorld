@@ -58,6 +58,13 @@ installing missing tools. Do not substitute a live run for offline tests.
 
 ## Handoff and review
 
+Before creating or updating a pull request, reread the PR requirements in
+[CONTRIBUTING.md](../../CONTRIBUTING.md) and the
+[PR template](../../.github/pull_request_template.md) at the current revision.
+Check the actual title, description, tested revision and validation evidence;
+do not rely solely on an earlier agent handoff or a cached summary.
+Correct PR metadata directly rather than rewriting published commits.
+
 Use one branch or isolated `git worktree` per independent write task
 where supported; keep caches local and do not share runtime databases or
 writable output directories. A single writer owns overlapping paths.

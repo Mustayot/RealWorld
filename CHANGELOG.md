@@ -6,7 +6,25 @@ a semantic package version plus a separate research snapshot name.
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve old event bytes and strict v1 replay while using canonical position
+  identities for new v2 events. Older builds cannot reopen a stream after its
+  first v2 write; see [the reducer decision](docs/decisions/adr-0002-open-reducer-subject-identity.md).
+- Recover interrupted Open initialization and eligible seed work, settle
+  expired mock calls atomically, keep rejected scheduler changes side-effect
+  free, and return a migration anchor consistent with stored replay.
+- Preserve clear command outcomes, intentional repeats, exact wait durations,
+  authorized fork observations, and decision provenance in the offline Demo.
+- Correct offline provider limits, usage reporting, transfer diagnostics,
+  statistical bounds and case-specific evidence and smoke verification.
+
 ### Changed
+
+- Enforce PR title and description structure with an independent lightweight
+  check and refresh publication guidance for agents. Do not restart full CI
+  for metadata edits or draft-status transitions; retain required engineering
+  checks and document the new metadata ruleset context rollout.
 
 - Organize Rust sources into subsystem directories while preserving the single
   package, existing public imports, test identities and executable selectors.

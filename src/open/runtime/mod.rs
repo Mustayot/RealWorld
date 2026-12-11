@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod execution;
+mod product_input_recovery;
 
 pub use execution::MockExecutionHost;
 
@@ -170,6 +171,13 @@ fn validate_historical_source_proof(
         return Err(invalid());
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProductOccurrence {
+    Unbound,
+    Retryable,
+    OneShot,
 }
 
 impl OpenRuntime {
@@ -1168,6 +1176,18 @@ impl OpenRuntime {
         context_plan: Option<HostContextPlan>,
         job_id: String,
     ) -> Result<OpenSubmission> {
+        self.submit_owned_text(auth, text, role, context_plan, job_id, None)
+    }
+
+    fn submit_owned_text(
+        &mut self,
+        auth: AuthContext,
+        text: &str,
+        role: OpenRole,
+        context_plan: Option<HostContextPlan>,
+        job_id: String,
+        origin: Option<&str>,
+    ) -> Result<OpenSubmission> {
         if self.paused || self.store.is_paused()? {
             return Err(Error::new("WRITER_NOT_ACTIVE"));
         }
@@ -1192,7 +1212,7 @@ impl OpenRuntime {
             branch_id: self.branch_id.clone(),
             actor_id_or_none: actor,
             role,
-            origin_command_id: job_id.clone(),
+            origin_command_id: origin.unwrap_or(&job_id).to_owned(),
             idempotency_key: job_id.clone(),
             writer_generation: self.store.writer_generation(),
             run_epoch: self.store.run_epoch(),
@@ -1227,6 +1247,84 @@ impl OpenRuntime {
             status: OpenSubmissionStatus::Queued,
             event: None,
         })
+    }
+
+    /// A synchronous product command cannot participate in another
+    /// caller's arbitration. Only reuse an unstarted job explicitly tagged
+    /// by this host, at exactly the same state and with the same request.
+    fn resume_or_queue_product_job(
+        &mut self,
+        auth: AuthContext,
+        text: &str,
+        origin: &str,
+        fixed_id: Option<String>,
+    ) -> Result<OpenSubmission> {
+        if self.paused || self.store.is_paused()? {
+            return Err(Error::new("WRITER_NOT_ACTIVE"));
+        }
+        let records = self.store.pending_jobs()?;
+        let mut active = records.iter().filter(|r| {
+            matches!(
+                r.status.as_str(),
+                "queued" | "rejudging" | "candidate_staged"
+            )
+        });
+        if let Some(record) = active.next() {
+            if active.next().is_some()
+                || record.binding.origin_command_id != origin
+                || fixed_id.as_ref().is_some_and(|id| id != &record.job_id)
+            {
+                return Err(Error::new("PRODUCT_JOB_CONFLICT"));
+            }
+            let actor = match &auth {
+                AuthContext::Player => "player",
+                AuthContext::Npc(id) => id,
+                _ => return Err(Error::new("UNAUTHORIZED")),
+            };
+            let b = &record.binding;
+            if record.status != "queued"
+                || record.rejudge_count != 0
+                || record.candidate_raw.is_some()
+                || record.context_envelope.is_some()
+                || b.job_id != record.job_id
+                || b.role != OpenRole::ActorIntent
+                || b.actor_id_or_none.as_deref() != Some(actor)
+                || b.base_head != self.store.head_seq()?
+                || b.run_epoch != self.store.run_epoch()
+                || b.writer_generation != self.store.writer_generation()
+                || b.world_id != self.pack.world_id
+                || b.world_pack_digest != self.pack.digest
+                || b.branch_id != self.branch_id
+                || record.request_digest
+                    != format!(
+                        "sha256:{:x}",
+                        base16ct::HexDisplay(&Sha256::digest(text.as_bytes()))
+                    )
+            {
+                return Err(Error::new("IDEMPOTENCY_MISMATCH"));
+            }
+            self.jobs.sync_from_storage(record.clone());
+            return Ok(OpenSubmission {
+                job_id: record.job_id.clone(),
+                status: OpenSubmissionStatus::Queued,
+                event: None,
+            });
+        }
+        let id = match fixed_id {
+            Some(id) => id,
+            None => self.store.allocate_job_id()?,
+        };
+        self.submit_owned_text(auth, text, OpenRole::ActorIntent, None, id, Some(origin))
+    }
+
+    pub(crate) fn submit_seed_batch(
+        &mut self,
+        auth: AuthContext,
+        mode: &str,
+        actor: &str,
+    ) -> Result<OpenSubmission> {
+        let origin = format!("product-seed:{}:{actor}:{mode}", self.store.head_seq()?);
+        self.resume_or_queue_product_job(auth, mode, &origin, None)
     }
 
     pub fn mock_return(&mut self, job_id: &str, raw: &[u8]) -> Result<OpenSubmission> {
@@ -1484,6 +1582,51 @@ impl OpenRuntime {
         self.product_submit_actor_action(AuthContext::Player, command_text, intent, None)
     }
 
+    /// Allocate a new user input occurrence, not a digest of its text. Retries
+    /// must carry the token already allocated for that occurrence.
+    pub(crate) fn allocate_product_input_occurrence(&mut self) -> Result<String> {
+        self.store.allocate_job_id()
+    }
+
+    pub(crate) fn product_submit_player_occurrence(
+        &mut self,
+        command_text: &str,
+        intent: ActionIntent,
+    ) -> Result<OpenSubmission> {
+        self.submit_bound_player_input(command_text, intent, ProductOccurrence::Retryable)
+    }
+
+    /// A console input has no retry handle after it returns an error. Retire
+    /// only its own conclusively uncommitted job so later commands can proceed.
+    pub(crate) fn submit_new_player_input(
+        &mut self,
+        command_text: &str,
+        intent: ActionIntent,
+    ) -> Result<OpenSubmission> {
+        self.submit_bound_player_input(command_text, intent, ProductOccurrence::OneShot)
+    }
+
+    fn submit_bound_player_input(
+        &mut self,
+        command_text: &str,
+        intent: ActionIntent,
+        occurrence: ProductOccurrence,
+    ) -> Result<OpenSubmission> {
+        let research = ResearchCommitRequest {
+            record_id: format!("product-player-record:{}", intent.intent_id),
+            scheduler_key: intent.intent_id.clone(),
+            actor_id: "player".into(),
+            mind_update: None,
+        };
+        self.submit_typed_product_action(
+            AuthContext::Player,
+            command_text,
+            intent,
+            Some(research),
+            occurrence,
+        )
+    }
+
     /// Product bridge for a typed action owned by either the player or an NPC.
     /// The caller supplies only a validated intent; the Open proposal and its
     /// source scope are still created by this trusted host facade.
@@ -1494,6 +1637,23 @@ impl OpenRuntime {
         intent: ActionIntent,
         research: Option<ResearchCommitRequest>,
     ) -> Result<OpenSubmission> {
+        self.submit_typed_product_action(
+            auth,
+            command_text,
+            intent,
+            research,
+            ProductOccurrence::Unbound,
+        )
+    }
+
+    fn submit_typed_product_action(
+        &mut self,
+        auth: AuthContext,
+        command_text: &str,
+        intent: ActionIntent,
+        research: Option<ResearchCommitRequest>,
+        occurrence: ProductOccurrence,
+    ) -> Result<OpenSubmission> {
         if command_text.trim().is_empty() || command_text.len() > 20_000 {
             return Err(Error::new("LIMIT_REACHED"));
         }
@@ -1503,22 +1663,37 @@ impl OpenRuntime {
             AuthContext::Npc(actor_id) if !actor_id.is_empty() => actor_id.clone(),
             _ => return Err(Error::new("UNAUTHORIZED")),
         };
-        let queued = self.submit_text(auth, command_text)?;
         let source_ref = self
             .pack
             .authorized_source_refs(Some(&actor_id))
             .into_iter()
             .next()
             .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        let candidate_id = format!(
-            "product-{actor_id}-{:x}",
-            base16ct::HexDisplay(&Sha256::digest(
-                format!("{actor_id}:{command_text}").as_bytes()
-            ))
-        );
+        let (job_id, candidate_id) = if occurrence != ProductOccurrence::Unbound {
+            let id = format!(
+                "product-input-{:x}",
+                base16ct::HexDisplay(&Sha256::digest(intent.intent_id.as_bytes()))
+            );
+            let material = serde_json::to_vec(&(command_text, &intent))
+                .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+            let candidate = format!(
+                "product-occurrence-{:x}",
+                base16ct::HexDisplay(&Sha256::digest(material))
+            );
+            (id, candidate)
+        } else {
+            let id = self.submit_text(auth.clone(), command_text)?.job_id;
+            let candidate = format!(
+                "product-{actor_id}-{:x}",
+                base16ct::HexDisplay(&Sha256::digest(
+                    format!("{actor_id}:{command_text}").as_bytes()
+                ))
+            );
+            (id, candidate)
+        };
         let raw = serde_json::to_vec(&serde_json::json!({
             "schema_version": crate::open_wire::OPEN_SCHEMA_VERSION,
-            "job_ref": queued.job_id,
+            "job_ref": job_id,
             "candidate_id": candidate_id,
             "candidate_kind": "provider_action",
             "disposition": "propose",
@@ -1528,12 +1703,42 @@ impl OpenRuntime {
             "changes": []
         }))
         .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        OpenProposal::parse(&raw)?;
+        let proposal = OpenProposal::parse(&raw)?;
+        let proposal_digest = proposal.digest()?;
+        let origin = if occurrence == ProductOccurrence::OneShot {
+            format!(
+                "{}{proposal_digest}",
+                product_input_recovery::ONE_SHOT_ORIGIN
+            )
+        } else {
+            candidate_id
+        };
+        if occurrence != ProductOccurrence::Unbound {
+            if self
+                .store
+                .lookup_idempotent(&job_id, &proposal_digest)?
+                .is_some()
+            {
+                return self.accept_candidate(&job_id, &raw);
+            }
+            self.resume_or_queue_product_job(auth, command_text, &origin, Some(job_id.clone()))?;
+        }
+        #[cfg(test)]
+        if occurrence != ProductOccurrence::Unbound {
+            product_occurrence_tests::cut_after_product_enqueue();
+        }
         self.store.set_pending_action_intent(Some(intent));
         self.store.set_pending_research_commit(research);
-        let result = self.accept_candidate(&queued.job_id, &raw);
+        let result = self.accept_candidate(&job_id, &raw);
         self.store.set_pending_action_intent(None);
         self.store.set_pending_research_commit(None);
+        if result.is_err() && occurrence == ProductOccurrence::OneShot {
+            if let Some(record) = self.store.pending_jobs()?.iter().find(|r| {
+                r.job_id == job_id && r.binding.origin_command_id == origin && r.status == "queued"
+            }) {
+                self.retire_uncommitted_player_input(record, &proposal_digest)?;
+            }
+        }
         result
     }
 
@@ -1549,6 +1754,7 @@ impl OpenRuntime {
         self.store.set_pending_trusted_mock_scenario(true);
         let result = self.mock_return_with_research(job_id, raw, research);
         self.store.set_pending_trusted_mock_scenario(false);
+        self.store.set_pending_action_intent(None);
         result
     }
 
@@ -1633,17 +1839,7 @@ impl OpenRuntime {
         }
 
         research_host.verify_product_open_context(outcome, &self.projection()?)?;
-        let pending_jobs = self.store.pending_jobs()?;
-        if pending_jobs
-            .iter()
-            .any(|record| record.job_id != provider_job_id)
-        {
-            return Err(Error::new("PROVIDER_CONCURRENCY_BLOCKED"));
-        }
-        if !pending_jobs
-            .iter()
-            .any(|record| record.job_id == provider_job_id)
-        {
+        if !self.check_provider_pending_jobs(&provider_job_id)? {
             let auth = if outcome.principal == "player" {
                 AuthContext::Player
             } else {
@@ -1756,17 +1952,7 @@ impl OpenRuntime {
             return Ok(result);
         }
         research_host.verify_product_open_context(outcome, &self.projection()?)?;
-        let pending_jobs = self.store.pending_jobs()?;
-        if pending_jobs
-            .iter()
-            .any(|record| record.job_id != provider_job_id)
-        {
-            return Err(Error::new("PROVIDER_CONCURRENCY_BLOCKED"));
-        }
-        if !pending_jobs
-            .iter()
-            .any(|record| record.job_id == provider_job_id)
-        {
+        if !self.check_provider_pending_jobs(&provider_job_id)? {
             let auth = if outcome.principal == "player" {
                 AuthContext::Player
             } else {
@@ -1883,17 +2069,7 @@ impl OpenRuntime {
             )?;
             return Ok(result);
         }
-        let pending_jobs = self.store.pending_jobs()?;
-        if pending_jobs
-            .iter()
-            .any(|record| record.job_id != provider_job_id)
-        {
-            return Err(Error::new("PROVIDER_CONCURRENCY_BLOCKED"));
-        }
-        if !pending_jobs
-            .iter()
-            .any(|record| record.job_id == provider_job_id)
-        {
+        if !self.check_provider_pending_jobs(&provider_job_id)? {
             self.submit_text_with_role_and_job_id(
                 AuthContext::Npc(outcome.principal.clone()),
                 &provider_command,
@@ -1908,6 +2084,22 @@ impl OpenRuntime {
         let result = result?;
         research_host.finalize_provider_commit_with_authority(ticket, outcome.clone(), false)?;
         Ok(result)
+    }
+
+    /// A resolved foreign job can remain in the pending ledger as evidence,
+    /// including an interrupted one-shot product input. It does not compete
+    /// with a new provider commit. Unresolved or unknown foreign states still
+    /// block, and a matching job keeps its existing binding and retry path.
+    fn check_provider_pending_jobs(&self, provider_job_id: &str) -> Result<bool> {
+        let mut matching_job_exists = false;
+        for record in self.store.pending_jobs()? {
+            if record.job_id == provider_job_id {
+                matching_job_exists = true;
+            } else if !matches!(record.status.as_str(), "rejected" | "clarified") {
+                return Err(Error::new("PROVIDER_CONCURRENCY_BLOCKED"));
+            }
+        }
+        Ok(matching_job_exists)
     }
 
     fn provider_world_effect_applied(&self, submission: &OpenSubmission) -> Result<bool> {
@@ -2068,6 +2260,10 @@ impl OpenRuntime {
             .iter()
             .filter(|(_, candidate)| {
                 members.contains(&candidate.binding.job_id)
+                    && pending.iter().any(|record| {
+                        record.job_id == candidate.binding.job_id
+                            && record.status == "candidate_staged"
+                    })
                     && candidate.validated.base_head() == base_head
                     && candidate.binding.run_epoch == run_epoch
                     && candidate.binding.writer_generation == writer_generation
@@ -3557,3 +3753,6 @@ mod authority_source_prepare_tests {
         assert_eq!(host.run_outcome().calls, 0);
     }
 }
+
+#[cfg(test)]
+mod product_occurrence_tests;

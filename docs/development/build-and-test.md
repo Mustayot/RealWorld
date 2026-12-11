@@ -338,8 +338,14 @@ exceptions. Root READMEs, generated documents, third-party notices and
 frozen fixtures have category-specific formatting exceptions. External URLs
 are listed but not automatically fetched; verify availability separately.
 Exit codes: 0 pass, 1 findings, 2 unable to complete. Commit checks examine
-only non-merge subjects after the specified base. Automated checks cannot
-determine prose meaning or English quality.
+only non-merge subjects after the specified base. The independent
+[PR metadata workflow](../../.github/workflows/pr-metadata.yml) reads current
+PR metadata through the GitHub API, then passes the title and body as JSON to
+`scripts/check_pr_metadata.py`. It checks the title and required nonempty
+description sections. Metadata edits rerun only this lightweight workflow;
+draft status changes rerun neither workflow. Push and manual quality runs do
+not require PR metadata. Automated checks cannot determine prose meaning or
+English quality.
 
 [GitHub Actions workflow](../../.github/workflows/quality.yml) runs
 documentation and source lineage checks on all main PRs. PR jobs check out
@@ -351,8 +357,9 @@ specified fault-injection regressions, legal test-authority compilation,
 Clippy, dependency auditing and the Windows research release build. Fetch
 locked dependencies first, then run Cargo with `--offline`. No operator
 configuration, real-model credentials or `--ignored`. The final Quality gate requires every applicable job; the existing Windows
-checks remain in place. See the CI infrastructure policy for branch
-protection and rollout status.
+checks remain in place. PRs also need a successful independent PR metadata
+check. See the [CI infrastructure policy](ci-infrastructure.md#repository-protection)
+for branch protection and rollout requirements.
 
 After building, run
 `python scripts/smoke_offline_demo.py target/release/realworld_demo.exe`

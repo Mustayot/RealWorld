@@ -24,6 +24,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// Model alias used by the product actor decision request.
+pub(crate) const PRODUCT_WIRE_TOKEN_CEILING: u32 = 32_768;
+
 pub const PRODUCT_ACTOR_MODEL_ID: &str = "fixture:product-actor";
 
 /// A single scheduled actor call. The session owns the durable cursor and
@@ -171,7 +173,7 @@ where
         || identity.job_id.is_empty()
         || identity.slot_id.is_empty()
         || identity.actor_id.is_empty()
-        || !(1..=32768).contains(&context.max_tokens)
+        || !(1..=PRODUCT_WIRE_TOKEN_CEILING).contains(&context.max_tokens)
     {
         return Err(Error::new("INVALID_SCHEMA"));
     }
