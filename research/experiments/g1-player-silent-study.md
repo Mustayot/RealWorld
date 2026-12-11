@@ -82,6 +82,79 @@ or proves coherent behavior. In particular, on the ten-slot baseline the
 second actor sees the prior move but its own proposed move is rejected:
 observation is not evidence of a second world effect.
 
+## Matched native goal and witness calibration
+
+Run this **synthetic positive and negative control** after the simpler controls.
+Use a fresh, nonexistent output directory whose parent exists. No profile,
+network feature, historic ledger, credentials or permission for a live study
+is used. Run the two phases as separate processes:
+
+```text
+cargo build --locked --offline --bin realworld_demo
+target/debug/realworld_demo rehearse-player-silent begin <output>
+target/debug/realworld_demo rehearse-player-silent finish <output>
+python scripts/check_g1_calibration.py <output>
+```
+
+The command selects a fixed offline policy, not the normal interactive
+fixture or a configurable transport. It forks one real Archive checkpoint
+into two product sessions. In each sibling, a single accepted, pre-choice
+NPC move positions the observer either in the archive or in the commons.
+Both moves are setup: neither is counted as initiative. All other actors,
+their goals and their opportunities match. The checker verifies the native
+Open and research origins and the actual observer receipt; a location label
+alone is not evidence of exposure.
+
+Each arm schedules four rounds of all five NPCs without player input. The
+offline chooser reads the actual actor-scoped wire: current goal, location,
+own action results and received messages. It cannot see the arm or round.
+For example, the archivist can move to announce the desk procedure and return
+afterward. Independently the cataloguer can offer an index clue. The
+investigator answers **only** upon receiving that clue; the cataloguer can
+then change location in response to the acknowledgment. The custodian may
+wait throughout: hearing a clue is not permission to hand anything over.
+These are **deliberately scripted role policies**. A same-actor, same-location
+control changes only the supplied goal and checks that the calibrated choice
+changes. It does not establish that a model will initiate or sustain a goal.
+
+The first phase pauses both writers after ten decisions per arm and verifies
+that scheduling while paused does not advance either store. The second checks
+the stopped heads in a fresh process, resumes, and verifies both replays and
+the player-visible readout. The product lock denies a second writer. Each arm
+expects exactly 20 closed actor calls and 20 closed synthetic mind calls;
+the decision and each new private mind version must match native SQLite
+records. A legitimate idle commits a bounded wait, not a second causal chain.
+A registered setup action, seed or mind update is not counted as an initiator.
+Actual elapsed simulated time **can diverge after treatment** because the
+choices occupy different durations; this is not a time-matched live design.
+
+The oracle rejects missing, failed, changed, duplicated or out-of-scope
+evidence rather than grading it as inactivity. It probes the complete sender
+record, audience, receipt owner, exact utterance, actor request, admitted
+execution, and later seen event. It checks that the five goals remain distinct
+through reopen and checks the final wire and player view for the other actors'
+private goal/knowledge markers. A failed/partial phase is retained as such:
+do not repair the stores or refill the slots. Use the separate committed-cut
+and unknown-send controls for crash recovery; this exercise does not resend
+an ambiguous call.
+
+For independent **rubric rehearsal**, add
+`--review-dir <new-packet-dir> --private-key <new-separate-key-file>` to the
+Python check. Release actor-scoped packets only; withhold the source stores,
+manifest, lookup key and machine readout. Each opaque packet includes four
+decision opportunities, only that actor's goal and authorized observations,
+the proposal and its applied consequence. Give two assessors separate copies
+before comparing judgments. The visible consequences can suggest the
+treatment; this masks assignment labels, not every inferable difference.
+Neither assessor identity nor independent ratings are supplied by software.
+
+**Interpretation.** This fixture is one synthetic paired block, not two
+independent samples or 40 independent judgments. The earlier default
+first-route fixture remains a scripted negative comparator. The prospective
+study below still needs independently selected seeds, independent choices,
+qualified assessors and separate live authority. The calibration command
+cannot launch it.
+
 ## Proposed player-silent protocol
 
 **Unit and bound.** One independently initialized world block has five distinct

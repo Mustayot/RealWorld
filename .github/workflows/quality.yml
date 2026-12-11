@@ -209,6 +209,21 @@ jobs:
           if (!(Test-Path -LiteralPath 'target/nextest/ci/junit.xml' -PathType Leaf)) {
             throw 'Ordinary tests did not emit JUnit'
           }
+      - name: Run bounded matched-study fixture controls
+        if: matrix.name == 'linux-default'
+        timeout-minutes: 10
+        run: cargo test --locked --offline --example experience_qualification --example g4_experience_preflight
+      - name: Verify bounded player-silent pause and fresh-process continuation
+        if: matrix.name == 'linux-default'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          control="$(mktemp -d "$RUNNER_TEMP/g1-calibration-XXXXXX")/run"
+          cargo build --locked --offline --bin realworld_demo
+          target/debug/realworld_demo rehearse-player-silent begin "$control"
+          target/debug/realworld_demo rehearse-player-silent finish "$control"
+          python scripts/check_g1_calibration.py "$control"
       - name: Run offline doctests
         if: matrix.primary
         timeout-minutes: 10

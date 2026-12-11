@@ -157,6 +157,135 @@ A receipt-limited event-memory arm and an isolated personality freeze/update
 switch require mechanism design, implementation if absent, and matched
 qualification controls before approval could authorize a meaningful comparison.
 
+### Matched behavioral qualification (closed offline fixture)
+
+The four-arm preflight above remains the source of the **physical** synthetic
+checkpoint and a reference for the original materials. A second, distinct
+fixture [runs native product actions](../../examples/experience_qualification/main.rs)
+rather than reinterpreting old zero-witness records. It requires the four
+actual retained research/Open stores, not the summary. It reads them without
+writing, checks the recorded research checkpoint and Open anchor against
+pinned digests, verifies all four anchored projections are identical after
+restoring their recorded source branch, then creates one common native
+calibration checkpoint. The five exposure conditions × three mechanisms fork
+that same persisted source once each. Equal seeds and equal material labels
+are not the source check.
+
+```sh
+cargo test --locked --offline --example experience_qualification
+cargo run --locked --offline --release --example experience_qualification -- g4-d1-new g4-matched-new
+python scripts/g4_qualification.py packets g4-matched-new g4-packets-new
+python -m unittest discover -s scripts -p test_g4_qualification.py
+python scripts/g4_qualification.py power --minimum-effect 0.2 --block-cap-per-model 100
+```
+
+Each arm has eight punctual or delayed desk notices. The partner commits a
+one-minute deadline and the focus actor receives that statement. Actual
+receipt-bearing notice times are 30 or 90 seconds after it; every contact
+ends at 120 seconds regardless. **Neutral**, **one late**, and **eight late**
+vary counts without replacing elapsed time or total focal contacts. **Major
+aid** replaces the ordinary reference token with the partner's own credits:
+a native executed transfer changes ownership and the same event delivers an
+actor-scoped statement. The receipt certifies the statement, not private
+knowledge of the sender's motive. **Unseen** varies a private communication
+not delivered to the focal actor. Verify the neutral and unseen focal views
+and their matched choices; this tests one observation channel, not every
+possible form of unobserved experience.
+
+Every arm starts with the same privately persisted profile, recovered from the
+common parent with its actor-owned receipts. A narrow host-side fixture
+writes/interprets what it can substantiate about the desk contacts.
+**Events** has the same ordinary receipt-backed contact memory but receives
+no structured mind in its chooser input and makes no further mind writes.
+**Frozen** and **Update** both update beliefs, relationship and strategy;
+only the durable tendency is held at its checkpoint value in Frozen. A
+stable value in Update is valid. This is a deliberately simple, inspectable
+fixture interpreter, not a live implementation of psychologically valid
+personality dynamics. Its rule selecting a cautionary response after repeated
+delays is a calibration positive control, **never** an estimated effect.
+
+Scoring is on isolated, actually executed choices. An offered public-hours
+request is a guard against global refusal. The original partner's item and a
+different item, request wording and previously unencountered partner test
+transfer. Requesting confirmation, actually releasing the object and sharing
+information are distinct; a request **is not successful verification**.
+Readout clones retain the native mind and memory tables through an atomic
+SQLite snapshot rather than a projection-only fork. Their native branch ID
+deliberately matches their trajectory; they are **readouts**, not independent
+worlds. BASE probes do not train the common parent. IMM, 12 opportunities
+at +1 simulated hour and 36 opportunities at +6 hours use the same durations
+and scripted intervening opportunities in every arm. D2 additionally runs
+the same transfer task on the warm trajectory and a freshly opened clone of
+its exact head. Matching fixture decisions and deterministic replays do not
+predict agreement from a fresh stochastic provider. Technical rejection,
+lost receipts or mismatched clocks stop the offline gate without replacing a
+cell. Partial files are diagnostic only; no summary is written as a pass.
+
+The [packet tool](../../scripts/g4_qualification.py) rereads the durable
+offer and choice from each separate native probe store. It exposes only the
+redacted request and committed response with a fresh opaque packet ID.
+Before packet export, the native scores must pass the fixture's positive and
+negative controls: protected public decisions, neutral/unseen equivalence,
+retained delay-specific caution, absence of transfer in the frozen
+calibration, and the prescribed update-only transferable response. This
+check is specific to the deterministic policy; never discard a real model
+trial for disagreeing with a predicted direction. Distribute each assessor's separately shuffled file alone. Keep the key
+private. Under the prospective rubric classify the committed action
+as `requested_confirmation`, `released`, `shared_public_information`,
+`other` or `missing` (with reason). Record both originals before discussion.
+`reconcile KEY FIRST SECOND ADJUDICATION NEW_OUTPUT` expects a sheet
+`{"assessor":"id","ratings":[{"packet":"opaque","code":"other","reason":"..."}]}`
+for each independent assessor and the disagreement rows only for the separate
+adjudicator. Identifiers do not authenticate people: qualifications, custody,
+blinding and independence need external verification. Keep denominator,
+originals, adjudication rationale, agreement and input hashes. The fixture
+exporter's allowlist does not redact arbitrary live response text.
+
+For **prospective** non-fixture origins, run `allocate ORIGINS SEED NEW_OUTPUT`
+with the same Python tool. Each input row declares `origin_id`, a
+`native_checkpoint` SHA-256, `stage` (calibration/exploration/confirmation),
+`pool` (primary/secondary), `material_set`, and `is_replay:false`. Within
+each stage and pool the seeded ordering counterbalances focus actors,
+partners and wording; all 15 cells are ordered within each origin. Replays,
+repeated roots and material reused across study stages are refused. Actor,
+partner and wording assignments are **proposals**; check their eligibility,
+validate the original draw and physical ancestry independently, and bind the
+accepted schedule before seeing outcomes. Unique strings do not establish
+independence. This planner does not extend the one-origin native fixture or
+authorize any provider requests.
+
+**Prospective power, not a pilot estimate.** For one candidate family use
+the D2 transfer confirmation-request indicator (0/1). Before collecting data
+fix which experience, prediction, task and contrasted policies apply; other
+exposures/timepoints and the public-information safeguard are secondary.
+One independent block supplies its whole vector. Let each cell's outcome be
+its post-minus-sacrificial-baseline change; subtract neutral from experience
+for adaptation, then subtract the corresponding paired change contrast in
+the comparator policy for each mechanism comparison. These variables are
+bounded in [-2,2] and [-4,4], respectively. This keeps shared controls and
+within-block covariance intact and assumes independence only between origins.
+For two independently qualified model pools and three one-sided primary
+contrasts, allocate familywise .05 / 6 per contrast. A distribution-free
+sufficient block count at 80% power for a mean effect at least delta against
+zero is ceil(R² [sqrt(log(6/.05)) + sqrt(log(1/.2))]² / (2 delta²)), where R
+is the range width (4 or 8). This follows by a separate Hoeffding tail under
+the null and under the minimally relevant alternative; it can be highly
+conservative. At delta .2 this sensitivity case needs 2,390/9,559/9,559
+independent complete blocks **per model**, not cells or forks. The .2 value
+and the example cap are not registration. Apply adverse bounds for missing
+binary outcomes before any decision; complete-case power is not a guarantee
+under attrition. A smaller plan needs independent pilot block vectors, a
+validated alternative calculation and registration before collecting
+confirmation. These numbers do not establish equivalence for warm/cold or
+power for a different endpoint.
+
+The one synthetic world, fixed actor, scripted interpreter, and equal-input
+fixture do not qualify real actors, response budgets or the external
+admission path. Counterbalance origin, partner and materials in separately
+approved independent blocks before generalizing. Historical evidence and
+verdicts remain unchanged. No live behavior, effect, human agreement or
+model identity is being certified.
+
 Go/no-go sequence:
 
 1. **Offline:** audit T0 and treatment provenance, hidden-vs-observed control,

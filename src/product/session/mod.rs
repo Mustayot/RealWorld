@@ -53,6 +53,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod player_silent;
+
 pub const PRODUCT_BRANCH_ID: &str = "product-demo-main";
 pub const PRODUCT_SESSION_SCHEMA: &str = "realworld-demo.session/1";
 pub const PRODUCT_MAX_LIVE_SLOTS: u64 = u64::MAX;
@@ -472,6 +474,7 @@ pub struct ProductSession {
     mode: ProductRunMode,
     control_fenced: bool,
     _writer_lock: File,
+    player_silent_control: bool,
 }
 
 pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -644,6 +647,7 @@ impl ProductSession {
             mode,
             control_fenced: false,
             _writer_lock: writer_lock,
+            player_silent_control: false,
         };
         session.finish_lifecycle_open(recovery)?;
         Ok(session)
@@ -1333,6 +1337,7 @@ impl ProductSession {
             let evidence_dir = self.root.join(EVIDENCE_DIR);
             let material_digest = self.meta.pack_digest.clone();
             let live_call_limit = self.live_reservation_limit();
+            let player_silent_control = self.player_silent_control;
             let result = run_product_actor_step_with_layout(
                 &mut self.runtime,
                 &mut self.host,
@@ -1349,7 +1354,7 @@ impl ProductSession {
                 mode.provider_wire(),
                 live_call_limit,
                 |step, actor_id, pending, request, reservation, host| {
-                    provider_exchange(
+                    provider_exchange_with_control(
                         &mode,
                         &evidence_dir,
                         &actor_view,
@@ -1359,6 +1364,7 @@ impl ProductSession {
                         request,
                         reservation,
                         host,
+                        player_silent_control,
                     )
                 },
             );
@@ -1423,6 +1429,12 @@ impl ProductSession {
                         self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
                     }
                     self.persist_cursor_and_slots()?;
+                    if self.player_silent_control
+                        && mind_result["status"] != "committed"
+                        && mind_result["reason"] != "no_receipt_backed_experience"
+                    {
+                        return Err(Error::new("OPEN_BLOCKED"));
+                    }
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
                 }
@@ -1459,6 +1471,9 @@ impl ProductSession {
                 ) =>
             {
                 let retry_reason = error.code().to_owned();
+                if self.player_silent_control {
+                    return Err(error);
+                }
                 append_jsonl(
                     &self.root.join(TRACE_FILE),
                     &json!({
@@ -1572,7 +1587,7 @@ impl ProductSession {
             &request.body,
             live_call_limit,
         )?;
-        let exchange = provider_exchange(
+        let exchange = provider_exchange_with_control(
             &mode,
             &self.root.join(EVIDENCE_DIR),
             &actor_view,
@@ -1582,6 +1597,7 @@ impl ProductSession {
             &request,
             &reservation,
             &mut self.host,
+            self.player_silent_control,
         )?;
         let result = exchange.result;
         if result.request_digest != request.request_digest {
@@ -1686,6 +1702,11 @@ impl ProductSession {
             }),
         )?;
         self.persist_cursor_and_slots()?;
+        // Strict calibration refuses any failed actor after publishing the slot
+        // classification. Ordinary play retains the original recoverable result.
+        if self.player_silent_control {
+            return Err(error.clone());
+        }
         Ok(json!({
             "actor_id": actor,
             "decision": {"kind": "error"},
@@ -2183,7 +2204,11 @@ pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
 pub fn run_cli(args: &[String]) -> Result<()> {
     if args.is_empty() || args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help();
+        println!("realworld_demo rehearse-player-silent <begin|finish> <output-dir>");
         return Ok(());
+    }
+    if args[0] == "rehearse-player-silent" {
+        return player_silent::command(&args[1..]);
     }
     match args[0].as_str() {
         "profile-digest" => {
@@ -2364,6 +2389,35 @@ fn provider_exchange(
     reservation: &ProviderSendReservation,
     host: &mut ResearchHost,
 ) -> Result<MultiActorProviderExchange> {
+    provider_exchange_with_control(
+        mode,
+        evidence_dir,
+        actor_view,
+        step_index,
+        actor_id,
+        pending,
+        request,
+        reservation,
+        host,
+        false,
+    )
+}
+
+fn provider_exchange_with_control(
+    mode: &ProductRunMode,
+    evidence_dir: &Path,
+    actor_view: &ProductAuthorizedView,
+    step_index: usize,
+    actor_id: &str,
+    pending: &crate::PendingCall,
+    request: &ModelRequest,
+    reservation: &ProviderSendReservation,
+    host: &mut ResearchHost,
+    player_silent_control: bool,
+) -> Result<MultiActorProviderExchange> {
+    if player_silent_control && !matches!(mode, ProductRunMode::OfflineFixture) {
+        return Err(Error::new("OPEN_BLOCKED"));
+    }
     fs::create_dir_all(evidence_dir).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let prefix = evidence_dir.join(format!(
         "step-{step_index:03}-{actor_id}-{}",
@@ -2374,7 +2428,9 @@ fn provider_exchange(
     match mode {
         ProductRunMode::OfflineFixture => {
             reservation.consume_for_request(&request.request_digest)?;
-            let decision = if request.role == ResearchRole::MindInterpreter {
+            let decision = if player_silent_control {
+                player_silent::wire_decision(request, actor_id)?
+            } else if request.role == ResearchRole::MindInterpreter {
                 let body = parse_json_persisted(&request.body)?;
                 let task = offline_mind_task_from_ordered_body(&body)?;
                 json!({
