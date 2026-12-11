@@ -5103,14 +5103,26 @@ fn run_lock_study_core_case(
         .last()
         .cloned()
         .ok_or((1, "S1_EVENT_MISSING".into()))?;
+    let research_head_before_reopen = research_host.head().clone();
+    let research_projection_before_reopen = research_host.projection();
     drop(research_host);
     drop(open_runtime);
 
-    let mut research_host = ResearchHost::open(
-        &research_path,
-        &format!("g1-wla-s1-reopened-session-{}-{stamp}", case.name()),
-    )
-    .map_err(|error| (1, error.code().into()))?;
+    let reopened_session = format!("g1-wla-s1-reopened-session-{}-{stamp}", case.name());
+    let mut research_host = ResearchHost::open(&research_path, &reopened_session)
+        .map_err(|error| (1, error.code().into()))?;
+    // Ordinary recovery deliberately pauses the writer. Explicitly resume
+    // this owned case before testing source authorization or preparing calls.
+    // Resume must not bypass an unresolved provider reconciliation.
+    research_host
+        .resume(&reopened_session)
+        .map_err(|error| (1, error.code().into()))?;
+    if research_host.head().record_seq != research_head_before_reopen.record_seq
+        || research_host.head().record_digest != research_head_before_reopen.record_digest
+        || research_host.projection() != research_projection_before_reopen
+    {
+        return Err((1, "S1_REOPENED_RESEARCH_HISTORY_MISMATCH".into()));
+    }
     let open_runtime =
         OpenRuntime::open_with_branch(&open_path, research_pack.pack.clone(), &branch_id)
             .map_err(|error| (1, error.code().into()))?;
@@ -7357,6 +7369,11 @@ mod research_pilot_tests {
         .expect("first local research-pilot execution");
         assert_eq!(first["execution_status"], "executed");
         assert_eq!(first["reason_code"], "LOCK_UNLOCKED");
+        assert_eq!(first["forged_public_source_error"], "UNAUTHORIZED_SOURCE");
+        assert_eq!(first["stale_source_error"], "UNAUTHORIZED_SOURCE");
+        assert_eq!(first["stale_source_request_bytes_created"], 0);
+        assert_eq!(first["stale_source_world_mutation"], false);
+        assert_eq!(first["npc_b_input_lock_state"], "unlocked");
         assert_eq!(route.request_count(), 1);
         assert_eq!(server.request_count(), 1);
 

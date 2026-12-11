@@ -40,7 +40,7 @@ Files covered: 118
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    307993  src/bin/research_experiment_cli.rs
+    309170  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
        691  src/foundation/fault.rs
         76  src/foundation/mod.rs
