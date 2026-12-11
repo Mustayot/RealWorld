@@ -176,6 +176,7 @@ where
         return Err(Error::new("INVALID_SCHEMA"));
     }
     let projection = runtime.projection()?;
+    let open_epoch = runtime.run_epoch();
     let head = host.head();
     if identity.branch_id != head.branch_id
         || identity.branch_id != projection.branch_id
@@ -246,6 +247,12 @@ where
     let action_intent = normalization.action_intent.clone();
     let open_proposal = normalization.open_proposal.clone();
     let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
+    // Semantic speech/idle also use the prepared snapshot, rather than
+    // silently applying a response to a newer Open head.
+    if runtime.run_epoch() != open_epoch || runtime.is_paused()? {
+        return Err(Error::new("STALE_EPOCH"));
+    }
+    host.verify_product_open_context(&outcome, &runtime.projection()?)?;
     let authority = if let Some(proposal) = open_proposal {
         let experience = product_experience_update(
             runtime,

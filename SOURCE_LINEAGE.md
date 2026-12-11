@@ -95,17 +95,17 @@ Files covered: 110
      26324  src/open/reducer.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    143303  src/open/runtime/mod.rs
+    143467  src/open/runtime/mod.rs
      11706  src/open/semantics.rs
     107082  src/open/storage/action_evaluation.rs
      84859  src/open/storage/execution.rs
     175662  src/open/storage/mod.rs
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
-     24753  src/product/actor_step.rs
+     25118  src/product/actor_step.rs
      30808  src/product/mind.rs
         52  src/product/mod.rs
-    140439  src/product/session/mod.rs
+    144414  src/product/session/mod.rs
      34463  src/product/session/player_input.rs
      39427  src/product/session/session_lifecycle.rs
      26831  src/product/view.rs
@@ -116,7 +116,7 @@ Files covered: 110
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-     97930  src/research/host.rs
+     99667  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs

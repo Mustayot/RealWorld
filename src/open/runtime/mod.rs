@@ -1632,6 +1632,7 @@ impl OpenRuntime {
             return Ok(result);
         }
 
+        research_host.verify_product_open_context(outcome, &self.projection()?)?;
         let pending_jobs = self.store.pending_jobs()?;
         if pending_jobs
             .iter()
@@ -1754,6 +1755,7 @@ impl OpenRuntime {
             )?;
             return Ok(result);
         }
+        research_host.verify_product_open_context(outcome, &self.projection()?)?;
         let pending_jobs = self.store.pending_jobs()?;
         if pending_jobs
             .iter()

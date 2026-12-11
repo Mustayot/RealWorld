@@ -2682,6 +2682,112 @@ mod tests {
     }
 
     #[test]
+    fn stale_product_actor_response_cannot_create_a_fresh_open_job() {
+        use crate::actor_request::actor_decision_request_with_product_state;
+        use crate::actor_response::{
+            accept_normalized_actor_response, normalize_captured_actor_response,
+        };
+
+        let (root, mut session) = test_session("stale-product-response");
+        let actor = "npc-a";
+        let sources = product_actor_sources(&session.runtime, &session.fixture, actor).unwrap();
+        let state = build_product_actor_state(
+            &session.runtime,
+            &session.fixture,
+            actor,
+            &sources.view,
+            None,
+        )
+        .unwrap();
+        let pending = session
+            .runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+                &mut session.host,
+                ResearchRole::ActorIntent,
+                "stale-product-job",
+                actor,
+                &session.meta.pack_digest,
+                &sources.authoritative_public_sources,
+                &sources.scoped_sources,
+            )
+            .unwrap();
+        let mode = session.mode.clone();
+        let wire = mode.provider_wire();
+        let request = actor_decision_request_with_product_state(
+            &pending.call_id,
+            &pending.job_id,
+            pending.role,
+            wire.model,
+            &pending.request_bytes,
+            Some(&state),
+        )
+        .unwrap();
+        let request = finalize_product_provider_request(request, mode.max_tokens(), wire).unwrap();
+        let reservation = session
+            .host
+            .reserve_product_provider_send(
+                &pending.call_id,
+                &request.request_digest,
+                &request.body,
+                None,
+            )
+            .unwrap();
+        let result = provider_exchange(
+            &mode,
+            &root.join(EVIDENCE_DIR),
+            &sources.view,
+            0,
+            actor,
+            &pending,
+            &request,
+            &reservation,
+            &mut session.host,
+        )
+        .unwrap()
+        .result;
+        session
+            .host
+            .capture_provider_response(&pending.call_id, &pending.request_digest, &result)
+            .unwrap();
+        let normalized = normalize_captured_actor_response(&mut session.host, &pending, &result)
+            .unwrap()
+            .unwrap();
+        let outcome =
+            accept_normalized_actor_response(&mut session.host, &pending, result, &normalized)
+                .unwrap();
+        let ticket = session.host.prepare_provider_commit(&outcome).unwrap();
+
+        // A legitimate product intervention advances Open without replacing
+        // the already captured provider response.
+        let before = session.runtime.projection().unwrap();
+        let speech = session.player_speech("The registration has changed.").unwrap();
+        assert!(speech["event_id"].is_string());
+        let intervened = session.runtime.projection().unwrap();
+        assert!(intervened.seq > before.seq);
+        let error = session
+            .runtime
+            .commit_provider_role_outcome(
+                &mut session.host,
+                &ticket,
+                &outcome,
+                ResearchCommitRequest {
+                    record_id: "stale-product-record".into(),
+                    scheduler_key: "stale-product-slot".into(),
+                    actor_id: actor.into(),
+                    mind_update: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "STALE_READ_SET");
+        let after = session.runtime.projection().unwrap();
+        assert_eq!(after.seq, intervened.seq);
+        assert_eq!(after.head_digest, intervened.head_digest);
+        assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn selected_world_names_follow_offline_session_and_reopen() {
         use crate::product_world::MOUNTAIN_INN_WORLD_ID;
         for (world, start, destination, destination_id, foreign, actor, name) in [
