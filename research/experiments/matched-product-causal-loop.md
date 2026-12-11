@@ -85,22 +85,26 @@ The current offline provider deterministically selects the first reachable
 location for ActorIntent. This cannot evaluate free-form model judgment,
 refusal quality, belief correction or attributable behavioral differences.
 Explicit speech also bypasses the model's interpretation of player intent.
-Thus the regression checks only the observation and lifecycle portions of
-the causal loop. It is not a substitute for the following additional
-product-path cases:
+Thus the original regression checks only the observation and lifecycle
+portions of the causal loop. The additional candidate regressions extend it
+through the same configured-provider path and persisted admission boundary:
 
-- Inject bounded synthetic ActorIntent outputs through the existing guarded
+- [Configured-provider tests](../../tests/product_configured_provider.rs)
+  inject bounded synthetic ActorIntent outputs through the existing guarded
   provider seam: accepted action tied to received evidence, idle, clarification
   or rejection, and an incompatible or unauthorized source. Compare the
   actual player intent, proposal, committed events and receipts. Do not
   create a second send path or fake permit.
-- Exercise correction-sensitive decisions using actual receipt-backed state,
+- The matched configured-provider test exercises correction-sensitive
+  decisions using actual receipt-backed state,
   not the branch label as the sole decision input. Check private-profile and
   mind-state isolation and an explicit unauthorized-source rejection.
-- Prepare a result at a prior head/epoch, intervene or pause/reopen, and
-  verify rejection at the current product admission boundary without mutation
-  or another send. Historical G3 stale-plan evidence is complementary, not
-  a replacement.
+- The product-session unit regression captures a response at a prior Open
+  head, commits an intervening player utterance, and attempts admission using
+  the original provider commit ticket. It requires a stale-read rejection
+  with no additional world event or provider reservation. Historical G3
+  stale-plan evidence is complementary, not a replacement. The session
+  lifecycle regression separately exercises pause, reopen and replay.
 
 Run the ordinary offline targets in a clean checkout, with no live operator
 configuration and a disposable output root. Use the
@@ -108,6 +112,7 @@ configuration and a disposable output root. Use the
 candidate, including both feature configurations and lineage check.
 
 ```sh
+cargo test --locked --lib stale_product_actor_response_cannot_create_a_fresh_open_job
 cargo test --locked --test product_session_lifecycle
 cargo test --locked --test controlled_intervention_fixture
 cargo test --locked --test three_branch_offline_study
@@ -135,10 +140,14 @@ research confirmation.
 A candidate matched trial uses the three conditions above with at most two
 explicit NPC rounds per branch and at most two model-mediated player
 responses per branch (including the initial intervention where applicable).
-Five NPCs and at most two role calls per NPC per round give a structural
-upper bound of 66 role calls across the three conditions before any
-additional controls. This is a design ceiling, not an authorized budget;
-the approved envelope may be smaller or require staged execution.
+Five NPCs, two rounds, and one ActorIntent plus one MindInterpreter call
+per NPC per round give a nominal ceiling of 66 role calls, including up to
+six player calls. The current MindInterpreter path permits one controlled
+schema retry, so its structural ceiling is 96 before additional controls.
+Both are design calculations, not approved budgets. A lower authorized
+reservation cap must stop the run before any excess call; schema retries
+count against it. Use the existing explicit-command ProductSession runner
+without CLI automatic ticks for a matched run.
 Count every reserved slot against the approved limit, including ambiguous
 delivery. Do not leave the live session idle: automatic ticks may consume
 slots. Choose and verify the runner's scheduling behavior before approval.
@@ -146,8 +155,10 @@ Additional trials or controls require a separately bounded plan.
 
 Stop a branch on unauthorized input, stale state, writer conflict, invalid
 schema, unsafe output, ambiguous delivery, exhausted budget, lost evidence,
-or an invariant violation. Do not automatically retry or substitute a branch
-that produced an inconvenient outcome. Preserve completed, stopped and
+or an invariant violation. The existing single MindInterpreter schema retry
+is a bounded protocol repair, not a replacement trial; preserve both attempts
+and stop on a remaining error. Do not retry ambiguous delivery or substitute
+a branch that produced an inconvenient outcome. Preserve completed, stopped and
 unstarted slots, including the reason and whether transport began.
 Pause before operator review; replay must perform zero model calls.
 
@@ -174,9 +185,9 @@ maintainer-approved independent adjudication remains separate.
 | Issue #4 criterion | Status |
 | --- | --- |
 | Common checkpoint, hypotheses, alternatives, controls and stops | Design recorded; offline fork regression proposed, NOT_RUN |
-| Free-form intervention, refusal, clarification, changed downstream behavior | Explicit speech preflight only; semantic comparison remains open |
-| Bounded G2 propagation, correction, privacy and negative control | Recipient request and correction marker regression proposed; semantic correction and unauthorized-source probe remain open |
-| Pause/reopen, stale result, no catch-up, replay | Lifecycle regression proposed; product stale-result probe remains open |
+| Free-form intervention, refusal, clarification, changed downstream behavior | Synthetic configured-provider cases added; execution pending; live semantic comparison remains open |
+| Bounded G2 propagation, correction, privacy and negative control | Request-sensitive synthetic correction, relay, private-state isolation and unauthorized-source probes added; execution pending |
+| Pause/reopen, stale result, no catch-up, replay | Lifecycle and stale Open admission regressions added; matching candidate execution pending |
 | Offline preflight and bounded live proposal | Proposal recorded; execution, operator approval and independent review NOT_RUN |
 
 Issue #4 remains open. No claim of live reliability or R1 GO follows.

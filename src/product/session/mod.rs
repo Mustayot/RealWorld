@@ -2760,7 +2760,9 @@ mod tests {
         // A legitimate product intervention advances Open without replacing
         // the already captured provider response.
         let before = session.runtime.projection().unwrap();
-        let speech = session.player_speech("The registration has changed.").unwrap();
+        let speech = session
+            .player_speech("The registration has changed.")
+            .unwrap();
         assert!(speech["event_id"].is_string());
         let intervened = session.runtime.projection().unwrap();
         assert!(intervened.seq > before.seq);

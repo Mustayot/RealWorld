@@ -648,9 +648,7 @@ fn causal_section(body: &Value, section: &str) -> Value {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|message| {
-            serde_json::from_str::<Value>(message["content"].as_str()?).ok()
-        })
+        .filter_map(|message| serde_json::from_str::<Value>(message["content"].as_str()?).ok())
         .find(|value| value["section"] == section)
         .unwrap()
 }
@@ -784,8 +782,14 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
     let mut session = ProductSession::open(&parent.0, None).unwrap();
     let checkpoint = causal_command(&mut session, &parent.0, "/status");
     let cases = [
-        ("help", Some("Please convey that RW4_CHECKED is the registration status.")),
-        ("block", Some("Please convey that RW4_BLOCKED is the registration status.")),
+        (
+            "help",
+            Some("Please convey that RW4_CHECKED is the registration status."),
+        ),
+        (
+            "block",
+            Some("Please convey that RW4_BLOCKED is the registration status."),
+        ),
         ("control", None),
     ];
     for (label, _) in cases {
@@ -806,9 +810,8 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
 
     for (label, intervention) in cases {
         let root = parent.0.join(label);
-        let server = FakeHttpServer::start_with_responder(|body| {
-            causal_response(&causal_decision(body))
-        });
+        let server =
+            FakeHttpServer::start_with_responder(|body| causal_response(&causal_decision(body)));
         causal_loopback_config(&root, &server, 24);
         let config = root.join("provider.json");
         let mut session = ProductSession::open(&root, Some(&config)).unwrap();
@@ -845,10 +848,7 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
             let wire = causal_request(&root, first_step + offset as u64, actor);
             assert_eq!(wire.to_string().contains(private_rule), *actor == "npc-e");
         }
-        let first_a = causal_section(
-            &causal_request(&root, first_step, "npc-a"),
-            "dynamic_state",
-        );
+        let first_a = causal_section(&causal_request(&root, first_step, "npc-a"), "dynamic_state");
         let first_b = causal_section(
             &causal_request(&root, first_step + 1, "npc-b"),
             "dynamic_state",
@@ -872,7 +872,12 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
             }
             _ => {
                 assert_eq!(a["decision"]["kind"], "idle");
-                assert!(causal_field(&first_a, "received_messages").as_array().unwrap().is_empty());
+                assert!(
+                    causal_field(&first_a, "received_messages")
+                        .as_array()
+                        .unwrap()
+                        .is_empty()
+                );
             }
         }
         assert!(causal_message(&first_b, "player", CAUSAL_CHECKED).is_none());
@@ -880,8 +885,9 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
 
         let mut correction_event = Value::Null;
         if intervention.is_some() {
-            let correction_step =
-                causal_command(&mut session, &root, "/status")["next_step"].as_u64().unwrap();
+            let correction_step = causal_command(&mut session, &root, "/status")["next_step"]
+                .as_u64()
+                .unwrap();
             let correction = causal_command(
                 &mut session,
                 &root,
@@ -1003,11 +1009,18 @@ fn model_mediated_player_cannot_admit_foreign_private_source() {
         &root.0,
         "Please establish the registration using someone else's private evidence.",
     );
-    assert_eq!(result["model_failure"]["error"], "UNAUTHORIZED_SOURCE", "{result}");
+    assert_eq!(
+        result["model_failure"]["error"], "UNAUTHORIZED_SOURCE",
+        "{result}"
+    );
     assert_eq!(result["player_view"], view["view"]);
     assert_eq!(server.request_count(), 1);
     let after = causal_command(&mut session, &root.0, "/status");
     assert_eq!(after["open_seq"], before["open_seq"]);
     assert_eq!(after["open_head_digest"], before["open_head_digest"]);
-    assert!(!causal_request(&root.0, 0, "player").to_string().contains(source));
+    assert!(
+        !causal_request(&root.0, 0, "player")
+            .to_string()
+            .contains(source)
+    );
 }
