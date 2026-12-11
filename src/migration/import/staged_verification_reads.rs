@@ -29,6 +29,7 @@ pub(super) struct ReservedStageReads<'a> {
     source: &'a AuthorityRegistry,
     destination: &'a AuthorityRegistry,
     locks: &'a ActivationAdmissionLocks,
+    journals: &'a registry_family::JournalPins,
 }
 
 pub(super) struct PublicationReads<'a> {
@@ -42,6 +43,7 @@ impl<'a> ReservedStageReads<'a> {
         source: &'a AuthorityRegistry,
         destination: &'a AuthorityRegistry,
         locks: &'a ActivationAdmissionLocks,
+        journals: &'a registry_family::JournalPins,
     ) -> Result<Self, BundleImportError> {
         if !locks.matches_registries(source, destination) {
             return Err(BundleImportError::new("TRANSFER_MISMATCH"));
@@ -50,6 +52,7 @@ impl<'a> ReservedStageReads<'a> {
             source,
             destination,
             locks,
+            journals,
         })
     }
 
@@ -146,9 +149,12 @@ impl StagedVerificationReads<'_> {
         let path = self.registry(side).path();
         match self {
             Self::Fresh { .. } => registry_family::fresh_sha256(path),
-            Self::Reserved(reserved) => {
-                registry_family::reserved_sha256(path, reserved.connection(side))
-            }
+            Self::Reserved(reserved) => registry_family::reserved_sha256(
+                path,
+                reserved.connection(side),
+                reserved.journals,
+                side,
+            ),
         }
     }
 

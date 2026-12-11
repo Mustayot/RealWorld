@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 121
+Files covered: 123
 
 ```text
         71  src/actor/mod.rs
@@ -43,7 +43,8 @@ Files covered: 121
     309170  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
        691  src/foundation/fault.rs
-        76  src/foundation/mod.rs
+       104  src/foundation/mod.rs
+      4873  src/foundation/sqlite_file.rs
      13744  src/foundation/wire.rs
      70288  src/legacy/action.rs
       4987  src/legacy/administration.rs
@@ -57,22 +58,23 @@ Files covered: 121
      11832  src/legacy/observation.rs
      21901  src/legacy/retrieval.rs
      30473  src/legacy/runtime/history.rs
-    184898  src/legacy/runtime/mod.rs
+    184797  src/legacy/runtime/mod.rs
       2993  src/legacy/runtime/transfer_status.rs
      20072  src/legacy/scheduler.rs
-     44707  src/legacy/storage.rs
+     44595  src/legacy/storage.rs
      10866  src/legacy/summary.rs
      18298  src/legacy/view.rs
      14156  src/lib.rs
      10430  src/main.rs
-    137694  src/migration/authority_registry.rs
+    138039  src/migration/authority_registry.rs
      20015  src/migration/branch_registry.rs
-    140658  src/migration/export.rs
+    140570  src/migration/export.rs
      14926  src/migration/fence.rs
-    276527  src/migration/import/mod.rs
-      8209  src/migration/import/registry_family.rs
-      5967  src/migration/import/staged_verification_reads.rs
-      7983  src/migration/import/unix_reserved_lock_regressions.rs
+    277578  src/migration/import/mod.rs
+      8719  src/migration/import/registry_family.rs
+      3547  src/migration/import/registry_family/windows_journal.rs
+      6162  src/migration/import/staged_verification_reads.rs
+     15000  src/migration/import/unix_reserved_lock_regressions.rs
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
