@@ -8,8 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
-- Enforce PR title and description structure in the existing quality gate,
-  including metadata edits, and refresh publication guidance for agents.
+- Enforce PR title and description structure with an independent lightweight
+  check and refresh publication guidance for agents. Do not restart full CI
+  for metadata edits or draft-status transitions; retain required engineering
+  checks and document the new metadata ruleset context rollout.
 
 - Organize Rust sources into subsystem directories while preserving the single
   package, existing public imports, test identities and executable selectors.
