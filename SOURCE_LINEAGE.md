@@ -137,7 +137,7 @@ Files covered: 118
      21385  src/study/materials.rs
         85  src/study/mod.rs
      34321  src/study/open_contract.rs
-    429190  src/study/runner/mod.rs
+    433799  src/study/runner/mod.rs
      35454  src/study/runner/plan.rs
     221247  src/study/three_branch.rs
     119203  src/verification/evidence_verifier.rs
