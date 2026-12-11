@@ -492,6 +492,38 @@ fn process_record(label: &str, process: &ProcessResult) -> Value {
 }
 
 #[test]
+fn not_yet_enrolled_world_does_not_report_managed_status() {
+    let root = env::temp_dir().join(format!("rw-pending-enrollment-{}", unique_suffix()));
+    fs::create_dir(&root).unwrap();
+    let world = root.join("world.sqlite");
+    let runtime = Runtime::create(&world, 19).unwrap();
+    let identity =
+        runtime.debug_state(&AuthContext::Administrator).unwrap()["world_identity"].clone();
+    let key = AuthorityKey::new(
+        "pending-enrollment",
+        identity["world_id"].as_str().unwrap(),
+        identity["branch_id"].as_str().unwrap(),
+    )
+    .unwrap();
+    drop(runtime);
+    let registry_root = root.join("registry");
+    // The registry knows the correct world, but that world has not been enrolled.
+    let registry = AuthorityRegistry::initialize_new_world(
+        &registry_root,
+        key.clone(),
+        AuthorityBootstrap::default(),
+    )
+    .unwrap();
+    let world_before = fs::read(&world).unwrap();
+    let registry_before = fs::read(registry.path()).unwrap();
+    let error = Runtime::read_managed_transfer_status(&world, &registry_root, &key).unwrap_err();
+    assert_eq!(error.code(), "AUTHORITY_REQUIRED");
+    assert_eq!(fs::read(&world).unwrap(), world_before);
+    assert_eq!(fs::read(registry.path()).unwrap(), registry_before);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn managed_transfer_cli_external_black_box() {
     let fixture = cli_fixture();
     let exe = executable(&fixture.root);
@@ -521,7 +553,15 @@ fn managed_transfer_cli_external_black_box() {
     ];
     let status = run_cli(&exe, "STATUS_PRE", &status_args);
     assert_eq!(status.exit_code, 0, "status stderr={}", status.stderr);
-    assert_eq!(last_json(&status.stdout)["read_only"], true);
+    let snapshot = last_json(&status.stdout);
+    assert_eq!(snapshot["read_only"], true);
+    assert_eq!(snapshot["code"], "R1_MANAGED_STATUS_OK");
+    assert_eq!(
+        snapshot["authority_key_digest"],
+        fixture.source_registry.key_digest()
+    );
+    assert!(snapshot["world"]["run_epoch"].as_str().is_some());
+    assert_eq!(snapshot["registry"]["writer_generation"], 1);
     assert_eq!(
         fs::read(&fixture.world).expect("source after status"),
         source_before_status

@@ -26,6 +26,23 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)))
 }
 
+fn unchanged_during(path: &Path, exercise: impl FnOnce()) -> bool {
+    let before = digest(&fs::read(path).expect("original bytes before exercise"));
+    exercise();
+    before == digest(&fs::read(path).expect("original bytes after exercise"))
+}
+
+#[test]
+fn original_digest_oracle_distinguishes_unchanged_and_changed_bytes() {
+    let root = test_root("digest-oracle");
+    fs::create_dir_all(&root).expect("root");
+    let inert = root.join("inert.txt");
+    fs::write(&inert, b"first").unwrap();
+    assert!(unchanged_during(&inert, || {}));
+    assert!(!unchanged_during(&inert, || fs::write(&inert, b"second").unwrap()));
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn copy_tree(source: &Path, destination: &Path) {
     fs::create_dir_all(destination).expect("destination");
     for entry in fs::read_dir(source).expect("source directory") {
@@ -180,16 +197,18 @@ fn prior_binding_rejects_coherent_witness_approval_substitution() {
     let (c0_execute, prior_commit) = build_c0(&root);
     let forged_commit = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 
-    run_reject_case(&root, "coherent", &c0_execute, forged_commit, |base| {
-        let witness_path = base.join("authority_witness.json");
-        let mut witness: Value = serde_json::from_slice(&fs::read(&witness_path).unwrap()).unwrap();
-        witness["authority_digest"] = Value::String(forged_commit.into());
-        fs::write(witness_path, serde_json::to_vec_pretty(&witness).unwrap()).unwrap();
-    });
-
-    assert_eq!(
-        digest(&fs::read(c0_execute.join("ledger.sqlite")).unwrap()),
-        digest(&fs::read(c0_execute.join("ledger.sqlite")).unwrap())
+    let original_ledger = c0_execute.join("ledger.sqlite");
+    assert!(
+        unchanged_during(&original_ledger, || {
+            run_reject_case(&root, "coherent", &c0_execute, forged_commit, |base| {
+                let witness_path = base.join("authority_witness.json");
+                let mut witness: Value =
+                    serde_json::from_slice(&fs::read(&witness_path).unwrap()).unwrap();
+                witness["authority_digest"] = Value::String(forged_commit.into());
+                fs::write(witness_path, serde_json::to_vec_pretty(&witness).unwrap()).unwrap();
+            });
+        }),
+        "original C0 ledger changed during the exercise"
     );
     assert!(!prior_commit.is_empty());
     let _ = fs::remove_dir_all(root);
