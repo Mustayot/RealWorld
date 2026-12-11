@@ -2757,6 +2757,59 @@ mod tests {
     }
 
     #[test]
+    fn forked_mind_sources_preserve_inherited_receipt_ownership() {
+        let (root, mut parent) = test_session("forked-mind-ownership");
+        let child_root = root.join("child");
+        parent.fork(child_root.to_str().unwrap()).unwrap();
+        drop(parent);
+        let mut child = ProductSession::open(&child_root, None).unwrap();
+        let round = child.wait_round().unwrap();
+        for actor in round["actor_outcomes"].as_array().unwrap() {
+            assert_eq!(actor["mind_update"]["status"], "committed", "{actor}");
+        }
+
+        let principal = "npc-a";
+        let mind = actor_mind_source(&child.runtime, &AuthContext::Npc(principal.into()))
+            .unwrap()
+            .unwrap();
+        let anchor = child.runtime.initial_projection();
+        let foreign = anchor
+            .knowledge_receipts
+            .values()
+            .find(|receipt| receipt.observer_id == "npc-b")
+            .unwrap();
+        let mut payload = mind.payload.clone();
+        payload["source_receipt_refs"] = json!([foreign.receipt_id]);
+        let forged = crate::research_context::ResearchSource::new_private(
+            &mind.world_id,
+            &mind.branch_origin,
+            &mind.local_id,
+            &mind.kind,
+            principal,
+            payload,
+        )
+        .unwrap();
+        let sources = product_actor_sources(&child.runtime, &child.fixture, principal).unwrap();
+        let before = child.host.reserved_provider_call_count().unwrap();
+        let error = child
+            .runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+                &mut child.host,
+                ResearchRole::ActorIntent,
+                "forged-forked-mind",
+                principal,
+                &child.meta.pack_digest,
+                &sources.authoritative_public_sources,
+                &[forged],
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "UNAUTHORIZED_SOURCE");
+        assert_eq!(child.host.reserved_provider_call_count().unwrap(), before);
+        drop(child);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn stale_product_actor_response_cannot_create_a_fresh_open_job() {
         let (root, mut session) = test_session("stale-product-response");
         let outcome = capture_offline_product_actor_outcome(&mut session, &root);

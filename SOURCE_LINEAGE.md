@@ -105,7 +105,7 @@ Files covered: 110
      25118  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
-    146253  src/product/session/mod.rs
+    148417  src/product/session/mod.rs
      34463  src/product/session/player_input.rs
      39427  src/product/session/session_lifecycle.rs
      26831  src/product/view.rs
