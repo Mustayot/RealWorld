@@ -2,7 +2,7 @@
 
 use crate::open_context::{OpenRole, TrustedJobBinding};
 use crate::open_context_envelope::{HostContextBuilder, HostContextEnvelopeV1, HostContextPlan};
-use crate::open_domain::{AcceptedOpenEventRef, OpenProjection};
+use crate::open_domain::{AcceptedOpenEventRef, OpenProjection, OpenVisibilityReceipt};
 use crate::open_jobs::{AttemptBinding, OpenJobStore};
 use crate::open_narration::{DisplayPayload, NarrationGate, NarrativeDraft, SafeNarrationGate};
 use crate::open_observation::AuthorizedObservation;
@@ -1838,6 +1838,7 @@ impl OpenRuntime {
             return Ok(result);
         }
 
+        research_host.verify_product_open_context(outcome, &self.projection()?)?;
         if !self.check_provider_pending_jobs(&provider_job_id)? {
             let auth = if outcome.principal == "player" {
                 AuthContext::Player
@@ -1950,6 +1951,7 @@ impl OpenRuntime {
             )?;
             return Ok(result);
         }
+        research_host.verify_product_open_context(outcome, &self.projection()?)?;
         if !self.check_provider_pending_jobs(&provider_job_id)? {
             let auth = if outcome.principal == "player" {
                 AuthContext::Player
@@ -2902,6 +2904,54 @@ impl OpenRuntime {
             )
     }
 
+    /// Verify an inherited receipt against the immutable common-history checkpoint.
+    /// The parent event need not be present in the child's local event log.
+    pub(crate) fn verified_fork_receipt(
+        &self,
+        projection: &OpenProjection,
+        receipt: &OpenVisibilityReceipt,
+    ) -> Result<serde_json::Value> {
+        let unauthorized = || Error::new("UNAUTHORIZED_SOURCE");
+        let origin = self.branch_origin()?.ok_or_else(unauthorized)?;
+        let source_branch_id = origin
+            .get("source_branch_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|branch| !branch.is_empty())
+            .ok_or_else(unauthorized)?;
+        let source_seq = origin
+            .get("source_seq")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(unauthorized)?;
+        let source_head_digest = origin
+            .get("source_head_digest")
+            .and_then(serde_json::Value::as_str)
+            .filter(|digest| !digest.is_empty())
+            .ok_or_else(unauthorized)?;
+        let source_projection_digest = origin
+            .get("source_projection_digest")
+            .and_then(serde_json::Value::as_str)
+            .filter(|digest| !digest.is_empty())
+            .ok_or_else(unauthorized)?;
+        let mut anchor = self.store.initial_projection();
+        anchor.branch_id = source_branch_id.to_owned();
+        if anchor.world_id != projection.world_id
+            || anchor.pack_digest != self.pack.digest
+            || anchor.seq.to_string() != source_seq
+            || anchor.head_digest != source_head_digest
+            || anchor.semantic_digest()? != source_projection_digest
+        {
+            return Err(unauthorized());
+        }
+        let anchor_receipt = anchor
+            .knowledge_receipts
+            .get(&receipt.receipt_id)
+            .ok_or_else(unauthorized)?;
+        if anchor_receipt != receipt {
+            return Err(unauthorized());
+        }
+        Ok(origin)
+    }
+
     fn validate_scoped_research_source(
         &self,
         projection: &OpenProjection,
@@ -3046,6 +3096,8 @@ impl OpenRuntime {
                 {
                     return Err(unauthorized());
                 }
+            } else if matches!(source.kind.as_str(), "scoped_memory" | "scoped_belief") {
+                self.verified_fork_receipt(projection, receipt)?;
             } else if (!is_historical_source
                 || Some(receipt.source_event_ref.as_str()) != historical_source_event_id.as_deref())
                 && (!is_fork_source
@@ -3134,7 +3186,7 @@ impl OpenRuntime {
                     .knowledge_receipts
                     .get(&receipt_refs[0])
                     .ok_or_else(unauthorized)?;
-                let origin = self.branch_origin()?.ok_or_else(unauthorized)?;
+                let origin = self.verified_fork_receipt(projection, receipt)?;
                 let source_event_id = fork_source_event_id.as_deref().ok_or_else(unauthorized)?;
                 let source_event_digest = source
                     .payload
@@ -3143,41 +3195,7 @@ impl OpenRuntime {
                     .filter(|digest| !digest.is_empty())
                     .ok_or_else(unauthorized)?;
                 let expected_source_digest = format!("fork-origin:{source_event_id}");
-                let source_branch_id = origin
-                    .get("source_branch_id")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|branch| !branch.is_empty())
-                    .ok_or_else(unauthorized)?;
-                let source_seq = origin
-                    .get("source_seq")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(unauthorized)?;
-                let source_head_digest = origin
-                    .get("source_head_digest")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|digest| !digest.is_empty())
-                    .ok_or_else(unauthorized)?;
-                let source_projection_digest = origin
-                    .get("source_projection_digest")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|digest| !digest.is_empty())
-                    .ok_or_else(unauthorized)?;
-                let mut anchor = self.store.initial_projection();
-                anchor.branch_id = source_branch_id.to_owned();
-                if anchor.world_id != projection.world_id
-                    || anchor.pack_digest != self.pack.digest
-                    || anchor.seq.to_string() != source_seq
-                    || anchor.head_digest != source_head_digest
-                    || anchor.semantic_digest()? != source_projection_digest
-                {
-                    return Err(unauthorized());
-                }
-                let anchor_receipt = anchor
-                    .knowledge_receipts
-                    .get(&receipt.receipt_id)
-                    .ok_or_else(unauthorized)?;
-                if anchor_receipt != receipt
-                    || receipt.source_event_ref != source_event_id
+                if receipt.source_event_ref != source_event_id
                     || source_event_digest != expected_source_digest
                 {
                     return Err(unauthorized());

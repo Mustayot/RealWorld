@@ -25,6 +25,15 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Add a three-arm matched product driver with frozen free-form inputs, per-role
+  and aggregate reservation bounds, explicit cold-start phases, and read-only
+  accounting for completed, stopped and interrupted opportunities. This is an
+  engineering preflight, not a live research finding.
+
+- Add an opt-in command stream for bounded product preflights. Unlike
+  interactive play it has no background rounds and stops on operational
+  failures without discarding already committed observations.
+
 - Enforce PR title and description structure with an independent lightweight
   check and refresh publication guidance for agents. Do not restart full CI
   for metadata edits or draft-status transitions; retain required engineering
@@ -73,6 +82,10 @@ a semantic package version plus a separate research snapshot name.
 - Added repository documentation and new-commit checks, an offline Demo smoke test and a change-sensitive quality workflow.
 
 ### Fixed
+
+- Limit player-facing round narration to receipt-backed messages visible to
+  that player. Keep raw NPC decisions and authority details in research
+  artifacts, including when the round runs in the background.
 
 - Enforce the approved completion-token ceiling for explicitly bounded default
   Chat Completions requests, consistent with the other configured protocols.

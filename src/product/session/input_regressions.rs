@@ -3,6 +3,49 @@ use super::tests::test_session;
 use super::*;
 
 #[test]
+fn repeating_explicit_speech_records_distinct_authorized_occurrences_after_reopen() {
+    let (root, mut session) = test_session("same-explicit-speech");
+    let text = "I still have not verified the registration.";
+    let first = session.dispatch(&format!("/say {text}")).unwrap();
+    assert_eq!(first["recipients"], json!(["npc-a"]));
+    let first_id = first["event_id"].as_str().unwrap().to_owned();
+    session.dispatch("/quit").unwrap();
+    drop(session);
+
+    let mut session = ProductSession::open(&root, None).unwrap();
+    session.dispatch("/resume").unwrap();
+    let before = session.status().unwrap();
+    let second = session.dispatch(&format!("/say {text}")).unwrap();
+    assert_eq!(second["recipients"], first["recipients"]);
+    let second_id = second["event_id"].as_str().unwrap().to_owned();
+    assert_ne!(first_id, second_id);
+    assert_eq!(
+        session.status().unwrap()["open_seq"].as_u64().unwrap(),
+        before["open_seq"].as_u64().unwrap() + 1
+    );
+    let view = read_product_actor(&session.runtime, &session.fixture, "npc-a").unwrap();
+    let received: Vec<_> = view
+        .received_messages
+        .iter()
+        .filter(|message| message.text == text)
+        .map(|message| message.receipt.event_id.as_str())
+        .collect();
+    assert_eq!(received, [first_id.as_str(), second_id.as_str()]);
+    let view = read_product_actor(&session.runtime, &session.fixture, "npc-b").unwrap();
+    assert!(
+        !view
+            .received_messages
+            .iter()
+            .any(|message| message.text == text)
+    );
+    assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+    session.dispatch("/quit").unwrap();
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn repeated_typed_commands_survive_reopen_and_do_not_stall_the_queue() {
     let (root, mut session) = test_session("intent-occurrence");
     let mut ids = std::collections::BTreeSet::new();

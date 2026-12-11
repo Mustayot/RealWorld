@@ -42,6 +42,9 @@ Independent adjudication records G3 H3 as `G3_REAL_H3_UNPROVEN`,
 nor automatic continuation to the next batch, as expected for fail-closed
 behavior.
 
+The prospective [matched product causal-loop preflight](matched-product-causal-loop.md)
+is separate from these historical fixtures and does not authorize a live run.
+
 ## 4. Licensing and managed transfer (E10 / E11 / WP5)
 
 | Experiment | Type | Result scope | Evidence |

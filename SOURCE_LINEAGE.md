@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 120
+Files covered: 123
 
 ```text
         71  src/actor/mod.rs
@@ -78,7 +78,7 @@ Files covered: 120
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
-     12737  src/model/fake.rs
+     13610  src/model/fake.rs
      92928  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
@@ -100,7 +100,7 @@ Files covered: 120
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    151042  src/open/runtime/mod.rs
+    151656  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
      11706  src/open/semantics.rs
@@ -110,11 +110,13 @@ Files covered: 120
     178947  src/open/storage/mod.rs
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
-     24831  src/product/actor_step.rs
-     30808  src/product/mind.rs
+     25199  src/product/actor_step.rs
+     30948  src/product/mind.rs
         52  src/product/mod.rs
-      9617  src/product/session/input_regressions.rs
-    141370  src/product/session/mod.rs
+     11433  src/product/session/input_regressions.rs
+     19972  src/product/session/matched_study.rs
+      9516  src/product/session/matched_study/evidence.rs
+    156728  src/product/session/mod.rs
      38183  src/product/session/player_input.rs
      44699  src/product/session/session_lifecycle.rs
      29807  src/product/view.rs
@@ -126,12 +128,13 @@ Files covered: 120
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-    103140  src/research/host.rs
+    105004  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
-    113275  src/research/store.rs
+    113977  src/research/store.rs
+      2284  src/research/store/product_call_evidence.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs
