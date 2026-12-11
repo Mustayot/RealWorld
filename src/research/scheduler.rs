@@ -107,19 +107,16 @@ impl ResearchScheduler {
 
     pub fn add(&mut self, task: ResearchTask) -> Result<()> {
         task.validate()?;
-        let previous = self.clone();
-        if self
-            .tasks
-            .insert(task.task_id.clone(), task.clone())
-            .is_some()
-        {
+        if self.tasks.contains_key(&task.task_id) {
             return Err(Error::new("INVALID_SCHEMA"));
         }
-        self.service_order.push_back(task.task_id);
+        let id = task.task_id.clone();
+        self.tasks.insert(id.clone(), task);
         if let Err(error) = self.validate_graph() {
-            *self = previous;
+            self.tasks.remove(&id);
             return Err(error);
         }
+        self.service_order.push_back(id);
         Ok(())
     }
     pub fn mark(&mut self, task_id: &str, status: &str) -> Result<()> {
@@ -245,5 +242,66 @@ impl ResearchScheduler {
         visiting.remove(task_id);
         visited.insert(task_id.into());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ResearchScheduler, ResearchTask};
+
+    fn task(id: &str, due: u64) -> ResearchTask {
+        ResearchTask {
+            task_id: id.into(),
+            actor_id: format!("actor-{id}"),
+            due_sim_time_ms: due,
+            earliest_effect_ms: due,
+            decision_barrier_ms: None,
+            dependency_ids: Vec::new(),
+            impact: "minor".into(),
+            interruptible: true,
+            status: "pending".into(),
+        }
+    }
+
+    #[test]
+    fn rejected_insert_leaves_original_task_and_service_order_unchanged() {
+        let mut scheduler = ResearchScheduler::default();
+        scheduler.add(task("prerequisite", 30)).unwrap();
+        let mut original = task("work", 40);
+        original.dependency_ids.push("prerequisite".into());
+        scheduler.add(original.clone()).unwrap();
+        let tasks = scheduler.tasks();
+        let state = scheduler.state();
+        let mut replacement = task("work", 12);
+        replacement.impact = "urgent".into();
+        replacement.status = "ready".into();
+        assert_eq!(
+            scheduler.add(replacement).unwrap_err().code(),
+            "INVALID_SCHEMA"
+        );
+        assert_eq!(scheduler.tasks(), tasks);
+        assert_eq!(scheduler.state(), state);
+        assert_eq!(scheduler.next_due_time(0), Some(30));
+        assert!(
+            scheduler
+                .fair_frontier(12, &["actor-work".into()])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(scheduler.due(40).iter().all(|t| t.task_id != "work"));
+
+        let mut missing = task("missing-dependency", 10);
+        missing.dependency_ids.push("unknown".into());
+        assert_eq!(
+            scheduler.add(missing).unwrap_err().code(),
+            "INVALID_REFERENCE"
+        );
+        assert_eq!(scheduler.tasks(), tasks);
+        assert_eq!(scheduler.state(), state);
+        scheduler.mark("prerequisite", "completed").unwrap();
+        assert_eq!(
+            scheduler.fair_frontier(40, &["actor-work".into()]).unwrap(),
+            vec![original]
+        );
     }
 }
