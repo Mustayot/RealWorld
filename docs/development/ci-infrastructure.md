@@ -19,7 +19,14 @@ experiments, test profiles and mutation coverage.
 - Run the quality workflow on the proposed merge for pull requests to
   `main`, on pushes to `main` and on manual dispatch. Separate concurrency
   groups by event so a manual run cannot cancel a push run. Cancel stale runs
-  within each event and ref.
+  within each event and ref. Main PR events are opened, synchronize and
+  reopened; PR metadata and draft-status edits do not cancel or restart it.
+- Run the independent PR metadata workflow on opened, synchronize, reopened
+  and edited PR events targeting `main`. It reads the current title and body
+  with read-only permissions, uses the pinned Markdown parser and validates
+  the JSON without interpolating PR text into shell commands. Cancel stale
+  metadata runs for the same PR in a separate concurrency group. Do not
+  trigger either workflow solely for draft-status changes.
 - Classify scope from a NUL-delimited Git diff with rename detection disabled.
   A Markdown change qualifies for the short path only in allowlisted project
   declarations or ordinary `docs/` files. Research and evidence files,
@@ -167,6 +174,36 @@ as a successful required check. The aggregate gate therefore requires
 explicit success for the full matrix, audit, release and coverage jobs,
 and an exact skipped disposition for those jobs on a documentation-only
 change. It rejects cancelled, failed and missing results.
+
+### Independent metadata check rollout
+
+The existing Quality gate and its required job names remain unchanged. The
+PR metadata check now reports a distinct GitHub Actions context named
+`PR metadata`; it no longer belongs to the engineering quality job. A failed
+metadata check must not be treated as an engineering test failure or require
+rerunning the Rust matrix merely to fix a title or description.
+
+Before merging the workflow split, a maintainer must verify that the new
+`PR metadata` context has passed on the candidate and add that context from
+GitHub Actions to the active Main Branch Protection ruleset. Retain every
+existing required context, strict up-to-date checks and no-bypass policy.
+The workflow files alone cannot update repository rulesets. Do not merge the
+split while this configuration is missing or unverified. The existing
+metadata check embedded in the old workflow remains until the split merges.
+If activation is not possible before merging, stop and resolve the rollout
+rather than silently weaken protection.
+
+After activation, verify with a disposable draft PR: a valid title and body
+pass both checks; an invalid metadata edit fails only PR metadata and blocks
+merging; a correction passes only PR metadata and restores eligibility when
+all other conditions hold. Confirm no new quality run on a metadata edit or
+ready/draft transition, and no cancellation of a running quality job by a
+metadata edit. A new commit must trigger both workflows. Preserve run links
+and check names as evidence. For a PR retargeted to main without a code event,
+require fresh quality evidence for the new proposed merge (reopen or update
+the branch); metadata success alone is not enough. The check is not an atomic
+lock against concurrent metadata editing during a merge. If a merge queue is
+introduced, design and validate the required merge-group checks separately.
 
 ## References
 
