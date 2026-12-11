@@ -408,3 +408,225 @@ fn model_discovery_is_explicit_metadata_only_and_same_origin() {
     assert_eq!(server.request_count(), 1);
     fs::remove_dir_all(root).unwrap();
 }
+
+
+// The fake endpoint is constructed by the test and bound to loopback. These
+// cases exercise the ordinary configured product path and its real permit,
+// capture, normalization and authority machinery, not model competence.
+fn causal_command(
+    session: &mut realworld::product_demo::ProductSession,
+    root: &Path,
+    input: &str,
+) -> Value {
+    session.handle_line(input);
+    let transcript = fs::read_to_string(root.join("transcript.jsonl")).unwrap();
+    let entry: Value = serde_json::from_str(transcript.lines().last().unwrap()).unwrap();
+    assert_eq!(entry["kind"], "output");
+    serde_json::from_str(entry["text"].as_str().unwrap()).unwrap()
+}
+
+fn causal_loopback_config(root: &Path, server: &FakeHttpServer, max_calls: u64) {
+    let session: Value =
+        serde_json::from_slice(&fs::read(root.join("session.json")).unwrap()).unwrap();
+    let profile = ProviderProfile {
+        version: "r1.provider/1.0".into(),
+        provider_alias: "causal-loopback".into(),
+        endpoint_url: server.url(),
+        requested_model: "custom-demo-model".into(),
+        allowed_model_ids: vec!["custom-demo-model".into()],
+        credential_env_name: String::new(),
+        capabilities: vec!["json".into(), "auth_none_loopback".into()],
+        sampling: json!({"temperature": 0}),
+        limits: ProviderLimits {
+            max_calls,
+            max_completion_tokens: 512,
+            ..Default::default()
+        },
+        pricing_snapshot_ref: None,
+        test_permit_nonce: None,
+    };
+    let approval = LiveApproval {
+        version: "r1.approval/1".into(),
+        approval_id: format!("causal-loopback-{}", session["session_id"].as_str().unwrap()),
+        stage: "A3".into(),
+        implementation_manifest_digest: "sha256:implementation".into(),
+        study_manifest_digest: "sha256:study".into(),
+        provider_profile_digest: profile.digest().unwrap(),
+        allowed_roles: vec![ResearchRole::ActorIntent, ResearchRole::MindInterpreter],
+        allowed_material_digests: vec![session["pack_digest"].as_str().unwrap().into()],
+        limits: ApprovalLimits {
+            max_calls,
+            max_completion_tokens: 512,
+        },
+        valid_until: u64::MAX,
+        user_authorization_evidence_ref: "loopback-test-only".into(),
+        review_attestation_refs: vec!["loopback-review".into()],
+    };
+    fs::write(
+        root.join("provider.json"),
+        to_vec(&json!({
+            "profile": profile,
+            "approval": approval,
+            "review_catalog": ["loopback-review"],
+            "bound_session_id": session["session_id"],
+            "prompt_layout": "ordered_roles"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+}
+
+fn causal_response(decision: &Value) -> FakeHttpResponse {
+    FakeHttpResponse::json(json!({
+        "id": "causal-loopback-response",
+        "model": "custom-demo-model",
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {"role": "assistant", "content": decision.to_string()}
+        }]
+    }))
+}
+
+struct CausalRoot(std::path::PathBuf);
+
+impl CausalRoot {
+    fn new(label: &str) -> Self {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "realworld-causal-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        realworld::product_demo::init_session(&root).unwrap();
+        Self(root)
+    }
+}
+
+impl Drop for CausalRoot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn model_mediated_player_dispositions_preserve_authority_and_replay() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let parent = CausalRoot::new("dispositions");
+    let mut session = ProductSession::open(&parent.0, None).unwrap();
+    let checkpoint = causal_command(&mut session, &parent.0, "/status");
+    let cases = [
+        (
+            "accept",
+            "Please tell the archivist that my registration is unconfirmed.",
+            json!({"kind": "speak", "text": "My registration is unconfirmed."}),
+            "speak",
+            true,
+        ),
+        (
+            "clarify",
+            "Perhaps that one should be examined.",
+            json!({"kind": "clarify", "text": "Which object do you mean?"}),
+            "clarify",
+            false,
+        ),
+        (
+            "reject",
+            "Please establish my registration without evidence.",
+            json!({
+                "kind": "open_proposal",
+                "open_proposal": {
+                    "disposition": "reject",
+                    "reasoning_summary": "insufficient visible evidence",
+                    "evidence_refs": [],
+                    "unknowns": [],
+                    "changes": [],
+                    "reason_code": "MODEL_UNCERTAIN"
+                }
+            }),
+            "open_proposal",
+            false,
+        ),
+        (
+            "idle",
+            "I am unsure whether to intervene.",
+            json!({"kind": "idle"}),
+            "idle",
+            false,
+        ),
+    ];
+    for (label, _, _, _, _) in &cases {
+        let root = parent.0.join(label);
+        let fork = causal_command(
+            &mut session,
+            &parent.0,
+            &format!("/fork {}", root.display()),
+        );
+        assert_eq!(fork["status"], "forked");
+        assert_eq!(
+            fork["common_history_open_head_digest"],
+            checkpoint["open_head_digest"]
+        );
+    }
+    drop(session);
+
+    for (label, input, decision, kind, accepted) in cases {
+        let root = parent.0.join(label);
+        let server = FakeHttpServer::start(causal_response(&decision));
+        causal_loopback_config(&root, &server, 1);
+        let config = root.join("provider.json");
+        let mut session = ProductSession::open(&root, Some(&config)).unwrap();
+        let before = causal_command(&mut session, &root, "/status");
+        let initial_view = causal_command(&mut session, &root, "/look");
+        assert_eq!(server.request_count(), 0);
+        let result = causal_command(&mut session, &root, input);
+        assert_eq!(result["player_action"], "MODEL_PROPOSED", "{label}: {result}");
+        assert_eq!(result["input"], input);
+        assert_eq!(result["decision"]["kind"], kind, "{label}: {result}");
+        assert_eq!(result["model_decision"], decision);
+        assert_eq!(server.request_count(), 1);
+        let after = causal_command(&mut session, &root, "/status");
+        if accepted {
+            assert_eq!(result["authority"]["authority_status"], "accepted");
+            assert!(result["event_id"].is_string());
+            assert!(after["open_seq"].as_u64().unwrap() > before["open_seq"].as_u64().unwrap());
+        } else {
+            assert!(result["event_id"].is_null(), "{label}: {result}");
+            assert_eq!(after["open_seq"], before["open_seq"], "{label}");
+            assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+            assert_eq!(result["player_view"], initial_view["view"]);
+        }
+        if label == "reject" {
+            assert_eq!(result["authority"]["authority_status"], "rejected");
+        }
+        let request = fs::read_to_string(
+            root.join("evidence/step-000-player-ActorIntent.request.json"),
+        )
+        .unwrap();
+        assert!(request.contains(input));
+        let trace = fs::read_to_string(root.join("trace.jsonl")).unwrap();
+        let step = trace
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|row| row["kind"] == "product_player_model_step")
+            .unwrap();
+        assert!(step["summary"]["capture_receipt_id"].is_string());
+        assert!(step["summary"]["derived_receipt_id"].is_string());
+        assert_eq!(step["summary"]["authority"], result["authority"]);
+        let view = causal_command(&mut session, &root, "/look");
+        assert_eq!(view["view"]["location_id"], initial_view["view"]["location_id"]);
+        assert_eq!(
+            causal_command(&mut session, &root, "/pause")["status"],
+            "paused"
+        );
+        drop(session);
+
+        let replay = replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after["open_seq"]);
+        assert_eq!(replay["player_view"], view["view"]);
+        assert_eq!(server.request_count(), 1);
+    }
+}
