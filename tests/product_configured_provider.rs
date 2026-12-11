@@ -59,11 +59,17 @@ fn product_keeps_chat_extensions_and_accepts_only_the_profile_bound_alias() {
     configured_provider(true, false, false, false, ChatVariant::ProfileBoundAlias);
 }
 
+#[test]
+fn modeled_player_console_credits_configured_loopback_without_claiming_a_real_model() {
+    configured_provider(false, false, false, false, ChatVariant::PlayerProvenance);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChatVariant {
     Standard,
     ModernLoopback,
     ProfileBoundAlias,
+    PlayerProvenance,
 }
 
 fn configured_provider(
@@ -73,6 +79,37 @@ fn configured_provider(
     gemini: bool,
     chat_variant: ChatVariant,
 ) {
+    configured_provider_with_limits(
+        user_messages,
+        responses,
+        anthropic,
+        gemini,
+        chat_variant,
+        (256, 512),
+    );
+}
+
+#[test]
+fn valid_large_profile_and_approval_limits_respect_the_wire_ceiling() {
+    for limits in [
+        (32_768, 32_768),
+        (32_769, 32_769),
+        (256, 32_769),
+        (32_769, 256),
+    ] {
+        configured_provider_with_limits(false, false, false, false, ChatVariant::Standard, limits);
+    }
+}
+
+fn configured_provider_with_limits(
+    user_messages: bool,
+    responses: bool,
+    anthropic: bool,
+    gemini: bool,
+    chat_variant: ChatVariant,
+    limits: (u64, u64),
+) {
+    let expected_tokens = limits.0.min(limits.1).min(32_768);
     let modern_local = chat_variant == ChatVariant::ModernLoopback;
     let product_alias =
         (chat_variant == ChatVariant::ProfileBoundAlias).then_some("fixture-returned-label");
@@ -163,7 +200,7 @@ fn configured_provider(
         sampling: json!({"temperature": 0}),
         limits: ProviderLimits {
             max_calls: 1,
-            max_completion_tokens: 256,
+            max_completion_tokens: limits.0,
             ..Default::default()
         },
         pricing_snapshot_ref: None,
@@ -213,7 +250,7 @@ fn configured_provider(
         allowed_material_digests: vec![session["pack_digest"].as_str().unwrap().into()],
         limits: ApprovalLimits {
             max_calls: 4,
-            max_completion_tokens: 512,
+            max_completion_tokens: limits.1,
         },
         valid_until: u64::MAX,
         user_authorization_evidence_ref: "loopback-test-only".into(),
@@ -258,7 +295,16 @@ fn configured_provider(
     assert_eq!(server.request_count(), 0);
 
     write_config(&profile, &approval, layout);
-    let accepted = play(&world, &config, "/wait\n/quit\n");
+    let player = chat_variant == ChatVariant::PlayerProvenance;
+    let accepted = play(
+        &world,
+        &config,
+        if player {
+            "请去阅览室\n/quit\n"
+        } else {
+            "/wait\n/quit\n"
+        },
+    );
     assert!(
         accepted.status.success(),
         "{}",
@@ -266,13 +312,30 @@ fn configured_provider(
     );
     assert!(String::from_utf8_lossy(&accepted.stdout).contains("custom-demo-model"));
     assert_eq!(server.request_count(), 1);
+    let cursor: Value =
+        serde_json::from_slice(&fs::read(world.join("cursor.json")).unwrap()).unwrap();
+    let slots: Value =
+        serde_json::from_slice(&fs::read(world.join("product_slots.json")).unwrap()).unwrap();
+    assert_eq!(cursor["next_step"], 1);
+    let slots = slots["slots"].as_object().unwrap();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots.values().next().unwrap()["state"], "consumed");
+    let principal = if player { "player" } else { "npc-a" };
+    if player {
+        let console = String::from_utf8_lossy(&accepted.stdout);
+        assert!(console.contains("已配置的提供方"), "{console}");
+        assert!(!console.contains("真实模型理解"));
+    }
     let body: Value = serde_json::from_slice(
-        &fs::read(world.join("evidence/step-000-npc-a-ActorIntent.request.json")).unwrap(),
+        &fs::read(world.join(format!(
+            "evidence/step-000-{principal}-ActorIntent.request.json"
+        )))
+        .unwrap(),
     )
     .unwrap();
     if gemini {
         assert!(body.get("model").is_none());
-        assert_eq!(body["generationConfig"]["maxOutputTokens"], 256);
+        assert_eq!(body["generationConfig"]["maxOutputTokens"], expected_tokens);
         assert_eq!(body["generationConfig"]["candidateCount"], 1);
         assert!(
             !body["systemInstruction"]["parts"]
@@ -288,7 +351,7 @@ fn configured_provider(
     let messages = if gemini {
         &body["contents"]
     } else if anthropic {
-        assert_eq!(body["max_tokens"], 256);
+        assert_eq!(body["max_tokens"], expected_tokens);
         assert_eq!(body["stream"], false);
         assert!(body.get("temperature").is_none());
         let system = body["system"].as_array().unwrap();
@@ -296,7 +359,7 @@ fn configured_provider(
         assert!(system.iter().all(|block| block["type"] == "text"));
         &body["messages"]
     } else if responses {
-        assert_eq!(body["max_output_tokens"], 256);
+        assert_eq!(body["max_output_tokens"], expected_tokens);
         assert_eq!(body["store"], false);
         assert_eq!(body["stream"], false);
         assert!(body.get("messages").is_none());
@@ -304,12 +367,12 @@ fn configured_provider(
         assert!(body.get("temperature").is_none());
         &body["input"]
     } else if modern_local {
-        assert_eq!(body["max_completion_tokens"], 256);
+        assert_eq!(body["max_completion_tokens"], expected_tokens);
         assert!(body.get("max_tokens").is_none());
         assert!(body.get("temperature").is_none());
         &body["messages"]
     } else {
-        assert_eq!(body["max_tokens"], 256);
+        assert_eq!(body["max_tokens"], expected_tokens);
         &body["messages"]
     };
     if user_messages || anthropic || gemini {
@@ -338,7 +401,11 @@ fn configured_provider(
     assert!(
         fs::read_to_string(world.join("trace.jsonl"))
             .unwrap()
-            .contains("\"kind\":\"product_actor_step\"")
+            .contains(if player {
+                "\"kind\":\"product_player_model_step\""
+            } else {
+                "\"kind\":\"product_actor_step\""
+            })
     );
 
     profile.endpoint_url = endpoint(&alternate);

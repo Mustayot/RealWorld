@@ -7,6 +7,8 @@
 //! live provider is reachable only when a caller supplies a complete,
 //! current A3/A4 authorization record.
 
+#[cfg(test)]
+mod input_regressions;
 mod player_input;
 mod session_lifecycle;
 
@@ -14,8 +16,8 @@ use self::player_input::{PlayerInput, PlayerIntentEnvelope};
 use crate::actor_response::MultiActorProviderExchange;
 use crate::open_storage::OpenStore;
 use crate::product_actor_step::{
-    PRODUCT_ACTOR_MODEL_ID, ProductActorCallContext, ProductActorCallIdentity,
-    run_product_actor_step_with_layout,
+    PRODUCT_ACTOR_MODEL_ID, PRODUCT_WIRE_TOKEN_CEILING, ProductActorCallContext,
+    ProductActorCallIdentity, run_product_actor_step_with_layout,
 };
 use crate::product_mind::{
     ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
@@ -38,8 +40,7 @@ use crate::wire::parse_json_persisted;
 use crate::{
     Action, ActionIntent, ActionStep, AuthContext, CancellationToken, Error, LiveApproval,
     ModelRequest, OpenRuntime, ProviderInvocationContext, ProviderPermit, ProviderProfile,
-    ProviderResult, ProviderSendReservation, ProviderUsage, ResearchCommitRequest, ResearchHost,
-    Result,
+    ProviderResult, ProviderSendReservation, ProviderUsage, ResearchHost, Result,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -56,7 +57,7 @@ pub const PRODUCT_BRANCH_ID: &str = "product-demo-main";
 pub const PRODUCT_SESSION_SCHEMA: &str = "realworld-demo.session/1";
 pub const PRODUCT_MAX_LIVE_SLOTS: u64 = u64::MAX;
 pub const PRODUCT_LIVE_MAX_POSTS: u64 = PRODUCT_MAX_LIVE_SLOTS;
-pub const PRODUCT_DEFAULT_MAX_TOKENS: u32 = 32768;
+pub const PRODUCT_DEFAULT_MAX_TOKENS: u32 = PRODUCT_WIRE_TOKEN_CEILING;
 
 const PRODUCT_PLAYER_RUNTIME_PRINCIPAL: &str = "player";
 const PRODUCT_PLAYER_ID_PREFIX: &str = "player-";
@@ -346,7 +347,8 @@ impl ProductRunMode {
                 .limits
                 .max_completion_tokens
                 .min(config.profile.limits.max_completion_tokens)
-                .min(u64::from(u32::MAX)) as u32,
+                .min(u64::from(PRODUCT_WIRE_TOKEN_CEILING))
+                as u32,
         }
     }
 
@@ -478,9 +480,9 @@ pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
 
 pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<Value> {
     let root = root.as_ref();
+    let fixture = ProductWorldFixture::for_world_id(world_id)?;
     ensure_empty_directory(root)?;
     fs::create_dir_all(root.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let fixture = ProductWorldFixture::for_world_id(world_id)?;
     let session_id = make_session_id(root)?;
     let meta = SessionMeta {
         schema_version: PRODUCT_SESSION_SCHEMA.into(),
@@ -655,7 +657,7 @@ impl ProductSession {
             "branch_id": self.meta.branch_id,
             "player_identity": product_player_identity(&self.meta.session_id),
             "prompt_layout": self.mode.prompt_layout(),
-            "player_input": "明确命令走快速路径；其他自然语言由真实模型理解为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
+            "player_input": "明确命令走快速路径；其他自然语言由当前模式的决策器解释为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
             "commands": ["/look", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
             "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
         })
@@ -841,7 +843,17 @@ impl ProductSession {
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
         match player_input::classify(self.fixture.player_vocabulary(), text)? {
-            PlayerInput::Action { label, intent } => self.player_typed_action(text, label, intent),
+            PlayerInput::Action { label, intent } => {
+                // Allocate only for a new intentional submission. An internal retry
+                // must retain this occurrence, never silently allocate a new one.
+                let occurrence = self.runtime.allocate_product_input_occurrence()?;
+                let intent = player_input::bind_typed_occurrence(
+                    &self.meta.session_id,
+                    &occurrence,
+                    intent,
+                )?;
+                self.player_typed_action(text, label, intent)
+            }
             PlayerInput::Clarify { prompt } => Ok(json!({
                 "mode": self.mode.label(),
                 "player_action": "CLARIFY",
@@ -858,18 +870,9 @@ impl ProductSession {
         label: &str,
         intent: ActionIntent,
     ) -> Result<Value> {
-        let intent_id = intent.intent_id.clone();
-        let submission = self.runtime.product_submit_actor_action(
-            AuthContext::Player,
-            command_text,
-            intent.clone(),
-            Some(ResearchCommitRequest {
-                record_id: format!("product-player-record:{intent_id}"),
-                scheduler_key: intent_id.clone(),
-                actor_id: "player".into(),
-                mind_update: None,
-            }),
-        )?;
+        let submission = self
+            .runtime
+            .submit_new_player_input(command_text, intent.clone())?;
         let execution = self
             .runtime
             .research_action_intent_execution(&intent.intent_id)?;
@@ -1903,8 +1906,16 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             }
             _ => "模型未提出可执行决定".into(),
         };
+        if output.get("model_failure").is_some() {
+            return "决策未完成；没有可确认的模型解释。".into();
+        }
+        let source = match (output["mode"].as_str(), output["real_model_call"].as_bool()) {
+            (Some("OFFLINE_FIXTURE"), Some(false)) => "离线模拟",
+            (Some("LIVE"), Some(true)) => "已配置的提供方",
+            _ => "来源未确认",
+        };
         return format!(
-            "自然语言已由真实模型理解为：{action}\n权威结果：{}；事件：{}",
+            "自然语言解释（{source}）：{action}\n权威结果：{}；事件：{}",
             output["authority"]["submission_status"]
                 .as_str()
                 .unwrap_or("无世界提交"),
@@ -1940,7 +1951,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
         );
     }
     if input == "/help" {
-        return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由真实模型理解并交给权威裁决。"
+        return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由当前模式的决策器解释并交给权威裁决。"
             .into();
     }
     serde_json::to_string_pretty(output).unwrap_or_else(|_| "输出序列化失败".into())
@@ -2114,13 +2125,17 @@ fn format_status(output: &Value) -> String {
             format!("；已预留真实调用 {used}，剩余 {remaining}")
         });
     format!(
-        "[{}] {}；角色决策完成 {}/{}；已记录 HTTP 响应 {}{live_budget}；下一步 {}；{}",
+        "[{}] {}；角色决策完成 {}/{}；已记录 HTTP 响应 {}{live_budget}；下一步 {}；世界序号 {}；研究序号 {}；世界写入代次 {}；研究写入代次 {}；{}",
         output["mode"].as_str().unwrap_or("PRODUCT"),
         output["research_state"].as_str().unwrap_or("unknown"),
         output["consumed_slots"].as_u64().unwrap_or(0),
         output["attempted_slots"].as_u64().unwrap_or(0),
         output["http_response_count"].as_u64().unwrap_or(0),
         output["next_step"].as_u64().unwrap_or(0),
+        output["open_seq"],
+        output["research_record_seq"].as_str().unwrap_or("?"),
+        output["open_run_epoch"],
+        output["research_run_epoch"].as_str().unwrap_or("?"),
         if output["paused"].as_bool().unwrap_or(false) {
             "已暂停"
         } else {
@@ -2622,7 +2637,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由真实模型理解。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
 }
 
@@ -2667,7 +2682,7 @@ mod tests {
         test_session_for_world(label, PRODUCT_WORLD_ID)
     }
 
-    fn test_session_for_world(label: &str, world: &str) -> (PathBuf, ProductSession) {
+    pub(super) fn test_session_for_world(label: &str, world: &str) -> (PathBuf, ProductSession) {
         let root = std::env::temp_dir().join(format!(
             "realworld-product-demo-{label}-{}-{}",
             std::process::id(),
