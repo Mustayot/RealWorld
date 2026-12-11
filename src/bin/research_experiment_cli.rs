@@ -5106,10 +5106,8 @@ fn run_lock_study_core_case(
     drop(research_host);
     drop(open_runtime);
 
-    let mut research_host = ResearchHost::create(
+    let mut research_host = ResearchHost::open(
         &research_path,
-        research_pack.clone(),
-        &branch_id,
         &format!("g1-wla-s1-reopened-session-{}-{stamp}", case.name()),
     )
     .map_err(|error| (1, error.code().into()))?;
