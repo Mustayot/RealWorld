@@ -111,6 +111,19 @@ scope, bilingual surfaces and evidence exceptions.
 
 ## Confidentiality
 
+- Keep the identity of development and review models, internal agent names,
+  reasoning-effort levels, and execution budgets in private maintainer
+  communications. Do not publish these details in issue or PR titles, bodies,
+  comments, reviews, commit messages, or repository documentation unless the
+  maintainer explicitly authorizes disclosure for that specific purpose.
+  Describe work by role and evidence instead (for example, independent
+  reviewer, reproduction, validation command, and result). This restriction
+  does not remove required product protocol attribution, authorized research
+  evidence, or factual toolchain information.
+- Before publishing or updating engineering metadata, inspect the actual text
+  for incidental development-model disclosure, including quoted handoffs and
+  generated summaries. Preserve technical evidence and truthful attribution;
+  never invent a reviewer or verification result.
 - Keep operational provider profiles, model IDs, endpoints, credentials and
   raw qualification evidence outside the checkout. Preserve frozen research
   records and required protocol attribution.
