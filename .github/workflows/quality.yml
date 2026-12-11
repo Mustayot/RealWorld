@@ -222,15 +222,21 @@ jobs:
         if: matrix.primary && matrix.configuration == 'default'
         run: cargo check --locked --offline --all-targets --features fault-injection
       - name: Check fault injection regression targets
-        timeout-minutes: 20
+        timeout-minutes: 30
         if: matrix.primary && matrix.configuration == 'default'
         shell: pwsh
         run: |
-          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+          $targets = @('--lib', '--test', 'managed_runtime_authority', '--test', 'managed_seal_pause', '--test', 'managed_verified_activation_admission', '--test', 'managed_target_activation_publication')
+          $platform = if ($IsWindows) { 'windows' } else { 'unix' }
+          $profile = 'target/nextest/ci-fault'
+          New-Item -Force -ItemType Directory $profile | Out-Null
+          if (Test-Path "$profile/junit.xml") { Remove-Item -LiteralPath "$profile/junit.xml" }
+          cargo nextest list --locked --offline --features fault-injection @targets --profile ci-fault --message-format json > "$profile/inventory.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
-            throw 'Fault-injection tests did not emit JUnit'
-          }
+          $cases = "kind(test) | (kind(lib) & test(/bundle_import::${platform}_reserved_lock_regressions::/))"
+          cargo nextest run --locked --offline --features fault-injection @targets --profile ci-fault --test-threads 4 -E $cases --no-tests fail
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_managed_recovery.py "$profile/inventory.json" "$profile/junit.xml" $platform
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'default'
@@ -260,6 +266,7 @@ jobs:
             target/nextest-inventory.json
             target/semantic-naming-discovery.json
             target/nextest/ci/junit.xml
+            target/nextest/ci-fault/inventory.json
             target/nextest/ci-fault/junit.xml
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14

@@ -802,11 +802,14 @@ pub fn admit_managed_destination_activation_verified(
     }
 
     admission_fault_gate("BEFORE_PAIR_LOCKS")?;
+    let journals =
+        registry_family::JournalPins::capture(source_registry.path(), destination_registry.path());
     let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
         .map_err(|error| BundleImportError::new(error.code()))?;
     admission_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
 
-    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)?;
+    let reserved_reads =
+        ReservedStageReads::new(source_registry, destination_registry, &locks, &journals)?;
     let source_control = reserved_reads.control(Source)?;
     let destination_control = reserved_reads.control(Destination)?;
     if source_control.state == crate::AuthorityState::TransferUncertain
@@ -915,6 +918,18 @@ pub fn admit_managed_destination_activation_verified(
     let transition = destination_registry
         .record_activation_pending_in_transaction(locks.destination_connection(), &pending_request)
         .map_err(|error| BundleImportError::new(error.code()))?;
+    #[cfg(all(feature = "fault-injection", debug_assertions))]
+    if std::env::var("WP5B4C2C4_ADMISSION_FAULT_GATE").as_deref()
+        == Ok("AFTER_PAGER_SPILL_BEFORE_COMMIT")
+    {
+        // Flush ordinary dirty pages while the transaction is still live. The
+        // recovery test checks the on-disk hot header before asking SQLite to roll back.
+        locks
+            .destination_connection()
+            .cache_flush()
+            .map_err(|_| BundleImportError::new("FAULT_GATE_IO"))?;
+        admission_fault_gate("AFTER_PAGER_SPILL_BEFORE_COMMIT")?;
+    }
     admission_fault_gate("AFTER_DESTINATION_INSERT_BEFORE_COMMIT")?;
     locks
         .commit_destination()
@@ -1010,11 +1025,14 @@ pub fn publish_managed_destination_activation_verified(
 
     let published_dir = activation_published_dir(&target, activation_operation_id)?;
     activation_fault_gate("BEFORE_PAIR_LOCKS")?;
+    let journals =
+        registry_family::JournalPins::capture(source_registry.path(), destination_registry.path());
     let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
         .map_err(|error| BundleImportError::new(error.code()))?;
     activation_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
-    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)
-        .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
+    let reserved_reads =
+        ReservedStageReads::new(source_registry, destination_registry, &locks, &journals)
+            .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
     let publication_reads = reserved_reads.capture_publication()?;
     let source_control = publication_reads.source_control();
     let destination = publication_reads.destination_snapshot();
@@ -7114,5 +7132,9 @@ mod tests {
     }
 }
 
+// Preserve registered Unix test identities; run portable recovery cases on both OSes.
 #[cfg(all(test, unix))]
 mod unix_reserved_lock_regressions;
+#[cfg(all(test, windows))]
+#[path = "unix_reserved_lock_regressions.rs"]
+mod windows_reserved_lock_regressions;
