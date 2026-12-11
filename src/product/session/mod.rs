@@ -9,6 +9,7 @@
 
 #[cfg(test)]
 mod input_regressions;
+mod matched_study;
 mod player_input;
 mod session_lifecycle;
 
@@ -81,6 +82,8 @@ struct SessionMeta {
     world_id: String,
     pack_digest: String,
     seed_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    matched_study: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,6 +277,7 @@ struct LiveConfig {
     review_catalog: Vec<String>,
     prompt_layout: ProductPromptLayout,
     credential: String,
+    record_study_usage: bool,
 }
 
 #[derive(Clone)]
@@ -357,7 +361,6 @@ impl ProductRunMode {
     // limit, checked just below. The upper-bound comparisons are kept so that
     // lowering the sentinel stays correct, which makes them trivially false
     // today. `absurd_extreme_comparisons` is therefore silenced here on purpose.
-    #[allow(clippy::absurd_extreme_comparisons)]
     fn from_config(
         path: Option<&Path>,
         material_digest: &str,
@@ -373,6 +376,19 @@ impl ProductRunMode {
         let bytes = fs::read(path).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
         let input: LiveConfigFile =
             serde_json::from_slice(&bytes).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        Self::from_file_contents(input, material_digest, session_id, requires_session_binding)
+    }
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    fn from_file_contents(
+        input: LiveConfigFile,
+        material_digest: &str,
+        session_id: &str,
+        requires_session_binding: bool,
+    ) -> Result<Self> {
+        if !cfg!(feature = "live-model") {
+            return Err(Error::new("LIVE_MODEL_UNAVAILABLE"));
+        }
         input
             .profile
             .validate()
@@ -457,6 +473,7 @@ impl ProductRunMode {
             review_catalog: input.review_catalog,
             prompt_layout: input.prompt_layout,
             credential,
+            record_study_usage: false,
         }))
     }
 }
@@ -492,6 +509,7 @@ pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<
         world_id: fixture.world_id().into(),
         pack_digest: fixture.open_pack().digest.clone(),
         seed_mode: PRODUCT_SEED_MODE.into(),
+        matched_study: None,
     };
     let mut runtime = OpenRuntime::create_with_branch(
         root.join(OPEN_DB),
@@ -561,12 +579,23 @@ impl ProductSession {
     // Same reasoning as `ProductRunMode::from_config`: `PRODUCT_MAX_LIVE_SLOTS`
     // is the `u64::MAX` "no product cap" sentinel, so the upper-bound check is
     // false by construction but correct if the sentinel is ever lowered.
-    #[allow(clippy::absurd_extreme_comparisons)]
     pub fn open(root: impl AsRef<Path>, config: Option<&Path>) -> Result<Self> {
-        let root = root.as_ref().to_path_buf();
+        Self::open_inner(root.as_ref(), config, None)
+    }
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    fn open_inner(
+        root: &Path,
+        config: Option<&Path>,
+        study: Option<(&str, ProductRunMode, u64)>,
+    ) -> Result<Self> {
+        let root = root.to_path_buf();
         let meta: SessionMeta = read_json(&root.join(META_FILE))?;
         if meta.schema_version != PRODUCT_SESSION_SCHEMA || meta.branch_id.is_empty() {
             return Err(Error::new("INVALID_REFERENCE"));
+        }
+        if meta.matched_study.as_deref() != study.as_ref().map(|(id, _, _)| *id) {
+            return Err(Error::new("OPEN_BLOCKED"));
         }
         let writer_lock = OpenOptions::new()
             .create(true)
@@ -584,12 +613,18 @@ impl ProductSession {
         }
         let mut cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
         let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
-        let mode = ProductRunMode::from_config(
-            config,
-            &meta.pack_digest,
-            &meta.session_id,
-            !slots.inherited_live_approvals.is_empty(),
-        )?;
+        let mode = match study {
+            Some((_, mode, limit)) => {
+                slots.max_slots = slots.max_slots.min(limit);
+                mode
+            }
+            None => ProductRunMode::from_config(
+                config,
+                &meta.pack_digest,
+                &meta.session_id,
+                !slots.inherited_live_approvals.is_empty(),
+            )?,
+        };
         let approval_id = match &mode {
             ProductRunMode::OfflineFixture => None,
             ProductRunMode::Live(config) => Some(config.approval.approval_id.as_str()),
@@ -778,6 +813,7 @@ impl ProductSession {
             world_id: self.meta.world_id.clone(),
             pack_digest: self.meta.pack_digest.clone(),
             seed_mode: self.meta.seed_mode.clone(),
+            matched_study: None,
         };
         write_json(&target.join(META_FILE), &child_meta)?;
         write_json(
@@ -1734,8 +1770,8 @@ impl ProductSession {
 
     fn live_reservation_limit(&self) -> Option<u64> {
         match &self.mode {
-            ProductRunMode::OfflineFixture => None,
-            ProductRunMode::Live(_) => Some(
+            ProductRunMode::OfflineFixture if self.meta.matched_study.is_none() => None,
+            _ => Some(
                 self.slots
                     .max_slots
                     .saturating_add(self.slots.live_reservation_base),
@@ -2210,6 +2246,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "study-prepare" | "study-bind" | "study-step" | "study-report" => {
+            let output = matched_study::command(args)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            );
+            Ok(())
+        }
         "profile-digest" => {
             let path = required_arg(args, "--profile")?;
             let profile: ProviderProfile = read_json(Path::new(&path))?;
@@ -2527,6 +2571,9 @@ fn provider_exchange(
                 fs::write(prefix.with_extension("response.json"), raw_body)
                     .map_err(|_| Error::new("STORAGE_ERROR"))?;
             }
+            if config.record_study_usage {
+                matched_study::record_usage(&prefix, &pending.call_id, &result)?;
+            }
             let label_variant = result.reported_model != config.profile.requested_model;
             Ok(MultiActorProviderExchange {
                 result,
@@ -2698,7 +2745,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
 }
 

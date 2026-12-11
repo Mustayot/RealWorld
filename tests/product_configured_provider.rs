@@ -1345,3 +1345,6 @@ fn model_mediated_player_cannot_admit_foreign_private_source() {
             .contains(source)
     );
 }
+
+#[path = "support/matched_study_checks.rs"]
+mod matched_study_checks;

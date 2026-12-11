@@ -21,6 +21,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Add a three-arm matched product driver with frozen free-form inputs, per-role
+  and aggregate reservation bounds, explicit cold-start phases, and read-only
+  accounting for completed, stopped and interrupted opportunities. This is an
+  engineering preflight, not a live research finding.
+
 - Add an opt-in command stream for bounded product preflights. Unlike
   interactive play it has no background rounds and stops on operational
   failures without discarding already committed observations.

@@ -164,7 +164,8 @@ precedence. Control silence is no command, not a prompted player idle.
 Reserve independently per branch; charge attempts, repairs and ambiguous
 deliveries. No extra trials, controls or unused-budget transfers.
 
-Use `realworld_demo command-stream --session <branch>` with a reviewed
+For a single-branch engineering diagnostic, use
+`realworld_demo command-stream --session <branch>` with a reviewed
 UTF-8 command schedule on stdin. This uses the normal session and admission
 path, reads one command at a time and has no automatic background turns.
 With no configuration it is an offline fixture. Interactive `play` may advance
@@ -184,18 +185,87 @@ printf '/status\n/wait\n/pause\n/status\n/quit\n' |
 "$demo" replay --session "$run/control"
 ```
 
-Before even considering real execution, freeze the common checkpoint and the
-exact per-branch input and output-review procedure. Help/block use one
-predeclared free-form intervention, one NPC round, one predeclared correction,
-then one more NPC round; control uses the same two round opportunities without
-either player input. Include the planned pause, read-only replay and any
-separately approved resume. Verify the expected call sequence with loopback.
-The existing `--config` option accepts only the authorized product profile;
-passing this preflight or selecting this driver grants no approval, does not
-satisfy the separate research admission requirements, and does not enforce
-an external cash ceiling or evaluate semantic safety. If independent
-preflight cannot bind the approved study materials, caps and review gate
-before the first send, do not start.
+### Run the matched driver
+
+For a matched study, use the native driver rather than manually piping three
+schedules. It creates a new archive-world checkpoint, forks all three arms,
+and freezes the starting heads, session IDs, pack, protocol text, exact input
+strings, compiled source lineage and executable digest. A branch belongs to
+this study: ordinary play and command streams cannot advance it. The native
+execution directory is bound by digest, so archival copies at other paths
+remain report-only. This is a single-workspace ledger, not a distributed
+quota service or protection against restoring an entire machine snapshot.
+Do not resume a backup as a new trial. Old sessions
+are unchanged. Use a private destination outside the checkout.
+
+For example, save the following as a **fixture-only** plan. These strings and
+limits are illustrative, not an approved provider configuration:
+
+```json
+{
+  "mode": "offline_fixture",
+  "help": "Please convey that the visitor can help verify the registration.",
+  "block": "Please ask the archivist to defer action until the registration is checked.",
+  "correction": "Please clarify that the registration status is still uncertain.",
+  "branch_call_caps": [32, 32, 30],
+  "max_total_calls": 94,
+  "max_completion_tokens_per_call": 32768
+}
+```
+
+```sh
+demo=target/debug/realworld_demo
+"$demo" study-prepare --study "$study" --plan "$plan"
+"$demo" study-step --study "$study" --phase help-1
+"$demo" study-report --study "$study"
+```
+
+The study directory must not already exist. Each step performs exactly one
+named intervention (or silence), a five-NPC round, a pause and a comparison
+against read-only replay. The second round reopens and explicitly resumes
+the same arm before the correction (or silence). Run **one** phase at a
+time, in order: `help-1`, `block-1`, `control-1`, `help-2`, `block-2`,
+`control-2`. Review each opportunity before advancing. A duplicate command
+cannot consume the next opportunity. Completing all six is not an H3 result.
+
+For separately authorized **A3 product exploration only**, prepare a new
+plan with `mode: "configured_product_a3"` and the approved per-call token
+ceiling. After preparation, bind three distinct fresh approvals to the
+reported study manifest digest, implementation manifest digest, individual
+session IDs and common pack. Use one approved profile/prompt layout, matching effective completion
+limits and nonempty review references. Place the approved configurations in a private
+directory as `help.json`, `block.json`, `control.json`; run
+`study-bind --study <study> --configs <directory>` to check all three
+configurations and freeze their exact byte digests **without sending**.
+Independently review the returned pins and preflight report. Only then may
+a separately authorized `study-step` with the same configurations send.
+All three bindings are rechecked before each opportunity.
+Preparing, reporting, reading a profile or passing tests grants no approval.
+A4 research admission, exact-request registration where required, and
+independent adjudication are separate. Do not run this as an A4 shortcut.
+
+The sum of nontransferable arm allowances cannot exceed the aggregate
+ceiling. The product's existing SQLite reservation charges each role,
+including shape repairs and uncertain sends, before transport. Smaller
+approval/profile caps take precedence. Unused budget cannot move to another
+arm. The maximum requested completion capacity is the sum of allocations
+times the plan's per-call ceiling; this is **not** a count of used tokens or
+a price quote. Billing is not observable here; configurations requiring
+a cash ceiling are rejected, not treated as if it were enforced.
+
+Every started opportunity is written durably **before** product execution.
+After a crash, a read-only report shows the interrupted opportunity and
+the current role ledger, even if the last actor committed an event but its
+mind response never arrived. Do not restart, replace or skip the interrupted
+or stopped opportunity. Preserve its evidence and later unstarted slots.
+A concurrent process cannot advance the same study. A read-only report
+shows per-call job, role, request/response digests, state, byte lengths,
+capture and normalized provider usage, plus recorded and observed phase
+boundaries. Missing usage remains unknown; reported subtotals are not
+whole-study totals when unknown reservations remain. Each boundary binds
+the trace, transcript and capture files by digest. Use the private trace and
+receipts to assess attribution; the study report is not player-facing data.
+No report opens a writer or calls any provider.
 
 Stop a branch on unauthorized input, stale state, writer conflict, invalid
 schema, unsafe output, ambiguous delivery, exhausted budget, lost evidence,

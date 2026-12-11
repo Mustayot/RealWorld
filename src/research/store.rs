@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod product_call_evidence;
+
 const MOCK_MEASUREMENT_ORIGIN: &str = "mock.measurement";
 const RECONCILIATION_REQUIRED: &str = "RECONCILIATION_REQUIRED";
 
