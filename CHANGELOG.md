@@ -8,6 +8,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Enforce PR title and description structure in the existing quality gate,
+  including metadata edits, and refresh publication guidance for agents.
+
 - Organize Rust sources into subsystem directories while preserving the single
   package, existing public imports, test identities and executable selectors.
   See the [module map](docs/architecture/module-map.md).
