@@ -66,7 +66,7 @@ Files covered: 120
      18298  src/legacy/view.rs
      14156  src/lib.rs
      10430  src/main.rs
-    137601  src/migration/authority_registry.rs
+    138039  src/migration/authority_registry.rs
      20015  src/migration/branch_registry.rs
     140570  src/migration/export.rs
      14926  src/migration/fence.rs

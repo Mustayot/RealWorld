@@ -1785,7 +1785,14 @@ impl AuthorityRegistry {
     pub fn open_existing(root: impl AsRef<Path>, key: AuthorityKey) -> Result<Self> {
         key.validate()?;
         let root = root.as_ref().to_path_buf();
-        if !root.is_dir() {
+        let metadata = fs::symlink_metadata(&root).map_err(|_| Error::new("AUTHORITY_MISSING"))?;
+        // An authority root is itself part of the path binding. Reject a
+        // linked root before the raw SQLite VFS open, independently of how a
+        // particular platform handles NOFOLLOW on a directory component.
+        if metadata.file_type().is_symlink() {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        if !metadata.is_dir() {
             return Err(Error::new("AUTHORITY_MISSING"));
         }
         let path = root.join(format!("{}.sqlite", key.key_digest()));

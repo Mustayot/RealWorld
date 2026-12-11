@@ -568,9 +568,11 @@ caller expected its normal conflict disposition.
 
 The reserved verifier reads logical state through the SQLite connections
 that hold the source and destination locks. Before registry writes,
-admission and publication hash the exact registry family. Registry preflight,
-export and diagnostic readers use the same SQLite VFS for raw bytes: no SQL
-or recovery runs merely to read a header. Opening and closing a separate
+admission and publication hash the exact registry family. A linked authority
+root is rejected on open, before staged readback; supported callers use the
+actual directory. Registry preflight, export and diagnostic readers use the
+same SQLite VFS for raw bytes: no SQL or recovery runs merely to read a
+header. Opening and closing a separate
 non-SQLite descriptor on Unix can invalidate process locks, as described in
 the [SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
 

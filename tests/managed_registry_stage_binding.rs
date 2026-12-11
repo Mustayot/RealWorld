@@ -4360,7 +4360,7 @@ fn s22_post_commit_delete_and_root_clone_are_quarantined_by_readback() {
     }
     {
         let (fixture, grant, target, prepare_operation_id) = prepared_fixture("s22-root-symlink");
-        bind(
+        let bound = bind(
             &fixture,
             &grant,
             &prepare_operation_id,
@@ -4368,26 +4368,41 @@ fn s22_post_commit_delete_and_root_clone_are_quarantined_by_readback() {
             "stage-s22-root-symlink",
         )
         .expect("first bind");
+        let reopen_direct = || {
+            AuthorityRegistry::open_existing(
+                fixture.destination_registry.root(),
+                fixture.destination_registry.key().clone(),
+            )
+            .expect("open actual destination registry")
+        };
+        let readback = |destination: &AuthorityRegistry| {
+            verify_managed_destination_staged(
+                &fixture.world,
+                &fixture.candidate,
+                &fixture.source_registry,
+                destination,
+                &fixture.source_sealing_operation_id,
+                &fixture.source_sealed_operation_id,
+                &grant,
+                &prepare_operation_id,
+                &target,
+                "stage-s22-root-symlink",
+            )
+            .expect("direct staged registry can still be verified")
+        };
+        assert_eq!(readback(&reopen_direct()), bound);
+        let before = runtime_snapshot(&fixture, &target);
+
         let link = fixture.root.join("authority-root-link");
         create_dir_symlink(fixture.destination_registry.root(), &link)
             .expect("authority root symlink");
-        let linked_destination =
+        let error =
             AuthorityRegistry::open_existing(&link, fixture.destination_registry.key().clone())
-                .expect("open linked destination registry");
-        let error = verify_managed_destination_staged(
-            &fixture.world,
-            &fixture.candidate,
-            &fixture.source_registry,
-            &linked_destination,
-            &fixture.source_sealing_operation_id,
-            &fixture.source_sealed_operation_id,
-            &grant,
-            &prepare_operation_id,
-            &target,
-            "stage-s22-root-symlink",
-        )
-        .expect_err("authority root symlink must be invalid");
-        assert_eq!(error.code(), "STAGED_PROOF_INVALID");
+                .expect_err("reject linked authority root before constructing a registry");
+        assert_eq!(error.code(), "CORRUPT_STATE");
+
+        assert_eq!(readback(&reopen_direct()), bound);
+        assert_eq!(runtime_snapshot(&fixture, &target), before);
     }
 }
 
