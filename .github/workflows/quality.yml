@@ -3,6 +3,7 @@ name: Repository quality
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -34,8 +35,11 @@ jobs:
           -r scripts/requirements-docs.txt -r scripts/requirements-workflows.txt
       - name: Audit workflow security
         run: zizmor --offline --no-config --no-ignores --min-severity medium --format github .
-      - name: Test document and commit checks
+      - name: Test document, commit and PR metadata checks
         run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Validate pull request metadata
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_pr_metadata.py "$GITHUB_EVENT_PATH"
       - name: Lint all Actions workflows
         shell: bash
         run: |
