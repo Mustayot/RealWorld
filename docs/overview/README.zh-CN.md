@@ -121,6 +121,8 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 `play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
 
+预先排好的命令可通过 `command-stream --session <目录>` 从标准输入逐条执行。它不会在等待输入时自动推进；执行出错时先停止，不再调度下一个角色。[配对预检](../../research/experiments/matched-product-causal-loop.md)列出了对照条件和真实试验仍需的授权。
+
 不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](../getting-started/quickstart.md)。
 
 ## 架构入口
@@ -166,7 +168,7 @@ R1 裁决仍为 **CONDITIONAL / NOT_READY**。Issue #3 已完成工程侧模型�
 并记录两项限定范围内成功的 A3 产品案例，但不等于普遍的真实模型可靠性或研究资格确认。
 上游模型身份仍未证实，历史 G3 失败记录予以保留。
 新的真实调用必须取得新的批准并符合相应准入条件。既有 legacy 迁移链仍不支持产品世界；
-混合语句前置依赖缺陷、历史 C1 请求重建不兼容、独立验证与剩余研究案例均由统一清单追踪。
+统一清单记录混合语句前置依赖的限定修复、历史 C1 请求重建不兼容、独立验证与剩余研究案例。
 #18 尚未完成的 agent 工作流评估在当前阶段明确延期。
 
 ## 开发与测试

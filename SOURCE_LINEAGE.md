@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 120
+Files covered: 125
 
 ```text
         71  src/actor/mod.rs
@@ -43,7 +43,8 @@ Files covered: 120
     309170  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
        691  src/foundation/fault.rs
-        76  src/foundation/mod.rs
+       104  src/foundation/mod.rs
+      4873  src/foundation/sqlite_file.rs
      13744  src/foundation/wire.rs
      70288  src/legacy/action.rs
       4987  src/legacy/administration.rs
@@ -57,22 +58,23 @@ Files covered: 120
      11832  src/legacy/observation.rs
      21901  src/legacy/retrieval.rs
      30473  src/legacy/runtime/history.rs
-    184898  src/legacy/runtime/mod.rs
+    184797  src/legacy/runtime/mod.rs
       2993  src/legacy/runtime/transfer_status.rs
      20072  src/legacy/scheduler.rs
-     44707  src/legacy/storage.rs
+     44595  src/legacy/storage.rs
      10866  src/legacy/summary.rs
      18298  src/legacy/view.rs
      14156  src/lib.rs
      10430  src/main.rs
-    137694  src/migration/authority_registry.rs
+    138039  src/migration/authority_registry.rs
      20015  src/migration/branch_registry.rs
-    140658  src/migration/export.rs
+    140570  src/migration/export.rs
      14926  src/migration/fence.rs
-    276527  src/migration/import/mod.rs
-      8209  src/migration/import/registry_family.rs
-      5967  src/migration/import/staged_verification_reads.rs
-      7983  src/migration/import/unix_reserved_lock_regressions.rs
+    277578  src/migration/import/mod.rs
+      8719  src/migration/import/registry_family.rs
+      3547  src/migration/import/registry_family/windows_journal.rs
+      6162  src/migration/import/staged_verification_reads.rs
+     15000  src/migration/import/unix_reserved_lock_regressions.rs
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
@@ -98,7 +100,7 @@ Files covered: 120
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    154168  src/open/runtime/mod.rs
+    154782  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
@@ -109,11 +111,13 @@ Files covered: 120
     179056  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     24831  src/product/actor_step.rs
-     30808  src/product/mind.rs
+     25199  src/product/actor_step.rs
+     30948  src/product/mind.rs
         52  src/product/mod.rs
-      9617  src/product/session/input_regressions.rs
-    145033  src/product/session/mod.rs
+     11433  src/product/session/input_regressions.rs
+     19972  src/product/session/matched_study.rs
+      9516  src/product/session/matched_study/evidence.rs
+    160391  src/product/session/mod.rs
      38183  src/product/session/player_input.rs
       3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
@@ -126,12 +130,13 @@ Files covered: 120
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-    104354  src/research/host.rs
+    106218  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
-    113275  src/research/store.rs
+    113977  src/research/store.rs
+      2284  src/research/store/product_call_evidence.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs

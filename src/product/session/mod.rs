@@ -9,6 +9,7 @@
 
 #[cfg(test)]
 mod input_regressions;
+mod matched_study;
 mod player_input;
 mod semantic_display;
 mod session_lifecycle;
@@ -82,6 +83,8 @@ struct SessionMeta {
     world_id: String,
     pack_digest: String,
     seed_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    matched_study: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -275,6 +278,7 @@ struct LiveConfig {
     review_catalog: Vec<String>,
     prompt_layout: ProductPromptLayout,
     credential: String,
+    record_study_usage: bool,
 }
 
 #[derive(Clone)]
@@ -358,7 +362,6 @@ impl ProductRunMode {
     // limit, checked just below. The upper-bound comparisons are kept so that
     // lowering the sentinel stays correct, which makes them trivially false
     // today. `absurd_extreme_comparisons` is therefore silenced here on purpose.
-    #[allow(clippy::absurd_extreme_comparisons)]
     fn from_config(
         path: Option<&Path>,
         material_digest: &str,
@@ -374,6 +377,19 @@ impl ProductRunMode {
         let bytes = fs::read(path).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
         let input: LiveConfigFile =
             serde_json::from_slice(&bytes).map_err(|_| Error::from_code("LIVE_AUTH_BLOCKED"))?;
+        Self::from_file_contents(input, material_digest, session_id, requires_session_binding)
+    }
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    fn from_file_contents(
+        input: LiveConfigFile,
+        material_digest: &str,
+        session_id: &str,
+        requires_session_binding: bool,
+    ) -> Result<Self> {
+        if !cfg!(feature = "live-model") {
+            return Err(Error::new("LIVE_MODEL_UNAVAILABLE"));
+        }
         input
             .profile
             .validate()
@@ -458,6 +474,7 @@ impl ProductRunMode {
             review_catalog: input.review_catalog,
             prompt_layout: input.prompt_layout,
             credential,
+            record_study_usage: false,
         }))
     }
 }
@@ -472,6 +489,7 @@ pub struct ProductSession {
     slots: SlotLedger,
     mode: ProductRunMode,
     control_fenced: bool,
+    command_stream: bool, // opt-in process policy, never inherited by an interactive session
     _writer_lock: File,
 }
 
@@ -492,6 +510,7 @@ pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<
         world_id: fixture.world_id().into(),
         pack_digest: fixture.open_pack().digest.clone(),
         seed_mode: PRODUCT_SEED_MODE.into(),
+        matched_study: None,
     };
     let mut runtime = OpenRuntime::create_with_branch(
         root.join(OPEN_DB),
@@ -561,12 +580,23 @@ impl ProductSession {
     // Same reasoning as `ProductRunMode::from_config`: `PRODUCT_MAX_LIVE_SLOTS`
     // is the `u64::MAX` "no product cap" sentinel, so the upper-bound check is
     // false by construction but correct if the sentinel is ever lowered.
-    #[allow(clippy::absurd_extreme_comparisons)]
     pub fn open(root: impl AsRef<Path>, config: Option<&Path>) -> Result<Self> {
-        let root = root.as_ref().to_path_buf();
+        Self::open_inner(root.as_ref(), config, None)
+    }
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    fn open_inner(
+        root: &Path,
+        config: Option<&Path>,
+        study: Option<(&str, ProductRunMode, u64)>,
+    ) -> Result<Self> {
+        let root = root.to_path_buf();
         let meta: SessionMeta = read_json(&root.join(META_FILE))?;
         if meta.schema_version != PRODUCT_SESSION_SCHEMA || meta.branch_id.is_empty() {
             return Err(Error::new("INVALID_REFERENCE"));
+        }
+        if meta.matched_study.as_deref() != study.as_ref().map(|(id, _, _)| *id) {
+            return Err(Error::new("OPEN_BLOCKED"));
         }
         let writer_lock = OpenOptions::new()
             .create(true)
@@ -584,12 +614,18 @@ impl ProductSession {
         }
         let mut cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
         let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
-        let mode = ProductRunMode::from_config(
-            config,
-            &meta.pack_digest,
-            &meta.session_id,
-            !slots.inherited_live_approvals.is_empty(),
-        )?;
+        let mode = match study {
+            Some((_, mode, limit)) => {
+                slots.max_slots = slots.max_slots.min(limit);
+                mode
+            }
+            None => ProductRunMode::from_config(
+                config,
+                &meta.pack_digest,
+                &meta.session_id,
+                !slots.inherited_live_approvals.is_empty(),
+            )?,
+        };
         let approval_id = match &mode {
             ProductRunMode::OfflineFixture => None,
             ProductRunMode::Live(config) => Some(config.approval.approval_id.as_str()),
@@ -644,6 +680,7 @@ impl ProductSession {
             slots,
             mode,
             control_fenced: false,
+            command_stream: false,
             _writer_lock: writer_lock,
         };
         session.finish_lifecycle_open(recovery)?;
@@ -683,7 +720,11 @@ impl ProductSession {
         };
         let rendered = serde_json::to_string_pretty(&output)
             .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
-        let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
+        if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered)
+            && self.command_stream
+        {
+            return (format!("ERROR {}", error.code()), Some(error));
+        }
         (
             render_console_output(self.fixture.player_vocabulary(), input, &output),
             error,
@@ -773,6 +814,7 @@ impl ProductSession {
             world_id: self.meta.world_id.clone(),
             pack_digest: self.meta.pack_digest.clone(),
             seed_mode: self.meta.seed_mode.clone(),
+            matched_study: None,
         };
         write_json(&target.join(META_FILE), &child_meta)?;
         write_json(
@@ -1219,6 +1261,9 @@ impl ProductSession {
             }
             Err(error) => {
                 let failure = self.record_actor_failure(&slot_id, &player_identity, &error)?;
+                if self.command_stream {
+                    return Err(error);
+                }
                 Ok(json!({
                     "mode": self.mode.label(),
                     "player_identity": player_identity,
@@ -1244,6 +1289,9 @@ impl ProductSession {
         let actor_ids = self.fixture.npc_ids().to_vec();
         for actor in actor_ids.iter().copied() {
             if self.remaining_slots()? == 0 {
+                if self.command_stream {
+                    return Err(Error::new("LIMIT_REACHED"));
+                }
                 break;
             }
             let step_index = self.allocate_step()?;
@@ -1356,6 +1404,9 @@ impl ProductSession {
                 Ok(value) => value,
                 Err(error) => {
                     let actor_outcome = self.record_actor_failure(&slot_id, actor, &error)?;
+                    if self.command_stream {
+                        return Err(error);
+                    }
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
                     continue;
@@ -1398,27 +1449,37 @@ impl ProductSession {
                 Ok(summary) => {
                     let summary_digest = digest_json(&summary)?;
                     let authority = summary.authority.as_ref();
-                    let mind_result = match self.run_mind_interpretation(actor, step_index) {
-                        Ok(result) => result,
-                        Err(error) => {
-                            append_jsonl(
-                                &self.root.join(TRACE_FILE),
-                                &json!({
-                                    "kind": "product_mind_step_error",
-                                    "actor_id": actor,
-                                    "step_index": step_index,
+                    let effect_committed = authority
+                        .is_some_and(|a| a.event_id.is_some() && a.authority_status == "accepted");
+                    let mut mind_failure = None;
+                    let mind_result =
+                        match self.run_mind_interpretation(actor, step_index, effect_committed) {
+                            Ok(result) => {
+                                if result["reason"] == "call_budget_exhausted" {
+                                    mind_failure = Some(Error::new("LIMIT_REACHED"));
+                                }
+                                result
+                            }
+                            Err(error) => {
+                                append_jsonl(
+                                    &self.root.join(TRACE_FILE),
+                                    &json!({
+                                        "kind": "product_mind_step_error",
+                                        "actor_id": actor,
+                                        "step_index": step_index,
+                                        "error": error.code(),
+                                        "world_action_already_committed": effect_committed,
+                                        "recoverable_without_resend": true,
+                                    }),
+                                )?;
+                                mind_failure = Some(error.clone());
+                                json!({
+                                    "status": "failed",
                                     "error": error.code(),
-                                    "world_action_already_committed": true,
-                                    "recoverable_without_resend": true,
-                                }),
-                            )?;
-                            json!({
-                                "status": "failed",
-                                "error": error.code(),
-                                "world_action_already_committed": true,
-                            })
-                        }
-                    };
+                                    "world_action_already_committed": effect_committed,
+                                })
+                            }
+                        };
                     let actor_outcome = json!({
                         "actor_id": summary.identity.actor_id.clone(),
                         "decision": summary.decision.clone(),
@@ -1457,9 +1518,17 @@ impl ProductSession {
                     self.persist_cursor_and_slots()?;
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
+                    if self.command_stream
+                        && let Some(error) = mind_failure
+                    {
+                        return Err(error);
+                    }
                 }
                 Err(error) => {
                     actor_outcomes.push(self.record_actor_failure(&slot_id, actor, &error)?);
+                    if self.command_stream {
+                        return Err(error);
+                    }
                     actors += 1;
                 }
             }
@@ -1481,14 +1550,18 @@ impl ProductSession {
     /// receipt-bound MindInterpreter seam.  This is deliberately after the
     /// world action: a rejection, transfer, message, or movement is itself
     /// durable experience that can change the next decision.
-    fn run_mind_interpretation(&mut self, actor: &str, step_index: usize) -> Result<Value> {
+    fn run_mind_interpretation(
+        &mut self,
+        actor: &str,
+        step_index: usize,
+        effect_committed: bool,
+    ) -> Result<Value> {
         match self.run_mind_interpretation_once(actor, step_index, 0, None) {
             Ok(value) => Ok(value),
             Err(error)
-                if matches!(
-                    error.code(),
-                    "INVALID_SCHEMA" | "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE"
-                ) =>
+                if error.code() == "INVALID_SCHEMA"
+                    || (!self.command_stream
+                        && matches!(error.code(), "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE")) =>
             {
                 let retry_reason = error.code().to_owned();
                 append_jsonl(
@@ -1499,7 +1572,7 @@ impl ProductSession {
                         "step_index": step_index,
                         "first_error": retry_reason,
                         "attempt": 2,
-                        "world_action_already_committed": true,
+                        "world_action_already_committed": effect_committed,
                         "recoverable_without_resend": true,
                     }),
                 )?;
@@ -1729,8 +1802,8 @@ impl ProductSession {
 
     fn live_reservation_limit(&self) -> Option<u64> {
         match &self.mode {
-            ProductRunMode::OfflineFixture => None,
-            ProductRunMode::Live(_) => Some(
+            ProductRunMode::OfflineFixture if self.meta.matched_study.is_none() => None,
+            _ => Some(
                 self.slots
                     .max_slots
                     .saturating_add(self.slots.live_reservation_base),
@@ -1896,14 +1969,17 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
     if let Some(error) = output.get("error").and_then(Value::as_str) {
         return format!("错误：{error}");
     }
-    if input == "/look" {
+    // Dispatch accepts a slash command followed by whitespace and arguments.
+    // Render the same verb instead of falling back to the researcher payload.
+    let command = input.split_whitespace().next().unwrap_or_default();
+    if command == "/look" {
         return render_player_view(
             vocabulary,
             output.get("view").unwrap_or(&Value::Null),
             output["mode"].as_str(),
         );
     }
-    if input == "/wait" {
+    if command == "/wait" {
         return render_round(vocabulary, output);
     }
     if output.get("player_action").and_then(Value::as_str) == Some("COMMUNICATE") {
@@ -1930,7 +2006,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             Some("act") => render_action(vocabulary, &decision["action"]),
             Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
-            Some("idle") => "等待".into(),
+            Some("idle") => "未提出行动".into(),
             Some("open_proposal") => {
                 let changes = decision["proposal"]["changes"]
                     .as_array()
@@ -1988,7 +2064,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             return format!("需要澄清：{prompt}");
         }
     }
-    if input == "/status" {
+    if command == "/status" {
         return format_status(output);
     }
     if let Some(status) = output.get("status").and_then(Value::as_str) {
@@ -1997,7 +2073,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             output["mode"].as_str().unwrap_or("PRODUCT")
         );
     }
-    if input == "/help" {
+    if command == "/help" {
         return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由当前模式的决策器解释并交给权威裁决。"
             .into();
     }
@@ -2011,15 +2087,24 @@ fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
     let mut lines = vec![format!(
         "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
     )];
-    if let Some(outcomes) = output["actor_outcomes"].as_array() {
-        for outcome in outcomes {
-            lines.push(render_actor_outcome(vocabulary, outcome));
+    // Research outcomes identify this round's events, not what a player heard.
+    // Display only text from the player's own receipt-backed observations.
+    let event_ids: std::collections::BTreeSet<_> = output["actor_outcomes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|outcome| outcome["authority"]["event_id"].as_str())
+        .collect();
+    let view = &output["player_view"];
+    for message in view["received_messages"].as_array().into_iter().flatten() {
+        if message["receipt"]["event_id"]
+            .as_str()
+            .is_some_and(|id| event_ids.contains(id))
+        {
+            lines.push(render_received_message(vocabulary, message));
         }
     }
-    lines.push(render_player_position(
-        vocabulary,
-        output.get("player_view").unwrap_or(&Value::Null),
-    ));
+    lines.push(render_player_position(vocabulary, view));
     lines.push(format!(
         "已记录 HTTP 响应：{}；研究证据：{}",
         output["http_response_count"].as_u64().unwrap_or(0),
@@ -2054,14 +2139,7 @@ fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&
     )];
     if let Some(messages) = view["received_messages"].as_array() {
         for message in messages {
-            lines.push(format!(
-                "{}：{}",
-                actor_label(
-                    vocabulary,
-                    message["speaker_id"].as_str().unwrap_or("unknown")
-                ),
-                message["text"].as_str().unwrap_or("（空）")
-            ));
+            lines.push(render_received_message(vocabulary, message));
         }
     }
     if let Some(actions) = view["recent_actions"].as_array() {
@@ -2089,33 +2167,15 @@ fn render_player_position(vocabulary: PlayerVocabulary, view: &Value) -> String 
     )
 }
 
-fn render_actor_outcome(vocabulary: PlayerVocabulary, outcome: &Value) -> String {
-    let actor = actor_label(
-        vocabulary,
-        outcome["actor_id"].as_str().unwrap_or("unknown"),
-    );
-    let decision = &outcome["decision"];
-    let action = match decision["kind"].as_str() {
-        Some("act") => render_action(vocabulary, &decision["action"]),
-        Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
-        Some("clarify") => format!("请求澄清：“{}”", decision["text"].as_str().unwrap_or("")),
-        Some("idle") => "等待".into(),
-        Some("open_proposal") => {
-            let changes = decision["proposal"]["changes"]
-                .as_array()
-                .map(|items| items.len())
-                .unwrap_or(0);
-            format!("提出开放语义提案（{changes} 项变化）")
-        }
-        _ => "返回了无法展示的决定".into(),
-    };
-    let authority = outcome.get("authority").unwrap_or(&Value::Null);
-    let status = authority["submission_status"]
-        .as_str()
-        .unwrap_or("semantic");
-    let execution = authority["execution_status"].as_str().unwrap_or("recorded");
-    let event = authority["event_id"].as_str().unwrap_or("无世界事件");
-    format!("- {actor}：{action}；裁决 {status}/{execution}；事件 {event}")
+fn render_received_message(vocabulary: PlayerVocabulary, message: &Value) -> String {
+    format!(
+        "{}：{}",
+        actor_label(
+            vocabulary,
+            message["speaker_id"].as_str().unwrap_or("unknown")
+        ),
+        message["text"].as_str().unwrap_or("（空）")
+    )
 }
 
 fn render_action(vocabulary: PlayerVocabulary, action: &Value) -> String {
@@ -2233,6 +2293,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "study-prepare" | "study-bind" | "study-step" | "study-report" => {
+            let output = matched_study::command(args)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).map_err(|_| Error::new("SERIALIZE_ERROR"))?
+            );
+            Ok(())
+        }
         "profile-digest" => {
             let path = required_arg(args, "--profile")?;
             let profile: ProviderProfile = read_json(Path::new(&path))?;
@@ -2319,6 +2387,43 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&value).map_err(|_| Error::new("SERIALIZE_ERROR"))?
             );
+            Ok(())
+        }
+        "command-stream" => {
+            // Unlike interactive play, an absent or duplicate value must not
+            // silently select another mode or approve any implicit work.
+            let mut seen = std::collections::BTreeSet::new();
+            let options = &args[1..];
+            if options.len() % 2 != 0
+                || options.chunks_exact(2).any(|pair| {
+                    !matches!(pair[0].as_str(), "--session" | "--config")
+                        || pair[1].starts_with("--")
+                        || !seen.insert(pair[0].as_str())
+                })
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+            let root = required_arg(args, "--session")?;
+            let config = optional_arg(args, "--config");
+            let mut session = ProductSession::open(root, config.as_deref())?;
+            if !session.slots.unknown_slots().is_empty()
+                || session.host.has_unsettled_provider_send()?
+            {
+                return Err(Error::new("OPEN_BLOCKED"));
+            }
+            session.command_stream = true;
+            for line in io::stdin().lock().lines() {
+                let line = line.map_err(|_| Error::new("STORAGE_ERROR"))?;
+                let (rendered, failure) = session.handle_line_with_error(&line);
+                println!("{rendered}");
+                if let Some(error) = failure {
+                    return Err(error);
+                }
+                if normalize_input_line(&line).split_whitespace().next() == Some("/quit") {
+                    return Ok(());
+                }
+            }
+            session.quit()?;
             Ok(())
         }
         "play" => {
@@ -2539,6 +2644,9 @@ fn provider_exchange(
                 fs::write(prefix.with_extension("response.json"), raw_body)
                     .map_err(|_| Error::new("STORAGE_ERROR"))?;
             }
+            if config.record_study_usage {
+                matched_study::record_usage(&prefix, &pending.call_id, &result)?;
+            }
             let label_variant = result.reported_model != config.profile.requested_model;
             Ok(MultiActorProviderExchange {
                 result,
@@ -2710,7 +2818,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
@@ -2720,6 +2828,7 @@ fn print_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ResearchCommitRequest;
 
     #[test]
     fn rendering_uses_only_selected_world_labels_for_supplied_ids() {
@@ -2730,8 +2839,8 @@ mod tests {
             "location_id": "loc-inn",
             "reachable_location_ids": ["loc-stable", "loc-mirror"],
             "received_messages": [
-                {"speaker_id": "keeper-yan", "text": "hello"},
-                {"speaker_id": "player", "text": "thanks"}
+                {"speaker_id": "keeper-yan", "text": "hello", "receipt": {"event_id": "current"}},
+                {"speaker_id": "player", "text": "thanks", "receipt": {"event_id": "prior"}}
             ]
         });
         let look = render_console_output(inn, "/look", &json!({"view": view}));
@@ -2743,14 +2852,17 @@ mod tests {
             &json!({
                 "player_view": view,
                 "actor_outcomes": [
+                    {"actor_id": "keeper-yan", "authority": {"event_id": "current"}},
                     {"actor_id": "guide-rong", "decision": {"kind": "act",
                      "action": {"kind": "MOVE", "destination_id": "loc-snowpass"}}},
                     {"actor_id": "npc-a", "decision": {"kind": "idle"}}
                 ]
             }),
         );
-        assert!(round.contains("- 桑岚：移动到 霜脊山口"));
-        assert!(round.contains("- npc-a：等待"));
+        assert!(round.contains("裴照：hello"));
+        assert!(!round.contains("thanks"));
+        assert!(!round.contains("霜脊山口"));
+        assert!(!round.contains("npc-a"));
         assert!(round.contains("玩家当前：回声岭旅店"));
     }
 
@@ -2770,6 +2882,207 @@ mod tests {
         init_session_for_world(&root, world).expect("initialize product session");
         let session = ProductSession::open(&root, None).expect("open product session");
         (root, session)
+    }
+
+    fn capture_offline_product_actor_outcome(
+        session: &mut ProductSession,
+        root: &Path,
+    ) -> crate::RoleOutcome {
+        use crate::actor_request::actor_decision_request_with_product_state;
+        use crate::actor_response::{
+            accept_normalized_actor_response, normalize_captured_actor_response,
+        };
+
+        let actor = "npc-a";
+        let sources = product_actor_sources(&session.runtime, &session.fixture, actor).unwrap();
+        let state = build_product_actor_state(
+            &session.runtime,
+            &session.fixture,
+            actor,
+            &sources.view,
+            None,
+        )
+        .unwrap();
+        let pending = session
+            .runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+                &mut session.host,
+                ResearchRole::ActorIntent,
+                "stale-product-job",
+                actor,
+                &session.meta.pack_digest,
+                &sources.authoritative_public_sources,
+                &sources.scoped_sources,
+            )
+            .unwrap();
+        let mode = session.mode.clone();
+        let wire = mode.provider_wire();
+        let request = actor_decision_request_with_product_state(
+            &pending.call_id,
+            &pending.job_id,
+            pending.role,
+            wire.model,
+            &pending.request_bytes,
+            Some(&state),
+        )
+        .unwrap();
+        let request = finalize_product_provider_request(request, mode.max_tokens(), wire).unwrap();
+        let reservation = session
+            .host
+            .reserve_product_provider_send(
+                &pending.call_id,
+                &request.request_digest,
+                &request.body,
+                None,
+            )
+            .unwrap();
+        let result = provider_exchange(
+            &mode,
+            &root.join(EVIDENCE_DIR),
+            &sources.view,
+            0,
+            actor,
+            &pending,
+            &request,
+            &reservation,
+            &mut session.host,
+        )
+        .unwrap()
+        .result;
+        session
+            .host
+            .capture_provider_response(&pending.call_id, &pending.request_digest, &result)
+            .unwrap();
+        let normalized = normalize_captured_actor_response(&mut session.host, &pending, &result)
+            .unwrap()
+            .unwrap();
+        accept_normalized_actor_response(&mut session.host, &pending, result, &normalized).unwrap()
+    }
+
+    #[test]
+    fn forked_mind_sources_preserve_inherited_receipt_ownership() {
+        let (root, mut parent) = test_session("forked-mind-ownership");
+        let child_root = root.join("child");
+        parent.fork(child_root.to_str().unwrap()).unwrap();
+        drop(parent);
+        let mut child = ProductSession::open(&child_root, None).unwrap();
+        let round = child.wait_round().unwrap();
+        for actor in round["actor_outcomes"].as_array().unwrap() {
+            assert_eq!(actor["mind_update"]["status"], "committed", "{actor}");
+        }
+
+        let principal = "npc-a";
+        let mind = actor_mind_source(&child.runtime, &AuthContext::Npc(principal.into()))
+            .unwrap()
+            .unwrap();
+        let anchor = child.runtime.initial_projection();
+        let foreign = anchor
+            .knowledge_receipts
+            .values()
+            .find(|receipt| receipt.observer_id == "npc-b")
+            .unwrap();
+        let mut payload = mind.payload.clone();
+        payload["source_receipt_refs"] = json!([foreign.receipt_id]);
+        let forged = crate::research_context::ResearchSource::new_private(
+            &mind.world_id,
+            &mind.branch_origin,
+            &mind.local_id,
+            &mind.kind,
+            principal,
+            payload,
+        )
+        .unwrap();
+        let sources = product_actor_sources(&child.runtime, &child.fixture, principal).unwrap();
+        let before = child.host.reserved_provider_call_count().unwrap();
+        let error = child
+            .runtime
+            .prepare_research_call_for_actor_with_material_and_authoritative_public_and_scoped_sources(
+                &mut child.host,
+                ResearchRole::ActorIntent,
+                "forged-forked-mind",
+                principal,
+                &child.meta.pack_digest,
+                &sources.authoritative_public_sources,
+                &[forged],
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "UNAUTHORIZED_SOURCE");
+        assert_eq!(child.host.reserved_provider_call_count().unwrap(), before);
+        drop(child);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stale_product_actor_response_cannot_create_a_fresh_open_job() {
+        let (root, mut session) = test_session("stale-product-response");
+        let outcome = capture_offline_product_actor_outcome(&mut session, &root);
+        let actor = outcome.principal.clone();
+        let ticket = session.host.prepare_provider_commit(&outcome).unwrap();
+
+        // A legitimate product intervention advances Open without replacing
+        // the already captured provider response.
+        let before = session.runtime.projection().unwrap();
+        let speech = session
+            .player_speech("The registration has changed.")
+            .unwrap();
+        assert!(speech["event_id"].is_string());
+        let intervened = session.runtime.projection().unwrap();
+        assert!(intervened.seq > before.seq);
+        let error = session
+            .runtime
+            .commit_provider_role_outcome(
+                &mut session.host,
+                &ticket,
+                &outcome,
+                ResearchCommitRequest {
+                    record_id: "stale-product-record".into(),
+                    scheduler_key: "stale-product-slot".into(),
+                    actor_id: actor.into(),
+                    mind_update: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "STALE_READ_SET");
+        let after = session.runtime.projection().unwrap();
+        assert_eq!(after.seq, intervened.seq);
+        assert_eq!(after.head_digest, intervened.head_digest);
+        assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn paused_and_reopened_product_cannot_admit_an_old_response() {
+        let (root, mut session) = test_session("stale-product-epoch");
+        let outcome = capture_offline_product_actor_outcome(&mut session, &root);
+        let projection = session.runtime.projection().unwrap();
+        let epoch = session.runtime.run_epoch();
+        assert_eq!(session.dispatch("/pause").unwrap()["status"], "paused");
+        drop(session);
+
+        let mut reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.dispatch("/resume").unwrap()["status"], "running");
+        assert!(reopened.runtime.run_epoch() > epoch);
+        let error = crate::actor_response::commit_actor_provider_action(
+            &mut reopened.runtime,
+            &mut reopened.host,
+            &outcome,
+            ResearchCommitRequest {
+                record_id: "stale-product-epoch-record".into(),
+                scheduler_key: "stale-product-epoch-slot".into(),
+                actor_id: outcome.principal.clone(),
+                mind_update: None,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error.code(), "STALE_EPOCH" | "INVALID_REFERENCE"));
+        let after = reopened.runtime.projection().unwrap();
+        assert_eq!(after.seq, projection.seq);
+        assert_eq!(after.head_digest, projection.head_digest);
+        assert_eq!(reopened.host.reserved_provider_call_count().unwrap(), 1);
+        assert_eq!(reopened.host.http_response_count().unwrap(), 0);
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2805,6 +3118,60 @@ mod tests {
             assert!(prompt.contains(start) && !prompt.contains(foreign));
             assert_eq!(session.status().unwrap(), before);
             assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+            // At the shared starting location, the speaker's actual committed
+            // event and the player's own receipt must agree before we name them.
+            let recipients = vec!["player".to_owned()];
+            validate_product_communication(
+                &session.runtime,
+                &session.fixture,
+                actor,
+                "speech",
+                &recipients,
+            )
+            .unwrap();
+            let utterance = ActionIntent::with_id(
+                "world-name-greeting",
+                vec![ActionStep {
+                    step_id: "greeting".into(),
+                    depends_on: Vec::new(),
+                    action: Action::Communicate {
+                        recipient_ids: recipients,
+                        channel: "speech".into(),
+                        speech_text: "Hello.".into(),
+                    },
+                }],
+            )
+            .unwrap();
+            let event_id = session
+                .runtime
+                .product_submit_actor_action(
+                    AuthContext::Npc(actor.into()),
+                    "Hello.",
+                    utterance,
+                    None,
+                )
+                .unwrap()
+                .event
+                .unwrap()
+                .event_id;
+            let heard = session.look().unwrap()["view"].clone();
+            assert!(
+                heard["received_messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|message| message["speaker_id"] == actor
+                        && message["receipt"]["event_id"] == event_id)
+            );
+            let vocabulary = session.fixture.player_vocabulary();
+            let visible_round = json!({
+                "actor_outcomes": [{"actor_id": actor, "authority": {"event_id": event_id}}],
+                "player_view": heard,
+            });
+            let visible = render_console_output(vocabulary, "/wait", &visible_round);
+            assert!(visible.contains(&format!("{name}：Hello.")) && visible.contains(start));
+            assert_eq!(render_round(vocabulary, &visible_round), visible);
+
             let action = session.dispatch(&format!("去{destination}")).unwrap();
             assert_eq!(action["player_action"], "MOVE");
             assert_eq!(action["player_view"]["location_id"], destination_id);
@@ -2819,9 +3186,11 @@ mod tests {
                 "actor_outcomes": [{"actor_id": actor, "decision": {"kind": "idle"}}],
                 "player_view": expected,
             });
-            let vocabulary = session.fixture.player_vocabulary();
+            // An idle outcome with no new receipt must not re-announce the
+            // actor (or even the previous, genuinely observed utterance).
             let foreground = render_console_output(vocabulary, "/wait", &round);
-            assert!(foreground.contains(name) && foreground.contains(destination));
+            assert!(foreground.contains(&format!("玩家当前：{destination}")));
+            assert!(!foreground.contains(name) && !foreground.contains("Hello."));
             assert_eq!(render_round(vocabulary, &round), foreground);
 
             drop(session);

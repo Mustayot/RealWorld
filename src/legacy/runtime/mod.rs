@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -2058,9 +2058,8 @@ fn preflight_managed_mutable_world_file_family(path: &Path) -> Result<()> {
         return Err(Error::new("SOURCE_FILE_FAMILY_UNCERTAIN"));
     }
 
-    let mut file = File::open(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let mut header = [0_u8; 100];
-    std::io::Read::read_exact(&mut file, &mut header).map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let header =
+        crate::foundation::sqlite_file::header(path).ok_or_else(|| Error::new("STORAGE_ERROR"))?;
     if &header[..16] != b"SQLite format 3\0" {
         return Err(Error::new("STORAGE_ERROR"));
     }

@@ -274,3 +274,158 @@ fn cli_quit_audit_failure_rolls_back_the_world_pause_and_epoch() {
     assert_eq!(recovered["pause_audits"], 1);
     assert_same_history(&before, &recovered);
 }
+
+/// Read the structured product result, not the human-facing rendering.
+fn product_result(session: &mut ProductSession, root: &Path, input: &str) -> Value {
+    session.handle_line(input);
+    let transcript = fs::read_to_string(root.join("transcript.jsonl")).unwrap();
+    let entry: Value = serde_json::from_str(transcript.lines().last().unwrap()).unwrap();
+    assert_eq!(entry["kind"], "output");
+    serde_json::from_str(entry["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn common_history_intervention_observation_and_replay_preflight() {
+    let fixture = Fixture::new("causal-loop");
+    let mut parent = ProductSession::open(&fixture.0, None).unwrap();
+    let branches = ["help", "block", "control"];
+    let checkpoint = product_result(&mut parent, &fixture.0, "/status");
+
+    for branch in branches {
+        let root = fixture.0.join(branch);
+        let fork = product_result(
+            &mut parent,
+            &fixture.0,
+            &format!("/fork {}", root.display()),
+        );
+        assert_eq!(fork["status"], "forked");
+        assert_eq!(fork["common_history_open_seq"], checkpoint["open_seq"]);
+        assert_eq!(
+            fork["common_history_open_head_digest"],
+            checkpoint["open_head_digest"]
+        );
+    }
+    drop(parent);
+
+    for branch in branches {
+        let root = fixture.0.join(branch);
+        let mut session = ProductSession::open(&root, None).unwrap();
+        let before = product_result(&mut session, &root, "/status");
+        let initial_view = product_result(&mut session, &root, "/look");
+        let intervention = match branch {
+            "help" => Some("RW4_HELP_MARKER: the registration was checked."),
+            "block" => Some("RW4_BLOCK_MARKER: the registration was not checked."),
+            _ => None,
+        };
+        if let Some(text) = intervention {
+            let speech = product_result(&mut session, &root, &format!("/say {text}"));
+            assert!(speech["event_id"].is_string());
+            assert_eq!(speech["recipients"], json!(["npc-a"]));
+            let correction = product_result(
+                &mut session,
+                &root,
+                "/say RW4_CORRECTION_MARKER: the registration is unconfirmed.",
+            );
+            assert!(correction["event_id"].is_string());
+            assert_ne!(speech["event_id"], correction["event_id"]);
+        }
+        let after_input = product_result(&mut session, &root, "/status");
+        let expected_events = if intervention.is_some() { 2 } else { 0 };
+        assert_eq!(
+            after_input["open_seq"].as_u64().unwrap(),
+            before["open_seq"].as_u64().unwrap() + expected_events
+        );
+
+        let round = product_result(&mut session, &root, "/wait");
+        assert_eq!(round["actors_stepped"], 5);
+        assert_eq!(round["real_post_count"], 0);
+        assert!(
+            round["actor_outcomes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|outcome| outcome["authority"]["event_id"].is_string())
+        );
+        let evidence = root.join("evidence");
+        let mut actor_requests = Vec::new();
+        for entry in fs::read_dir(&evidence).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if name.ends_with("-ActorIntent.request.json") {
+                actor_requests.push((name.into_owned(), fs::read_to_string(path).unwrap()));
+            }
+        }
+        assert_eq!(actor_requests.len(), 5);
+        for (name, request) in actor_requests {
+            let recipient = name.contains("-npc-a-");
+            assert_eq!(
+                request.contains("RW4_HELP_MARKER"),
+                recipient && branch == "help",
+                "{branch}: {name}"
+            );
+            assert_eq!(
+                request.contains("RW4_BLOCK_MARKER"),
+                recipient && branch == "block",
+                "{branch}: {name}"
+            );
+            assert_eq!(
+                request.contains("RW4_CORRECTION_MARKER"),
+                recipient && intervention.is_some(),
+                "{branch}: {name}"
+            );
+        }
+        let view = product_result(&mut session, &root, "/look");
+        assert_eq!(
+            view["view"]["location_id"], initial_view["view"]["location_id"],
+            "an NPC round must not move the player"
+        );
+        let active = product_result(&mut session, &root, "/status");
+        assert!(active["open_seq"].as_u64().unwrap() > after_input["open_seq"].as_u64().unwrap());
+        assert_eq!(
+            product_result(&mut session, &root, "/pause")["status"],
+            "paused"
+        );
+        drop(session);
+
+        let paused = snapshot(&root);
+        let mut reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(
+            product_result(&mut reopened, &root, "/wait")["error"],
+            "WRITER_NOT_ACTIVE"
+        );
+        assert_same_history(&paused, &snapshot(&root));
+        let replay = realworld::product_demo::replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], active["open_seq"]);
+        assert_eq!(replay["player_view"], view["view"]);
+        assert_eq!(
+            product_result(&mut reopened, &root, "/resume")["status"],
+            "running"
+        );
+        let resumed = product_result(&mut reopened, &root, "/status");
+        assert_eq!(resumed["open_seq"], active["open_seq"]);
+        assert_eq!(resumed["next_step"], active["next_step"]);
+        let continued = product_result(&mut reopened, &root, "/wait");
+        assert_eq!(continued["actors_stepped"], 5);
+        assert_eq!(continued["real_post_count"], 0);
+        for outcome in continued["actor_outcomes"].as_array().unwrap() {
+            assert_ne!(outcome["decision"]["kind"], "error", "{branch}: {outcome}");
+            assert_eq!(
+                outcome["mind_update"]["status"], "committed",
+                "{branch}: {outcome}"
+            );
+        }
+        let final_view = product_result(&mut reopened, &root, "/look");
+        let final_status = product_result(&mut reopened, &root, "/status");
+        assert!(final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap());
+        assert_eq!(
+            product_result(&mut reopened, &root, "/quit")["status"],
+            "closed"
+        );
+        drop(reopened);
+        let replay = realworld::product_demo::replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], final_status["open_seq"]);
+        assert_eq!(replay["player_view"], final_view["view"]);
+    }
+}
