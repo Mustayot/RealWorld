@@ -73,6 +73,13 @@ impl FakeHttpServer {
         Self::start_inner(move |body| Ok(responder(body)), None)
     }
 
+    /// Use the same loopback fault fixture for a selected role or request.
+    pub fn start_with_fault_responder(
+        responder: impl Fn(&[u8]) -> std::result::Result<FakeHttpResponse, HttpFault> + Send + 'static,
+    ) -> Self {
+        Self::start_inner(responder, None)
+    }
+
     fn start_inner(
         responder: impl Fn(&[u8]) -> std::result::Result<FakeHttpResponse, HttpFault> + Send + 'static,
         expected_nonce: Option<String>,

@@ -21,6 +21,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Changed
 
+- Add an opt-in command stream for bounded product preflights. Unlike
+  interactive play it has no background rounds and stops on operational
+  failures without discarding already committed observations.
+
 - Enforce PR title and description structure with an independent lightweight
   check and refresh publication guidance for agents. Do not restart full CI
   for metadata edits or draft-status transitions; retain required engineering

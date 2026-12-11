@@ -14,8 +14,12 @@ use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn play(world: &Path, config: &Path, commands: &str) -> Output {
+    configured_commands("play", world, config, commands)
+}
+
+fn configured_commands(verb: &str, world: &Path, config: &Path, commands: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
-        .args(["play", "--session"])
+        .args([verb, "--session"])
         .arg(world)
         .arg("--config")
         .arg(config)
@@ -712,6 +716,176 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         assert_eq!(replay["player_view"], view["view"]);
         assert_eq!(server.request_count(), 1);
     }
+}
+
+#[test]
+fn command_stream_stops_before_later_actors_and_commands_on_transport_failure() {
+    use realworld::provider_fake::HttpFault;
+    for (verb, count) in [("command-stream", 1), ("play", 3)] {
+        let root = CausalRoot::new("command-stop");
+        let before = realworld::product_demo::replay_session(&root.0).unwrap();
+        let server = FakeHttpServer::start_with_fault(HttpFault::Status(503));
+        causal_loopback_config(&root.0, &server, 3);
+        let out = configured_commands(
+            verb,
+            &root.0,
+            &root.0.join("provider.json"),
+            "/wait\n/say next command marker\n/quit\n",
+        );
+        assert_eq!(server.request_count(), count, "{verb}: {out:?}");
+        let transcript = fs::read_to_string(root.0.join("transcript.jsonl")).unwrap();
+        assert_eq!(transcript.contains("next command marker"), verb == "play");
+        let replay = realworld::product_demo::replay_session(&root.0).unwrap();
+        if verb == "command-stream" {
+            assert!(!out.status.success());
+            assert_eq!(before, replay);
+        }
+        assert_eq!(server.request_count(), count, "replay must not send");
+    }
+}
+
+#[test]
+fn command_stream_records_whether_an_action_preceded_failed_mind_repair() {
+    for committed in [false, true] {
+        let root = CausalRoot::new("mind-stop");
+        let before = realworld::product_demo::replay_session(&root.0).unwrap();
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let request: Value = serde_json::from_slice(body).unwrap();
+            if causal_section(&request, "current_task")["task"]["schema"]
+                == "realworld-demo.mind-update/1"
+            {
+                return causal_response(&json!({"invalid_fixture_shape": true}));
+            }
+            causal_response(&if committed {
+                json!({"kind": "idle"})
+            } else {
+                json!({"kind": "clarify", "text": "Which visitor?"})
+            })
+        });
+        causal_loopback_config(&root.0, &server, 8);
+        let out = configured_commands(
+            "command-stream",
+            &root.0,
+            &root.0.join("provider.json"),
+            "/wait\n/say shouldn't run\n",
+        );
+        assert!(!out.status.success(), "{out:?}");
+        assert_eq!(
+            server.request_count(),
+            3,
+            "one actor + two counted mind attempts"
+        );
+        let trace: Vec<Value> = fs::read_to_string(root.0.join("trace.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        for kind in ["product_mind_schema_retry", "product_mind_step_error"] {
+            let rows: Vec<_> = trace.iter().filter(|r| r["kind"] == kind).collect();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["world_action_already_committed"], committed);
+        }
+        let after = realworld::product_demo::replay_session(&root.0).unwrap();
+        assert_eq!(
+            after["replayed_seq"].as_u64().unwrap(),
+            before["replayed_seq"].as_u64().unwrap() + u64::from(committed)
+        );
+        assert!(
+            !fs::read_to_string(root.0.join("transcript.jsonl"))
+                .unwrap()
+                .contains("shouldn't run")
+        );
+    }
+}
+
+#[test]
+fn command_stream_accepts_semantic_clarification_but_stops_on_call_cap() {
+    for (input, cap, complete, calls) in [
+        (
+            "Could you find out what happened?\n/status\n/quit\n",
+            1,
+            true,
+            1,
+        ),
+        ("/wait\n/status\n/quit\n", 1, false, 1),
+        ("/wait\n/status\n/quit\n", 10, true, 10),
+    ] {
+        let root = CausalRoot::new("command-cap");
+        let server = FakeHttpServer::start_with_responder(|body| {
+            let request: Value = serde_json::from_slice(body).unwrap();
+            if causal_field(&causal_section(&request, "dynamic_state"), "actor_id") == "player" {
+                return causal_response(&json!({"kind":"clarify","text":"Which event?"}));
+            }
+            causal_response(&causal_decision(body))
+        });
+        causal_loopback_config(&root.0, &server, cap);
+        let out = configured_commands(
+            "command-stream",
+            &root.0,
+            &root.0.join("provider.json"),
+            input,
+        );
+        assert_eq!(out.status.success(), complete, "{out:?}");
+        assert_eq!(server.request_count(), calls);
+        let transcript = fs::read_to_string(root.0.join("transcript.jsonl")).unwrap();
+        let inputs: Vec<Value> = transcript
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|row| row["kind"] == "input")
+            .collect();
+        assert_eq!(inputs.iter().any(|row| row["text"] == "/status"), complete);
+        if complete {
+            let reopened = configured_commands(
+                "command-stream",
+                &root.0,
+                &root.0.join("provider.json"),
+                "/resume\n/status\n/quit\n",
+            );
+            assert!(reopened.status.success(), "{reopened:?}");
+            assert_eq!(server.request_count(), calls);
+        }
+    }
+}
+
+#[test]
+fn command_stream_cannot_restart_an_unsettled_mind_send_as_new_work() {
+    use realworld::provider_fake::HttpFault;
+    let root = CausalRoot::new("mind-disconnect");
+    let before = realworld::product_demo::replay_session(&root.0).unwrap();
+    let server = FakeHttpServer::start_with_fault_responder(|body| {
+        let request: Value = serde_json::from_slice(body).unwrap();
+        if causal_section(&request, "current_task")["task"]["schema"]
+            == "realworld-demo.mind-update/1"
+        {
+            return Err(HttpFault::Disconnect);
+        }
+        Ok(causal_response(&json!({"kind":"idle"})))
+    });
+    causal_loopback_config(&root.0, &server, 10);
+    let config = root.0.join("provider.json");
+    let first = configured_commands("command-stream", &root.0, &config, "/wait\n");
+    assert!(!first.status.success());
+    assert_eq!(server.request_count(), 2);
+    let saved = realworld::product_demo::replay_session(&root.0).unwrap();
+    assert_eq!(
+        saved["replayed_seq"].as_u64().unwrap(),
+        before["replayed_seq"].as_u64().unwrap() + 1
+    );
+    let restarted = configured_commands("command-stream", &root.0, &config, "/resume\n/wait\n");
+    assert!(!restarted.status.success(), "{restarted:?}");
+    assert!(
+        String::from_utf8_lossy(&restarted.stderr).contains("OPEN_BLOCKED"),
+        "{restarted:?}"
+    );
+    assert_eq!(
+        server.request_count(),
+        2,
+        "a fresh process must consult both role ledgers before sending"
+    );
+    assert_eq!(
+        realworld::product_demo::replay_session(&root.0).unwrap(),
+        saved
+    );
 }
 
 const CAUSAL_CHECKED: &str = "RW4_CHECKED";

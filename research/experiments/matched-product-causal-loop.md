@@ -7,7 +7,11 @@ R1 remains CONDITIONAL / NOT_READY.
 
 ## Starting point and scope
 
-The inspected integrated source is `da24babb43056639aa39bf3ea18c1a62ccbad6c1`.
+The original preflight started at `da24babb43056639aa39bf3ea18c1a62ccbad6c1`.
+The post-#102 integration base is
+[`6791f91`](https://github.com/Mustayot/RealWorld/commit/6791f9183a1202c41b757e9cb321854d94ebad21).
+The evidence below names its tested revision; do not transfer an older CI
+pass to a newer candidate.
 [Issue #3](https://github.com/Mustayot/RealWorld/issues/3) is closed for
 engineering; its [provider qualification](../../docs/development/provider-qualification.md)
 does not qualify a research campaign. The historical G3-C0 and C1 offline
@@ -149,28 +153,63 @@ Use the program's existing admission path; do not reuse historical campaign
 pins, permits or failed slots. A product-path A3 exploration is not an A4
 research confirmation.
 
-A candidate matched trial uses the three conditions above with at most two
-explicit NPC rounds per branch and at most two model-mediated player
-responses per branch (including the initial intervention where applicable).
-Five NPCs, two rounds, and one ActorIntent plus one MindInterpreter call
-per NPC per round give a nominal ceiling of 66 role calls, including up to
-six player calls. The current MindInterpreter path permits one controlled
-schema retry, so its structural ceiling is 96 before additional controls.
-Both are design calculations, not approved budgets. A lower authorized
-reservation cap must stop the run before any excess call; schema retries
-count against it. Drive the product session with explicit
-`ProductSession::handle_line` commands as in the matched regression.
-Do not substitute interactive `realworld_demo play`: it can initiate
-background rounds while waiting for input. Record and verify the command
-schedule before approval. Every reserved slot counts, including ambiguous
-delivery.
-Additional trials or controls require a separately bounded plan.
+The proposed schedule uses two explicit NPC rounds in each of three branches.
+Five NPCs, one ActorIntent and one MindInterpreter per round give 60 nominal
+role calls. Two free-form inputs in each intervention branch and **none** in
+control give 64 total: 22/22/20 in help/block/control. The existing
+MindInterpreter allows at most one shape repair per NPC per round; if all
+30 repairs are needed the ceiling is 94 (32/32/30). These are design
+calculations, not approved budgets. A shorter approved schedule or reservation cap takes
+precedence. Control silence is no command, not a prompted player idle.
+Reserve independently per branch; charge attempts, repairs and ambiguous
+deliveries. No extra trials, controls or unused-budget transfers.
+
+Use `realworld_demo command-stream --session <branch>` with a reviewed
+UTF-8 command schedule on stdin. This uses the normal session and admission
+path, reads one command at a time and has no automatic background turns.
+With no configuration it is an offline fixture. Interactive `play` may advance
+the world while waiting for input; it is not a matched trial driver.
+
+For example, this disposable **offline** check compares the saved state with
+read-only replay and cannot establish H3:
+
+```sh
+run="$(mktemp -d)"
+demo=target/debug/realworld_demo
+"$demo" init --session "$run/base" &&
+printf '/fork %s/help\n/fork %s/block\n/fork %s/control\n/quit\n' "$run" "$run" "$run" |
+  "$demo" command-stream --session "$run/base" &&
+printf '/status\n/wait\n/pause\n/status\n/quit\n' |
+  "$demo" command-stream --session "$run/control" &&
+"$demo" replay --session "$run/control"
+```
+
+Before even considering real execution, freeze the common checkpoint and the
+exact per-branch input and output-review procedure. Help/block use one
+predeclared free-form intervention, one NPC round, one predeclared correction,
+then one more NPC round; control uses the same two round opportunities without
+either player input. Include the planned pause, read-only replay and any
+separately approved resume. Verify the expected call sequence with loopback.
+The existing `--config` option accepts only the authorized product profile;
+passing this preflight or selecting this driver grants no approval, does not
+satisfy the separate research admission requirements, and does not enforce
+an external cash ceiling or evaluate semantic safety. If independent
+preflight cannot bind the approved study materials, caps and review gate
+before the first send, do not start.
 
 Stop a branch on unauthorized input, stale state, writer conflict, invalid
 schema, unsafe output, ambiguous delivery, exhausted budget, lost evidence,
-or an invariant violation. The existing single MindInterpreter schema retry
-is a bounded protocol repair, not a replacement trial; preserve both attempts
-and stop on a remaining error. Do not retry ambiguous delivery or substitute
+or an invariant violation. In command-stream mode the existing one-attempt MindInterpreter shape repair
+is limited to `INVALID_SCHEMA`. An invalid or unauthorized receipt, ambiguous
+delivery, or an exhausted cap is not a repair opportunity. Stop before
+another actor or input on an operational failure; a valid semantic refusal,
+clarification, or lack of a world effect is not an operational failure.
+Preserve the ledger and trace, including any accepted event before a failed
+mind update. A fresh command-stream process checks the product slot history
+and the research ledger for unsettled reserved sends by either role. A
+committed actor action is not proof that its separate mind exchange finished.
+If blocked, use read-only replay and inspect the existing evidence; do not
+rerun the failed branch or overwrite/clear the ledger. Do not retry ambiguous delivery or substitute
 a branch that produced an inconvenient outcome. Preserve completed, stopped and
 unstarted slots, including the reason and whether transport began.
 Pause before operator review; replay must perform zero model calls.
@@ -195,7 +234,28 @@ does not confirm RQ2. The
 [research methodology](../methodology/README.md) governs any stronger claim;
 maintainer-approved independent adjudication remains separate.
 
-## Acceptance disposition for the verified offline candidate
+## Post-#102 controls
+
+The integrated preflight preserves strict v1 replay, v2 new events, inherited
+receipt ownership, per-occurrence input identity, terminal-queue handling,
+and the Open read-set/epoch check before fresh admission. The selected-world
+narration regression checks a real co-located speaker and persisted player
+receipt in both supported worlds, then checks that an idle outcome cannot
+re-announce that actor or an earlier message. Repeating the same explicit
+speech after reopen yields two ordered receipts for its listener and none
+for the other NPC.
+
+The [configured CLI tests](../../tests/product_configured_provider.rs) contrast
+ordinary play with a bounded command stream: a transport failure stops before
+the next actor/command; a valid clarification is not a failure; the call cap
+also covers the mind step. A dropped mind response after a committed action
+retains that event on replay and prevents a new process from sending.
+The same tests distinguish a real preceding event from an actor clarification
+when shape repair fails. These are engineering controls, not live trials.
+Use the tested revision and matching checks on [PR #72](https://github.com/Mustayot/RealWorld/pull/72)
+for the current status; preserve the earlier candidate record below.
+
+## Acceptance disposition for the original verified offline candidate
 
 | Issue #4 criterion | Offline evidence at the candidate above | Still required for a live claim |
 | --- | --- | --- |

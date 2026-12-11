@@ -76,7 +76,7 @@ Files covered: 118
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
-     13325  src/model/fake.rs
+     13610  src/model/fake.rs
      92928  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
@@ -112,7 +112,7 @@ Files covered: 118
      30948  src/product/mind.rs
         52  src/product/mod.rs
      11433  src/product/session/input_regressions.rs
-    151411  src/product/session/mod.rs
+    154830  src/product/session/mod.rs
      38183  src/product/session/player_input.rs
      44699  src/product/session/session_lifecycle.rs
      29807  src/product/view.rs
@@ -124,12 +124,12 @@ Files covered: 118
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-    104877  src/research/host.rs
+    105004  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
-    113275  src/research/store.rs
+    113949  src/research/store.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs

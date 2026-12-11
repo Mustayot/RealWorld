@@ -471,6 +471,7 @@ pub struct ProductSession {
     slots: SlotLedger,
     mode: ProductRunMode,
     control_fenced: bool,
+    command_stream: bool, // opt-in process policy, never inherited by an interactive session
     _writer_lock: File,
 }
 
@@ -643,6 +644,7 @@ impl ProductSession {
             slots,
             mode,
             control_fenced: false,
+            command_stream: false,
             _writer_lock: writer_lock,
         };
         session.finish_lifecycle_open(recovery)?;
@@ -682,7 +684,11 @@ impl ProductSession {
         };
         let rendered = serde_json::to_string_pretty(&output)
             .unwrap_or_else(|_| "{\"error\":\"SERIALIZE_ERROR\"}".into());
-        let _ = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered);
+        if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered)
+            && self.command_stream
+        {
+            return (format!("ERROR {}", error.code()), Some(error));
+        }
         (
             render_console_output(self.fixture.player_vocabulary(), input, &output),
             error,
@@ -1187,6 +1193,9 @@ impl ProductSession {
             }
             Err(error) => {
                 let failure = self.record_actor_failure(&slot_id, &player_identity, &error)?;
+                if self.command_stream {
+                    return Err(error);
+                }
                 Ok(json!({
                     "mode": self.mode.label(),
                     "player_identity": player_identity,
@@ -1212,6 +1221,9 @@ impl ProductSession {
         let actor_ids = self.fixture.npc_ids().to_vec();
         for actor in actor_ids.iter().copied() {
             if self.remaining_slots()? == 0 {
+                if self.command_stream {
+                    return Err(Error::new("LIMIT_REACHED"));
+                }
                 break;
             }
             let step_index = self.allocate_step()?;
@@ -1324,6 +1336,9 @@ impl ProductSession {
                 Ok(value) => value,
                 Err(error) => {
                     let actor_outcome = self.record_actor_failure(&slot_id, actor, &error)?;
+                    if self.command_stream {
+                        return Err(error);
+                    }
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
                     continue;
@@ -1366,27 +1381,37 @@ impl ProductSession {
                 Ok(summary) => {
                     let summary_digest = digest_json(&summary)?;
                     let authority = summary.authority.as_ref();
-                    let mind_result = match self.run_mind_interpretation(actor, step_index) {
-                        Ok(result) => result,
-                        Err(error) => {
-                            append_jsonl(
-                                &self.root.join(TRACE_FILE),
-                                &json!({
-                                    "kind": "product_mind_step_error",
-                                    "actor_id": actor,
-                                    "step_index": step_index,
+                    let effect_committed = authority
+                        .is_some_and(|a| a.event_id.is_some() && a.authority_status == "accepted");
+                    let mut mind_failure = None;
+                    let mind_result =
+                        match self.run_mind_interpretation(actor, step_index, effect_committed) {
+                            Ok(result) => {
+                                if result["reason"] == "call_budget_exhausted" {
+                                    mind_failure = Some(Error::new("LIMIT_REACHED"));
+                                }
+                                result
+                            }
+                            Err(error) => {
+                                append_jsonl(
+                                    &self.root.join(TRACE_FILE),
+                                    &json!({
+                                        "kind": "product_mind_step_error",
+                                        "actor_id": actor,
+                                        "step_index": step_index,
+                                        "error": error.code(),
+                                        "world_action_already_committed": effect_committed,
+                                        "recoverable_without_resend": true,
+                                    }),
+                                )?;
+                                mind_failure = Some(error.clone());
+                                json!({
+                                    "status": "failed",
                                     "error": error.code(),
-                                    "world_action_already_committed": true,
-                                    "recoverable_without_resend": true,
-                                }),
-                            )?;
-                            json!({
-                                "status": "failed",
-                                "error": error.code(),
-                                "world_action_already_committed": true,
-                            })
-                        }
-                    };
+                                    "world_action_already_committed": effect_committed,
+                                })
+                            }
+                        };
                     let actor_outcome = json!({
                         "actor_id": summary.identity.actor_id.clone(),
                         "decision": summary.decision.clone(),
@@ -1425,9 +1450,17 @@ impl ProductSession {
                     self.persist_cursor_and_slots()?;
                     actor_outcomes.push(actor_outcome);
                     actors += 1;
+                    if self.command_stream
+                        && let Some(error) = mind_failure
+                    {
+                        return Err(error);
+                    }
                 }
                 Err(error) => {
                     actor_outcomes.push(self.record_actor_failure(&slot_id, actor, &error)?);
+                    if self.command_stream {
+                        return Err(error);
+                    }
                     actors += 1;
                 }
             }
@@ -1449,14 +1482,18 @@ impl ProductSession {
     /// receipt-bound MindInterpreter seam.  This is deliberately after the
     /// world action: a rejection, transfer, message, or movement is itself
     /// durable experience that can change the next decision.
-    fn run_mind_interpretation(&mut self, actor: &str, step_index: usize) -> Result<Value> {
+    fn run_mind_interpretation(
+        &mut self,
+        actor: &str,
+        step_index: usize,
+        effect_committed: bool,
+    ) -> Result<Value> {
         match self.run_mind_interpretation_once(actor, step_index, 0, None) {
             Ok(value) => Ok(value),
             Err(error)
-                if matches!(
-                    error.code(),
-                    "INVALID_SCHEMA" | "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE"
-                ) =>
+                if error.code() == "INVALID_SCHEMA"
+                    || (!self.command_stream
+                        && matches!(error.code(), "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE")) =>
             {
                 let retry_reason = error.code().to_owned();
                 append_jsonl(
@@ -1467,7 +1504,7 @@ impl ProductSession {
                         "step_index": step_index,
                         "first_error": retry_reason,
                         "attempt": 2,
-                        "world_action_already_committed": true,
+                        "world_action_already_committed": effect_committed,
                         "recoverable_without_resend": true,
                     }),
                 )?;
@@ -2235,6 +2272,43 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             );
             Ok(())
         }
+        "command-stream" => {
+            // Unlike interactive play, an absent or duplicate value must not
+            // silently select another mode or approve any implicit work.
+            let mut seen = std::collections::BTreeSet::new();
+            let options = &args[1..];
+            if options.len() % 2 != 0
+                || options.chunks_exact(2).any(|pair| {
+                    !matches!(pair[0].as_str(), "--session" | "--config")
+                        || pair[1].starts_with("--")
+                        || !seen.insert(pair[0].as_str())
+                })
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+            let root = required_arg(args, "--session")?;
+            let config = optional_arg(args, "--config");
+            let mut session = ProductSession::open(root, config.as_deref())?;
+            if !session.slots.unknown_slots().is_empty()
+                || session.host.has_unsettled_provider_send()?
+            {
+                return Err(Error::new("OPEN_BLOCKED"));
+            }
+            session.command_stream = true;
+            for line in io::stdin().lock().lines() {
+                let line = line.map_err(|_| Error::new("STORAGE_ERROR"))?;
+                let (rendered, failure) = session.handle_line_with_error(&line);
+                println!("{rendered}");
+                if let Some(error) = failure {
+                    return Err(error);
+                }
+                if normalize_input_line(&line).split_whitespace().next() == Some("/quit") {
+                    return Ok(());
+                }
+            }
+            session.quit()?;
+            Ok(())
+        }
         "play" => {
             let root = required_arg(args, "--session")?;
             let config = optional_arg(args, "--config");
@@ -2624,7 +2698,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
 }
 

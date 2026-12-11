@@ -151,6 +151,12 @@ Inside `play`, the available commands are `/look`, `/say <text>`, `/wait`,
 as natural language and goes through the model path. `init` also accepts
 `--world product-demo-snowbound-mountain-inn-v1`.
 
+For a predeclared command schedule use `command-stream --session <dir>`:
+it reads the same commands from stdin without background rounds and stops
+on an operational failure rather than advancing another actor. The matched
+[preflight](../../research/experiments/matched-product-causal-loop.md) describes
+the controls and remaining live-authorization requirements.
+
 Without any feature the same binaries build and the offline path still works, but
 a live session fails closed with `LIVE_MODEL_UNAVAILABLE`. A walk-through with
 expected output and operator live configuration are in

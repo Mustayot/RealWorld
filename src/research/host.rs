@@ -894,6 +894,10 @@ impl ResearchHost {
         ))
     }
 
+    pub(crate) fn has_unsettled_provider_send(&self) -> Result<bool> {
+        self.store.has_unsettled_provider_send()
+    }
+
     pub(crate) fn reserved_provider_call_count(&self) -> Result<u64> {
         self.store.reserved_provider_call_count()
     }

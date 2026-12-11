@@ -1899,6 +1899,21 @@ impl ResearchStore {
             .map_err(|_| Error::new("STORAGE_ERROR"))
     }
 
+    /// Controlled command streams may not start over on a branch with a
+    /// reserved send whose final disposition is still unknown. The durable
+    /// research ledger includes both ActorIntent and MindInterpreter calls.
+    pub(crate) fn has_unsettled_provider_send(&self) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM open_research_v2_calls
+             WHERE provider_request_digest IS NOT NULL
+             AND state NOT IN ('consumed','response_received_protocol_invalid'))",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
     pub(crate) fn reserved_provider_call_count(&self) -> Result<u64> {
         Self::count_provider_reservations(&self.conn)
     }
