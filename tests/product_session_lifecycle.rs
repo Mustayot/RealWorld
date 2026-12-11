@@ -376,14 +376,11 @@ fn common_history_intervention_observation_and_replay_preflight() {
         }
         let view = product_result(&mut session, &root, "/look");
         assert_eq!(
-            view["view"]["location_id"],
-            initial_view["view"]["location_id"],
+            view["view"]["location_id"], initial_view["view"]["location_id"],
             "an NPC round must not move the player"
         );
         let active = product_result(&mut session, &root, "/status");
-        assert!(
-            active["open_seq"].as_u64().unwrap() > after_input["open_seq"].as_u64().unwrap()
-        );
+        assert!(active["open_seq"].as_u64().unwrap() > after_input["open_seq"].as_u64().unwrap());
         assert_eq!(
             product_result(&mut session, &root, "/pause")["status"],
             "paused"
@@ -413,9 +410,7 @@ fn common_history_intervention_observation_and_replay_preflight() {
         assert_eq!(continued["real_post_count"], 0);
         let final_view = product_result(&mut reopened, &root, "/look");
         let final_status = product_result(&mut reopened, &root, "/status");
-        assert!(
-            final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap()
-        );
+        assert!(final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap());
         assert_eq!(
             product_result(&mut reopened, &root, "/quit")["status"],
             "closed"
