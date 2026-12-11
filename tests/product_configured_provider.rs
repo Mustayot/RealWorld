@@ -740,7 +740,7 @@ fn causal_decision(body: &[u8]) -> Value {
                 .find(|text| {
                     [CAUSAL_CHECKED, CAUSAL_BLOCKED, CAUSAL_CORRECTION]
                         .iter()
-                        .any(|marker| text.contains(marker))
+                        .any(|marker| text.contains(*marker))
                 });
             match latest {
                 Some(text) if text.contains(CAUSAL_CORRECTION) => {
@@ -775,7 +775,17 @@ fn causal_request(root: &Path, step: u64, actor: &str) -> Value {
     let path = root.join(format!(
         "evidence/step-{step:03}-{actor}-ActorIntent.request.json"
     ));
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    let bytes = fs::read(&path).unwrap_or_else(|error| {
+        let files: Vec<_> = fs::read_dir(root.join("evidence"))
+            .unwrap()
+            .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+            .collect();
+        panic!(
+            "missing capture {}: {error}; available: {files:?}",
+            path.display()
+        );
+    });
+    serde_json::from_slice(&bytes).unwrap()
 }
 
 fn causal_outcome<'a>(round: &'a Value, actor: &str) -> &'a Value {
@@ -846,7 +856,7 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
         let before = causal_command(&mut session, &root, "/status");
         let first_step = before["next_step"].as_u64().unwrap();
         let first = causal_command(&mut session, &root, "/wait");
-        assert_eq!(first["actors_stepped"], 5);
+        assert_eq!(first["actors_stepped"], 5, "{label}: {first}");
         let a = causal_outcome(&first, "npc-a");
         let b = causal_outcome(&first, "npc-b");
         assert_eq!(b["authority"]["authority_status"], "accepted");
@@ -912,7 +922,14 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
                 &root,
                 "Please privately inform the archivist that RW4_CORRECTION_UNCONFIRMED.",
             );
-            assert_eq!(correction["authority"]["authority_status"], "accepted");
+            assert_eq!(
+                correction["player_action"], "MODEL_PROPOSED",
+                "{label}: {correction}"
+            );
+            assert_eq!(
+                correction["authority"]["authority_status"], "accepted",
+                "{label}: {correction}"
+            );
             correction_event = correction["event_id"].clone();
             assert!(correction_event.is_string());
             assert_ne!(correction_event, intervention_event);
@@ -923,7 +940,15 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
         let before_second = causal_command(&mut session, &root, "/status");
         let second_step = before_second["next_step"].as_u64().unwrap();
         let second = causal_command(&mut session, &root, "/wait");
-        assert_eq!(second["actors_stepped"], 5);
+        assert_eq!(second["actors_stepped"], 5, "{label}: {second}");
+        for actor in ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"] {
+            let outcome = causal_outcome(&second, actor);
+            assert_ne!(outcome["decision"]["kind"], "error", "{label}: {outcome}");
+            assert_eq!(
+                outcome["mind_update"]["status"], "committed",
+                "{label}: {outcome}"
+            );
+        }
         let a = causal_outcome(&second, "npc-a");
         let b = causal_outcome(&second, "npc-b");
         let a_wire = causal_request(&root, second_step, "npc-a");
