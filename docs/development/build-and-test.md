@@ -338,7 +338,11 @@ exceptions. Root READMEs, generated documents, third-party notices and
 frozen fixtures have category-specific formatting exceptions. External URLs
 are listed but not automatically fetched; verify availability separately.
 Exit codes: 0 pass, 1 findings, 2 unable to complete. Commit checks examine
-only non-merge subjects after the specified base. Automated checks cannot
+only non-merge subjects after the specified base. On pull request events,
+`scripts/check_pr_metadata.py` reads the event JSON and checks the title and
+required nonempty description sections. It runs in the documentation job,
+including on metadata edits; push and manual runs do not require PR metadata.
+Automated checks cannot
 determine prose meaning or English quality.
 
 [GitHub Actions workflow](../../.github/workflows/quality.yml) runs
