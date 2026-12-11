@@ -408,6 +408,13 @@ fn common_history_intervention_observation_and_replay_preflight() {
         let continued = product_result(&mut reopened, &root, "/wait");
         assert_eq!(continued["actors_stepped"], 5);
         assert_eq!(continued["real_post_count"], 0);
+        for outcome in continued["actor_outcomes"].as_array().unwrap() {
+            assert_ne!(outcome["decision"]["kind"], "error", "{branch}: {outcome}");
+            assert_eq!(
+                outcome["mind_update"]["status"], "committed",
+                "{branch}: {outcome}"
+            );
+        }
         let final_view = product_result(&mut reopened, &root, "/look");
         let final_status = product_result(&mut reopened, &root, "/status");
         assert!(final_status["open_seq"].as_u64().unwrap() > resumed["open_seq"].as_u64().unwrap());

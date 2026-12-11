@@ -1626,8 +1626,6 @@ impl ResearchHost {
         Ok(())
     }
 
-    /// Issue a durable one-use handoff only after the reserved response has
-    /// passed the full ResearchHost authority and persisted-output checks.
     /// Recheck the persisted product snapshot before a fresh Open admission.
     /// The research head alone cannot detect an intervening Open-only event.
     pub(crate) fn verify_product_open_context(
@@ -1667,6 +1665,8 @@ impl ResearchHost {
         Ok(())
     }
 
+    /// Issue a durable one-use handoff only after the reserved response has
+    /// passed the full ResearchHost authority and persisted-output checks.
     pub fn prepare_provider_commit(
         &mut self,
         outcome: &RoleOutcome,

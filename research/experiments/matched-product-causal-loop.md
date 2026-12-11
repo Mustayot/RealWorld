@@ -99,6 +99,10 @@ through the same configured-provider path and persisted admission boundary:
   decisions using actual receipt-backed state,
   not the branch label as the sole decision input. Check private-profile and
   mind-state isolation and an explicit unauthorized-source rejection.
+  The continuation also exercises mind sources backed by receipts inherited
+  from the verified common-history checkpoint. The same fork-origin check
+  is used for ordinary retrieval and inherited mind receipts; ownership and
+  the persisted mind record remain independently checked.
 - The product-session unit regression captures a response at a prior Open
   head, commits an intervening player utterance, and attempts admission using
   the original provider commit ticket. It requires a stale-read rejection

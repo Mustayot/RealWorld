@@ -690,13 +690,18 @@ pub fn actor_mind_source(
             .and_then(|id| projection.knowledge_receipts.get(id))
             .filter(|receipt| receipt.observer_id == actor_id)
             .ok_or_else(|| Error::from_code("UNAUTHORIZED_SOURCE"))?;
-        if !events.iter().any(|event| {
-            is_branch_event(&projection, event)
-                && event.event_id == receipt.source_event_ref
-                && event.visibility_receipt_observers.get(&receipt.receipt_id)
-                    == Some(&receipt.observer_id)
-        }) {
-            return Err(Error::from_code("OPEN_BLOCKED"));
+        if let Some(event) = events
+            .iter()
+            .find(|event| event.event_id == receipt.source_event_ref)
+        {
+            if !is_branch_event(&projection, event)
+                || event.visibility_receipt_observers.get(&receipt.receipt_id)
+                    != Some(&receipt.observer_id)
+            {
+                return Err(Error::from_code("OPEN_BLOCKED"));
+            }
+        } else {
+            runtime.verified_fork_receipt(&projection, receipt)?;
         }
     }
     let version = mind_version(Some(&state))?;

@@ -95,7 +95,7 @@ Files covered: 110
      26324  src/open/reducer.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    143467  src/open/runtime/mod.rs
+    143917  src/open/runtime/mod.rs
      11706  src/open/semantics.rs
     107082  src/open/storage/action_evaluation.rs
      84859  src/open/storage/execution.rs
@@ -103,7 +103,7 @@ Files covered: 110
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
      25118  src/product/actor_step.rs
-     30808  src/product/mind.rs
+     30948  src/product/mind.rs
         52  src/product/mod.rs
     146253  src/product/session/mod.rs
      34463  src/product/session/player_input.rs
