@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 110
+Files covered: 118
 
 ```text
         71  src/actor/mod.rs
@@ -32,14 +32,15 @@ Files covered: 110
       1701  src/bin/bundle_stage_import.rs
        610  src/bin/controlled_intervention_cli.rs
       4358  src/bin/crash_probe.rs
-     24950  src/bin/managed_transfer.rs
+     22702  src/bin/managed_transfer.rs
      29548  src/bin/mock_experiment_cli.rs
       7133  src/bin/offline_admission_runner.rs
-     11892  src/bin/open_execution_crash_probe.rs
+     12023  src/bin/open_execution_crash_probe.rs
+      6266  src/bin/open_execution_crash_probe/deadline_tests.rs
      10312  src/bin/player_cli.rs
        226  src/bin/realworld_demo.rs
       2694  src/bin/research_cli.rs
-    304553  src/bin/research_experiment_cli.rs
+    308046  src/bin/research_experiment_cli.rs
      28939  src/bin/source_inventory.rs
        691  src/foundation/fault.rs
         76  src/foundation/mod.rs
@@ -56,7 +57,8 @@ Files covered: 110
      11832  src/legacy/observation.rs
      21901  src/legacy/retrieval.rs
      30473  src/legacy/runtime/history.rs
-    184877  src/legacy/runtime/mod.rs
+    184898  src/legacy/runtime/mod.rs
+      2993  src/legacy/runtime/transfer_status.rs
      20072  src/legacy/scheduler.rs
      44707  src/legacy/storage.rs
      10866  src/legacy/summary.rs
@@ -71,18 +73,18 @@ Files covered: 110
       8209  src/migration/import/registry_family.rs
       5967  src/migration/import/staged_verification_reads.rs
       7983  src/migration/import/unix_reserved_lock_regressions.rs
-      4613  src/migration/legacy_migration.rs
+      4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
      12737  src/model/fake.rs
-     86537  src/model/http.rs
+     92928  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
-     51238  src/model/permit.rs
+     51706  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29675  src/open/context_envelope.rs
-      6336  src/open/domain.rs
+      7314  src/open/domain.rs
      13265  src/open/execution.rs
       3946  src/open/execution_mock.rs
       2093  src/open/execution_prompt.rs
@@ -92,38 +94,44 @@ Files covered: 110
       2824  src/open/narration.rs
       2556  src/open/observation.rs
       4867  src/open/pack.rs
-     26324  src/open/reducer.rs
+     32824  src/open/reducer.rs
+     17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    143303  src/open/runtime/mod.rs
+    151042  src/open/runtime/mod.rs
+      3669  src/open/runtime/product_input_recovery.rs
+     14895  src/open/runtime/product_occurrence_tests.rs
      11706  src/open/semantics.rs
-    107082  src/open/storage/action_evaluation.rs
-     84859  src/open/storage/execution.rs
-    175662  src/open/storage/mod.rs
+    107609  src/open/storage/action_evaluation.rs
+     86080  src/open/storage/execution.rs
+      2666  src/open/storage/genesis_recovery_tests.rs
+    178947  src/open/storage/mod.rs
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
-     24750  src/product/actor_step.rs
+     24831  src/product/actor_step.rs
      30808  src/product/mind.rs
         52  src/product/mod.rs
-    140430  src/product/session/mod.rs
-     34463  src/product/session/player_input.rs
-     39427  src/product/session/session_lifecycle.rs
-     26831  src/product/view.rs
+      9617  src/product/session/input_regressions.rs
+    141370  src/product/session/mod.rs
+     38183  src/product/session/player_input.rs
+     44699  src/product/session/session_lifecycle.rs
+     29807  src/product/view.rs
+      7357  src/product/view/fork_observation_tests.rs
      69231  src/product/wire.rs
       8919  src/product/world/archive.rs
      28605  src/product/world/mod.rs
-     11650  src/product/world/seed.rs
+     12784  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-     97930  src/research/host.rs
+    103140  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs
-      8417  src/research/scheduler.rs
-    111968  src/research/store.rs
+     10498  src/research/scheduler.rs
+    113275  src/research/store.rs
     912913  src/research/vertical_slice.rs
-    101481  src/study/analysis.rs
+    103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs
       1204  src/study/gate.rs
      21385  src/study/materials.rs
@@ -132,7 +140,7 @@ Files covered: 110
     429190  src/study/runner/mod.rs
      35454  src/study/runner/plan.rs
     221247  src/study/three_branch.rs
-    118324  src/verification/evidence_verifier.rs
+    119203  src/verification/evidence_verifier.rs
       7011  src/verification/implementation_manifest.rs
 ```
 

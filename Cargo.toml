@@ -82,6 +82,10 @@ name = "cross_store_crash_recovery"
 path = "tests/cross_store_crash_recovery.rs"
 
 [[test]]
+name = "open_recovery_contracts"
+path = "tests/open_recovery_contracts.rs"
+
+[[test]]
 name = "admission_host_rebase"
 path = "tests/admission_host_rebase.rs"
 
