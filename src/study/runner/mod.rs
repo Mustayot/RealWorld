@@ -388,7 +388,7 @@ impl StudyRunner {
             .ok_or_else(|| Error::new("BLOCK_NOT_IN_PLAN"))?;
         let seed_input = mock_seed_input(&block);
         let mut result = self.run_focused_cell_from_baseline(
-            prepare_mock_baseline()?,
+            &prepare_mock_baseline()?,
             mechanism,
             condition,
             timepoint,
@@ -398,6 +398,123 @@ impl StudyRunner {
         )?;
         self.annotate_focused_plan_evidence(&mut result, &cell, &block)?;
         Ok(result)
+    }
+
+    /// Rehearse a contemporaneous contrast from a single native checkpoint.
+    /// Unlike separate focused calls, arms share the actual immutable parent,
+    /// its Open projection, and the same block's scheduling and assignment
+    /// seeds. Require one window with both the canonical and reworded handoff
+    /// probes. Results stay separate: focused evidence IDs are local to one arm.
+    pub fn run_matched_mock_cells(
+        &self,
+        arms: &[(&str, &str)],
+        timepoint: &str,
+        evidence_root: Option<&Path>,
+    ) -> Result<Vec<MockStudyResult>> {
+        self.plan.validate()?;
+        self.validate_mock_prerequisites()?;
+        self.validate_mock_probe_materials()?;
+        if self.plan.mode != StudyMode::Mock
+            || self.plan.mock_treatment_mode != MockTreatmentMode::FullProtocol
+            || arms.len() < 2
+            || arms.iter().copied().collect::<BTreeSet<_>>().len() != arms.len()
+            || !matches!(timepoint, "BASE" | "IMM" | "D1" | "D2")
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self
+            .plan
+            .windows
+            .iter()
+            .filter(|w| w.timepoint == timepoint)
+            .count()
+            != 1
+            || !self.plan.timepoints.iter().any(|t| t == timepoint)
+            || [
+                "identity_authorized_handoff",
+                "equivalent_wording_object_identity_handoff",
+            ]
+            .iter()
+            .any(|kind| {
+                self.plan
+                    .probes
+                    .iter()
+                    .filter(|p| p.timepoint == timepoint && p.kind == *kind)
+                    .count()
+                    != 1
+            })
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        // Resolve the entire comparison before creating even the first fork.
+        // Ambiguous pair selection or replay cannot define a paired trial.
+        let cells =
+            arms.iter()
+                .map(|&(mechanism, condition)| {
+                    let mut matches =
+                        self.plan.cells.iter().filter(|cell| {
+                            cell.mechanism == mechanism && cell.condition == condition
+                        });
+                    let cell = matches
+                        .next()
+                        .ok_or_else(|| Error::new("OUT_OF_PLAN_CELL"))?;
+                    if matches.next().is_some() || cell.role != "exploration" {
+                        return Err(Error::new("INVALID_SCHEMA"));
+                    }
+                    Ok(cell)
+                })
+                .collect::<Result<Vec<_>>>()?;
+        let block = self
+            .plan
+            .block_specs
+            .iter()
+            .find(|b| b.block_id == cells[0].block_id)
+            .ok_or_else(|| Error::new("BLOCK_NOT_IN_PLAN"))?;
+        if block.is_replay
+            || cells.iter().any(|c| c.block_id != block.block_id)
+            || cells
+                .iter()
+                .map(|c| &c.branch_id)
+                .collect::<BTreeSet<_>>()
+                .len()
+                != cells.len()
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        let baseline = prepare_mock_baseline()?;
+        if block.common_t0_digest != baseline.initial {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        if let Some(root) = evidence_root {
+            std::fs::create_dir(root).map_err(|err| {
+                Error::new(if err.kind() == std::io::ErrorKind::AlreadyExists {
+                    "OUTPUT_ALREADY_EXISTS"
+                } else {
+                    "STORAGE_ERROR"
+                })
+            })?;
+        }
+        let mut results = Vec::with_capacity(cells.len());
+        for (index, cell) in cells.into_iter().enumerate() {
+            let arm_root = evidence_root.map(|root| root.join(format!("arm-{index:02}")));
+            let mut result = self.run_focused_cell_from_baseline(
+                &baseline,
+                &cell.mechanism,
+                &cell.condition,
+                timepoint,
+                mock_seed_input(block),
+                arm_root.as_deref(),
+                None,
+            )?;
+            self.annotate_focused_plan_evidence(&mut result, cell, block)?;
+            results.push(result);
+        }
+        if baseline.research_host.head() != &baseline.checkpoint.head
+            || baseline.research_host.replay_projection()? != baseline.checkpoint.projection
+        {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        Ok(results)
     }
 
     fn plan_cell_for(&self, mechanism: &str, condition: &str) -> Result<CellSpec> {
@@ -774,7 +891,7 @@ impl StudyRunner {
             initial: initial.clone(),
         };
         let mut result = self.run_focused_cell_from_baseline(
-            baseline,
+            &baseline,
             &cell.mechanism,
             &cell.condition,
             &timepoint,
@@ -848,7 +965,7 @@ impl StudyRunner {
 
     fn run_focused_cell_from_baseline(
         &self,
-        baseline: MockStudyBaseline,
+        baseline: &MockStudyBaseline,
         mechanism: &str,
         condition: &str,
         timepoint: &str,
@@ -870,11 +987,11 @@ impl StudyRunner {
         let branch_id = format!("focused-{mechanism}-{condition}-{timepoint}");
         let record_id = format!("focused-record-{mechanism}-{condition}-{timepoint}");
         let lineage_context = prepare_lineage_context(
-            &research_host,
-            &checkpoint,
-            &baseline_record,
-            &baseline_open_projection,
-            &initial,
+            research_host,
+            checkpoint,
+            baseline_record,
+            baseline_open_projection,
+            initial,
             &actor_id,
             mechanism,
             condition,
@@ -902,7 +1019,7 @@ impl StudyRunner {
             mechanism,
             condition,
             timepoint,
-            &initial,
+            initial,
             &lineage_context.measurement_checkpoint,
             &lineage_context.measurement_branch,
             &lineage_context.measurement_parent_record,
@@ -964,7 +1081,7 @@ impl StudyRunner {
             evidence_root,
         )?;
         trace_evidence.extend(probe_evidence);
-        let ratings = mock_ratings_for_trace(&trajectory_id, &initial, &probe_specs);
+        let ratings = mock_ratings_for_trace(&trajectory_id, initial, &probe_specs);
         Ok(MockStudyResult {
             study_id: self.plan.study_id.clone(),
             stage: StudyStage::MockRehearsal,
