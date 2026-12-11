@@ -6,8 +6,8 @@ use crate::open_context_envelope::HostContextEnvelopeV1;
 use crate::open_domain::*;
 use crate::open_jobs::OpenJobRecord;
 use crate::open_reducer::{
-    DeterministicOpenReplay, OpenReplay, apply_event, event_digest, normalized_data,
-    visibility_observers,
+    DeterministicOpenReplay, OpenReplay, V1SubjectBindings, apply_event, event_digest,
+    normalized_data, visibility_observers,
 };
 use crate::open_research::ResearchCommitRequest;
 use crate::open_semantics::ValidatedOpenChanges;
@@ -27,6 +27,9 @@ use std::path::PathBuf;
 mod action_evaluation;
 
 mod execution;
+
+#[cfg(test)]
+mod genesis_recovery_tests;
 
 const OPEN_SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS open_v1_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -321,7 +324,7 @@ impl OpenStore {
     }
 
     fn initialize(
-        conn: Connection,
+        mut conn: Connection,
         world_id: &str,
         branch_id: &str,
         pack_digest: &str,
@@ -332,17 +335,22 @@ impl OpenStore {
         // Existing targets must pass the registry gate before any schema, column,
         // or metadata-default write can occur. A new empty connection has no
         // open_v1_meta table yet and is allowed to initialize below.
-        preflight_registry_access(&conn, allow_registry_managed)?;
+        let init = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        preflight_registry_access(&init, allow_registry_managed)?;
         if existing_only {
             // Check initialization on the same non-creating connection before
             // any schema maintenance; an empty file is not a valid save.
-            verify_schema_version(&conn)?;
+            verify_schema_version(&init)?;
         }
-        conn.execute_batch(OPEN_SCHEMA_SQL)
+        init.execute_batch(OPEN_SCHEMA_SQL)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        ensure_pending_candidate_column(&conn)?;
-        ensure_pending_context_column(&conn)?;
-        let existing_schema: Option<String> = conn
+        #[cfg(test)]
+        genesis_recovery_tests::cut("schema");
+        ensure_pending_candidate_column(&init)?;
+        ensure_pending_context_column(&init)?;
+        let existing_schema: Option<String> = init
             .query_row(
                 "SELECT value FROM open_v1_meta WHERE key='schema_version'",
                 [],
@@ -354,21 +362,22 @@ impl OpenStore {
             if existing_schema != crate::open_wire::OPEN_SCHEMA_VERSION {
                 return Err(Error::new("UNSUPPORTED_VERSION"));
             }
-            ensure_control_meta(&conn, allow_registry_managed)?;
-            verify_existing_identity(&conn, world_id, branch_id, pack_digest)?;
-            let mut initial_projection = read_initial_projection(&conn)?;
-            ensure_lineage_meta(&conn, &initial_projection)?;
-            let anchor = read_lineage_anchor(&conn, initial_projection, false)?;
+            ensure_control_meta(&init, allow_registry_managed)?;
+            verify_existing_identity(&init, world_id, branch_id, pack_digest)?;
+            let mut initial_projection = read_initial_projection(&init)?;
+            ensure_lineage_meta(&init, &initial_projection)?;
+            let anchor = read_lineage_anchor(&init, initial_projection, false)?;
             initial_projection = anchor.initial_projection.clone();
-            verify_replayed_projection(&conn, &anchor)?;
-            let run_epoch = crate::parse_counter(&meta_value(&conn, "run_epoch")?)?;
-            let writer_generation = crate::parse_counter(&meta_value(&conn, "writer_generation")?)?;
-            let paused = parse_bool_meta(&meta_value(&conn, "paused")?)?;
-            let registry_managed = parse_bool_meta(&meta_value(&conn, "registry_managed")?)?;
+            verify_replayed_projection(&init, &anchor)?;
+            let run_epoch = crate::parse_counter(&meta_value(&init, "run_epoch")?)?;
+            let writer_generation = crate::parse_counter(&meta_value(&init, "writer_generation")?)?;
+            let paused = parse_bool_meta(&meta_value(&init, "paused")?)?;
+            let registry_managed = parse_bool_meta(&meta_value(&init, "registry_managed")?)?;
             if registry_managed && !allow_registry_managed {
                 return Err(Error::new("REGISTRY_REQUIRED"));
             }
-            ensure_job_high_water(&conn)?;
+            ensure_job_high_water(&init)?;
+            init.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             return Ok(Self {
                 conn,
                 initial_projection,
@@ -391,7 +400,7 @@ impl OpenStore {
         let projection = OpenProjection::new(world_id, branch_id, pack_digest);
         let json = serde_json::to_string(&projection).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let digest = projection.semantic_digest()?;
-        conn.execute(
+        init.execute(
             "INSERT OR REPLACE INTO open_v1_projections (id,json,state_digest) VALUES (0,?1,?2)",
             params![json, digest],
         )
@@ -425,12 +434,15 @@ impl OpenStore {
                 serde_json::to_string(&projection).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
             ),
         ] {
-            conn.execute(
+            init.execute(
                 "INSERT OR REPLACE INTO open_v1_meta (key,value) VALUES (?1,?2)",
                 params![key, value],
             )
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            #[cfg(test)]
+            genesis_recovery_tests::cut(key);
         }
+        init.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(Self {
             conn,
             initial_projection: projection,
@@ -456,11 +468,12 @@ impl OpenStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut initial = anchor.initial_projection.clone();
-        initial.seq = anchor.head_seq;
-        initial.head_digest = anchor.head_digest.clone();
+        let initial = &anchor.initial_projection;
+        if initial.seq != anchor.head_seq || initial.head_digest != anchor.head_digest {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
         let initial_json =
-            serde_json::to_string(&initial).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
+            serde_json::to_string(initial).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
         let initial_digest = initial.semantic_digest()?;
         let event_count: i64 = tx
             .query_row("SELECT COUNT(*) FROM open_v1_events", [], |row| row.get(0))
@@ -1928,7 +1941,16 @@ impl OpenStore {
             .zip(observers)
             .collect();
         let mut after = current.clone();
-        apply_event(&mut after, &event)?;
+        if after.bound_fact_subjects.is_none() {
+            let snapshot = self
+                .conn
+                .unchecked_transaction()
+                .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            apply_writer_event(&snapshot, &mut after, &event)?;
+            snapshot.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        } else {
+            apply_writer_event(&self.conn, &mut after, &event)?;
+        }
         event.post_state_digest = after.semantic_digest()?;
         event.event_digest = event_digest(&event)?;
         after.head_digest = event.event_digest;
@@ -2065,21 +2087,47 @@ impl OpenStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
         let group_id = candidate_group_id(base_head, run_epoch, writer_generation);
-        if let Some(members_json) = tx
+        if let Some((members_json, state)) = tx
             .query_row(
-                "SELECT members_json FROM open_v1_candidate_groups WHERE group_id=?1",
+                "SELECT members_json,state FROM open_v1_candidate_groups WHERE group_id=?1",
                 params![group_id],
-                |row| row.get::<_, String>(0),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
             )
             .optional()
             .map_err(|_| Error::new("STORAGE_ERROR"))?
         {
             let members = parse_members(&members_json)?;
-            tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-            if let Some(fence) = fence {
-                fence.release()?;
+            // An OPEN cohort that lost every member without a winner did not
+            // advance the head. Reclaim its slot, not its immutable job audits.
+            // Unknown/missing statuses and settlement journals must fail closed.
+            let mut abandoned = state == "OPEN";
+            for member in &members {
+                let status: Option<String> = tx
+                    .query_row(
+                        "SELECT status FROM open_v1_pending_jobs WHERE job_id=?1",
+                        [member],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                if !matches!(status.as_deref(), Some("rejected" | "clarified")) {
+                    abandoned = false;
+                    break;
+                }
             }
-            return Ok(members);
+            if abandoned {
+                let removed=tx.execute("DELETE FROM open_v1_candidate_groups WHERE group_id=?1 AND state='OPEN' AND NOT EXISTS (SELECT 1 FROM open_v1_settlement_journal WHERE group_id=?1)",[&group_id])
+                    .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                if removed != 1 {
+                    return Err(Error::new("CORRUPT_STATE"));
+                }
+            } else {
+                tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+                if let Some(fence) = fence {
+                    fence.release()?;
+                }
+                return Ok(members);
+            }
         }
         let mut statement = tx
             .prepare(
@@ -2954,7 +3002,7 @@ impl OpenStore {
             .zip(observers)
             .collect();
         let mut after = current.clone();
-        apply_event(&mut after, &event)?;
+        apply_writer_event(&tx, &mut after, &event)?;
         event.post_state_digest = after.semantic_digest()?;
         event.event_digest = event_digest(&event)?;
         after.head_digest = event.event_digest.clone();
@@ -3357,7 +3405,7 @@ fn commit_trusted_event_in_tx(
         .zip(observers)
         .collect();
     let mut after = current.clone();
-    apply_event(&mut after, &event)?;
+    apply_writer_event(tx, &mut after, &event)?;
     event.post_state_digest = after.semantic_digest()?;
     event.event_digest = event_digest(&event)?;
     after.head_digest = event.event_digest.clone();
@@ -3571,7 +3619,12 @@ fn read_lineage_anchor(
             "lineage_schema_version",
             crate::open_wire::OPEN_SCHEMA_VERSION.to_string(),
         )?,
-        reducer_version: read("lineage_reducer_version", OPEN_REDUCER_VERSION.to_string())?,
+        // A store missing lineage metadata predates v2. New stores always
+        // persist the current reducer version at genesis.
+        reducer_version: read(
+            "lineage_reducer_version",
+            V1_OPEN_REDUCER_VERSION.to_string(),
+        )?,
         initial_projection: initial,
     })
 }
@@ -3617,11 +3670,7 @@ fn read_replay_snapshot_from_conn(
     let legacy_genesis =
         branch_origin.is_none() && initial.seq == 0 && initial.head_digest == "genesis";
     let anchor = read_lineage_anchor(conn, initial, legacy_genesis)?;
-    if anchor.schema_version != crate::open_wire::OPEN_SCHEMA_VERSION
-        || anchor.reducer_version != OPEN_REDUCER_VERSION
-    {
-        return Err(Error::new("UNSUPPORTED_VERSION"));
-    }
+    // The shared replay path validates the lineage and every event, even for an empty log.
     crate::parse_counter(&meta_value(conn, "run_epoch")?)?;
     crate::parse_counter(&meta_value(conn, "writer_generation")?)?;
     // ensure_control_meta historically supplies paused=0 when absent.
@@ -3881,7 +3930,10 @@ fn ensure_lineage_meta(conn: &Connection, initial: &OpenProjection) -> Result<()
             "lineage_schema_version",
             crate::open_wire::OPEN_SCHEMA_VERSION.to_string(),
         ),
-        ("lineage_reducer_version", OPEN_REDUCER_VERSION.to_string()),
+        (
+            "lineage_reducer_version",
+            V1_OPEN_REDUCER_VERSION.to_string(),
+        ),
         ("lineage_source_digest", initial.head_digest.clone()),
     ];
     for (key, value) in defaults {
@@ -3920,6 +3972,27 @@ fn read_events(conn: &Connection) -> Result<Vec<OpenAcceptedEvent>> {
         events.push(serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))?);
     }
     Ok(events)
+}
+
+/// Apply the first v2 event using exactly the assertion-time evidence that
+/// cold replay will see. The caller pins the current projection with the
+/// accepted prefix (or checks a read-only settlement preview against it).
+fn apply_writer_event(
+    conn: &Connection,
+    projection: &mut OpenProjection,
+    event: &OpenAcceptedEvent,
+) -> Result<()> {
+    let mut bindings = V1SubjectBindings::new();
+    if projection.bound_fact_subjects.is_none() {
+        let anchor = read_lineage_anchor(conn, read_initial_projection(conn)?, false)?;
+        let (verified, v1_proof) =
+            DeterministicOpenReplay.replay_with_v1_bindings(&anchor, &read_events(conn)?)?;
+        if &verified != projection {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        bindings = v1_proof;
+    }
+    apply_event(projection, event, &mut bindings)
 }
 
 fn replay_from_conn(conn: &Connection, anchor: &LegacyAnchor) -> Result<OpenProjection> {

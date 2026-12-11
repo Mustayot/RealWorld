@@ -146,6 +146,12 @@ struct RunRow {
     reserved_tokens: u64,
 }
 
+struct FencedExecutionStop {
+    operation_id: String,
+    next_epoch: u64,
+    reason: StopReason,
+}
+
 impl OpenStore {
     pub(crate) fn execution_attach(&mut self, session_id: &str) -> Result<()> {
         if session_id.is_empty() {
@@ -712,19 +718,28 @@ impl OpenStore {
         }
         let deadline = crate::parse_counter(&deadline)?;
         if run.state.terminal() || now.monotonic_ms >= deadline {
+            // A callback can be the first observer of expiry. Settle the
+            // identical set of issued deadlines as the timer, including the
+            // retry limit. A previously timed-out call cannot alter a newer job.
+            let stop_reason = if !run.state.terminal() && call_state == "issued" {
+                expire_due_calls(&tx, &run, now)?
+            } else {
+                None
+            };
             tx.execute(
                 "UPDATE open_exec_v1_calls SET call_state='timed_out',completion_digest=?2,outcome_kind='late' WHERE call_id=?1",
                 params![completion.call_id, completion_digest],
             )
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-            tx.execute(
-                "UPDATE open_exec_v1_jobs SET job_state='retryable' WHERE run_id=?1 AND job_id=?2 AND job_state='in_flight' AND NOT EXISTS (SELECT 1 FROM open_exec_v1_calls newer WHERE newer.run_id=?1 AND newer.job_id=?2 AND CAST(newer.transport_no AS INTEGER) > CAST(?3 AS INTEGER) AND newer.call_state IN ('issued','response_stored','outcome_unknown'))",
-                params![run_id, job_id, transport_no],
-            )
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            let stop = stop_reason
+                .map(|reason| Self::execution_fence_stop(&tx, &run, now, reason, RunState::Stopped))
+                .transpose()?;
             tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
             if let Some(fence) = fence {
                 fence.release()?;
+            }
+            if let Some(stop) = stop {
+                self.execution_finish_stop(run_id, stop, true)?;
             }
             return Ok(StoredCompletion {
                 call_id: completion.call_id.clone(),
@@ -1036,77 +1051,24 @@ impl OpenStore {
         run_id: &str,
         now: &ExecutionClockSample,
     ) -> Result<RunSnapshot> {
-        let run = self
-            .read_run(run_id)?
-            .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
-        if run.session_id != now.session_id || now.monotonic_ms < run.last_ms {
-            return Err(Error::new("STALE_CLOCK_SAMPLE"));
-        }
-        let run_deadline = run
-            .start_ms
-            .checked_add(run.spec.policy.run_timeout_ms)
-            .ok_or_else(|| Error::new("OVERFLOW"))?;
-        if now.monotonic_ms >= run_deadline {
-            self.execution_stop_with_reason(
-                run_id,
-                now,
-                StopReason::RunDeadline,
-                RunState::Stopped,
-                true,
-            )?;
-            return self.execution_snapshot(run_id, None);
-        }
         let fence = self.writer_fence()?;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let mut statement = tx.prepare("SELECT call_id,job_id,transport_no,deadline_monotonic_ms FROM open_exec_v1_calls WHERE run_id=?1 AND call_state='issued'").map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let rows = statement
-            .query_map([run_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        let expired: Vec<_> = rows
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        drop(statement);
-        let mut retry_budget_exhausted = false;
-        for (call_id, job_id, transport_no, deadline) in expired {
-            if now.monotonic_ms >= crate::parse_counter(&deadline)? {
-                tx.execute("UPDATE open_exec_v1_calls SET call_state='timed_out',outcome_kind='call_timeout' WHERE call_id=?1", [call_id.as_str()]).map_err(|_| Error::new("STORAGE_ERROR"))?;
-                if crate::parse_counter(&transport_no)?.saturating_add(1)
-                    >= run.spec.policy.max_calls_per_job
-                {
-                    retry_budget_exhausted = true;
-                    tx.execute("UPDATE open_exec_v1_jobs SET job_state='invalidated',outcome='transport_exhausted' WHERE run_id=?1 AND job_id=?2", params![run_id,job_id]).map_err(|_| Error::new("STORAGE_ERROR"))?;
-                } else {
-                    tx.execute("UPDATE open_exec_v1_jobs SET job_state='retryable',outcome='call_timeout' WHERE run_id=?1 AND job_id=?2", params![run_id,job_id]).map_err(|_| Error::new("STORAGE_ERROR"))?;
-                }
-            }
+        let run = read_run_tx(&tx, run_id)?.ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+        if run.session_id != now.session_id || now.monotonic_ms < run.last_ms {
+            return Err(Error::new("STALE_CLOCK_SAMPLE"));
         }
-        tx.execute(
-            "UPDATE open_exec_v1_runs SET last_monotonic_ms=?2 WHERE run_id=?1",
-            params![run_id, now.monotonic_ms.to_string()],
-        )
-        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let stop = expire_due_calls(&tx, &run, now)?
+            .map(|reason| Self::execution_fence_stop(&tx, &run, now, reason, RunState::Stopped))
+            .transpose()?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         if let Some(fence) = fence {
             fence.release()?;
         }
-        if retry_budget_exhausted {
-            self.execution_stop_with_reason(
-                run_id,
-                now,
-                StopReason::TransportExhausted,
-                RunState::Stopped,
-                true,
-            )?;
+        if let Some(stop) = stop {
+            self.execution_finish_stop(run_id, stop, true)?;
         }
         self.execution_snapshot(run_id, None)
     }
@@ -1184,32 +1146,55 @@ impl OpenStore {
         let Some(current) = read_run_tx(&tx, run_id)? else {
             return Err(Error::new("INVALID_REFERENCE"));
         };
-        if current.state.terminal() {
-            tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-            if let Some(fence) = fence {
-                fence.release()?;
-            }
-            return Ok(());
+        let stop = if current.state.terminal() {
+            None
+        } else {
+            Some(Self::execution_fence_stop(
+                &tx,
+                &current,
+                now,
+                reason,
+                final_state,
+            )?)
+        };
+        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        if let Some(fence) = fence {
+            fence.release()?;
         }
+        if let Some(stop) = stop {
+            self.execution_finish_stop(run_id, stop, cleanup)?;
+        }
+        Ok(())
+    }
+
+    // Deadline settlement and its fence are one durable decision. Dispatch
+    // cleanup remains separately resumable from the journal written here.
+    fn execution_fence_stop(
+        tx: &Transaction<'_>,
+        current: &RunRow,
+        now: &ExecutionClockSample,
+        reason: StopReason,
+        final_state: RunState,
+    ) -> Result<FencedExecutionStop> {
         if (current.session_id != now.session_id && final_state != RunState::PausedRecovery)
             || now.monotonic_ms < current.last_ms
         {
             return Err(Error::new("STALE_CLOCK_SAMPLE"));
         }
-        let authoritative_epoch = crate::parse_counter(&super::meta_value_tx(&tx, "run_epoch")?)?;
+        let authoritative_epoch = crate::parse_counter(&super::meta_value_tx(tx, "run_epoch")?)?;
         let authoritative_generation =
-            crate::parse_counter(&super::meta_value_tx(&tx, "writer_generation")?)?;
+            crate::parse_counter(&super::meta_value_tx(tx, "writer_generation")?)?;
         if current.run_epoch != authoritative_epoch
             || current.writer_generation != authoritative_generation
         {
             return Err(Error::new("WRITER_NOT_ACTIVE"));
         }
-        let current_epoch = authoritative_epoch;
-        let next_epoch = current_epoch
+        let next_epoch = authoritative_epoch
             .checked_add(1)
             .ok_or_else(|| Error::new("OVERFLOW"))?;
-        let op_id = format!("stop-{run_id}-{next_epoch}");
-        tx.execute("INSERT OR IGNORE INTO open_exec_v1_journal(operation_id,run_id,operation_kind,payload_digest,state) VALUES (?1,?2,'stop',?3,'fenced')", params![op_id,run_id,digest_bytes(format!("{run_id}:{next_epoch}").as_bytes())]).map_err(|_| Error::new("STORAGE_ERROR"))?;
+        let run_id = &current.run_id;
+        let operation_id = format!("stop-{run_id}-{next_epoch}");
+        tx.execute("INSERT OR IGNORE INTO open_exec_v1_journal(operation_id,run_id,operation_kind,payload_digest,state) VALUES (?1,?2,'stop',?3,'fenced')", params![operation_id,run_id,digest_bytes(format!("{run_id}:{next_epoch}").as_bytes())]).map_err(|_| Error::new("STORAGE_ERROR"))?;
         tx.execute(
             "UPDATE open_v1_meta SET value=?1 WHERE key='run_epoch'",
             [next_epoch.to_string()],
@@ -1226,14 +1211,27 @@ impl OpenStore {
         // result after the run has been fenced.
         tx.execute("UPDATE open_exec_v1_calls SET call_state='invalidated',outcome_kind='recovery' WHERE run_id=?1 AND call_state IN ('response_stored','staged')", [run_id]).map_err(|_| Error::new("STORAGE_ERROR"))?;
         tx.execute("UPDATE open_exec_v1_jobs SET job_state='invalidated',outcome=?2 WHERE run_id=?1 AND job_state NOT IN ('applied','domain_rejected','clarified')", params![run_id,stop_reason_str(reason)]).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-        if let Some(fence) = fence {
-            fence.release()?;
-        }
-        self.run_epoch = next_epoch;
+        Ok(FencedExecutionStop {
+            operation_id,
+            next_epoch,
+            reason,
+        })
+    }
+
+    fn execution_finish_stop(
+        &mut self,
+        run_id: &str,
+        stop: FencedExecutionStop,
+        cleanup: bool,
+    ) -> Result<()> {
+        self.run_epoch = stop.next_epoch;
         self.paused = true;
         if cleanup {
-            self.execution_cleanup_stop_journal(run_id, &op_id, stop_reason_str(reason))?;
+            self.execution_cleanup_stop_journal(
+                run_id,
+                &stop.operation_id,
+                stop_reason_str(stop.reason),
+            )?;
         }
         Ok(())
     }
@@ -1728,6 +1726,60 @@ impl OpenStore {
 
 fn read_run_conn(conn: &Connection, run_id: &str) -> Result<Option<RunRow>> {
     conn.query_row("SELECT run_id,dispatch_set_id,spec_digest,spec_json,session_id,state,stop_reason,start_monotonic_ms,last_monotonic_ms,run_epoch,writer_generation,issued_calls,reserved_tokens FROM open_exec_v1_runs WHERE run_id=?1",[run_id],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,Option<String>>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?,row.get::<_,String>(9)?,row.get::<_,String>(10)?,row.get::<_,String>(11)?,row.get::<_,String>(12)?))).optional().map_err(|_| Error::new("STORAGE_ERROR"))?.map(|(run_id,dispatch_set_id,spec_digest,spec_json,session_id,state,stop_reason,start,last,epoch,generation,issued,reserved)|{let spec:MockRunSpec=serde_json::from_value(crate::wire::parse_json_strict(spec_json.as_bytes())?).map_err(|_| Error::new("CORRUPT_STATE"))?;Ok(RunRow{run_id,dispatch_set_id,spec,spec_digest,session_id,state:parse_run_state(&state)?,stop_reason:stop_reason.as_deref().map(parse_stop_reason).transpose()?,start_ms:crate::parse_counter(&start)?,last_ms:crate::parse_counter(&last)?,run_epoch:crate::parse_counter(&epoch)?,writer_generation:crate::parse_counter(&generation)?,issued_calls:crate::parse_counter(&issued)?,reserved_tokens:crate::parse_counter(&reserved)?})}).transpose()
+}
+
+/// Settle all call deadlines against the same transaction and clock sample.
+fn expire_due_calls(
+    tx: &Transaction<'_>,
+    run: &RunRow,
+    now: &ExecutionClockSample,
+) -> Result<Option<StopReason>> {
+    if run.state.terminal() {
+        return Ok(None);
+    }
+    let run_id = &run.run_id;
+    let run_deadline = run
+        .start_ms
+        .checked_add(run.spec.policy.run_timeout_ms)
+        .ok_or_else(|| Error::new("OVERFLOW"))?;
+    if now.monotonic_ms >= run_deadline {
+        return Ok(Some(StopReason::RunDeadline));
+    }
+    let mut statement = tx.prepare("SELECT call_id,job_id,transport_no,deadline_monotonic_ms FROM open_exec_v1_calls WHERE run_id=?1 AND call_state='issued'").map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let rows = statement
+        .query_map([run_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let expired: Vec<_> = rows
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    drop(statement);
+    let mut retry_budget_exhausted = false;
+    for (call_id, job_id, transport_no, deadline) in expired {
+        if now.monotonic_ms >= crate::parse_counter(&deadline)? {
+            tx.execute("UPDATE open_exec_v1_calls SET call_state='timed_out',outcome_kind='call_timeout' WHERE call_id=?1", [call_id.as_str()]).map_err(|_| Error::new("STORAGE_ERROR"))?;
+            if crate::parse_counter(&transport_no)?.saturating_add(1)
+                >= run.spec.policy.max_calls_per_job
+            {
+                retry_budget_exhausted = true;
+                tx.execute("UPDATE open_exec_v1_jobs SET job_state='invalidated',outcome='transport_exhausted' WHERE run_id=?1 AND job_id=?2", params![run_id,job_id]).map_err(|_| Error::new("STORAGE_ERROR"))?;
+            } else {
+                tx.execute("UPDATE open_exec_v1_jobs SET job_state='retryable',outcome='call_timeout' WHERE run_id=?1 AND job_id=?2", params![run_id,job_id]).map_err(|_| Error::new("STORAGE_ERROR"))?;
+            }
+        }
+    }
+    tx.execute(
+        "UPDATE open_exec_v1_runs SET last_monotonic_ms=?2 WHERE run_id=?1",
+        params![run_id, now.monotonic_ms.to_string()],
+    )
+    .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    Ok(retry_budget_exhausted.then_some(StopReason::TransportExhausted))
 }
 
 fn read_run_tx(tx: &Transaction<'_>, run_id: &str) -> Result<Option<RunRow>> {

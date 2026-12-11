@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::BTreeMap;
 
-pub const OPEN_REDUCER_VERSION: &str = "open-reducer/1";
+pub(crate) const V1_OPEN_REDUCER_VERSION: &str = "open-reducer/1";
+pub const OPEN_REDUCER_VERSION: &str = "open-reducer/2";
 
 mod u64_string {
     use serde::{Deserialize, Deserializer, Serializer};
@@ -45,6 +46,20 @@ pub struct OpenFact {
     pub qualifiers: BTreeMap<String, String>,
     pub source_refs: Vec<String>,
     pub retired: bool,
+}
+
+impl OpenFact {
+    pub(crate) fn has_last_writer_subject(&self) -> bool {
+        matches!(
+            self.predicate.as_str(),
+            "credit_balance"
+                | "credential_owner"
+                | "commitment_status"
+                | "ownership_transferred"
+                | "position"
+                | "position_changed"
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +110,13 @@ pub struct OpenProjection {
     pub pack_digest: String,
     pub entities: BTreeMap<String, OpenEntity>,
     pub current_facts: BTreeMap<String, OpenFact>,
+    /// V2 keeps the original fact and receipt spelling, but does not let a
+    /// later namesake change the identity of a formerly unambiguous alias.
+    /// Only active last-writer facts asserted through an alias need an entry.
+    /// None is the exact legacy projection. Some (even empty) records that
+    /// the first v2 event has already incorporated retained v1 proof.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bound_fact_subjects: Option<BTreeMap<String, String>>,
     pub precedents: BTreeMap<String, OpenPrecedent>,
     pub utterances: BTreeMap<String, OpenUtterance>,
     pub knowledge_receipts: BTreeMap<String, OpenVisibilityReceipt>,
@@ -117,6 +139,7 @@ impl OpenProjection {
             pack_digest: pack_digest.into(),
             entities: BTreeMap::new(),
             current_facts: BTreeMap::new(),
+            bound_fact_subjects: None,
             precedents: BTreeMap::new(),
             utterances: BTreeMap::new(),
             knowledge_receipts: BTreeMap::new(),

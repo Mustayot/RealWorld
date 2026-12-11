@@ -53,6 +53,8 @@ impl LegacyMigrator {
             let _ = fs::remove_file(target);
             return Err(Error::new("SOURCE_MUTATED"));
         }
+        let mut initial_projection = OpenProjection::new(&pack.world_id, branch_id, &pack.digest);
+        initial_projection.head_digest = source_digest.clone();
         let anchor = LegacyAnchor {
             world_id: pack.world_id.clone(),
             branch_id: branch_id.into(),
@@ -62,7 +64,7 @@ impl LegacyMigrator {
             head_digest: source_digest,
             schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
             reducer_version: crate::OPEN_REDUCER_VERSION.into(),
-            initial_projection: OpenProjection::new(&pack.world_id, branch_id, &pack.digest),
+            initial_projection,
         };
         OpenStore::persist_legacy_anchor(target, &anchor)?;
         Ok(anchor)
