@@ -409,7 +409,6 @@ fn model_discovery_is_explicit_metadata_only_and_same_origin() {
     fs::remove_dir_all(root).unwrap();
 }
 
-
 // The fake endpoint is constructed by the test and bound to loopback. These
 // cases exercise the ordinary configured product path and its real permit,
 // capture, normalization and authority machinery, not model competence.
@@ -447,7 +446,10 @@ fn causal_loopback_config(root: &Path, server: &FakeHttpServer, max_calls: u64) 
     };
     let approval = LiveApproval {
         version: "r1.approval/1".into(),
-        approval_id: format!("causal-loopback-{}", session["session_id"].as_str().unwrap()),
+        approval_id: format!(
+            "causal-loopback-{}",
+            session["session_id"].as_str().unwrap()
+        ),
         stage: "A3".into(),
         implementation_manifest_digest: "sha256:implementation".into(),
         study_manifest_digest: "sha256:study".into(),
@@ -582,7 +584,10 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         let initial_view = causal_command(&mut session, &root, "/look");
         assert_eq!(server.request_count(), 0);
         let result = causal_command(&mut session, &root, input);
-        assert_eq!(result["player_action"], "MODEL_PROPOSED", "{label}: {result}");
+        assert_eq!(
+            result["player_action"], "MODEL_PROPOSED",
+            "{label}: {result}"
+        );
         assert_eq!(result["input"], input);
         assert_eq!(result["decision"]["kind"], kind, "{label}: {result}");
         assert_eq!(result["model_decision"], decision);
@@ -601,10 +606,9 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         if label == "reject" {
             assert_eq!(result["authority"]["authority_status"], "rejected");
         }
-        let request = fs::read_to_string(
-            root.join("evidence/step-000-player-ActorIntent.request.json"),
-        )
-        .unwrap();
+        let request =
+            fs::read_to_string(root.join("evidence/step-000-player-ActorIntent.request.json"))
+                .unwrap();
         assert!(request.contains(input));
         let trace = fs::read_to_string(root.join("trace.jsonl")).unwrap();
         let step = trace
@@ -616,7 +620,10 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         assert!(step["summary"]["derived_receipt_id"].is_string());
         assert_eq!(step["summary"]["authority"], result["authority"]);
         let view = causal_command(&mut session, &root, "/look");
-        assert_eq!(view["view"]["location_id"], initial_view["view"]["location_id"]);
+        assert_eq!(
+            view["view"]["location_id"],
+            initial_view["view"]["location_id"]
+        );
         assert_eq!(
             causal_command(&mut session, &root, "/pause")["status"],
             "paused"
