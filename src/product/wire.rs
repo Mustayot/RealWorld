@@ -817,6 +817,8 @@ fn ordered_dynamic_state(actor_state: Option<&Value>) -> Result<String> {
         "reachable_location_ids",
         "recent_action_results",
         "received_messages",
+        "effective_local_rules",
+        "scoped_precedents",
         "current_goal",
         "completed_items",
         "unresolved_questions",

@@ -587,7 +587,10 @@ fn precedent_is_visible(
     pack: &WorldPackSnapshot,
     precedent: &OpenPrecedent,
 ) -> bool {
-    record_sources_are_authorized(binding, pack, &precedent.evidence_refs)
+    !precedent.source_refs.is_empty()
+        && !precedent.evidence_refs.is_empty()
+        && record_sources_are_authorized(binding, pack, &precedent.source_refs)
+        && record_sources_are_authorized(binding, pack, &precedent.evidence_refs)
 }
 
 fn utterance_is_authorized(binding: &TrustedJobBinding, utterance: &OpenUtterance) -> bool {

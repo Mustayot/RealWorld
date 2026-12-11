@@ -6,6 +6,13 @@ a semantic package version plus a separate research snapshot name.
 
 ## [Unreleased]
 
+### Added
+
+- Test open semantics through configured, credential-free product sessions. Fresh
+  offline forks support explicit local rule enactment; product proposals can cite
+  witnessed receipts and governing material. See [history compatibility](docs/decisions/adr-0003-scoped-semantic-material.md)
+  and the [preflight and claim limits](research/experiments/open-world-semantics.md).
+
 ### Fixed
 
 - Preserve old event bytes and strict v1 replay while using canonical position

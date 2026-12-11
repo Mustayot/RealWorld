@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 118
+Files covered: 120
 
 ```text
         71  src/actor/mod.rs
@@ -76,15 +76,15 @@ Files covered: 118
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
-     12737  src/model/fake.rs
+     13610  src/model/fake.rs
      92928  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
      51706  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
-     29675  src/open/context_envelope.rs
-      7314  src/open/domain.rs
+     29847  src/open/context_envelope.rs
+      9170  src/open/domain.rs
      13265  src/open/execution.rs
       3946  src/open/execution_mock.rs
       2093  src/open/execution_prompt.rs
@@ -94,37 +94,39 @@ Files covered: 118
       2824  src/open/narration.rs
       2556  src/open/observation.rs
       4867  src/open/pack.rs
-     32824  src/open/reducer.rs
+     34502  src/open/reducer.rs
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    151042  src/open/runtime/mod.rs
+    154168  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
-     11706  src/open/semantics.rs
-    107609  src/open/storage/action_evaluation.rs
+      6774  src/open/runtime/semantic_material.rs
+     13416  src/open/semantics.rs
+    107661  src/open/storage/action_evaluation.rs
      86080  src/open/storage/execution.rs
       2666  src/open/storage/genesis_recovery_tests.rs
-    178947  src/open/storage/mod.rs
-     18658  src/open/trusted_dispatch.rs
-     18050  src/open/wire.rs
+    179056  src/open/storage/mod.rs
+     18727  src/open/trusted_dispatch.rs
+     18962  src/open/wire.rs
      24831  src/product/actor_step.rs
      30808  src/product/mind.rs
         52  src/product/mod.rs
       9617  src/product/session/input_regressions.rs
-    141370  src/product/session/mod.rs
+    145033  src/product/session/mod.rs
      38183  src/product/session/player_input.rs
+      3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
-     29807  src/product/view.rs
+     31851  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-     69231  src/product/wire.rs
+     69293  src/product/wire.rs
       8919  src/product/world/archive.rs
      28605  src/product/world/mod.rs
-     12784  src/product/world/seed.rs
+     13822  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-    103140  src/research/host.rs
+    104354  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs

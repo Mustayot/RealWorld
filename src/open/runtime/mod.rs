@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod execution;
 mod product_input_recovery;
+mod semantic_material;
 
 pub use execution::MockExecutionHost;
 
@@ -53,6 +54,12 @@ pub struct OpenSubmission {
     pub job_id: String,
     pub status: OpenSubmissionStatus,
     pub event: Option<AcceptedOpenEventRef>,
+}
+
+enum CandidateOrigin<'a> {
+    Ordinary,
+    OfflineBranchSetup,
+    CapturedProduct(&'a mut Option<&'static str>),
 }
 
 pub struct OpenRuntime {
@@ -263,7 +270,7 @@ impl OpenRuntime {
             head_seq: parent.seq,
             head_digest: parent.head_digest.clone(),
             schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
-            reducer_version: crate::OPEN_REDUCER_VERSION.into(),
+            reducer_version: initial.reducer_for_append(&[]).into(),
             initial_projection: initial,
         };
         OpenStore::persist_legacy_anchor(path, &anchor)?;
@@ -1188,6 +1195,20 @@ impl OpenRuntime {
         job_id: String,
         origin: Option<&str>,
     ) -> Result<OpenSubmission> {
+        self.submit_text_with_sources(auth, text, role, context_plan, job_id, origin, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn submit_text_with_sources(
+        &mut self,
+        auth: AuthContext,
+        text: &str,
+        role: OpenRole,
+        context_plan: Option<HostContextPlan>,
+        job_id: String,
+        origin: Option<&str>,
+        source_manifest: Option<Vec<String>>,
+    ) -> Result<OpenSubmission> {
         if self.paused || self.store.is_paused()? {
             return Err(Error::new("WRITER_NOT_ACTIVE"));
         }
@@ -1198,13 +1219,19 @@ impl OpenRuntime {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let actor = match (&auth, role) {
+            (AuthContext::Administrator, OpenRole::WorldProposer)
+                if job_id.starts_with("host-local-rule:") && origin == Some(job_id.as_str()) =>
+            {
+                None
+            }
             (AuthContext::Player, OpenRole::ActorIntent) => Some("player".into()),
             (AuthContext::Npc(actor), OpenRole::ActorIntent | OpenRole::NpcSpeech) => {
                 Some(actor.clone())
             }
             _ => return Err(Error::new("UNAUTHORIZED")),
         };
-        let allowed_source_refs = self.pack.authorized_source_refs(actor.as_deref());
+        let allowed_source_refs =
+            source_manifest.unwrap_or_else(|| self.pack.authorized_source_refs(actor.as_deref()));
         let mut binding = TrustedJobBinding {
             job_id: job_id.clone(),
             attempt_id: format!("{job_id}-attempt-0"),
@@ -1332,6 +1359,15 @@ impl OpenRuntime {
     }
 
     fn accept_candidate(&mut self, job_id: &str, raw: &[u8]) -> Result<OpenSubmission> {
+        self.accept_candidate_from(job_id, raw, CandidateOrigin::Ordinary)
+    }
+
+    fn accept_candidate_from(
+        &mut self,
+        job_id: &str,
+        raw: &[u8],
+        origin: CandidateOrigin<'_>,
+    ) -> Result<OpenSubmission> {
         if self.paused {
             return Err(Error::new("STALE_EPOCH"));
         }
@@ -1371,7 +1407,32 @@ impl OpenRuntime {
             self.read_set_digest.clone(),
         )
         .with_projection(self.store.projection()?);
-        match validator.validate(&attempt, raw)? {
+        let validator = if matches!(origin, CandidateOrigin::OfflineBranchSetup) {
+            validator.for_branch_setup()
+        } else {
+            validator
+        };
+        let decision = match (validator.validate(&attempt, raw), origin) {
+            (Err(error), CandidateOrigin::CapturedProduct(rejected))
+                if matches!(error.code(), "UNAUTHORIZED_SOURCE" | "INVALID_REFERENCE")
+                    && attempt.world_pack_digest == validator.pack_digest()
+                    && attempt.world_id == validator.pack().world_id
+                    && attempt.branch_id == self.branch_id
+                    && attempt.job_ref == job_id =>
+            {
+                // This is an actual, normalized provider response and a known
+                // no-write admission decision. Retain the code and close this
+                // ticket as a negative. Never classify a store/epoch failure
+                // or an uncertain write as a semantic result.
+                *rejected = Some(error.code());
+                AdmissionDecision::Rejected {
+                    code: error.code(),
+                    reason: None,
+                }
+            }
+            (decision, _) => decision?,
+        };
+        match decision {
             AdmissionDecision::Ready(validated) => {
                 let trusted = binding_from_attempt(&attempt, &self.pack, &self.branch_id);
                 let command_digest = self.jobs.record(job_id)?.request_digest.clone();
@@ -1844,22 +1905,43 @@ impl OpenRuntime {
             } else {
                 AuthContext::Npc(outcome.principal.clone())
             };
-            self.submit_text_with_role_and_job_id(
+            let context = research_host.proposal_context(ticket)?;
+            let source_refs = self.product_proposal_citations(&context)?;
+            self.submit_text_with_sources(
                 auth,
                 &provider_command,
                 OpenRole::ActorIntent,
                 None,
                 provider_job_id.clone(),
+                None,
+                Some(source_refs),
             )?;
         }
 
+        let mut rejected = None;
         self.store.set_pending_research_commit(Some(research));
-        let result = self.accept_candidate(&provider_job_id, &raw);
+        let result = self.accept_candidate_from(
+            &provider_job_id,
+            &raw,
+            CandidateOrigin::CapturedProduct(&mut rejected),
+        );
         self.store.set_pending_research_commit(None);
         let result = result?;
+        if result.status == OpenSubmissionStatus::Rejudge {
+            // There is no second authorized product response for this slot.
+            // Keep the first rejudgment audit but do not strand a writable
+            // pending job or send an implicit retry.
+            self.cancel_job(
+                &provider_job_id,
+                "Rejudgment not executed in this product slot",
+            )?;
+        }
         let accepted = Self::open_proposal_was_accepted(&result);
         self.abort_after_open_commit_if_requested();
         research_host.finalize_provider_commit_with_authority(ticket, outcome.clone(), accepted)?;
+        if let Some(code) = rejected {
+            return Err(Error::new(code));
+        }
         Ok(result)
     }
 

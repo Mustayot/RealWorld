@@ -27,6 +27,33 @@ fn entity(id: &str, kind: &str, profile: &str, source_ref: &str) -> Value {
     })
 }
 
+impl ProductWorldFixture {
+    /// Bind the logical location used by movement to its seed entity, rather
+    /// than equating later objects with the same display label to the room.
+    pub(crate) fn canonical_location<'a>(
+        &self,
+        state: &'a crate::OpenProjection,
+        location: &str,
+    ) -> Option<&'a str> {
+        use sha2::{Digest, Sha256};
+        if !self.location_ids().contains(&location) {
+            return None;
+        }
+        let suffix = Sha256::digest(format!("product-seed-entity-{location}").as_bytes());
+        // The generic seed publishes the world entities as its first batch.
+        let key = format!("entity-1-{:x}", base16ct::HexDisplay(&suffix));
+        state
+            .entities
+            .get(&key)
+            .filter(|entity| {
+                entity.semantic_kind == "location"
+                    && entity.label == location
+                    && entity.source_refs == [self.definition.seed_ref]
+            })
+            .map(|entity| entity.entity_id.as_str())
+    }
+}
+
 fn local_ref(id: &str) -> String {
     format!("{}{}", '$', id.replace('-', "_"))
 }

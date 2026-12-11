@@ -54,19 +54,34 @@ pub struct FakeHttpServer {
 
 impl FakeHttpServer {
     pub fn start(response: FakeHttpResponse) -> Self {
-        Self::start_inner(Ok(response), None)
+        Self::start_inner(move |_| Ok(response.clone()), None)
     }
 
     pub fn start_with_test_nonce(response: FakeHttpResponse, nonce: &str) -> Self {
-        Self::start_inner(Ok(response), Some(nonce.into()))
+        Self::start_inner(move |_| Ok(response.clone()), Some(nonce.into()))
     }
 
     pub fn start_with_fault(fault: HttpFault) -> Self {
-        Self::start_inner(Err(fault), None)
+        Self::start_inner(move |_| Err(fault), None)
+    }
+
+    /// Respond to the complete loopback HTTP request body. This supports
+    /// request-sensitive synthetic fixtures without replacing provider admission.
+    pub fn start_with_responder(
+        responder: impl Fn(&[u8]) -> FakeHttpResponse + Send + 'static,
+    ) -> Self {
+        Self::start_inner(move |body| Ok(responder(body)), None)
+    }
+
+    /// Use the same loopback fault fixture for a selected role or request.
+    pub fn start_with_fault_responder(
+        responder: impl Fn(&[u8]) -> std::result::Result<FakeHttpResponse, HttpFault> + Send + 'static,
+    ) -> Self {
+        Self::start_inner(responder, None)
     }
 
     fn start_inner(
-        response: std::result::Result<FakeHttpResponse, HttpFault>,
+        responder: impl Fn(&[u8]) -> std::result::Result<FakeHttpResponse, HttpFault> + Send + 'static,
         expected_nonce: Option<String>,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
@@ -92,8 +107,7 @@ impl FakeHttpServer {
                             stop: &stop_thread,
                             deadline: Instant::now() + Duration::from_secs(30),
                         };
-                        let _ =
-                            handle(&mut connection, response.clone(), expected_nonce.as_deref());
+                        let _ = handle(&mut connection, &responder, expected_nonce.as_deref());
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(2));
@@ -183,7 +197,7 @@ impl Write for FakeConnection<'_> {
 
 fn handle(
     stream: &mut FakeConnection<'_>,
-    response: std::result::Result<FakeHttpResponse, HttpFault>,
+    responder: &impl Fn(&[u8]) -> std::result::Result<FakeHttpResponse, HttpFault>,
     expected_nonce: Option<&str>,
 ) -> Result<()> {
     let mut request = vec![0u8; 1_048_576];
@@ -238,6 +252,7 @@ fn handle(
                 }
                 size += read;
             }
+            size = expected;
         }
     }
     if let Some(expected_nonce) = expected_nonce {
@@ -251,6 +266,8 @@ fn handle(
             return Ok(());
         }
     }
+    let body_start = header_end.ok_or_else(|| Error::new("PROVIDER_TRANSPORT"))? + 4;
+    let response = responder(&request[body_start..size]);
     match &response {
         Err(HttpFault::Disconnect) => return Ok(()),
         Err(HttpFault::Delay(ms)) => {

@@ -367,6 +367,7 @@ fn derive_change_keys(
                 write_keys.insert(format!("inbox:{listener_ref}"));
             }
         }
+        OpenChange::LocalRuleEnact { .. } => *global_unknown = true,
         OpenChange::PrecedentAdd { scope_refs, .. } => {
             if scope_refs.is_empty() {
                 *global_unknown = true;
