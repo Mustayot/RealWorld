@@ -95,6 +95,11 @@ and its verification. Omit optional sections that do not apply. Report actual
 validation commands and results, including skipped or blocked checks. Do not
 claim unexecuted checks passed. Describe compatibility impacts and changes to
 public claims where applicable. A CI success is not an R1 research GO.
+The quality workflow checks the title and requires one nonempty level-two
+Summary section followed by one nonempty level-two Validation section.
+Template comments do not count as content. The check also runs on draft PRs
+and metadata edits; structural conformance does not verify the reported
+commands, results or claims.
 
 ## Versions and artifacts
 
