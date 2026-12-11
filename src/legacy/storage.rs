@@ -5,8 +5,7 @@ use rusqlite::{
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::domain::{ControlState, EventRecord, WorldState};
@@ -69,7 +68,7 @@ pub(crate) fn configure_read_only(conn: &Connection) -> Result<()> {
         .map_err(|_| Error::new("STORAGE_ERROR"))
 }
 
-/// Checks the source database file family without opening SQLite.
+/// Checks the source database file family without querying the pager.
 ///
 /// SQLite can create `-wal`/`-shm` files while opening a WAL database in
 /// read-only mode when the containing directory is writable. Existing sidecar
@@ -103,10 +102,8 @@ pub(crate) fn preflight_sqlite_file_family(path: &Path) -> Result<()> {
         }
     }
 
-    let mut file = File::open(path).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let mut header = [0_u8; 100];
-    file.read_exact(&mut header)
-        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    let header =
+        crate::foundation::sqlite_file::header(path).ok_or_else(|| Error::new("STORAGE_ERROR"))?;
     if &header[..16] != b"SQLite format 3\0" {
         return Err(Error::new("STORAGE_ERROR"));
     }

@@ -222,24 +222,21 @@ jobs:
         if: matrix.primary && matrix.configuration == 'default'
         run: cargo check --locked --offline --all-targets --features fault-injection
       - name: Check fault injection regression targets
-        timeout-minutes: 20
+        timeout-minutes: 30
         if: matrix.primary && matrix.configuration == 'default'
         shell: pwsh
         run: |
-          $a15 = 'a15_after_insert_real_kill_rolls_back_pending'
-          $p03 = 'fault_matrix::p03_real_process_kill_fault_matrix_recovers_each_required_window'
-          $cases = "binary(=managed_runtime_authority) | binary(=managed_seal_pause) | (binary(=managed_verified_activation_admission) & test(=$a15)) | (binary(=managed_target_activation_publication) & test(=$p03))"
-          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --test managed_verified_activation_admission --test managed_target_activation_publication --profile ci-fault --test-threads 4 -E $cases --no-tests fail
+          $targets = @('--lib', '--test', 'managed_runtime_authority', '--test', 'managed_seal_pause', '--test', 'managed_verified_activation_admission', '--test', 'managed_target_activation_publication')
+          $platform = if ($IsWindows) { 'windows' } else { 'unix' }
+          $profile = 'target/nextest/ci-fault'
+          New-Item -Force -ItemType Directory $profile | Out-Null
+          if (Test-Path "$profile/junit.xml") { Remove-Item -LiteralPath "$profile/junit.xml" }
+          cargo nextest list --locked --offline --features fault-injection @targets --profile ci-fault --message-format json > "$profile/inventory.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
-            throw 'Fault-injection tests did not emit JUnit'
-          }
-          [xml]$junit = Get-Content -Raw -LiteralPath 'target/nextest/ci-fault/junit.xml'
-          foreach ($name in @($a15, $p03)) {
-            if ($junit.SelectNodes("//testcase[@name='$name' and not(skipped or failure or error)]").Count -ne 1) {
-              throw "Missing passing recovery fault case: $name"
-            }
-          }
+          $cases = "kind(test) | (kind(lib) & test(/bundle_import::${platform}_reserved_lock_regressions::/))"
+          cargo nextest run --locked --offline --features fault-injection @targets --profile ci-fault --test-threads 4 -E $cases --no-tests fail
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_managed_recovery.py "$profile/inventory.json" "$profile/junit.xml" $platform
       - name: Check test-only authority combination
         timeout-minutes: 20
         if: matrix.primary && matrix.configuration == 'default'
@@ -269,6 +266,7 @@ jobs:
             target/nextest-inventory.json
             target/semantic-naming-discovery.json
             target/nextest/ci/junit.xml
+            target/nextest/ci-fault/inventory.json
             target/nextest/ci-fault/junit.xml
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14

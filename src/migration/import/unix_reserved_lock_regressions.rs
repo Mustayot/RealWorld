@@ -59,7 +59,11 @@ fn check_store_from_other_process(path: &Path, expected_lock: &str) {
     command
         .args([
             "--exact",
-            "bundle_import::unix_reserved_lock_regressions::competing_writer",
+            if cfg!(windows) {
+                "bundle_import::windows_reserved_lock_regressions::competing_writer"
+            } else {
+                "bundle_import::unix_reserved_lock_regressions::competing_writer"
+            },
             "--nocapture",
         ])
         .env(OBSERVER_STORE, path)
@@ -137,14 +141,26 @@ fn reserved_digest_matches_path_digest_and_preserves_the_os_lock() {
     check_store_from_other_process(source_path, "held");
     check_store_from_other_process(destination_path, "held");
 
-    // The deliberately reopened descriptor is the negative control for the observer.
+    // Legitimate diagnostics may run on another local connection while this
+    // reservation lives. Both must still be held after those readers close.
+    let independent = crate::AuthorityRegistry::open_existing(
+        fixture.source.root(),
+        fixture.source.key().clone(),
+    )
+    .expect("concurrent observer");
+    independent.read_control().expect("existing registry reads");
     assert_eq!(
         registry_family::fresh_sha256(source_path).unwrap(),
         source_digest
     );
+    check_store_from_other_process(source_path, "held");
+    check_store_from_other_process(destination_path, "held");
+    drop(locks);
     check_store_from_other_process(source_path, "released");
+    check_store_from_other_process(destination_path, "released");
 }
 
+#[cfg(unix)]
 #[test]
 fn reserved_digest_rejects_a_same_size_replacement() {
     let fixture = Fixture::new("replacement");
@@ -321,4 +337,36 @@ fn damaged_cold_journal_record_does_not_qualify_for_recovery() {
         );
         check_store_from_other_process(path, "held");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn native_non_utf8_path_hashes_exact_family_bytes_and_requires_main() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::ffi::OsStringExt;
+    let fixture = Fixture::new("native-path");
+    let path = fixture.root.join(std::ffi::OsString::from_vec(
+        b"registry-\xff.sqlite".to_vec(),
+    ));
+    fs::copy(fixture.source.path(), &path).expect("copy a regular authority database");
+    let db = fs::read(&path).expect("reference bytes");
+    // Independent oracle for the existing suffix / zero / bytes / zero framing.
+    let mut reference = Sha256::new();
+    reference.update([0]);
+    reference.update(db);
+    reference.update([0]);
+    for name in ["-wal", "-shm", "-journal"] {
+        reference.update(name);
+        reference.update([0, 0]);
+    }
+    assert_eq!(
+        registry_family::fresh_sha256(&path).expect("native path"),
+        format!("sha256:{:x}", base16ct::HexDisplay(&reference.finalize()))
+    );
+    assert_eq!(
+        registry_family::fresh_sha256(&fixture.root.join("missing.sqlite"))
+            .unwrap_err()
+            .code(),
+        "MANAGED_PREPARE_INVALID"
+    );
 }

@@ -918,6 +918,18 @@ pub fn admit_managed_destination_activation_verified(
     let transition = destination_registry
         .record_activation_pending_in_transaction(locks.destination_connection(), &pending_request)
         .map_err(|error| BundleImportError::new(error.code()))?;
+    #[cfg(all(feature = "fault-injection", debug_assertions))]
+    if std::env::var("WP5B4C2C4_ADMISSION_FAULT_GATE").as_deref()
+        == Ok("AFTER_PAGER_SPILL_BEFORE_COMMIT")
+    {
+        // Flush ordinary dirty pages while the transaction is still live. The
+        // recovery test checks the on-disk hot header before asking SQLite to roll back.
+        locks
+            .destination_connection()
+            .cache_flush()
+            .map_err(|_| BundleImportError::new("FAULT_GATE_IO"))?;
+        admission_fault_gate("AFTER_PAGER_SPILL_BEFORE_COMMIT")?;
+    }
     admission_fault_gate("AFTER_DESTINATION_INSERT_BEFORE_COMMIT")?;
     locks
         .commit_destination()
@@ -7120,5 +7132,9 @@ mod tests {
     }
 }
 
+// Preserve registered Unix test identities; run portable recovery cases on both OSes.
 #[cfg(all(test, unix))]
 mod unix_reserved_lock_regressions;
+#[cfg(all(test, windows))]
+#[path = "unix_reserved_lock_regressions.rs"]
+mod windows_reserved_lock_regressions;

@@ -9,7 +9,9 @@ a semantic package version plus a separate research snapshot name.
 ### Fixed
 
 - Restore managed activation retries after a pre-commit crash leaves a cold SQLite
-  rollback journal on Unix, without releasing either authority reservation.
+  rollback journal on Unix and Windows, without releasing either authority
+  reservation. Preflight and fresh diagnostic reads also preserve SQLite's
+  process-wide Unix locks.
 - Preserve old event bytes and strict v1 replay while using canonical position
   identities for new v2 events. Older builds cannot reopen a stream after its
   first v2 write; see [the reducer decision](docs/decisions/adr-0002-open-reducer-subject-identity.md).

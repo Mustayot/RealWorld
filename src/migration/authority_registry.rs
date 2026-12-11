@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{ErrorKind, Read},
+    fs::{self, OpenOptions},
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -16,7 +16,7 @@ pub(crate) const AUTHORITY_BUSY_TIMEOUT_MS: u64 = 5_000;
 const REGISTRY_JOURNAL_MODE: &str = "DELETE";
 const REGISTRY_SYNCHRONOUS: &str = "FULL";
 
-/// Check the authority registry file family without opening SQLite.
+/// Check the authority registry file family without querying the pager.
 ///
 /// Registry WAL mode is not part of the contract: the authority database is
 /// the serialized fence, so a WAL header or any existing `-wal`/`-shm` sidecar
@@ -36,10 +36,8 @@ pub(crate) fn preflight_existing_authority_registry(path: &Path) -> Result<()> {
         return Err(Error::new("CORRUPT_STATE"));
     }
 
-    let mut file = File::open(path).map_err(|_| Error::new("CORRUPT_STATE"))?;
-    let mut header = [0_u8; 100];
-    file.read_exact(&mut header)
-        .map_err(|_| Error::new("CORRUPT_STATE"))?;
+    let header =
+        crate::foundation::sqlite_file::header(path).ok_or_else(|| Error::new("CORRUPT_STATE"))?;
     if &header[..16] != b"SQLite format 3\0" {
         return Err(Error::new("CORRUPT_STATE"));
     }
