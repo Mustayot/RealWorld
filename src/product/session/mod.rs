@@ -11,6 +11,7 @@
 mod input_regressions;
 mod matched_study;
 mod player_input;
+mod semantic_display;
 mod session_lifecycle;
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
@@ -873,6 +874,27 @@ impl ProductSession {
         }))
     }
 
+    fn enact_rule(&mut self, scope: &str, source: &str, text: &str) -> Result<Value> {
+        self.ensure_running()?;
+        if !matches!(self.mode, ProductRunMode::OfflineFixture)
+            || self.slots.live_binding.is_some()
+            || !self.slots.inherited_live_approvals.is_empty()
+            || self.slots.has_legacy_live_slots()
+            || self.slots.attempted_count() != 0
+        {
+            return Err(Error::new("LIVE_AUTH_BLOCKED"));
+        }
+        if !self.fixture.location_ids().contains(&scope) {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        let result = self.runtime.enact_local_rule(scope, source, text)?;
+        let event = result.event.ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+        Ok(
+            json!({"status":"enacted","mode":"HOST_AUTHORED/NOT_LIVE","scope_ref":scope,
+                  "event_id":event.event_id,"event_digest":event.event_digest,"idempotent":event.idempotent_replay}),
+        )
+    }
+
     fn look(&self) -> Result<Value> {
         let view = read_product_player(&self.runtime, &self.fixture)?;
         Ok(json!({
@@ -1208,6 +1230,15 @@ impl ProductSession {
                         "execution": execution.clone(),
                     }),
                 )?;
+                let notices = if summary.decision["kind"] == "open_proposal"
+                    && let Some(item) = &authority
+                    && item.authority_status == "accepted"
+                    && let Some(id) = &item.event_id
+                {
+                    semantic_display::witnessed_fact_notices(&self.runtime, id)?
+                } else {
+                    Vec::new()
+                };
                 let execution_summary = bounded_intent.execution_summary(execution.as_ref());
                 Ok(json!({
                     "mode": self.mode.label(),
@@ -1215,6 +1246,7 @@ impl ProductSession {
                     "player_action": "MODEL_PROPOSED",
                     "input": text,
                     "decision": summary.decision.clone(),
+                    "player_fact_notices": notices,
                     "model_decision": model_decision,
                     "intent": bounded_intent,
                     "authority": authority,
@@ -1903,6 +1935,8 @@ fn build_product_actor_state(
         "reachable_location_ids": view.reachable_location_ids,
         "recent_action_results": view.recent_actions,
         "received_messages": view.received_messages,
+        "effective_local_rules": view.effective_local_rules,
+        "scoped_precedents": view.scoped_precedents,
         "current_goal": current_goal,
         "completed_items": completed_items,
         "unresolved_questions": unresolved_questions,
@@ -1978,7 +2012,13 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
                     .as_array()
                     .map(|items| items.len())
                     .unwrap_or(0);
-                format!("提出开放语义提案（{changes} 项变化，等待权威裁决）")
+                match output["authority"]["authority_status"].as_str() {
+                    Some("accepted") => format!("开放语义提案获准（{changes} 项变化）"),
+                    Some("clarify") => "需要澄清对象或条件；没有写入变化。".into(),
+                    Some("rejected") => "提案被拒绝；没有写入变化。".into(),
+                    Some("rejudge") => "需要重新判断；本次未追加请求或写入变化。".into(),
+                    _ => "开放语义提案尚无已确认结果。".into(),
+                }
             }
             _ => "模型未提出可执行决定".into(),
         };
@@ -1990,13 +2030,20 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             (Some("LIVE"), Some(true)) => "已配置的提供方",
             _ => "来源未确认",
         };
-        return format!(
+        let mut displayed = format!(
             "自然语言解释（{source}）：{action}\n权威结果：{}；事件：{}",
             output["authority"]["submission_status"]
                 .as_str()
                 .unwrap_or("无世界提交"),
             output["event_id"].as_str().unwrap_or("（无）")
         );
+        if let Some(notices) = output["player_fact_notices"].as_array() {
+            for notice in notices.iter().filter_map(Value::as_str) {
+                displayed.push('\n');
+                displayed.push_str(notice);
+            }
+        }
+        return displayed;
     }
     if let Some(action) = output.get("player_action").and_then(Value::as_str) {
         if action != "CLARIFY" {
@@ -2305,6 +2352,32 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&value).map_err(|_| Error::new("SERIALIZE_ERROR"))?
             );
+            Ok(())
+        }
+        "enact-rule" => {
+            let options = &args[1..];
+            let mut keys = std::collections::BTreeSet::new();
+            if options.len() != 8
+                || options.chunks_exact(2).any(|pair| {
+                    !matches!(
+                        pair[0].as_str(),
+                        "--session" | "--scope" | "--source" | "--text"
+                    ) || pair[1].starts_with("--")
+                        || !keys.insert(pair[0].as_str())
+                })
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+            let root = required_arg(args, "--session")?;
+            let mut session = ProductSession::open(root, None)?;
+            let value = session.enact_rule(
+                &optional_string_arg(args, "--scope")
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?,
+                &optional_string_arg(args, "--source")
+                    .ok_or_else(|| Error::new("INVALID_SCHEMA"))?,
+                &optional_string_arg(args, "--text").ok_or_else(|| Error::new("INVALID_SCHEMA"))?,
+            )?;
+            println!("{}", value);
             Ok(())
         }
         "replay" => {
@@ -2746,6 +2819,9 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 fn print_help() {
     println!(
         "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+    );
+    println!(
+        "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
     );
 }
 

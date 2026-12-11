@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 123
+Files covered: 125
 
 ```text
         71  src/actor/mod.rs
@@ -85,8 +85,8 @@ Files covered: 123
      51706  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
-     29675  src/open/context_envelope.rs
-      7314  src/open/domain.rs
+     29847  src/open/context_envelope.rs
+      9170  src/open/domain.rs
      13265  src/open/execution.rs
       3946  src/open/execution_mock.rs
       2093  src/open/execution_prompt.rs
@@ -96,39 +96,41 @@ Files covered: 123
       2824  src/open/narration.rs
       2556  src/open/observation.rs
       4867  src/open/pack.rs
-     32824  src/open/reducer.rs
+     34502  src/open/reducer.rs
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    151656  src/open/runtime/mod.rs
+    154782  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
-     11706  src/open/semantics.rs
-    107609  src/open/storage/action_evaluation.rs
+      6774  src/open/runtime/semantic_material.rs
+     13416  src/open/semantics.rs
+    107661  src/open/storage/action_evaluation.rs
      86080  src/open/storage/execution.rs
       2666  src/open/storage/genesis_recovery_tests.rs
-    178947  src/open/storage/mod.rs
-     18658  src/open/trusted_dispatch.rs
-     18050  src/open/wire.rs
+    179056  src/open/storage/mod.rs
+     18727  src/open/trusted_dispatch.rs
+     18962  src/open/wire.rs
      25199  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
      11433  src/product/session/input_regressions.rs
      19972  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    156728  src/product/session/mod.rs
+    160391  src/product/session/mod.rs
      38183  src/product/session/player_input.rs
+      3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
-     29807  src/product/view.rs
+     31851  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-     69231  src/product/wire.rs
+     69293  src/product/wire.rs
       8919  src/product/world/archive.rs
      28605  src/product/world/mod.rs
-     12784  src/product/world/seed.rs
+     13822  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
-    105004  src/research/host.rs
+    106218  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs

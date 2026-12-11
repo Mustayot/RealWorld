@@ -776,6 +776,7 @@ impl ActionSemanticState {
                 }
                 OpenChange::FactRetire { .. }
                 | OpenChange::UtteranceRecord { .. }
+                | OpenChange::LocalRuleEnact { .. }
                 | OpenChange::PrecedentAdd { .. }
                 | OpenChange::ActorActivate { .. }
                 | OpenChange::ActionWait { .. } => {}

@@ -50,6 +50,10 @@ pub struct ProductAuthorizedView {
     /// action history.
     pub recent_action_receipts: Vec<ProductReceiptRef>,
     pub received_messages: Vec<ProductMessage>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effective_local_rules: Vec<crate::open_domain::LocalRule>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scoped_precedents: Vec<crate::OpenPrecedent>,
     pub public_material: Value,
     pub blocked: Vec<&'static str>,
 }
@@ -190,10 +194,7 @@ pub fn product_actor_sources(
             json!({
                 "schema": "realworld-demo.authoritative-public/1",
                 "actor": actor_id,
-                "world_facts": [{
-                    "kind": "product_public_topology",
-                    "material": view.public_material,
-                }],
+                "world_facts": public_world_facts(&view),
                 "source_provenance": {
                     "world_id": projection.world_id,
                     "branch_id": projection.branch_id,
@@ -278,10 +279,7 @@ pub fn product_player_sources(
             json!({
                 "schema": "realworld-demo.authoritative-public/1",
                 "actor": "player",
-                "world_facts": [{
-                    "kind": "product_public_topology",
-                    "material": view.public_material,
-                }],
+                "world_facts": public_world_facts(&view),
                 "source_provenance": {
                     "world_id": projection.world_id,
                     "branch_id": projection.branch_id,
@@ -329,6 +327,15 @@ pub fn product_player_sources(
         authoritative_public_sources: vec![public],
         scoped_sources,
     })
+}
+
+fn public_world_facts(view: &ProductAuthorizedView) -> Vec<Value> {
+    let mut facts =
+        vec![json!({"kind": "product_public_topology", "material":view.public_material})];
+    if !view.effective_local_rules.is_empty() {
+        facts.push(json!({"kind":"effective_local_rules","facts":view.effective_local_rules}));
+    }
+    facts
 }
 
 type ViewAndReceipts = (ProductAuthorizedView, Vec<(ProductReceiptRef, Value)>);
@@ -381,6 +388,8 @@ fn build_view(
         recent_actions: Vec::new(),
         recent_action_receipts: Vec::new(),
         received_messages: Vec::new(),
+        effective_local_rules: Vec::new(),
+        scoped_precedents: Vec::new(),
         public_material: fixture.public_material(),
         blocked: Vec::new(),
     };
@@ -613,6 +622,40 @@ fn build_view(
     } else {
         view.blocked
             .push("OPEN_BLOCKED: current position has no verified actor receipt");
+    }
+    if let Some(scope) = view.location_id.as_deref() {
+        view.effective_local_rules
+            .extend(projection.local_rules.get(scope).cloned());
+        let authorized = fixture.open_pack().authorized_source_refs(Some(actor_id));
+        let location_entity = fixture.canonical_location(projection, scope);
+        // Only applicability is structural. The model still judges the
+        // record's conditions and exclusions. Do not expose legacy rulings
+        // whose operation-level provenance cannot be recovered from the row.
+        view.scoped_precedents = projection
+            .precedents
+            .values()
+            .filter(|p| {
+                p.scope_refs
+                    .iter()
+                    .any(|s| s == scope || Some(s.as_str()) == location_entity)
+                    && !p.source_refs.is_empty()
+                    && !p.evidence_refs.is_empty()
+                    && p.source_refs
+                        .iter()
+                        .chain(&p.evidence_refs)
+                        .all(|reference| {
+                            authorized.contains(reference)
+                                || scoped
+                                    .iter()
+                                    .any(|(receipt, _)| &receipt.receipt_id == reference)
+                                || view
+                                    .effective_local_rules
+                                    .iter()
+                                    .any(|rule| &rule.rule_id == reference)
+                        })
+            })
+            .cloned()
+            .collect();
     }
     Ok((view, scoped))
 }

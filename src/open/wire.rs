@@ -74,6 +74,13 @@ pub enum OpenChange {
         channel: String,
         exact_text: String,
     },
+    /// Administrative branch material; ordinary model proposals have no issuer authority.
+    LocalRuleEnact {
+        op_key: String,
+        source_refs: Vec<String>,
+        scope_ref: String,
+        text: String,
+    },
     PrecedentAdd {
         op_key: String,
         source_refs: Vec<String>,
@@ -105,6 +112,7 @@ impl OpenChange {
             | Self::FactAssert { op_key, .. }
             | Self::FactRetire { op_key, .. }
             | Self::UtteranceRecord { op_key, .. }
+            | Self::LocalRuleEnact { op_key, .. }
             | Self::PrecedentAdd { op_key, .. }
             | Self::ActorActivate { op_key, .. }
             | Self::ActionWait { op_key, .. } => op_key,
@@ -117,6 +125,7 @@ impl OpenChange {
             | Self::FactAssert { source_refs, .. }
             | Self::FactRetire { source_refs, .. }
             | Self::UtteranceRecord { source_refs, .. }
+            | Self::LocalRuleEnact { source_refs, .. }
             | Self::PrecedentAdd { source_refs, .. }
             | Self::ActorActivate { source_refs, .. }
             | Self::ActionWait { source_refs, .. } => source_refs,
@@ -175,6 +184,10 @@ impl OpenChange {
                     "exact_text",
                 ]
                 .as_slice(),
+            ),
+            Self::LocalRuleEnact { .. } => (
+                "local_rule_enact",
+                ["op_key", "op", "source_refs", "scope_ref", "text"].as_slice(),
             ),
             Self::PrecedentAdd { .. } => (
                 "precedent_add",
@@ -269,6 +282,12 @@ impl OpenChange {
                 validate_text(channel, 256, false)?;
                 validate_text(exact_text, 20_000, false)?;
             }
+            Self::LocalRuleEnact {
+                scope_ref, text, ..
+            } => {
+                validate_ref(scope_ref)?;
+                validate_text(text, 4096, false)?;
+            }
             Self::PrecedentAdd {
                 scope_refs,
                 conditions_text,
@@ -327,6 +346,13 @@ pub struct OpenProposalDraft {
 
 impl OpenProposalDraft {
     pub(crate) fn validate(&self) -> Result<()> {
+        if self
+            .changes
+            .iter()
+            .any(|op| matches!(op, OpenChange::LocalRuleEnact { .. }))
+        {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
         self.to_host_proposal(
             "model-proposal-job",
             "model-proposal-candidate",

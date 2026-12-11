@@ -89,6 +89,7 @@ pub enum AdmissionDecision {
 
 #[derive(Debug, Clone)]
 pub struct OpenValidator {
+    allow_host_rule: bool,
     pack: WorldPackSnapshot,
     run_epoch: u64,
     writer_generation: u64,
@@ -112,7 +113,13 @@ impl OpenValidator {
             head,
             read_set_digest: read_set_digest.into(),
             projection: None,
+            allow_host_rule: false,
         }
+    }
+
+    pub(crate) fn for_branch_setup(mut self) -> Self {
+        self.allow_host_rule = true;
+        self
     }
 
     pub fn with_projection(mut self, projection: OpenProjection) -> Self {
@@ -173,35 +180,38 @@ impl OpenValidator {
                 }
             });
         }
-        let available = |source: &String| {
-            attempt
-                .allowed_source_refs
-                .iter()
-                .any(|allowed| allowed == source)
-                && self
-                    .pack
-                    .rules
-                    .iter()
-                    .find(|rule| rule.rule_ref == *source)
-                    .is_some_and(|rule| {
-                        rule.access_scope == "public"
-                            || rule
-                                .access_scope
-                                .strip_prefix("private:")
-                                .is_some_and(|owner| {
-                                    attempt.actor_id_or_none.as_deref() == Some(owner)
-                                })
-                    })
+        let available = |reference: &String| {
+            if !attempt.allowed_source_refs.contains(reference) {
+                return false;
+            }
+            if let Some(rule) = self.pack.rules.iter().find(|r| &r.rule_ref == reference) {
+                return rule.access_scope == "public"
+                    || rule
+                        .access_scope
+                        .strip_prefix("private:")
+                        .is_some_and(|owner| Some(owner) == attempt.actor_id_or_none.as_deref());
+            }
+            let Some(actor) = attempt.actor_id_or_none.as_deref() else {
+                return false;
+            };
+            self.projection.as_ref().is_some_and(|p| {
+                p.knowledge_receipts
+                    .get(reference)
+                    .is_some_and(|r| r.observer_id == actor)
+                    || p.local_rules
+                        .values()
+                        .any(|r| &r.rule_id == reference && p.local_rule_applies_to(r, actor))
+            })
         };
         if proposal
             .evidence_refs
             .iter()
             .any(|source| !available(source))
-            || proposal
-                .changes
-                .iter()
-                .flat_map(OpenChange::source_refs)
-                .any(|source| !available(source))
+            || proposal.changes.iter().any(|change| {
+                change.source_refs().iter().any(|source| !available(source))
+                    || matches!(change, OpenChange::PrecedentAdd { evidence_refs, .. }
+                        if evidence_refs.is_empty() || evidence_refs.iter().any(|source| !available(source)))
+            })
         {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
@@ -216,6 +226,28 @@ impl OpenValidator {
             });
         }
         for change in &proposal.changes {
+            if let OpenChange::LocalRuleEnact {
+                scope_ref,
+                source_refs,
+                ..
+            } = change
+            {
+                if !self.allow_host_rule
+                    || attempt.role != OpenRole::WorldProposer
+                    || attempt.actor_id_or_none.is_some()
+                    || !attempt.job_id.starts_with("host-local-rule:")
+                    || proposal.changes.len() != 1
+                    || source_refs != &[format!("entity:location:{scope_ref}")]
+                    || proposal.evidence_refs != *source_refs
+                    || !self.pack.rules.iter().any(|r| {
+                        r.rule_ref == source_refs[0]
+                            && r.access_scope == "public"
+                            && r.formal_constraint.is_none()
+                    })
+                {
+                    return Err(Error::new("UNAUTHORIZED_SOURCE"));
+                }
+            }
             if let OpenChange::UtteranceRecord {
                 speaker_ref,
                 speaker_job_ref,
@@ -300,6 +332,9 @@ fn validate_reference_closure(
                 for listener in listener_refs {
                     ensure_known_ref(listener, &local_entities, projection, true, actor_id)?;
                 }
+            }
+            OpenChange::LocalRuleEnact { scope_ref, .. } => {
+                ensure_known_ref(scope_ref, &local_entities, projection, false, actor_id)?;
             }
             OpenChange::PrecedentAdd { scope_refs, .. } => {
                 for scope_ref in scope_refs {

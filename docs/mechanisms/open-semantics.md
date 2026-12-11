@@ -42,6 +42,12 @@ Model output is parsed into `OpenProposal` (`src/open/wire.rs`, schema
 sources, and validation checks each source against the set authorized for the
 current call.
 
+A host-authored `local_rule_enact` is a separate administrative input on a fresh
+offline child, not an operation the model can propose. Product proposals may
+cite the actual actor's sealed retrieval receipt or a visible governing rule ID
+in addition to pack refs. A versioned precedent retains its operation sources
+as well as its evidence refs. See [scoped semantic material](../decisions/adr-0003-scoped-semantic-material.md).
+
 A `reject` disposition is valid output. The model may refuse execution; the
 program must not interpret refusal as executing an empty action.
 
