@@ -837,6 +837,14 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
                 "{label}: {actor}"
             );
         }
+        let private_rule = "private:npc-e:private-knowledge";
+        for (offset, actor) in ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"]
+            .iter()
+            .enumerate()
+        {
+            let wire = causal_request(&root, first_step + offset as u64, actor);
+            assert_eq!(wire.to_string().contains(private_rule), *actor == "npc-e");
+        }
         let first_a = causal_section(
             &causal_request(&root, first_step, "npc-a"),
             "dynamic_state",
@@ -885,6 +893,7 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
             assert_ne!(correction_event, intervention_event);
             let player_wire = causal_request(&root, correction_step, "player").to_string();
             assert!(!player_wire.contains("RW4_PRIVATE_MIND_"));
+            assert!(!player_wire.contains(private_rule));
         }
         let before_second = causal_command(&mut session, &root, "/status");
         let second_step = before_second["next_step"].as_u64().unwrap();
@@ -957,4 +966,48 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
         assert_eq!(replay["player_view"], view["view"]);
         assert_eq!(server.request_count(), calls);
     }
+}
+
+#[test]
+fn model_mediated_player_cannot_admit_foreign_private_source() {
+    use realworld::product_demo::ProductSession;
+
+    let root = CausalRoot::new("unauthorized-source");
+    let source = "private:npc-e:private-knowledge";
+    let decision = json!({
+        "kind": "open_proposal",
+        "open_proposal": {
+            "disposition": "propose",
+            "reasoning_summary": "An unsupported private assertion.",
+            "evidence_refs": [source],
+            "unknowns": [],
+            "changes": [{
+                "op": "fact_assert",
+                "op_key": "unauthorized-claim",
+                "source_refs": [source],
+                "subject_ref": "player",
+                "predicate": "registration_status",
+                "object": {"kind": "text", "value": "unverified"},
+                "qualifiers": {}
+            }]
+        }
+    });
+    let server = FakeHttpServer::start(causal_response(&decision));
+    causal_loopback_config(&root.0, &server, 1);
+    let config = root.0.join("provider.json");
+    let mut session = ProductSession::open(&root.0, Some(&config)).unwrap();
+    let before = causal_command(&mut session, &root.0, "/status");
+    let view = causal_command(&mut session, &root.0, "/look");
+    let result = causal_command(
+        &mut session,
+        &root.0,
+        "Please establish the registration using someone else's private evidence.",
+    );
+    assert_eq!(result["model_failure"]["error"], "UNAUTHORIZED_SOURCE", "{result}");
+    assert_eq!(result["player_view"], view["view"]);
+    assert_eq!(server.request_count(), 1);
+    let after = causal_command(&mut session, &root.0, "/status");
+    assert_eq!(after["open_seq"], before["open_seq"]);
+    assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+    assert!(!causal_request(&root.0, 0, "player").to_string().contains(source));
 }

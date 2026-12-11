@@ -354,8 +354,10 @@ where
             submission.event.as_ref(),
         )?;
         Some(product_authority_summary(runtime, submission, &intent)?)
-    } else if output_kind == "idle" {
-        // Persist an idle decision as a bounded wait.  This both advances
+    } else if output_kind == "idle" && identity.actor_id != "player" {
+        // Persist an NPC idle decision as a bounded wait. Player idle is
+        // observational only: it must not force a player intervention.
+        // This both advances
         // simulation time and gives the actor's next turn a durable experience
         // source without pretending that idle is a world mutation of its own.
         host.commit_provider_semantic_observation(
@@ -378,13 +380,8 @@ where
             &decision,
             context.mind_receipt_refs,
         )?;
-        let auth = if identity.actor_id == "player" {
-            AuthContext::Player
-        } else {
-            AuthContext::Npc(identity.actor_id.clone())
-        };
         let submission = runtime.product_submit_actor_action(
-            auth,
+            AuthContext::Npc(identity.actor_id.clone()),
             "idle: wait 30 seconds",
             intent.clone(),
             Some(ResearchCommitRequest {

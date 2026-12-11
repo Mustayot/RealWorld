@@ -1893,7 +1893,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             Some("act") => render_action(vocabulary, &decision["action"]),
             Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
-            Some("idle") => "等待".into(),
+            Some("idle") => "未提出行动".into(),
             Some("open_proposal") => {
                 let changes = decision["proposal"]["changes"]
                     .as_array()

@@ -74,7 +74,7 @@ Files covered: 110
       4613  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
-     13296  src/model/fake.rs
+     13325  src/model/fake.rs
      86537  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
@@ -102,10 +102,10 @@ Files covered: 110
     175662  src/open/storage/mod.rs
      18658  src/open/trusted_dispatch.rs
      18050  src/open/wire.rs
-     24750  src/product/actor_step.rs
+     24753  src/product/actor_step.rs
      30808  src/product/mind.rs
         52  src/product/mod.rs
-    140430  src/product/session/mod.rs
+    140439  src/product/session/mod.rs
      34463  src/product/session/player_input.rs
      39427  src/product/session/session_lifecycle.rs
      26831  src/product/view.rs

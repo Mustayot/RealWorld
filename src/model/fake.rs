@@ -245,6 +245,7 @@ fn handle(
                 }
                 size += read;
             }
+            size = expected;
         }
     }
     if let Some(expected_nonce) = expected_nonce {
