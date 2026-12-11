@@ -1859,14 +1859,17 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
     if let Some(error) = output.get("error").and_then(Value::as_str) {
         return format!("错误：{error}");
     }
-    if input == "/look" {
+    // Dispatch accepts a slash command followed by whitespace and arguments.
+    // Render the same verb instead of falling back to the researcher payload.
+    let command = input.split_whitespace().next().unwrap_or_default();
+    if command == "/look" {
         return render_player_view(
             vocabulary,
             output.get("view").unwrap_or(&Value::Null),
             output["mode"].as_str(),
         );
     }
-    if input == "/wait" {
+    if command == "/wait" {
         return render_round(vocabulary, output);
     }
     if output.get("player_action").and_then(Value::as_str) == Some("COMMUNICATE") {
@@ -1930,7 +1933,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             return format!("需要澄清：{prompt}");
         }
     }
-    if input == "/status" {
+    if command == "/status" {
         return format_status(output);
     }
     if let Some(status) = output.get("status").and_then(Value::as_str) {
@@ -1939,7 +1942,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             output["mode"].as_str().unwrap_or("PRODUCT")
         );
     }
-    if input == "/help" {
+    if command == "/help" {
         return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由真实模型理解并交给权威裁决。"
             .into();
     }
@@ -1953,15 +1956,24 @@ fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
     let mut lines = vec![format!(
         "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
     )];
-    if let Some(outcomes) = output["actor_outcomes"].as_array() {
-        for outcome in outcomes {
-            lines.push(render_actor_outcome(vocabulary, outcome));
+    // Research outcomes identify this round's events, not what a player heard.
+    // Display only text from the player's own receipt-backed observations.
+    let event_ids: std::collections::BTreeSet<_> = output["actor_outcomes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|outcome| outcome["authority"]["event_id"].as_str())
+        .collect();
+    let view = &output["player_view"];
+    for message in view["received_messages"].as_array().into_iter().flatten() {
+        if message["receipt"]["event_id"]
+            .as_str()
+            .is_some_and(|id| event_ids.contains(id))
+        {
+            lines.push(render_received_message(vocabulary, message));
         }
     }
-    lines.push(render_player_position(
-        vocabulary,
-        output.get("player_view").unwrap_or(&Value::Null),
-    ));
+    lines.push(render_player_position(vocabulary, view));
     lines.push(format!(
         "已记录 HTTP 响应：{}；研究证据：{}",
         output["http_response_count"].as_u64().unwrap_or(0),
@@ -1996,14 +2008,7 @@ fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&
     )];
     if let Some(messages) = view["received_messages"].as_array() {
         for message in messages {
-            lines.push(format!(
-                "{}：{}",
-                actor_label(
-                    vocabulary,
-                    message["speaker_id"].as_str().unwrap_or("unknown")
-                ),
-                message["text"].as_str().unwrap_or("（空）")
-            ));
+            lines.push(render_received_message(vocabulary, message));
         }
     }
     if let Some(actions) = view["recent_actions"].as_array() {
@@ -2031,33 +2036,15 @@ fn render_player_position(vocabulary: PlayerVocabulary, view: &Value) -> String 
     )
 }
 
-fn render_actor_outcome(vocabulary: PlayerVocabulary, outcome: &Value) -> String {
-    let actor = actor_label(
-        vocabulary,
-        outcome["actor_id"].as_str().unwrap_or("unknown"),
-    );
-    let decision = &outcome["decision"];
-    let action = match decision["kind"].as_str() {
-        Some("act") => render_action(vocabulary, &decision["action"]),
-        Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
-        Some("clarify") => format!("请求澄清：“{}”", decision["text"].as_str().unwrap_or("")),
-        Some("idle") => "等待".into(),
-        Some("open_proposal") => {
-            let changes = decision["proposal"]["changes"]
-                .as_array()
-                .map(|items| items.len())
-                .unwrap_or(0);
-            format!("提出开放语义提案（{changes} 项变化）")
-        }
-        _ => "返回了无法展示的决定".into(),
-    };
-    let authority = outcome.get("authority").unwrap_or(&Value::Null);
-    let status = authority["submission_status"]
-        .as_str()
-        .unwrap_or("semantic");
-    let execution = authority["execution_status"].as_str().unwrap_or("recorded");
-    let event = authority["event_id"].as_str().unwrap_or("无世界事件");
-    format!("- {actor}：{action}；裁决 {status}/{execution}；事件 {event}")
+fn render_received_message(vocabulary: PlayerVocabulary, message: &Value) -> String {
+    format!(
+        "{}：{}",
+        actor_label(
+            vocabulary,
+            message["speaker_id"].as_str().unwrap_or("unknown")
+        ),
+        message["text"].as_str().unwrap_or("（空）")
+    )
 }
 
 fn render_action(vocabulary: PlayerVocabulary, action: &Value) -> String {
@@ -2639,8 +2626,8 @@ mod tests {
             "location_id": "loc-inn",
             "reachable_location_ids": ["loc-stable", "loc-mirror"],
             "received_messages": [
-                {"speaker_id": "keeper-yan", "text": "hello"},
-                {"speaker_id": "player", "text": "thanks"}
+                {"speaker_id": "keeper-yan", "text": "hello", "receipt": {"event_id": "current"}},
+                {"speaker_id": "player", "text": "thanks", "receipt": {"event_id": "prior"}}
             ]
         });
         let look = render_console_output(inn, "/look", &json!({"view": view}));
@@ -2652,14 +2639,17 @@ mod tests {
             &json!({
                 "player_view": view,
                 "actor_outcomes": [
+                    {"actor_id": "keeper-yan", "authority": {"event_id": "current"}},
                     {"actor_id": "guide-rong", "decision": {"kind": "act",
                      "action": {"kind": "MOVE", "destination_id": "loc-snowpass"}}},
                     {"actor_id": "npc-a", "decision": {"kind": "idle"}}
                 ]
             }),
         );
-        assert!(round.contains("- 桑岚：移动到 霜脊山口"));
-        assert!(round.contains("- npc-a：等待"));
+        assert!(round.contains("裴照：hello"));
+        assert!(!round.contains("thanks"));
+        assert!(!round.contains("霜脊山口"));
+        assert!(!round.contains("npc-a"));
         assert!(round.contains("玩家当前：回声岭旅店"));
     }
 

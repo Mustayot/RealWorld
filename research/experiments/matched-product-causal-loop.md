@@ -1,7 +1,7 @@
 # Matched product causal-loop preflight
 
 Refs [Issue #4](https://github.com/Mustayot/RealWorld/issues/4).
-Status: proposed offline engineering preflight and prospective live design.
+Status: verified offline engineering preflight at the candidate below; prospective live design.
 No new live authorization, research verdict or completed trial is recorded.
 R1 remains CONDITIONAL / NOT_READY.
 
@@ -23,8 +23,10 @@ The product fixture explicitly blocks archive-content access and registration
 authorization; GAP-014 in the
 [debt inventory](../../docs/limitations/debt-inventory.md) remains open.
 Do not make lawful archive access, key transfer or unlock the success oracle.
-GAP-001 also limits mixed-clause player plans; start with a single intention,
-then cover unresolved mixed conditions separately without weakening the guard.
+[#71](https://github.com/Mustayot/RealWorld/pull/71) repaired the GAP-001 typed
+prerequisite hint on integrated main, not the full semantic qualification
+of mixed-clause plans. Start with a single intention, then cover unresolved
+mixed conditions separately without weakening the guard.
 
 ## Prospective hypotheses
 
@@ -128,16 +130,19 @@ cargo test --locked --features research-pilot,offline-admission --test admission
 cargo test --locked --features research-pilot,offline-admission --test admission_reopen_recovery
 ```
 
-Run only ordinary tests, not ignored live cases. The candidate-specific
-results are NOT_RUN at drafting; hosted CI or an equivalent matching
-execution must supply the actual command outcomes. Inspect the actual
-requests, event IDs, replay digests and receipt links rather than counting
-a successful process as a positive causal effect.
+Run only ordinary tests, not ignored live cases. These focused commands
+are for reproduction; CI uses the repository's full matrix, not this exact
+command sequence. For candidate `a4befd23742ab90c5400ad3d5abb744c1136b1f6`,
+the [hosted quality gate](https://github.com/Mustayot/RealWorld/actions/runs/48704194640)
+passed. Its [Linux research log](https://github.com/Mustayot/RealWorld/actions/runs/48704194640/job/149711501485)
+records the individual lifecycle, stale-admission, configured-loopback,
+historical fixture, and admission preflight/recovery passes. This records
+offline behavior of that candidate only. Re-run the matrix after changes.
 
 ## Bounded live proposal, not an approval
 
-After the missing offline cases pass, prepare a new approval packet using
-the current provider contract. Select the exact approved profile, model,
+Before any live trial, prepare a new approval packet using the current
+provider contract. Select the exact approved profile, model,
 material digests, request bytes, roles, expiry, per-call token and byte caps,
 total call and cost budget, and review references with the maintainer.
 Use the program's existing admission path; do not reuse historical campaign
@@ -153,11 +158,12 @@ six player calls. The current MindInterpreter path permits one controlled
 schema retry, so its structural ceiling is 96 before additional controls.
 Both are design calculations, not approved budgets. A lower authorized
 reservation cap must stop the run before any excess call; schema retries
-count against it. Use the existing explicit-command ProductSession runner
-without CLI automatic ticks for a matched run.
-Count every reserved slot against the approved limit, including ambiguous
-delivery. Do not leave the live session idle: automatic ticks may consume
-slots. Choose and verify the runner's scheduling behavior before approval.
+count against it. Drive the product session with explicit
+`ProductSession::handle_line` commands as in the matched regression.
+Do not substitute interactive `realworld_demo play`: it can initiate
+background rounds while waiting for input. Record and verify the command
+schedule before approval. Every reserved slot counts, including ambiguous
+delivery.
 Additional trials or controls require a separately bounded plan.
 
 Stop a branch on unauthorized input, stale state, writer conflict, invalid
@@ -176,7 +182,9 @@ authorized sources, role result, authority disposition, accepted event
 range and receipt IDs, branch origin, epoch, replay projection digest,
 provider accounting (unknown remains unknown), and actual call counters.
 Record provenance, candidate SHA, toolchain, timestamps and approved
-limits. Use the publication check before releasing any derived evidence.
+limits. Keep the full session transcript and trace as private research
+artifacts; they are not the player-facing console or intrinsically safe
+to publish. Use the publication check before releasing derived evidence.
 
 An independent reviewer must reconstruct the causal path from the actual
 records, compare the matched conditions against the predeclared criteria,
@@ -187,14 +195,14 @@ does not confirm RQ2. The
 [research methodology](../methodology/README.md) governs any stronger claim;
 maintainer-approved independent adjudication remains separate.
 
-## Acceptance disposition at proposal
+## Acceptance disposition for the verified offline candidate
 
-| Issue #4 criterion | Status |
-| --- | --- |
-| Common checkpoint, hypotheses, alternatives, controls and stops | Design recorded; offline fork regression proposed, NOT_RUN |
-| Free-form intervention, refusal, clarification, changed downstream behavior | Synthetic configured-provider cases added; execution pending; live semantic comparison remains open |
-| Bounded G2 propagation, correction, privacy and negative control | Request-sensitive synthetic correction, relay, private-state isolation and unauthorized-source probes added; execution pending |
-| Pause/reopen, stale result, no catch-up, replay | Lifecycle and stale Open admission regressions added; matching candidate execution pending |
-| Offline preflight and bounded live proposal | Proposal recorded; execution, operator approval and independent review NOT_RUN |
+| Issue #4 criterion | Offline evidence at the candidate above | Still required for a live claim |
+| --- | --- | --- |
+| Matched checkpoint and predeclared design | Native product forks share the Open head and sequence; hypotheses, alternatives, controls and stops are stated above. | Approve the matched protocol before execution. |
+| Free-form intervention and response opportunity | Synthetic configured-provider cases cover acceptance, clarification, rejection and idle; matched branches show changed NPC actions without an unchosen player action. | Evaluate real semantic judgment and attributable effects. |
+| Bounded G2 | Synthetic requests show a receipt-backed correction and relay, private-state isolation and rejection of a foreign source. | Evaluate actual trials; full RQ2 is outside scope. |
+| Product lifecycle and positive progress | Reopen preserves history until explicit resume; a subsequent round advances it. Stale responses are denied. Replay matches the recorded player view and sequence without another loopback request. | Check actual trial traces, receipts, progress and zero additional calls on replay. |
+| Preflight and bounded live proposal | The linked CI run passed the applicable offline checks. The design and proposed ceilings are not approval. | Obtain fresh authorization and applicable registrations, account for every slot, and secure independent review. Live execution and adjudication: NOT_RUN. |
 
 Issue #4 remains open. No claim of live reliability or R1 GO follows.

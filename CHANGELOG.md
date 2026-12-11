@@ -52,6 +52,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Limit player-facing round narration to receipt-backed messages visible to
+  that player. Keep raw NPC decisions and authority details in research
+  artifacts, including when the round runs in the background.
+
 - Enforce the approved completion-token ceiling for explicitly bounded default
   Chat Completions requests, consistent with the other configured protocols.
 - Stop local inference I/O on cancellation, reject ambiguous response

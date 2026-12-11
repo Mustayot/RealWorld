@@ -417,11 +417,20 @@ fn causal_command(
     root: &Path,
     input: &str,
 ) -> Value {
-    session.handle_line(input);
+    causal_command_with_console(session, root, input).1
+}
+
+fn causal_command_with_console(
+    session: &mut realworld::product_demo::ProductSession,
+    root: &Path,
+    input: &str,
+) -> (String, Value) {
+    let console = session.handle_line(input);
     let transcript = fs::read_to_string(root.join("transcript.jsonl")).unwrap();
     let entry: Value = serde_json::from_str(transcript.lines().last().unwrap()).unwrap();
     assert_eq!(entry["kind"], "output");
-    serde_json::from_str(entry["text"].as_str().unwrap()).unwrap()
+    let evidence = serde_json::from_str(entry["text"].as_str().unwrap()).unwrap();
+    (console, evidence)
 }
 
 fn causal_loopback_config(root: &Path, server: &FakeHttpServer, max_calls: u64) {
@@ -642,6 +651,7 @@ const CAUSAL_CHECKED: &str = "RW4_CHECKED";
 const CAUSAL_BLOCKED: &str = "RW4_BLOCKED";
 const CAUSAL_CORRECTION: &str = "RW4_CORRECTION_UNCONFIRMED";
 const CAUSAL_RELAY: &str = "RW4_RELAY_UNCONFIRMED";
+const CAUSAL_PRIVATE_DRAFT: &str = "RW4_UNPUBLISHED_CLARIFICATION";
 
 fn causal_section(body: &Value, section: &str) -> Value {
     body["messages"]
@@ -767,6 +777,7 @@ fn causal_decision(body: &[u8]) -> Value {
                 json!({"kind": "act", "action": {"kind": "MOVE", "destination_id": destination}})
             }
         }
+        "npc-e" => json!({"kind": "clarify", "text": CAUSAL_PRIVATE_DRAFT}),
         _ => json!({"kind": "idle"}),
     }
 }
@@ -855,7 +866,15 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
         }
         let before = causal_command(&mut session, &root, "/status");
         let first_step = before["next_step"].as_u64().unwrap();
-        let first = causal_command(&mut session, &root, "/wait");
+        let (first_console, first) = causal_command_with_console(&mut session, &root, "/wait");
+        let draft = causal_outcome(&first, "npc-e");
+        assert_eq!(draft["decision"]["text"], CAUSAL_PRIVATE_DRAFT);
+        assert!(draft["authority"].is_null());
+        assert!(!first_console.contains(CAUSAL_PRIVATE_DRAFT));
+        assert_eq!(
+            first_console.contains("RW4_INITIAL_COOPERATE"),
+            label == "help"
+        );
         assert_eq!(first["actors_stepped"], 5, "{label}: {first}");
         let a = causal_outcome(&first, "npc-a");
         let b = causal_outcome(&first, "npc-b");
@@ -933,13 +952,30 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
             correction_event = correction["event_id"].clone();
             assert!(correction_event.is_string());
             assert_ne!(correction_event, intervention_event);
-            let player_wire = causal_request(&root, correction_step, "player").to_string();
+            let request = causal_request(&root, correction_step, "player");
+            let state = causal_section(&request, "dynamic_state");
+            let observed = causal_message(&state, "npc-a", "RW4_INITIAL_COOPERATE");
+            if label == "help" {
+                assert_causal_receipt(observed.unwrap(), &a["authority"]["event_id"]);
+            } else {
+                assert!(observed.is_none());
+            }
+            let player_wire = request.to_string();
+            assert!(!player_wire.contains(CAUSAL_PRIVATE_DRAFT));
             assert!(!player_wire.contains("RW4_PRIVATE_MIND_"));
             assert!(!player_wire.contains(private_rule));
         }
         let before_second = causal_command(&mut session, &root, "/status");
         let second_step = before_second["next_step"].as_u64().unwrap();
-        let second = causal_command(&mut session, &root, "/wait");
+        // Dispatch accepts a trailing argument. It must not select the raw
+        // researcher JSON instead of the scoped player presentation.
+        let (second_console, second) =
+            causal_command_with_console(&mut session, &root, "/wait with ignored argument");
+        assert!(!second_console.contains(CAUSAL_PRIVATE_DRAFT));
+        assert_eq!(
+            second_console.contains("RW4_ACKNOWLEDGE_CORRECTION"),
+            intervention.is_some()
+        );
         assert_eq!(second["actors_stepped"], 5, "{label}: {second}");
         for actor in ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"] {
             let outcome = causal_outcome(&second, actor);
