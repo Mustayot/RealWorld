@@ -955,6 +955,10 @@ pub struct ProviderUsage {
     pub input_total: Option<u64>,
     pub completion_total: Option<u64>,
     pub reasoning_subset: Option<u64>,
+    /// An independently reported count of visible tokens when the reasoning
+    /// split is absent (e.g., Gemini candidate tokens). Not an estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_visible_output: Option<u64>,
     pub cached_input: Option<u64>,
     #[serde(default)]
     pub cache_miss_input: Option<u64>,
@@ -967,9 +971,13 @@ pub struct ProviderUsage {
 impl ProviderUsage {
     pub fn visible_output(&self) -> Option<u64> {
         match (self.completion_total, self.reasoning_subset) {
-            (Some(total), Some(reasoning)) if reasoning <= total => Some(total - reasoning),
-            (Some(total), None) => Some(total),
-            _ => None,
+            (Some(total), Some(reasoning)) => total.checked_sub(reasoning).filter(|visible| {
+                self.reported_visible_output
+                    .is_none_or(|reported| reported == *visible)
+            }),
+            (total, _) => self
+                .reported_visible_output
+                .filter(|visible| total.is_none_or(|count| *visible <= count)),
         }
     }
 }

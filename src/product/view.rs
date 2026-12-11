@@ -9,6 +9,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Serialize)]
@@ -23,6 +24,10 @@ pub struct ProductReceiptRef {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProductMessage {
+    /// True only when a historical fork preserves the occurrences and event
+    /// sequence but lacks evidence of channel order for equal words in that event.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub intra_event_order_unknown: bool,
     pub speaker_id: String,
     pub channel: String,
     pub text: String,
@@ -381,6 +386,7 @@ fn build_view(
     };
     let mut scoped = Vec::new();
     let mut ordered = Vec::new();
+    let mut inherited = Vec::new();
     let mut authorized_event_ids = BTreeSet::new();
     for observation in observations {
         if observation.observer_id != actor_id
@@ -396,75 +402,25 @@ fn build_view(
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         };
         let Some(event) = events.iter().find(|event| &event.event_id == event_id) else {
-            let Some(_origin) = fork_origin else {
+            if fork_origin.is_none() {
                 view.blocked
                     .push("OPEN_BLOCKED: receipt source event is outside this branch");
                 continue;
-            };
-            let Some(anchor) = initial_projection else {
-                return Err(Error::new("UNAUTHORIZED_SOURCE"));
-            };
-            let Some(anchor_receipt) = anchor.knowledge_receipts.get(receipt_id) else {
-                return Err(Error::new("UNAUTHORIZED_SOURCE"));
-            };
-            if anchor_receipt.observer_id != actor_id
-                || anchor_receipt.source_event_ref != *event_id
-                || anchor_receipt.permitted_payload != observation.permitted_payload
-            {
-                return Err(Error::new("UNAUTHORIZED_SOURCE"));
             }
-            let payload = crate::wire::parse_json_strict(observation.permitted_payload.as_bytes())?;
-            if payload["observer_id"] != actor_id
-                || payload["source_event_ref"] != event_id.as_str()
-            {
-                return Err(Error::new("UNAUTHORIZED_SOURCE"));
-            }
-            let claims = payload["claims"]
-                .as_array()
-                .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
-            let source_refs = serde_json::from_value(payload["source_refs"].clone())
-                .map_err(|_| Error::new("UNAUTHORIZED_SOURCE"))?;
-            let receipt = ProductReceiptRef {
-                observation_id: observation.observation_id,
-                receipt_id: receipt_id.to_owned(),
-                event_id: event_id.to_owned(),
-                event_digest: format!("fork-origin:{event_id}"),
-                source_refs,
-                seed_not_live: false,
-            };
-            let witnessed_position = current_position.is_some_and(|fact| {
-                claims.iter().any(|claim| {
-                    claim
-                        .as_str()
-                        .and_then(|text| serde_json::from_str::<OpenFact>(text).ok())
-                        .as_ref()
-                        == Some(fact)
+            let anchor = initial_projection.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+            let source_seq = event_id
+                .strip_prefix("open-event-")
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|seq| {
+                    *seq > 0 && *seq <= anchor.seq && event_id == &format!("open-event-{seq}")
                 })
-            });
-            if let Some(fact) = current_position.filter(|_| witnessed_position) {
-                view.location_id = Some(fact.object.value.clone());
-                view.location_receipt = Some(receipt.clone());
-            }
-            let mut heard = false;
-            for utterance in projection
-                .utterances
-                .values()
-                .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
-            {
-                if !claims.iter().any(|claim| claim == &utterance.exact_text) {
-                    continue;
-                }
-                view.received_messages.push(ProductMessage {
-                    speaker_id: utterance.speaker_ref.clone(),
-                    channel: utterance.channel.clone(),
-                    text: utterance.exact_text.clone(),
-                    receipt: receipt.clone(),
-                });
-                heard = true;
-            }
-            if witnessed_position || heard {
-                scoped.push((receipt, payload));
-            }
+                .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+            inherited.push((
+                source_seq,
+                receipt_id.clone(),
+                event_id.clone(),
+                observation,
+            ));
             continue;
         };
         if event.world_id != projection.world_id
@@ -479,6 +435,105 @@ fn build_view(
         }
         ordered.push((event, observation));
         authorized_event_ids.insert(event.event_id.clone());
+    }
+    inherited.sort_by_key(|(seq, _, _, _)| *seq);
+    for (source_seq, receipt_id, event_id, observation) in inherited {
+        let anchor = initial_projection.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+        let Some(anchor_receipt) = anchor.knowledge_receipts.get(&receipt_id) else {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        };
+        if anchor_receipt.observer_id != actor_id
+            || anchor_receipt.source_event_ref != event_id
+            || anchor_receipt.permitted_payload != observation.permitted_payload
+        {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        let payload = crate::wire::parse_json_strict(observation.permitted_payload.as_bytes())?;
+        if payload["observer_id"] != actor_id || payload["source_event_ref"] != event_id.as_str() {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        let claims = payload["claims"]
+            .as_array()
+            .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+        let source_refs = serde_json::from_value(payload["source_refs"].clone())
+            .map_err(|_| Error::new("UNAUTHORIZED_SOURCE"))?;
+        let fact_prefix = format!("fact-{source_seq}-");
+        let witnessed_position = current_position.filter(|fact| {
+            fact.fact_id.starts_with(&fact_prefix)
+                && claims.iter().any(|claim| {
+                    claim
+                        .as_str()
+                        .and_then(|text| serde_json::from_str::<OpenFact>(text).ok())
+                        .as_ref()
+                        == Some(*fact)
+                })
+        });
+        let receipt = ProductReceiptRef {
+            observation_id: observation.observation_id,
+            receipt_id: receipt_id.to_owned(),
+            event_id: event_id.clone(),
+            event_digest: format!("fork-origin:{event_id}"),
+            source_refs,
+            // The seed batch commits the position fact with this exact provenance.
+            // Use the witnessed, accepted fact, never the receipt text alone.
+            seed_not_live: witnessed_position.is_some_and(|fact| {
+                let seed_key = format!("product-seed-position-{actor_id}");
+                let digest = Sha256::digest(seed_key.as_bytes());
+                fact.fact_id == format!("fact-{source_seq}-{:x}", base16ct::HexDisplay(&digest))
+                    && fact.qualifiers.get("provenance").map(String::as_str)
+                        == Some(crate::product_world::PRODUCT_SEED_MODE)
+            }),
+        };
+        if let Some(fact) = witnessed_position {
+            view.location_id = Some(fact.object.value.clone());
+            view.location_receipt = Some(receipt.clone());
+        }
+        // The Open store assigns utterance-{seq}-{op-key-hash} on commit.
+        // Restrict the join to this event in the immutable fork checkpoint;
+        // neither a later local repeat nor another inherited event is a match.
+        let prefix = format!("utterance-{source_seq}-");
+        let mut candidates: Vec<_> = anchor
+            .utterances
+            .range(prefix.clone()..)
+            .take_while(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, utterance)| utterance)
+            .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
+            .collect();
+        let mut heard = false;
+        let mut unordered_ties = BTreeSet::new();
+        for claim in claims {
+            let Some(index) = candidates
+                .iter()
+                .position(|utterance| claim == &utterance.exact_text)
+            else {
+                continue;
+            };
+            let utterance = candidates.remove(index);
+            // A historical projection retains claim order, but for two equal
+            // claims in ONE event it cannot order distinct channel/speaker
+            // metadata. A hash-map key is not evidence of the parent order.
+            if candidates.iter().any(|other| {
+                other.exact_text == utterance.exact_text
+                    && (other.channel != utterance.channel
+                        || other.speaker_ref != utterance.speaker_ref)
+            }) {
+                unordered_ties.insert(utterance.exact_text.as_str());
+            }
+            view.received_messages.push(ProductMessage {
+                intra_event_order_unknown: unordered_ties.contains(utterance.exact_text.as_str()),
+                speaker_id: utterance.speaker_ref.clone(),
+                channel: utterance.channel.clone(),
+                text: utterance.exact_text.clone(),
+                receipt: receipt.clone(),
+            });
+            heard = true;
+        }
+        if !candidates.is_empty() {
+            return Err(Error::new("UNAUTHORIZED_SOURCE"));
+        }
+        if witnessed_position.is_some() || heard {
+            scoped.push((receipt, payload));
+        }
     }
     ordered.sort_by_key(|(event, _)| event.seq);
     let mut recent_action_receipts = Vec::new();
@@ -532,6 +587,7 @@ fn build_view(
                 return Err(Error::new("UNAUTHORIZED_SOURCE"));
             }
             view.received_messages.push(ProductMessage {
+                intra_event_order_unknown: false,
                 speaker_id: utterance.speaker_ref,
                 channel: utterance.channel,
                 text: utterance.exact_text,
@@ -690,3 +746,6 @@ pub fn validate_product_communication(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod fork_observation_tests;

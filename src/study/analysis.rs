@@ -984,8 +984,8 @@ fn compute_block_stats(blocks: &[PilotBlock]) -> Result<BlockStats> {
         match (block.complete, value) {
             (true, Some(value)) => {
                 complete_values.push(value);
-                lower_values.push(lower);
-                upper_values.push(upper);
+                lower_values.push(value);
+                upper_values.push(value);
             }
             _ => {
                 missing_block_count += 1;
@@ -2086,6 +2086,45 @@ mod v9_b04_tests {
             missing_reason: None,
             complete: true,
         }
+    }
+
+    #[test]
+    fn scalar_missing_bounds_retain_observations() {
+        let sample = |observed: usize, score: &str| {
+            let rows = (0..40)
+                .map(|i| {
+                    let mut row = block(&i.to_string(), &[]);
+                    row.complete = i < observed;
+                    row.estimate = row.complete.then(|| score.to_owned());
+                    row
+                })
+                .collect::<Vec<_>>();
+            compute_block_stats(&rows).expect("scalar statistics")
+        };
+        let low = sample(39, "0.20");
+        let high = sample(39, "0.80");
+        assert_eq!(low.mean, "0.207500");
+        assert_eq!(high.mean, "0.792500");
+        let alpha = FAMILY_ALPHA / MAIN_FAMILY_K as f64 / 2.0;
+        let margin = (alpha.recip().ln() / 80.0).sqrt();
+        for (result, sum) in [(&low, 39.0 * 0.20), (&high, 39.0 * 0.80)] {
+            assert_eq!(
+                result.lower_bound,
+                format!("{:.6}", (sum / 40.0 - margin).max(-1.0))
+            );
+            assert_eq!(
+                result.upper_bound,
+                format!("{:.6}", ((sum + 1.0) / 40.0 + margin).min(1.0))
+            );
+        }
+        assert_eq!(low.missing_block_count, 1);
+        assert_eq!(low.method, "analysis.hoeffding-missing/1");
+        let complete = sample(40, "0.20");
+        assert_eq!(complete.mean, "0.200000");
+        assert_eq!(complete.method, "analysis.eb/1");
+        let missing = sample(0, "0.20");
+        assert_eq!(missing.mean, "0.500000");
+        assert_eq!(missing.missing_block_count, 40);
     }
 
     #[test]

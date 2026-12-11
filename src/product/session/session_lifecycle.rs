@@ -15,6 +15,10 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
 
+#[cfg(test)]
+#[path = "../../../tests/support/managed_child.rs"]
+mod managed_child;
+
 const INTENT_FILE: &str = "product_control.json";
 const MAX_INTENT_BYTES: u64 = 16 * 1024;
 const INTENT_SCHEMA: &str = "realworld-demo.control/1";
@@ -466,6 +470,12 @@ impl ProductSession {
         if !state.aligned()? {
             return Err(blocked());
         }
+        // Under the exclusive product writer lock, an aligned cold open or
+        // explicit resume can retire interrupted one-shot inputs without
+        // executing them. A stopped session leaves its queue untouched.
+        if !state.world.paused {
+            self.runtime.recover_abandoned_player_inputs()?;
+        }
         self.cursor.paused = state.research.paused;
         self.cursor.clean_stop = state.research.closed;
         self.persist_cursor_and_slots()
@@ -482,9 +492,126 @@ impl ProductSession {
 mod tests {
     use super::*;
     use crate::product_demo::tests::test_session;
-    use crate::product_demo::{CURSOR_FILE, META_FILE, SLOT_FILE, read_json, replay_session};
+    use crate::product_demo::{
+        CURSOR_FILE, META_FILE, SLOT_FILE, WRITER_LOCK_FILE, read_json, replay_session,
+    };
     use crate::{PendingCall, ProviderResult, ResearchRole, RoleOutput};
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OpenFlags};
+    use std::fs::OpenOptions;
+    use std::process::Command;
+
+    use managed_child::BoundedCommand;
+
+    const INPUT_CUT_SESSION: &str = "REALWORLD_UNIT_TEST_INPUT_CUT_SESSION";
+
+    #[test]
+    fn child_dispatches_console_wait_for_enqueue_cut() {
+        let Some(root) = std::env::var_os(INPUT_CUT_SESSION) else {
+            return;
+        };
+        let mut session = ProductSession::open(root, None).unwrap();
+        session.dispatch("wait 11 ms").unwrap();
+        panic!("child missed the durable enqueue cut");
+    }
+
+    fn queued_inputs(root: &Path) -> i64 {
+        Connection::open_with_flags(root.join(OPEN_DB), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM open_v1_pending_jobs WHERE status='queued'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn leave_interrupted_pause(root: &Path) {
+        // Materialize the first durable stop boundary under the same writer
+        // lock. The product opener finishes the pause without admitting input.
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.join(WRITER_LOCK_FILE))
+            .unwrap();
+        lock.try_lock().unwrap();
+        let meta: SessionMeta = read_json(&root.join(META_FILE)).unwrap();
+        let fixture = ProductWorldFixture::for_world_id(&meta.world_id).unwrap();
+        let (runtime, host, recovery) = open_writers(root, &meta, &fixture).unwrap();
+        assert!(recovery.is_none());
+        let state = ControlState::observe(&runtime, &host).unwrap();
+        ControlIntent::new(&meta, Operation::Pause, state)
+            .unwrap()
+            .persist(root)
+            .unwrap();
+    }
+
+    #[test]
+    fn cold_console_input_recovers_only_when_product_writers_are_running() {
+        for pause in [false, true] {
+            let (root, mut session) =
+                test_session(if pause { "cut-paused" } else { "cut-running" });
+            session.dispatch("wait 5 ms").unwrap();
+            let head = session.runtime.projection().unwrap();
+            drop(session);
+            let replay = replay_session(&root).unwrap();
+            assert_eq!(queued_inputs(&root), 0);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "product_demo::session_lifecycle::tests::child_dispatches_console_wait_for_enqueue_cut",
+                    "--nocapture",
+                ])
+                .env(INPUT_CUT_SESSION, &root)
+                .env("REALWORLD_UNIT_TEST_INPUT_CUT", "one-shot")
+                .output_bounded()
+                .unwrap();
+            assert_eq!(
+                output.status.code(),
+                Some(97),
+                "{} {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            assert_eq!(queued_inputs(&root), 1, "cut left a durable pending input");
+            assert_eq!(replay_session(&root).unwrap(), replay);
+            assert_eq!(
+                queued_inputs(&root),
+                1,
+                "read-only replay changed the queue"
+            );
+            if pause {
+                leave_interrupted_pause(&root);
+            }
+            let mut reopened = ProductSession::open(&root, None).unwrap();
+            if pause {
+                assert!(reopened.runtime.is_paused().unwrap());
+                assert!(reopened.host.is_paused());
+                assert_eq!(queued_inputs(&root), 1, "paused open changed the queue");
+                assert_eq!(
+                    reopened.dispatch("wait 12 ms").unwrap_err().code(),
+                    "WRITER_NOT_ACTIVE",
+                );
+                assert_eq!(reopened.dispatch("/resume").unwrap()["status"], "running");
+            }
+            assert_eq!(
+                queued_inputs(&root),
+                0,
+                "running writer retained abandoned input"
+            );
+            assert_eq!(reopened.runtime.projection().unwrap(), head);
+            assert_eq!(replay_session(&root).unwrap(), replay);
+            let next = reopened.dispatch("wait 12 ms").unwrap();
+            assert_eq!(next["status"], "Accepted");
+            assert_eq!(next["sim_time_ms"], head.sim_time_ms + 12);
+            assert_eq!(reopened.runtime.projection().unwrap().seq, head.seq + 1);
+            assert_eq!(reopened.host.reserved_provider_call_count().unwrap(), 0);
+            drop(reopened);
+            let replayed = replay_session(&root).unwrap();
+            assert_eq!(replayed["live_posts"], 0);
+            assert_eq!(replayed["replayed_seq"], head.seq + 1);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
 
     fn audit_count(root: &Path, operation: &str) -> i64 {
         let conn = Connection::open(root.join(OPEN_DB)).unwrap();

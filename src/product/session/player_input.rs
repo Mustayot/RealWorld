@@ -206,11 +206,35 @@ fn player_clause_is_conditional(clause: &str) -> bool {
         "一旦",
         "再决定",
         "确认后",
-        "等",
         "才",
     ]
     .iter()
     .any(|marker| clause.contains(marker))
+        || (clause.contains('等') && !is_imperative_wait_clause(clause))
+}
+
+// 等 and 等待 can introduce a duration ("等4秒") or a prerequisite
+// ("等他回来再去阅览室"). Only the duration form can bypass model routing.
+fn is_imperative_wait_clause(clause: &str) -> bool {
+    let normalized = normalize_player_clause(clause);
+    let Some(rest) = wait_argument(&normalized) else {
+        return false;
+    };
+    let rest = rest.trim();
+    !["后", "再", "就", "直到", "才", "然后"]
+        .iter()
+        .any(|marker| rest.contains(marker))
+        && (rest.is_empty()
+            || rest.starts_with(|c: char| {
+                c.is_ascii_digit() || "+-.零一二两三四五六七八九十半".contains(c)
+            }))
+}
+
+fn wait_argument(input: &str) -> Option<&str> {
+    if let Some(rest) = input.strip_prefix("wait") {
+        return (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some(rest);
+    }
+    strip_any_prefix(input, &["等待", "等", "休息"])
 }
 
 fn conditional_action_clause(clause: &str) -> Option<String> {
@@ -292,8 +316,13 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
         };
     }
 
-    if let Some(rest) = strip_any_prefix(input, &["等待", "等", "休息", "wait "]) {
-        let duration_ms = parse_duration_ms(rest).unwrap_or(30_000);
+    if let Some(rest) = wait_argument(input) {
+        let Some(duration_ms) = parse_duration_ms(rest) else {
+            return RecognizedInput::Clarify {
+                prompt: "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
+                    .into(),
+            };
+        };
         return RecognizedInput::Action {
             label: "WAIT",
             action: Action::Wait { duration_ms },
@@ -364,20 +393,19 @@ fn movement_prompt(vocabulary: PlayerVocabulary) -> String {
 
 fn parse_duration_ms(text: &str) -> Option<u64> {
     let trimmed = text.trim();
-    let digits: String = trimmed
-        .chars()
-        .skip_while(|character| !character.is_ascii_digit())
-        .take_while(|character| character.is_ascii_digit())
-        .collect();
-    let amount = digits.parse::<u64>().ok()?;
-    let multiplier = if trimmed.contains("小时") || trimmed.contains("hour") {
-        3_600_000
-    } else if trimmed.contains("分钟") || trimmed.contains("分钟") || trimmed.contains("min") {
-        60_000
-    } else if trimmed.contains("毫秒") || trimmed.contains("ms") {
-        1
-    } else {
-        1_000
+    if trimmed.is_empty() {
+        return Some(30_000);
+    }
+    let end = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let amount = trimmed[..end].parse::<u64>().ok()?;
+    let multiplier = match trimmed[end..].trim() {
+        "ms" | "millisecond" | "milliseconds" | "毫秒" => 1,
+        "" | "s" | "sec" | "secs" | "second" | "seconds" | "秒" | "秒钟" => 1_000,
+        "m" | "min" | "mins" | "minute" | "minutes" | "分" | "分钟" => 60_000,
+        "h" | "hr" | "hrs" | "hour" | "hours" | "时" | "小时" => 3_600_000,
+        _ => return None,
     };
     amount
         .checked_mul(multiplier)
@@ -399,6 +427,26 @@ fn player_action_intent(input: &str, label: &str, action: Action) -> Result<Acti
             action,
         }],
     )
+}
+
+/// Parser IDs identify the action template, not a new occurrence. The Open
+/// writer allocates the occurrence durably; retries retain the bound intent.
+pub(super) fn bind_typed_occurrence(
+    session_id: &str,
+    occurrence: &str,
+    template: ActionIntent,
+) -> Result<ActionIntent> {
+    let [mut step]: [ActionStep; 1] = template
+        .steps
+        .try_into()
+        .map_err(|_| Error::new("INVALID_SCHEMA"))?;
+    if !step.depends_on.is_empty() {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
+    let identity = super::digest_json(&("typed-player-occurrence/1", session_id, occurrence))?;
+    let key = &identity["sha256:".len()..];
+    step.step_id = format!("product-player-step-{key}");
+    ActionIntent::with_id(format!("product-player-intent-{key}"), vec![step])
 }
 
 pub(super) fn typed_execution_summary(intent: &ActionIntent, execution: Option<&Value>) -> Value {
@@ -437,8 +485,42 @@ impl PlayerIntentEnvelope {
                 })
             })
             .collect::<Vec<_>>();
+        let mut requested_steps = requested_steps;
+        // A model-generated single-action intent has host-minted step IDs. Correlate
+        // a uniquely matching *first unconditional request* to the stored action
+        // and committed result, not to model prose or a coincidentally equal target.
+        // Never move past an unresolved prerequisite or consume one result twice.
+        if let Some(committed_id) = correlated_player_step(&requested_steps, execution) {
+            requested_steps[0]["committed_step_id"] = json!(committed_id);
+        }
         player_execution_summary_with_requested_steps(requested_steps, execution)
     }
+}
+
+fn correlated_player_step<'a>(requested: &[Value], record: Option<&'a Value>) -> Option<&'a str> {
+    let first = requested.first()?;
+    let record = record?;
+    let event_id = record["event_id"].as_str().filter(|id| !id.is_empty())?;
+    let intent_id = record["intent_id"].as_str()?;
+    let [step] = record["intent"]["steps"].as_array()?.as_slice() else {
+        return None;
+    };
+    let [result] = record["execution"]["step_results"].as_array()?.as_slice() else {
+        return None;
+    };
+    let actual_id = step["step_id"].as_str()?;
+    (record["actor_id"] == "player"
+        && record["intent"]["intent_id"].as_str() == Some(intent_id)
+        && !first["action"].is_null()
+        && first["condition"].is_null()
+        && first["action"] == step["action"]
+        && !requested[1..]
+            .iter()
+            .any(|other| other["action"] == first["action"])
+        && result["event_id"].as_str() == Some(event_id)
+        && result["step_id"].as_str() == Some(actual_id)
+        && result["status"] == "accepted")
+        .then_some(actual_id)
 }
 
 fn player_execution_summary_with_requested_steps(
@@ -474,9 +556,10 @@ fn player_execution_summary_with_requested_steps(
     let mut requested_plan_steps = Vec::new();
     for mut requested in requested_steps {
         let step_id = requested["step_id"].as_str().unwrap_or("").to_owned();
-        let actual = actual_results
-            .iter()
-            .find(|result| result["step_id"].as_str() == Some(step_id.as_str()));
+        let actual = actual_results.iter().find(|result| {
+            result["step_id"].as_str()
+                == Some(requested["committed_step_id"].as_str().unwrap_or(&step_id))
+        });
         let status = actual
             .and_then(|result| result["status"].as_str())
             .unwrap_or(if actual_results.is_empty() {

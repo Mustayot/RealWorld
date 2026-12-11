@@ -656,7 +656,18 @@ impl ActionSemanticState {
                 .then_with(|| left.fact_id.cmp(&right.fact_id))
         });
         for fact in facts {
-            let subject = state.canonical_entity_ref(&fact.subject_ref).to_string();
+            // World-declared identifiers are not projection aliases. Otherwise use
+            // the identity bound at assertion before considering today's labels.
+            let subject = if world.entities.contains_key(&fact.subject_ref) {
+                &fact.subject_ref
+            } else if let Some(bindings) = &projection.bound_fact_subjects
+                && fact.has_last_writer_subject()
+            {
+                bindings.get(&fact.fact_id).unwrap_or(&fact.subject_ref)
+            } else {
+                state.canonical_entity_ref(&fact.subject_ref)
+            }
+            .to_owned();
             state.absorb_fact(
                 &fact.fact_id,
                 &subject,

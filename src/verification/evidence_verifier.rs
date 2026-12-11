@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 pub const EVIDENCE_MANIFEST_VERSION: &str = "r1.evidence/2";
@@ -863,8 +864,14 @@ pub fn write_manifest_anchor_to(root: &Path, anchor_path: &Path) -> Result<()> {
     let manifest_path = root.join("evidence_manifest.json");
     let bytes = fs::read(&manifest_path).map_err(|_| Error::new("MISSING_RESOURCE"))?;
     let digest = digest_bytes(&bytes);
-    fs::write(anchor_path, format!("{digest}  evidence_manifest.json\n"))
-        .map_err(|_| Error::new("STORAGE_ERROR"))
+    let mut file = fs::File::create_new(anchor_path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::new("OUTPUT_ALREADY_EXISTS")
+        } else {
+            Error::new("STORAGE_ERROR")
+        }
+    })?;
+    writeln!(file, "{digest}  evidence_manifest.json").map_err(|_| Error::new("STORAGE_ERROR"))
 }
 
 pub fn write_manifest_anchor_to_with_package_binding(
@@ -2425,6 +2432,20 @@ mod v9_b05_tests {
         let root = std::env::temp_dir().join(format!("wp4ab-v9-b05-{label}-{nonce}"));
         fs::create_dir_all(&root).expect("root");
         root
+    }
+
+    #[test]
+    fn external_mock_anchor_writer_preserves_an_existing_destination() {
+        let parent = root("anchor-exclusive");
+        let study = parent.join("study");
+        fs::create_dir(&study).unwrap();
+        fs::write(study.join("evidence_manifest.json"), b"{}").unwrap();
+        let anchor = parent.join("marker");
+        fs::write(&anchor, b"preserve").unwrap();
+        let error = write_manifest_anchor_to(&study, &anchor).unwrap_err();
+        assert_eq!(error.code(), "OUTPUT_ALREADY_EXISTS");
+        assert_eq!(fs::read(anchor).unwrap(), b"preserve");
+        fs::remove_dir_all(parent).unwrap();
     }
 
     #[test]

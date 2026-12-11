@@ -242,20 +242,16 @@ impl HttpModelTransport {
             }
             reservation.consume_for_request(&request.request_digest)?;
             sink.transport_started()?;
-            let (host, port, path) = parse_loopback_url(&permit.endpoint_url)?;
+            let (host, address, path) = parse_loopback_url(&permit.endpoint_url)?;
+            let port = address.port();
             // One absolute deadline covers the connect, the raw send and the
             // response read.  It starts before the connect so a peer cannot
             // extend the exchange by renewing a per-call socket timeout with
             // partial progress.
             let started = std::time::Instant::now();
             let deadline = started + LOOPBACK_EXCHANGE_BUDGET;
-            let mut stream = TcpStream::connect_timeout(
-                &format!("{host}:{port}")
-                    .parse()
-                    .map_err(|_| Error::new("PROVIDER_ENDPOINT"))?,
-                LOOPBACK_CONNECT_TIMEOUT,
-            )
-            .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
+            let mut stream = TcpStream::connect_timeout(&address, LOOPBACK_CONNECT_TIMEOUT)
+                .map_err(|_| Error::new("PROVIDER_TRANSPORT"))?;
             // The only supported adapter endpoint in WP4a is the test-owned
             // loopback fake. It deliberately never resolves credentials; real
             // provider authorization is outside this work package.
@@ -1178,34 +1174,50 @@ fn parse_gemini_usage(value: Option<&Value>) -> Result<ProviderUsage> {
         || input_total
             .zip(cached_input)
             .is_some_and(|(input, cached)| cached > input)
-        || input_total
-            .zip(total)
-            .is_some_and(|(input, total)| input > total)
     {
         return Err(invalid());
     }
-    let completion_total = match (candidates, reasoning_subset) {
+
+    // When the prompt count is absent, the aggregate itself still bounds
+    // output. Subtracting nothing does not imply that the actual prompt was zero.
+    let output_bound = total
+        .map(|total| {
+            total
+                .checked_sub(input_total.unwrap_or(0))
+                .ok_or_else(invalid)
+        })
+        .transpose()?;
+    if reasoning_subset
+        .zip(output_bound)
+        .is_some_and(|(reasoning, bound)| reasoning > bound)
+    {
+        return Err(invalid());
+    }
+    let (completion_total, reported_visible_output) = match (candidates, reasoning_subset) {
         (Some(visible), Some(reasoning)) => {
-            Some(visible.checked_add(reasoning).ok_or_else(invalid)?)
+            let completion = visible.checked_add(reasoning).ok_or_else(invalid)?;
+            if output_bound.is_some_and(|bound| {
+                completion > bound || (input_total.is_some() && completion != bound)
+            }) {
+                return Err(invalid());
+            }
+            (Some(completion), None)
         }
-        (Some(visible), None)
-            if total
-                .zip(input_total)
-                .is_some_and(|(total, input)| total - input == visible) =>
-        {
-            Some(visible)
+        (Some(visible), None) if output_bound.is_none_or(|bound| visible <= bound) => {
+            // Keep the directly reported visible count. As before, a
+            // completion total is known only when all non-prompt tokens are
+            // accounted for, and the reasoning count remains unreported.
+            let completion =
+                output_bound.filter(|bound| input_total.is_some() && visible == *bound);
+            (completion, Some(visible))
         }
-        _ => None,
+        _ => (None, None),
     };
-    if let (Some(input), Some(completion), Some(total)) = (input_total, completion_total, total)
-        && input.checked_add(completion) != Some(total)
-    {
-        return Err(invalid());
-    }
     Ok(ProviderUsage {
         input_total,
         completion_total,
         reasoning_subset,
+        reported_visible_output,
         cached_input,
         ..Default::default()
     })
@@ -1319,7 +1331,7 @@ fn is_loopback_endpoint(url: &str) -> bool {
 }
 
 #[cfg(not(feature = "live-model"))]
-fn parse_loopback_url(url: &str) -> Result<(String, u16, String)> {
+fn parse_loopback_url(url: &str) -> Result<(&str, std::net::SocketAddr, String)> {
     let rest = url
         .strip_prefix("http://")
         .ok_or_else(|| Error::new("PROVIDER_ENDPOINT"))?;
@@ -1335,7 +1347,9 @@ fn parse_loopback_url(url: &str) -> Result<(String, u16, String)> {
         return Err(Error::new("PROVIDER_ENDPOINT"));
     }
     let port = port.parse().map_err(|_| Error::new("PROVIDER_ENDPOINT"))?;
-    Ok((host.into(), port, path))
+    // Bind both supported fixture spellings to literal IPv4 loopback; never
+    // give an accepted authority to DNS or connect to a different interface.
+    Ok((host, (std::net::Ipv4Addr::LOCALHOST, port).into(), path))
 }
 
 /// Absolute budget for one complete loopback exchange, measured from before the
@@ -1553,6 +1567,17 @@ mod loopback_transport_tests {
     const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
     /// Per-call socket timeout for the fixture's own raw operations.
     const FIXTURE_IO_TIMEOUT: Duration = Duration::from_millis(100);
+
+    #[test]
+    fn both_fixture_authorities_resolve_to_the_same_literal_socket_address() {
+        for host in ["localhost", "127.0.0.1"] {
+            let url = format!("http://{host}:4321/probe");
+            let (header_host, address, path) = super::parse_loopback_url(&url).unwrap();
+            assert_eq!(header_host, host);
+            assert_eq!(address, (std::net::Ipv4Addr::LOCALHOST, 4321).into());
+            assert_eq!(path, "/probe");
+        }
+    }
 
     fn loopback_pair() -> (TcpStream, TcpStream) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback listener");
@@ -1951,6 +1976,7 @@ fn parse_usage(value: Option<&Value>) -> Result<ProviderUsage> {
         completion_total,
         reasoning_subset,
         cached_input,
+        reported_visible_output: None,
         cache_miss_input: object
             .get("prompt_cache_miss_tokens")
             .or_else(|| object.get("cache_miss_input_tokens"))
@@ -2169,6 +2195,122 @@ mod cache_usage_tests {
             .unwrap()
             .push(body["candidates"][0].clone());
         assert!(decode_gemini_text(&invalid).is_err());
+    }
+
+    #[test]
+    fn visible_usage_distinguishes_missing_zero_and_reported_counts() {
+        let mut usage = serde_json::json!({"completion_tokens": 21});
+        let unknown = parse_usage(Some(&usage)).unwrap();
+        assert_eq!(unknown.visible_output(), None);
+        let legacy = serde_json::to_value(&unknown).unwrap();
+        assert!(legacy.get("reported_visible_output").is_none());
+        assert_eq!(
+            serde_json::from_value::<ProviderUsage>(legacy).unwrap(),
+            unknown
+        );
+        for (reasoning, visible) in [(0, Some(21)), (7, Some(14)), (22, None)] {
+            usage["completion_tokens_details"] = serde_json::json!({"reasoning_tokens": reasoning});
+            assert_eq!(parse_usage(Some(&usage)).unwrap().visible_output(), visible);
+        }
+
+        // This protocol separately reports the visible candidate count, even
+        // when it provides no information about the reasoning subset.
+        let direct =
+            parse_gemini_usage(Some(&serde_json::json!({"candidatesTokenCount": 17}))).unwrap();
+        assert_eq!(direct.reasoning_subset, None);
+        assert_eq!(direct.completion_total, None);
+        assert_eq!(direct.visible_output(), Some(17));
+        let restored: ProviderUsage =
+            serde_json::from_value(serde_json::to_value(&direct).unwrap()).unwrap();
+        assert_eq!(restored, direct);
+    }
+
+    #[test]
+    fn gemini_visible_usage_with_missing_thoughts_respects_known_upper_bound() {
+        for (usage, expected_completion, expected_visible) in [
+            // A candidate count cannot exceed total minus the known prompt.
+            (
+                serde_json::json!({
+                    "promptTokenCount":8, "candidatesTokenCount":9, "totalTokenCount":10
+                }),
+                None,
+                None,
+            ),
+            // Without a reported prompt, the aggregate is still an upper bound.
+            (
+                serde_json::json!({"candidatesTokenCount":11, "totalTokenCount":10}),
+                None,
+                None,
+            ),
+            // Presence of a null thought count supplies no reasoning information.
+            (
+                serde_json::json!({
+                    "promptTokenCount":8, "candidatesTokenCount":1,
+                    "thoughtsTokenCount":null, "totalTokenCount":10
+                }),
+                None,
+                Some(1),
+            ),
+            // Even an exact fit is not an explicitly reported zero thought count.
+            (
+                serde_json::json!({
+                    "promptTokenCount":8, "candidatesTokenCount":2, "totalTokenCount":10
+                }),
+                Some(2),
+                Some(2),
+            ),
+            (
+                serde_json::json!({"candidatesTokenCount":9, "totalTokenCount":10}),
+                None,
+                Some(9),
+            ),
+            (
+                serde_json::json!({"candidatesTokenCount":0, "totalTokenCount":0}),
+                None,
+                Some(0),
+            ),
+            // No aggregate means there is no bound to contradict the direct report.
+            (
+                serde_json::json!({"candidatesTokenCount":17}),
+                None,
+                Some(17),
+            ),
+            (
+                serde_json::json!({"candidatesTokenCount":null, "totalTokenCount":10}),
+                None,
+                None,
+            ),
+        ] {
+            let parsed = parse_gemini_usage(Some(&usage)).unwrap();
+            assert_eq!(parsed.completion_total, expected_completion, "{usage}");
+            assert_eq!(parsed.reasoning_subset, None, "{usage}");
+            assert_eq!(parsed.visible_output(), expected_visible, "{usage}");
+        }
+    }
+
+    #[test]
+    fn gemini_usage_rejects_invalid_explicit_counts_and_preserves_explicit_zero() {
+        let explicit_zero = serde_json::json!({
+            "promptTokenCount":8, "candidatesTokenCount":2,
+            "thoughtsTokenCount":0, "totalTokenCount":10
+        });
+        let parsed = parse_gemini_usage(Some(&explicit_zero)).unwrap();
+        assert_eq!(parsed.reasoning_subset, Some(0));
+        assert_eq!(parsed.completion_total, Some(2));
+        assert_eq!(parsed.visible_output(), Some(2));
+
+        for invalid in [
+            serde_json::json!({"candidatesTokenCount":-1}),
+            serde_json::json!({"thoughtsTokenCount":-1}),
+            serde_json::json!({"candidatesTokenCount":1.5}),
+            serde_json::json!({"thoughtsTokenCount":11, "totalTokenCount":10}),
+            serde_json::json!({"totalTokenCount":"10"}),
+            serde_json::json!({"promptTokenCount":11, "totalTokenCount":10}),
+            serde_json::json!({"candidatesTokenCount":u64::MAX, "thoughtsTokenCount":1}),
+            serde_json::json!({"candidatesTokenCount":9, "thoughtsTokenCount":2, "totalTokenCount":10}),
+        ] {
+            assert!(parse_gemini_usage(Some(&invalid)).is_err(), "{invalid}");
+        }
     }
 
     #[test]

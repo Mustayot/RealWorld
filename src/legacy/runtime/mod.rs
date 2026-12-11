@@ -25,6 +25,7 @@ use std::{
 use std::{thread, time::Duration};
 
 mod history;
+mod transfer_status;
 
 use history::validate_state;
 pub(crate) use history::{load_checked, replay_store};

@@ -13,6 +13,33 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def transcript(session):
+    return [json.loads(line) for line in
+            (session / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def check_explicit_pause(rows):
+    # Quit independently pauses storage. Only the status after /pause and
+    # before the first /quit proves that the explicit command took effect.
+    command = None
+    observations = []
+    for row in rows:
+        if row["kind"] == "input":
+            command = row["text"].strip()
+            if command == "/quit":
+                break
+        elif row["kind"] == "output" and command in {"/status", "/pause"}:
+            observations.append((command, json.loads(row["text"])))
+            command = None
+    require([cmd for cmd, _ in observations] == ["/status", "/pause", "/status"],
+            "explicit pause not observed between status checks before quit")
+    before, acknowledgement, after = [result for _, result in observations]
+    require(before.get("paused") is False and acknowledgement.get("status") == "paused"
+            and after.get("paused") is True, "explicit pause did not pause the running writer")
+    require(before.get("open_seq") is not None and after.get("open_seq") == before["open_seq"],
+            "explicit pause changed the committed sequence")
+
+
 def main():
     # Windows CI redirects stdout/stderr through a legacy code page by default.
     # The Demo emits UTF-8 Chinese text; keep both the pipe and logs UTF-8.
@@ -37,10 +64,10 @@ def main():
 
         initialized = json.loads(run("init"))
         require(initialized["status"] == "initialized", "init did not initialize")
-        run("play", "/look\n/wait\n/pause\n/quit\n")
+        run("play", "/look\n/wait\n/status\n/pause\n/status\n/quit\n")
+        check_explicit_pause(transcript(session))
         run("play", "\ufeff/resume\n/wait\n/status\n/quit\n")
-        rows = [json.loads(line) for line in
-                (session / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
+        rows = transcript(session)
         outputs = []
         for row in rows:
             if row["kind"] == "output":

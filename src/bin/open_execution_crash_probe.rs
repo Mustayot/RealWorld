@@ -43,7 +43,7 @@ fn crash_command() -> Result<i32, &'static str> {
     } else {
         fs::create_dir_all(&output).map_err(|_| "STORAGE_ERROR")?;
     }
-    let (mut host, run_id, session_id) = prepare(&output)?;
+    let (mut host, run_id, session_id) = prepare(&output, MockExecutionPolicy::default())?;
     match fault {
         "after-call" => {
             host.set_execution_fault(Some(ExecutionFaultPoint::AfterCallIssueCommit));
@@ -148,7 +148,10 @@ fn inspect_command() -> Result<i32, &'static str> {
     Ok(0)
 }
 
-fn prepare(output: &Path) -> Result<(realworld::MockExecutionHost, String, String), &'static str> {
+fn prepare(
+    output: &Path,
+    policy: MockExecutionPolicy,
+) -> Result<(realworld::MockExecutionHost, String, String), &'static str> {
     let staged = output.join("staged.db");
     let target = output.join("target.db");
     let registry_path = output.join("registry.db");
@@ -216,7 +219,7 @@ fn prepare(output: &Path) -> Result<(realworld::MockExecutionHost, String, Strin
                 job_id: job.job_id,
                 original_text: "probe".into(),
             }],
-            policy: MockExecutionPolicy::default(),
+            policy,
         },
         ExecutionClockSample {
             session_id: "probe-session".into(),
@@ -328,3 +331,7 @@ fn stop_reason(reason: realworld::StopReason) -> &'static str {
         StopReason::ScriptMissing => "script_missing",
     }
 }
+
+#[cfg(test)]
+#[path = "open_execution_crash_probe/deadline_tests.rs"]
+mod deadline_tests;

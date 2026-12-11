@@ -8,7 +8,6 @@ use realworld::bundle_import::{
     release_managed_source_verified,
 };
 use realworld::{AuthorityKey, AuthorityRegistry, AuthorityState, DestinationState, Runtime};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::env;
@@ -607,36 +606,6 @@ fn run_continue(args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn read_json_row(path: &Path, table: &'static str) -> CliResult<Value> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| CliError::new("status", "STORAGE_ERROR"))?;
-    let sql = match table {
-        "control" => "SELECT json FROM control WHERE id=0",
-        "writer_control" => "SELECT json FROM writer_control WHERE id=0",
-        _ => return Err(CliError::new("status", "INVALID_SCHEMA")),
-    };
-    let text: String = connection
-        .query_row(sql, [], |row| row.get(0))
-        .map_err(|_| CliError::new("status", "CORRUPT_STATE"))?;
-    serde_json::from_str(&text).map_err(|_| CliError::new("status", "CORRUPT_STATE"))
-}
-
-fn read_latest_operation(path: &Path) -> CliResult<Option<Value>> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| CliError::new("status", "STORAGE_ERROR"))?;
-    let row: Option<(String, String, String)> = connection
-        .query_row(
-            "SELECT operation_id,phase,revision FROM transfer_operations ORDER BY rowid DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(|_| CliError::new("status", "CORRUPT_STATE"))?;
-    Ok(row.map(|(operation_id, phase, revision)| {
-        json!({"operation_id": operation_id, "phase": phase, "revision": revision})
-    }))
-}
-
 fn run_status(args: &[String]) -> CliResult<()> {
     let values = parse_flags(
         args,
@@ -653,26 +622,8 @@ fn run_status(args: &[String]) -> CliResult<()> {
     let world_id = required(&values, "--world-id")?;
     let branch_id = required(&values, "--branch-id")?;
     let key = authority_key(&values, "--device-instance", &world_id, &branch_id)?;
-    let registry_path = authority_root.join(format!("{}.sqlite", key.key_digest()));
-    if !registry_path.is_file() {
-        return Err(CliError::new("status", "AUTHORITY_MISSING"));
-    }
-    let registry_control = read_json_row(&registry_path, "writer_control")?;
-    let world_control = read_json_row(&world_db, "control")?;
-    let last_operation = read_latest_operation(&registry_path)?;
-    emit(json!({
-        "code": "R1_MANAGED_STATUS_OK",
-        "read_only": true,
-        "authority_key_digest": key.key_digest(),
-        "registry": registry_control,
-        "world": {
-            "run_epoch": world_control.get("run_epoch"),
-            "head_seq": world_control.get("head_seq"),
-            "sim_time_ms": world_control.get("sim_time_ms"),
-            "run_state": world_control.get("run_state"),
-            "writer_state": world_control.get("writer_state"),
-        },
-        "last_operation": last_operation,
-    }));
+    let status = Runtime::read_managed_transfer_status(&world_db, &authority_root, &key)
+        .map_err(|error| CliError::new("status", error.code()))?;
+    emit(status);
     Ok(())
 }
