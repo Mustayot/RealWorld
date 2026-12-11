@@ -226,10 +226,19 @@ jobs:
         if: matrix.primary && matrix.configuration == 'default'
         shell: pwsh
         run: |
-          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --profile ci-fault --test-threads 4 --no-tests fail
+          $a15 = 'a15_after_insert_real_kill_rolls_back_pending'
+          $p03 = 'fault_matrix::p03_real_process_kill_fault_matrix_recovers_each_required_window'
+          $cases = "binary(=managed_runtime_authority) | binary(=managed_seal_pause) | (binary(=managed_verified_activation_admission) & test(=$a15)) | (binary(=managed_target_activation_publication) & test(=$p03))"
+          cargo nextest run --locked --offline --features fault-injection --test managed_runtime_authority --test managed_seal_pause --test managed_verified_activation_admission --test managed_target_activation_publication --profile ci-fault --test-threads 4 -E $cases --no-tests fail
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath 'target/nextest/ci-fault/junit.xml' -PathType Leaf)) {
             throw 'Fault-injection tests did not emit JUnit'
+          }
+          [xml]$junit = Get-Content -Raw -LiteralPath 'target/nextest/ci-fault/junit.xml'
+          foreach ($name in @($a15, $p03)) {
+            if ($junit.SelectNodes("//testcase[@name='$name' and not(skipped or failure or error)]").Count -ne 1) {
+              throw "Missing passing recovery fault case: $name"
+            }
           }
       - name: Check test-only authority combination
         timeout-minutes: 20

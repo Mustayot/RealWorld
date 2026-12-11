@@ -802,11 +802,14 @@ pub fn admit_managed_destination_activation_verified(
     }
 
     admission_fault_gate("BEFORE_PAIR_LOCKS")?;
+    let journals =
+        registry_family::JournalPins::capture(source_registry.path(), destination_registry.path());
     let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
         .map_err(|error| BundleImportError::new(error.code()))?;
     admission_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
 
-    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)?;
+    let reserved_reads =
+        ReservedStageReads::new(source_registry, destination_registry, &locks, &journals)?;
     let source_control = reserved_reads.control(Source)?;
     let destination_control = reserved_reads.control(Destination)?;
     if source_control.state == crate::AuthorityState::TransferUncertain
@@ -1010,11 +1013,14 @@ pub fn publish_managed_destination_activation_verified(
 
     let published_dir = activation_published_dir(&target, activation_operation_id)?;
     activation_fault_gate("BEFORE_PAIR_LOCKS")?;
+    let journals =
+        registry_family::JournalPins::capture(source_registry.path(), destination_registry.path());
     let locks = ActivationAdmissionLocks::acquire(source_registry, destination_registry)
         .map_err(|error| BundleImportError::new(error.code()))?;
     activation_fault_gate("AFTER_PAIR_LOCKS_BEFORE_VERIFY")?;
-    let reserved_reads = ReservedStageReads::new(source_registry, destination_registry, &locks)
-        .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
+    let reserved_reads =
+        ReservedStageReads::new(source_registry, destination_registry, &locks, &journals)
+            .map_err(|_| BundleImportError::new("STAGE_BINDING_CONFLICT"))?;
     let publication_reads = reserved_reads.capture_publication()?;
     let source_control = publication_reads.source_control();
     let destination = publication_reads.destination_snapshot();

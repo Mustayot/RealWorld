@@ -1,14 +1,159 @@
 use super::BundleImportError;
+use super::staged_verification_reads::RegistrySide;
 use rusqlite::Connection;
 #[cfg(unix)]
-use rusqlite::ffi;
+use rusqlite::{OpenFlags, ffi};
 use sha2::{Digest, Sha256};
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub(super) fn fresh_sha256(path: &Path) -> Result<String, BundleImportError> {
     family_sha256(path, |member, _, _| {
         fs::read(member).map_err(|_| BundleImportError::new("MANAGED_PREPARE_INVALID"))
+    })
+}
+
+/// Pin only journals already present before either writer reservation. On Unix,
+/// keeping the handles outside (and longer-lived than) both reservations avoids
+/// opening or closing a descriptor on a locked registry inode during hashing.
+pub(super) struct JournalPins {
+    #[cfg(unix)]
+    pins: [Option<ColdJournal>; 2],
+}
+
+impl JournalPins {
+    pub(super) fn capture(source: &Path, destination: &Path) -> Self {
+        #[cfg(unix)]
+        {
+            let registries = [source, destination];
+            Self {
+                pins: registries.map(|path| ColdJournal::pin(path, &registries)),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (source, destination);
+            Self {}
+        }
+    }
+}
+
+#[cfg(unix)]
+struct ColdJournal {
+    file: Connection,
+    identity: fs::Metadata,
+}
+
+#[cfg(unix)]
+impl ColdJournal {
+    fn pin(registry: &Path, pair: &[&Path; 2]) -> Option<Self> {
+        let mut name = registry.as_os_str().to_owned();
+        name.push("-journal");
+        let path = Path::new(&name);
+        let identity = fs::symlink_metadata(path).ok()?;
+        if !identity.is_file() || identity.nlink() != 1 {
+            return None;
+        }
+        for registry in pair {
+            let authority = fs::symlink_metadata(registry).ok()?;
+            if (authority.dev(), authority.ino()) == (identity.dev(), identity.ino()) {
+                return None;
+            }
+        }
+        // A read-only SQLite VFS main-file handle participates in the Unix VFS's
+        // inode accounting. No SQL or journal recovery is performed on this
+        // handle; it only supplies raw xRead and a handle-to-path binding check.
+        let file = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .ok()?;
+        let pinned = Self { file, identity };
+        pinned.bound_to(path).then_some(pinned)
+    }
+
+    fn bound_to(&self, path: &Path) -> bool {
+        let Ok(now) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let old = &self.identity;
+        now.is_file()
+            && now.nlink() == 1
+            && (now.dev(), now.ino(), now.len()) == (old.dev(), old.ino(), old.len())
+            && (now.mtime(), now.mtime_nsec()) == (old.mtime(), old.mtime_nsec())
+            && (now.ctime(), now.ctime_nsec()) == (old.ctime(), old.ctime_nsec())
+            && sqlite_main_has_moved(&self.file) == Some(false)
+    }
+
+    fn read(&self, path: &Path, len: u64, registry: &Connection) -> Option<Vec<u8>> {
+        if !self.bound_to(path) {
+            return None;
+        }
+        let bytes = sqlite_file_bytes(sqlite_main_file(&self.file)?, len)?;
+        // DELETE/FULL writes an unsynced rollback header with zero magic and
+        // zero record count. SQLite ignores it when recovering a crashed writer.
+        // Do not interpret a hot, truncated, or otherwise unknown sidecar here.
+        let registry_page: u32 = registry
+            .pragma_query_value(None, "page_size", |row| row.get(0))
+            .ok()?;
+        let registry_pages: u32 = registry
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .ok()?;
+        if !matches_unsynced_records(&bytes, registry_page, registry_pages) || !self.bound_to(path)
+        {
+            return None;
+        }
+        Some(bytes)
+    }
+}
+
+/// Recognize only a complete first, unsynced segment from the bundled SQLite
+/// rollback pager. This is a format/integrity check, not proof of authorship.
+#[cfg(unix)]
+fn matches_unsynced_records(bytes: &[u8], page: u32, pages: u32) -> bool {
+    let Some(header) = bytes.get(..28) else {
+        return false;
+    };
+    let word = |b: &[u8]| u32::from_be_bytes(b.try_into().expect("four-byte journal word"));
+    let sector = word(&header[20..24]);
+    if header[..12] != [0; 12]
+        || pages == 0
+        || word(&header[16..20]) != pages
+        || word(&header[24..28]) != page
+        || !sector.is_power_of_two()
+        || !(32..=65536).contains(&sector)
+        || !page.is_power_of_two()
+        || !(512..=65536).contains(&page)
+    {
+        return false;
+    }
+    let Some(records) = bytes.get(sector as usize..) else {
+        return false;
+    };
+    let record_len = page as usize + 8;
+    if records.is_empty() || !records.len().is_multiple_of(record_len) {
+        return false;
+    }
+    let seed = word(&header[12..16]);
+    // SQLite reserves the page containing its one-GiB pending lock byte.
+    let lock_page = 0x4000_0000 / page + 1;
+    records.chunks_exact(record_len).all(|record| {
+        let number = word(&record[..4]);
+        if number == 0 || number > pages || number == lock_page {
+            return false;
+        }
+        let data = &record[4..4 + page as usize];
+        let mut sum = seed;
+        let mut i = data.len();
+        // pager_cksum samples offsets pageSize - 200, -400, ... strictly above zero.
+        // Unchecked bytes are still included in the existing family SHA-256.
+        while i > 200 {
+            i -= 200;
+            sum = sum.wrapping_add(u32::from(data[i]));
+        }
+        sum == word(&record[4 + data.len()..])
     })
 }
 
@@ -22,9 +167,15 @@ pub(super) fn fresh_sha256(path: &Path) -> Result<String, BundleImportError> {
 pub(super) fn reserved_sha256(
     path: &Path,
     connection: &Connection,
+    pins: &JournalPins,
+    side: RegistrySide,
 ) -> Result<String, BundleImportError> {
-    family_sha256(path, |_, suffix, stat_len| {
-        read_reserved_member(connection, suffix, stat_len)
+    let journal = &pins.pins[match side {
+        RegistrySide::Source => 0,
+        RegistrySide::Destination => 1,
+    }];
+    family_sha256(path, |member, suffix, stat_len| {
+        read_reserved_member(connection, member, suffix, stat_len, journal.as_ref())
     })
 }
 
@@ -33,6 +184,8 @@ pub(super) fn reserved_sha256(
 pub(super) fn reserved_sha256(
     path: &Path,
     _connection: &Connection,
+    _pins: &JournalPins,
+    _side: RegistrySide,
 ) -> Result<String, BundleImportError> {
     fresh_sha256(path)
 }
@@ -71,25 +224,33 @@ fn family_sha256(
 }
 
 /// Check the binding before and after reading, including same-size replacements.
-/// A rollback journal needs a live journal handle. WAL and shared memory are
-/// rejected by authority preflight and SQLite provides no file control for them.
+/// An inactive cold journal needs a verifiable pre-reservation pin. Authority
+/// preflight rejects WAL and shared memory; neither is supported here.
 #[cfg(unix)]
 fn read_reserved_member(
     connection: &Connection,
+    member: &Path,
     suffix: &str,
     stat_len: u64,
+    pin: Option<&ColdJournal>,
 ) -> Result<Vec<u8>, BundleImportError> {
     if sqlite_main_has_moved(connection) != Some(false) {
         return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
     }
-    let file = match suffix {
-        "" => sqlite_main_file(connection),
-        "-journal" => sqlite_journal_file(connection),
+    let bytes = match suffix {
+        "" => sqlite_main_file(connection).and_then(|file| sqlite_file_bytes(file, stat_len)),
+        "-journal" => sqlite_journal_file(connection).and_then(|file| {
+            // SAFETY: the parent connection owns the journal object and is
+            // immutably borrowed throughout this synchronous check.
+            if unsafe { (*file).pMethods.is_null() } {
+                pin.and_then(|journal| journal.read(member, stat_len, connection))
+            } else {
+                sqlite_file_bytes(file, stat_len)
+            }
+        }),
         _ => None,
-    };
-    let bytes = file
-        .and_then(|file| sqlite_file_bytes(file, stat_len))
-        .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID"))?;
+    }
+    .ok_or_else(|| BundleImportError::new("MANAGED_PREPARE_INVALID"))?;
     if sqlite_main_has_moved(connection) != Some(false) {
         return Err(BundleImportError::new("MANAGED_PREPARE_INVALID"));
     }

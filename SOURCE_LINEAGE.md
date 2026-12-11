@@ -69,10 +69,10 @@ Files covered: 118
      20015  src/migration/branch_registry.rs
     140658  src/migration/export.rs
      14926  src/migration/fence.rs
-    276527  src/migration/import/mod.rs
-      8209  src/migration/import/registry_family.rs
-      5967  src/migration/import/staged_verification_reads.rs
-      7983  src/migration/import/unix_reserved_lock_regressions.rs
+    276807  src/migration/import/mod.rs
+     14198  src/migration/import/registry_family.rs
+      6162  src/migration/import/staged_verification_reads.rs
+     13183  src/migration/import/unix_reserved_lock_regressions.rs
       4714  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs

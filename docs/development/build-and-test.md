@@ -567,7 +567,13 @@ The reserved verifier reads logical state through the SQLite connections
 that hold the source and destination locks. Before registry writes,
 admission and publication read the exact registry family through SQLite's
 file interface on Unix and verify that the main file still matches its
-path. A sidecar without an available SQLite file object fails closed.
+path. If SQLite leaves a cold rollback journal after a pre-commit process
+death, the verifier can hash it through a read-only handle pinned before
+the pair reservation. This is limited to the same unchanged, non-linked
+regular file with an unsynced rollback header and complete, in-range page
+records matching SQLite’s sampled checksum. This integrity check does not
+authenticate a journal or detect every possible bit change. An unbound sidecar,
+unexpected file type, changed binding or unknown header fails closed.
 Closing a separately opened file descriptor can release a process's
 advisory locks, as described in the
 [SQLite file-locking guide](https://sqlite.org/howtocorrupt.html#posix_advisory_locks_canceled_by_a_separate_thread_doing_close).
@@ -578,8 +584,10 @@ passed both original race assertions under Cargo and nextest. The
 comparison matched 651 ordinary passes and four ignored tests. Unix
 coverage also compares the reserved digest with the ordinary path digest,
 observes the reservation from a separate process, and checks that a
-same-size file replacement is rejected. The Linux comparison is separate
-from the required Windows gate.
+same-size file replacement is rejected. The default Windows and Linux
+fault suites also run the real-process admission retry and six-window
+publication recovery cases; their presence in the JUnit report is checked.
+The historical Linux comparison is separate from the required Windows gate.
 
 ### Planner hotspot
 
