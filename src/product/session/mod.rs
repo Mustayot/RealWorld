@@ -2681,14 +2681,15 @@ mod tests {
         (root, session)
     }
 
-    #[test]
-    fn stale_product_actor_response_cannot_create_a_fresh_open_job() {
+    fn capture_offline_product_actor_outcome(
+        session: &mut ProductSession,
+        root: &Path,
+    ) -> crate::RoleOutcome {
         use crate::actor_request::actor_decision_request_with_product_state;
         use crate::actor_response::{
             accept_normalized_actor_response, normalize_captured_actor_response,
         };
 
-        let (root, mut session) = test_session("stale-product-response");
         let actor = "npc-a";
         let sources = product_actor_sources(&session.runtime, &session.fixture, actor).unwrap();
         let state = build_product_actor_state(
@@ -2752,9 +2753,14 @@ mod tests {
         let normalized = normalize_captured_actor_response(&mut session.host, &pending, &result)
             .unwrap()
             .unwrap();
-        let outcome =
-            accept_normalized_actor_response(&mut session.host, &pending, result, &normalized)
-                .unwrap();
+        accept_normalized_actor_response(&mut session.host, &pending, result, &normalized).unwrap()
+    }
+
+    #[test]
+    fn stale_product_actor_response_cannot_create_a_fresh_open_job() {
+        let (root, mut session) = test_session("stale-product-response");
+        let outcome = capture_offline_product_actor_outcome(&mut session, &root);
+        let actor = outcome.principal.clone();
         let ticket = session.host.prepare_provider_commit(&outcome).unwrap();
 
         // A legitimate product intervention advances Open without replacing
@@ -2786,6 +2792,40 @@ mod tests {
         assert_eq!(after.head_digest, intervened.head_digest);
         assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
         drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn paused_and_reopened_product_cannot_admit_an_old_response() {
+        let (root, mut session) = test_session("stale-product-epoch");
+        let outcome = capture_offline_product_actor_outcome(&mut session, &root);
+        let projection = session.runtime.projection().unwrap();
+        let epoch = session.runtime.run_epoch();
+        assert_eq!(session.dispatch("/pause").unwrap()["status"], "paused");
+        drop(session);
+
+        let mut reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.dispatch("/resume").unwrap()["status"], "running");
+        assert!(reopened.runtime.run_epoch() > epoch);
+        let error = crate::actor_response::commit_actor_provider_action(
+            &mut reopened.runtime,
+            &mut reopened.host,
+            &outcome,
+            ResearchCommitRequest {
+                record_id: "stale-product-epoch-record".into(),
+                scheduler_key: "stale-product-epoch-slot".into(),
+                actor_id: outcome.principal.clone(),
+                mind_update: None,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error.code(), "STALE_EPOCH" | "INVALID_REFERENCE"));
+        let after = reopened.runtime.projection().unwrap();
+        assert_eq!(after.seq, projection.seq);
+        assert_eq!(after.head_digest, projection.head_digest);
+        assert_eq!(reopened.host.reserved_provider_call_count().unwrap(), 1);
+        assert_eq!(reopened.host.http_response_count().unwrap(), 0);
+        drop(reopened);
         fs::remove_dir_all(root).unwrap();
     }
 

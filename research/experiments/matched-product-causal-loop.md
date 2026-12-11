@@ -102,7 +102,9 @@ through the same configured-provider path and persisted admission boundary:
 - The product-session unit regression captures a response at a prior Open
   head, commits an intervening player utterance, and attempts admission using
   the original provider commit ticket. It requires a stale-read rejection
-  with no additional world event or provider reservation. Historical G3
+  with no additional world event or provider reservation. A second test
+  captures a result before pause, reopens and resumes the session, then
+  denies admission of the original response without any additional send. Historical G3
   stale-plan evidence is complementary, not a replacement. The session
   lifecycle regression separately exercises pause, reopen and replay.
 
@@ -113,6 +115,7 @@ candidate, including both feature configurations and lineage check.
 
 ```sh
 cargo test --locked --lib stale_product_actor_response_cannot_create_a_fresh_open_job
+cargo test --locked --lib paused_and_reopened_product_cannot_admit_an_old_response
 cargo test --locked --test product_session_lifecycle
 cargo test --locked --test controlled_intervention_fixture
 cargo test --locked --test three_branch_offline_study

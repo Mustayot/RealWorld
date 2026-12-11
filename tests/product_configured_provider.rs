@@ -726,14 +726,33 @@ fn causal_decision(body: &[u8]) -> Value {
             }
         }
         "npc-a" => {
-            if causal_message(&state, "player", CAUSAL_CORRECTION).is_some() {
-                json!({"kind": "speak", "text": CAUSAL_RELAY})
-            } else if causal_message(&state, "player", CAUSAL_CHECKED).is_some() {
-                json!({"kind": "speak", "text": "RW4_INITIAL_COOPERATE"})
-            } else if causal_message(&state, "player", CAUSAL_BLOCKED).is_some() {
-                json!({"kind": "clarify", "text": "Which registration remains unchecked?"})
-            } else {
-                json!({"kind": "idle"})
+            let latest = causal_field(&state, "received_messages")
+                .as_array()
+                .unwrap()
+                .iter()
+                .rev()
+                .filter(|message| {
+                    message["speaker_id"] == "player"
+                        && message["receipt"]["receipt_id"].is_string()
+                        && message["receipt"]["event_id"].is_string()
+                })
+                .filter_map(|message| message["text"].as_str())
+                .find(|text| {
+                    [CAUSAL_CHECKED, CAUSAL_BLOCKED, CAUSAL_CORRECTION]
+                        .iter()
+                        .any(|marker| text.contains(marker))
+                });
+            match latest {
+                Some(text) if text.contains(CAUSAL_CORRECTION) => {
+                    json!({"kind": "speak", "text": CAUSAL_RELAY})
+                }
+                Some(text) if text.contains(CAUSAL_CHECKED) => {
+                    json!({"kind": "speak", "text": "RW4_INITIAL_COOPERATE"})
+                }
+                Some(_) => {
+                    json!({"kind": "clarify", "text": "Which registration remains unchecked?"})
+                }
+                None => json!({"kind": "idle"}),
             }
         }
         "npc-b" => {
