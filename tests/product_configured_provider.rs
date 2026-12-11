@@ -637,3 +637,324 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         assert_eq!(server.request_count(), 1);
     }
 }
+
+const CAUSAL_CHECKED: &str = "RW4_CHECKED";
+const CAUSAL_BLOCKED: &str = "RW4_BLOCKED";
+const CAUSAL_CORRECTION: &str = "RW4_CORRECTION_UNCONFIRMED";
+const CAUSAL_RELAY: &str = "RW4_RELAY_UNCONFIRMED";
+
+fn causal_section(body: &Value, section: &str) -> Value {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| {
+            serde_json::from_str::<Value>(message["content"].as_str()?).ok()
+        })
+        .find(|value| value["section"] == section)
+        .unwrap()
+}
+
+fn causal_field<'a>(state: &'a Value, name: &str) -> &'a Value {
+    state["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["name"] == name)
+        .map(|field| &field["value"])
+        .unwrap_or(&Value::Null)
+}
+
+fn causal_message<'a>(state: &'a Value, speaker: &str, marker: &str) -> Option<&'a Value> {
+    causal_field(state, "received_messages")
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|message| {
+            message["speaker_id"] == speaker
+                && message["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(marker))
+                && message["receipt"]["receipt_id"].is_string()
+                && message["receipt"]["event_id"].is_string()
+        })
+}
+
+// This oracle deliberately uses only the actual scoped request, never the
+// test branch name or a copy of the fixture's world state. Its choices are
+// synthetic controls for causal wiring, not a semantic quality benchmark.
+fn causal_decision(body: &[u8]) -> Value {
+    let body: Value = serde_json::from_slice(body).unwrap();
+    let state = causal_section(&body, "dynamic_state");
+    let task = causal_section(&body, "current_task");
+    let actor = causal_field(&state, "actor_id").as_str().unwrap();
+    if task["task"]["schema"] == "realworld-demo.mind-update/1" {
+        return json!({
+            "schema": "realworld-demo.mind-update/1",
+            "actor_id": actor,
+            "interpretation": "Fixture interpretation of the supplied receipts.",
+            "beliefs": ["Use received observations, not unverified assumptions."],
+            "relationships": [],
+            "current_goal": format!("RW4_PRIVATE_MIND_{actor}"),
+            "completed_items": [],
+            "unresolved_questions": [],
+            "strategy": "Reconsider the latest received observation.",
+            "personality": "Cautious",
+            "source_receipt_refs": task["task"]["source_receipt_refs"],
+        });
+    }
+    match actor {
+        "player" => {
+            let input = causal_field(&state, "natural_language_input")
+                .as_str()
+                .unwrap();
+            if input.contains(CAUSAL_CORRECTION) {
+                json!({
+                    "kind": "act",
+                    "action": {
+                        "kind": "COMMUNICATE",
+                        "recipient_ids": ["npc-a"],
+                        "channel": "speech",
+                        "speech_text": CAUSAL_CORRECTION
+                    }
+                })
+            } else if input.contains(CAUSAL_CHECKED) {
+                json!({"kind": "speak", "text": CAUSAL_CHECKED})
+            } else if input.contains(CAUSAL_BLOCKED) {
+                json!({"kind": "speak", "text": CAUSAL_BLOCKED})
+            } else {
+                panic!("unexpected player input")
+            }
+        }
+        "npc-a" => {
+            if causal_message(&state, "player", CAUSAL_CORRECTION).is_some() {
+                json!({"kind": "speak", "text": CAUSAL_RELAY})
+            } else if causal_message(&state, "player", CAUSAL_CHECKED).is_some() {
+                json!({"kind": "speak", "text": "RW4_INITIAL_COOPERATE"})
+            } else if causal_message(&state, "player", CAUSAL_BLOCKED).is_some() {
+                json!({"kind": "clarify", "text": "Which registration remains unchecked?"})
+            } else {
+                json!({"kind": "idle"})
+            }
+        }
+        "npc-b" => {
+            if causal_message(&state, "npc-a", CAUSAL_RELAY).is_some() {
+                json!({"kind": "speak", "text": "RW4_ACKNOWLEDGE_CORRECTION"})
+            } else {
+                let destination = if causal_field(&state, "current_location") == "loc-mirror" {
+                    "loc-commons"
+                } else {
+                    "loc-mirror"
+                };
+                json!({"kind": "act", "action": {"kind": "MOVE", "destination_id": destination}})
+            }
+        }
+        _ => json!({"kind": "idle"}),
+    }
+}
+
+fn causal_request(root: &Path, step: u64, actor: &str) -> Value {
+    let path = root.join(format!(
+        "evidence/step-{step:03}-{actor}-ActorIntent.request.json"
+    ));
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn causal_outcome<'a>(round: &'a Value, actor: &str) -> &'a Value {
+    round["actor_outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|outcome| outcome["actor_id"] == actor)
+        .unwrap()
+}
+
+fn assert_causal_receipt(message: &Value, event_id: &Value) {
+    assert_eq!(&message["receipt"]["event_id"], event_id);
+    assert!(message["receipt"]["receipt_id"].is_string());
+    assert!(message["receipt"]["event_digest"].is_string());
+}
+
+#[test]
+fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let parent = CausalRoot::new("matched");
+    let mut session = ProductSession::open(&parent.0, None).unwrap();
+    let checkpoint = causal_command(&mut session, &parent.0, "/status");
+    let cases = [
+        ("help", Some("Please convey that RW4_CHECKED is the registration status.")),
+        ("block", Some("Please convey that RW4_BLOCKED is the registration status.")),
+        ("control", None),
+    ];
+    for (label, _) in cases {
+        let root = parent.0.join(label);
+        let fork = causal_command(
+            &mut session,
+            &parent.0,
+            &format!("/fork {}", root.display()),
+        );
+        assert_eq!(fork["status"], "forked");
+        assert_eq!(
+            fork["common_history_open_head_digest"],
+            checkpoint["open_head_digest"]
+        );
+        assert_eq!(fork["common_history_open_seq"], checkpoint["open_seq"]);
+    }
+    drop(session);
+
+    for (label, intervention) in cases {
+        let root = parent.0.join(label);
+        let server = FakeHttpServer::start_with_responder(|body| {
+            causal_response(&causal_decision(body))
+        });
+        causal_loopback_config(&root, &server, 24);
+        let config = root.join("provider.json");
+        let mut session = ProductSession::open(&root, Some(&config)).unwrap();
+        let initial_view = causal_command(&mut session, &root, "/look");
+        let mut intervention_event = Value::Null;
+        if let Some(input) = intervention {
+            let result = causal_command(&mut session, &root, input);
+            assert_eq!(result["player_action"], "MODEL_PROPOSED");
+            assert_eq!(result["authority"]["authority_status"], "accepted");
+            intervention_event = result["event_id"].clone();
+            assert!(intervention_event.is_string());
+        }
+        let before = causal_command(&mut session, &root, "/status");
+        let first_step = before["next_step"].as_u64().unwrap();
+        let first = causal_command(&mut session, &root, "/wait");
+        assert_eq!(first["actors_stepped"], 5);
+        let a = causal_outcome(&first, "npc-a");
+        let b = causal_outcome(&first, "npc-b");
+        assert_eq!(b["authority"]["authority_status"], "accepted");
+        assert_eq!(b["decision"]["action"]["destination_id"], "loc-commons");
+        assert!(b["authority"]["event_id"].is_string());
+        for actor in ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"] {
+            assert_eq!(
+                causal_outcome(&first, actor)["mind_update"]["status"],
+                "committed",
+                "{label}: {actor}"
+            );
+        }
+        let first_a = causal_section(
+            &causal_request(&root, first_step, "npc-a"),
+            "dynamic_state",
+        );
+        let first_b = causal_section(
+            &causal_request(&root, first_step + 1, "npc-b"),
+            "dynamic_state",
+        );
+        match label {
+            "help" => {
+                assert_eq!(a["decision"]["text"], "RW4_INITIAL_COOPERATE");
+                assert_eq!(a["authority"]["authority_status"], "accepted");
+                assert_causal_receipt(
+                    causal_message(&first_a, "player", CAUSAL_CHECKED).unwrap(),
+                    &intervention_event,
+                );
+            }
+            "block" => {
+                assert_eq!(a["decision"]["kind"], "clarify");
+                assert!(a["authority"].is_null());
+                assert_causal_receipt(
+                    causal_message(&first_a, "player", CAUSAL_BLOCKED).unwrap(),
+                    &intervention_event,
+                );
+            }
+            _ => {
+                assert_eq!(a["decision"]["kind"], "idle");
+                assert!(causal_field(&first_a, "received_messages").as_array().unwrap().is_empty());
+            }
+        }
+        assert!(causal_message(&first_b, "player", CAUSAL_CHECKED).is_none());
+        assert!(causal_message(&first_b, "player", CAUSAL_BLOCKED).is_none());
+
+        let mut correction_event = Value::Null;
+        if intervention.is_some() {
+            let correction_step =
+                causal_command(&mut session, &root, "/status")["next_step"].as_u64().unwrap();
+            let correction = causal_command(
+                &mut session,
+                &root,
+                "Please privately inform the archivist that RW4_CORRECTION_UNCONFIRMED.",
+            );
+            assert_eq!(correction["authority"]["authority_status"], "accepted");
+            correction_event = correction["event_id"].clone();
+            assert!(correction_event.is_string());
+            assert_ne!(correction_event, intervention_event);
+            let player_wire = causal_request(&root, correction_step, "player").to_string();
+            assert!(!player_wire.contains("RW4_PRIVATE_MIND_"));
+        }
+        let before_second = causal_command(&mut session, &root, "/status");
+        let second_step = before_second["next_step"].as_u64().unwrap();
+        let second = causal_command(&mut session, &root, "/wait");
+        assert_eq!(second["actors_stepped"], 5);
+        let a = causal_outcome(&second, "npc-a");
+        let b = causal_outcome(&second, "npc-b");
+        let a_wire = causal_request(&root, second_step, "npc-a");
+        let b_wire = causal_request(&root, second_step + 1, "npc-b");
+        let a_state = causal_section(&a_wire, "dynamic_state");
+        let b_state = causal_section(&b_wire, "dynamic_state");
+        assert!(a_wire.to_string().contains("RW4_PRIVATE_MIND_npc-a"));
+        assert!(!a_wire.to_string().contains("RW4_PRIVATE_MIND_npc-b"));
+        assert!(b_wire.to_string().contains("RW4_PRIVATE_MIND_npc-b"));
+        assert!(!b_wire.to_string().contains("RW4_PRIVATE_MIND_npc-a"));
+        assert_eq!(b["authority"]["authority_status"], "accepted");
+        assert!(b["authority"]["event_id"].is_string());
+        if intervention.is_some() {
+            assert_causal_receipt(
+                causal_message(&a_state, "player", CAUSAL_CORRECTION).unwrap(),
+                &correction_event,
+            );
+            let original = if label == "help" {
+                CAUSAL_CHECKED
+            } else {
+                CAUSAL_BLOCKED
+            };
+            assert_causal_receipt(
+                causal_message(&a_state, "player", original).unwrap(),
+                &intervention_event,
+            );
+            assert_eq!(a["decision"]["text"], CAUSAL_RELAY);
+            assert_eq!(a["authority"]["authority_status"], "accepted");
+            assert_causal_receipt(
+                causal_message(&b_state, "npc-a", CAUSAL_RELAY).unwrap(),
+                &a["authority"]["event_id"],
+            );
+            assert!(causal_message(&b_state, "player", CAUSAL_CORRECTION).is_none());
+            assert_eq!(b["decision"]["text"], "RW4_ACKNOWLEDGE_CORRECTION");
+        } else {
+            assert!(causal_message(&b_state, "npc-a", CAUSAL_RELAY).is_none());
+            assert_eq!(b["decision"]["action"]["destination_id"], "loc-mirror");
+        }
+        let view = causal_command(&mut session, &root, "/look");
+        assert!(!view.to_string().contains("RW4_PRIVATE_MIND_"));
+        assert_eq!(
+            view["view"]["location_id"],
+            initial_view["view"]["location_id"]
+        );
+        let after = causal_command(&mut session, &root, "/status");
+        assert!(after["open_seq"].as_u64().unwrap() > before_second["open_seq"].as_u64().unwrap());
+        let calls = server.request_count();
+        assert_eq!(calls, if intervention.is_some() { 22 } else { 20 });
+        assert_eq!(
+            causal_command(&mut session, &root, "/pause")["status"],
+            "paused"
+        );
+        drop(session);
+        let mut reopened = ProductSession::open(&root, Some(&config)).unwrap();
+        assert_eq!(
+            causal_command(&mut reopened, &root, "/wait")["error"],
+            "WRITER_NOT_ACTIVE"
+        );
+        let paused = causal_command(&mut reopened, &root, "/status");
+        assert_eq!(paused["open_seq"], after["open_seq"]);
+        assert_eq!(paused["next_step"], after["next_step"]);
+        let replay = replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after["open_seq"]);
+        assert_eq!(replay["player_view"], view["view"]);
+        assert_eq!(server.request_count(), calls);
+    }
+}

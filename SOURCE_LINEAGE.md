@@ -74,7 +74,7 @@ Files covered: 110
       4613  src/migration/legacy_migration.rs
        148  src/migration/mod.rs
      42000  src/model/admission_ledger.rs
-     12737  src/model/fake.rs
+     13296  src/model/fake.rs
      86537  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
