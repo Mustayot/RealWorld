@@ -15,6 +15,7 @@ mod matched_study;
 mod offline;
 #[cfg(test)]
 mod offline_regressions;
+mod pacing;
 mod player_input;
 mod presentation;
 #[cfg(test)]
@@ -64,8 +65,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 mod player_silent;
 
@@ -867,6 +867,12 @@ impl ProductSession {
                 "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait" => self.wait_round(),
+                "silent" if !self.command_stream && argument.is_empty() => {
+                    self.ensure_running()?;
+                    self.advance(1).and_then(|frame| {
+                        serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
+                    })
+                }
                 "step" => self.advance(1).and_then(|frame| {
                     serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
                 }),
@@ -2143,7 +2149,7 @@ impl ResponseWindow {
 fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
     let command = input.split_whitespace().next().unwrap_or_default();
     match command {
-        "/step" => ResponseWindow::for_step(&outcome["stop"]),
+        "/step" | "/silent" => ResponseWindow::for_step(&outcome["stop"]),
         "/wait" => {
             // Fixed rounds remain a coarse, explicitly requested advance. If
             // the round displayed anything, do not start the next timer step.
@@ -2770,108 +2776,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let config = optional_arg(args, "--config");
             let mut session = ProductSession::open(root, config.as_deref())?;
             session.repair_once = repair;
-            let banner = session.banner();
-            let (opening, mut awaiting_player) = session.opening(&banner)?;
-            println!("{opening}");
-            append_transcript(
-                &session.root.join(TRANSCRIPT_FILE),
-                "output",
-                &banner.to_string(),
-            )?;
-            let (sender, receiver) = mpsc::channel::<String>();
-            std::thread::spawn(move || {
-                let stdin = io::stdin();
-                for line in stdin.lock().lines() {
-                    let Ok(line) = line else { break };
-                    if sender.send(line).is_err() {
-                        break;
-                    }
-                }
-            });
-            let background_interval = Duration::from_secs(2);
-            let mut next_background_tick = Instant::now() + background_interval;
-            print!("> ");
-            io::stdout()
-                .flush()
-                .map_err(|_| Error::new("STORAGE_ERROR"))?;
-            loop {
-                let wait_for_input = Duration::from_millis(250);
-                let wait_for_tick = next_background_tick
-                    .saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(250));
-                let timeout = if wait_for_tick < wait_for_input {
-                    wait_for_tick
-                } else {
-                    wait_for_input
-                };
-                match receiver.recv_timeout(timeout) {
-                    Ok(line) => {
-                        let command = normalize_input_line(&line)
-                            .split_whitespace()
-                            .next()
-                            .unwrap_or_default();
-                        let (output, error, window) = session.handle_console_line(&line);
-                        window.apply(&mut awaiting_player);
-                        println!("\n{output}");
-                        if matches!(command, "/pause" | "/resume" | "/quit") {
-                            if let Some(error) = error {
-                                return Err(error);
-                            }
-                        }
-                        if command == "/quit" {
-                            break;
-                        }
-                        next_background_tick = Instant::now() + background_interval;
-                        print!("> ");
-                        io::stdout()
-                            .flush()
-                            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-                    }
-                    Err(RecvTimeoutError::Timeout) => {
-                        if Instant::now() >= next_background_tick {
-                            if !awaiting_player
-                                && !session.control_fenced
-                                && !session.cursor.paused
-                                && !session.runtime.is_paused()?
-                            {
-                                let (output, evidence) = match session.advance(1) {
-                                    Ok(value) => {
-                                        ResponseWindow::after_step(&value)
-                                            .apply(&mut awaiting_player);
-                                        (
-                                            value.text.clone(),
-                                            serde_json::to_string_pretty(&value)
-                                                .unwrap_or_else(|_| "输出序列化失败".into()),
-                                        )
-                                    }
-                                    Err(error) => {
-                                        awaiting_player = true;
-                                        let message = format!("世界自动运行错误：{}", error.code());
-                                        (message.clone(), message)
-                                    }
-                                };
-                                append_transcript(
-                                    &session.root.join(TRANSCRIPT_FILE),
-                                    "background_output",
-                                    &evidence,
-                                )?;
-                                if awaiting_player {
-                                    print!("\n{output}\n> ");
-                                    io::stdout()
-                                        .flush()
-                                        .map_err(|_| Error::new("STORAGE_ERROR"))?;
-                                }
-                            }
-                            next_background_tick = Instant::now() + background_interval;
-                        }
-                    }
-                    Err(RecvTimeoutError::Disconnected) => {
-                        session.dispatch("/quit")?;
-                        break;
-                    }
-                }
-            }
-            Ok(())
+            pacing::play(session, optional_string_arg(args, "--terminal").is_some())
         }
         _ => Err(Error::new("UNSUPPORTED")),
     }
@@ -3155,7 +3060,8 @@ fn repair_option(args: &[String]) -> Result<bool> {
     let options = &args[1..];
     if options.len() % 2 != 0
         || options.chunks_exact(2).any(|pair| {
-            !matches!(pair[0].as_str(), "--session" | "--config" | "--mind-repair")
+            !(matches!(pair[0].as_str(), "--session" | "--config" | "--mind-repair")
+                || (args[0] == "play" && pair[0] == "--terminal" && pair[1] == "xterm"))
                 || (pair[0] == "--mind-repair" && pair[1] != "once")
                 || pair[1].starts_with("--")
                 || !seen.insert(pair[0].as_str())
@@ -3184,7 +3090,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo roles --reviewed-world <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json> [--role <id>]]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo roles --reviewed-world <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json> [--role <id>]]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once] [--terminal xterm]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
