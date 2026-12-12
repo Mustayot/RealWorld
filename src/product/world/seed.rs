@@ -159,6 +159,9 @@ fn world_changes(fixture: &ProductWorldFixture) -> Vec<Value> {
             for a in &w.actors {
                 add_actor(&a.id, &a.name, &a.role);
             }
+            for u in w.units() {
+                changes.push(entity(&u.id, "item", &u.description, source));
+            }
             return changes;
         }
     };
@@ -233,6 +236,19 @@ pub fn seed_open_runtime(
                 owner,
                 PRODUCT_SEED_MODE,
             ));
+        }
+        if let Definition::Reviewed(w) = &fixture.definition {
+            for u in w.units().iter().filter(|u| u.owner == actor) {
+                changes.push(fact_existing(
+                    &format!("owner-{}", u.id),
+                    &format!("owner:{}:{actor}", u.id),
+                    &u.id,
+                    "ownership_transferred",
+                    "ref",
+                    actor,
+                    PRODUCT_SEED_MODE,
+                ));
+            }
         }
         batches.push((actor, source, changes));
     }

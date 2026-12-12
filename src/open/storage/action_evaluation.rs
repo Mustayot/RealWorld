@@ -16,6 +16,7 @@ pub(super) struct ActionWorldSemantics {
     positions: BTreeMap<String, String>,
     routes: BTreeMap<String, BTreeSet<String>>,
     owners: BTreeMap<String, String>,
+    custody_through: BTreeMap<String, u64>,
     owner_prefixes: Vec<(String, String)>,
     affordances: BTreeMap<String, BTreeSet<String>>,
     lock_states: BTreeMap<String, String>,
@@ -135,6 +136,10 @@ pub(super) fn evaluate(
         loop {
             let mut rejected = None;
             for (step_index, step) in pending_steps.iter().enumerate() {
+                action_state.sim_time_ms = current
+                    .sim_time_ms
+                    .checked_add(evaluation.action_wait_total_ms)
+                    .ok_or_else(|| Error::new("OVERFLOW"))?;
                 if let Some(reason_code) = apply_step(
                     &mut action_state,
                     actor_ref,
@@ -428,6 +433,18 @@ pub(super) fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionW
                         .insert(item_id.to_string(), owner_id.to_string());
                 }
             }
+        } else if pack.revision.starts_with("reviewed-v2-")
+            && rule.access_scope == "private:product-seed"
+            && let Some((item, through)) = rule
+                .rule_ref
+                .strip_prefix("custody-through:")
+                .and_then(|value| value.split_once(':'))
+        {
+            // The reviewed loader emits canonical unsigned milliseconds.
+            // Corrupt limits never expand the handoff window.
+            semantics
+                .custody_through
+                .insert(item.to_string(), through.parse().unwrap_or(0));
         } else if let Some(value) = rule.rule_ref.strip_prefix("owner-prefix:") {
             let mut parts = value.splitn(2, ':');
             if let (Some(prefix), Some(owner_id)) = (parts.next(), parts.next()) {
@@ -477,12 +494,14 @@ pub(super) fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionW
 
 #[derive(Debug, Clone)]
 struct ActionSemanticState {
+    sim_time_ms: u64,
     local_audience: bool,
     entities: BTreeMap<String, String>,
     entity_aliases: BTreeMap<String, String>,
     positions: BTreeMap<String, String>,
     routes: BTreeMap<String, BTreeSet<String>>,
     owners: BTreeMap<String, String>,
+    custody_through: BTreeMap<String, u64>,
     owner_prefixes: Vec<(String, String)>,
     affordances: BTreeMap<String, BTreeSet<String>>,
     lock_states: BTreeMap<String, String>,
@@ -686,6 +705,8 @@ impl ActionSemanticState {
     fn from_projection(projection: &OpenProjection, world: &ActionWorldSemantics) -> Self {
         let mut state = Self {
             local_audience: world.product,
+            sim_time_ms: projection.sim_time_ms,
+            custody_through: world.custody_through.clone(),
             entities: world.entities.clone(),
             entity_aliases: BTreeMap::new(),
             positions: world.positions.clone(),
@@ -1095,7 +1116,12 @@ impl ActionSemanticState {
                     })
                     .map(|(_, owner)| owner.as_str())
             });
-        if owner != Some(actor_id) {
+        if owner != Some(actor_id)
+            || self
+                .custody_through
+                .get(canonical_item_id)
+                .is_some_and(|time| self.sim_time_ms > *time)
+        {
             return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
         }
         if self
@@ -1563,6 +1589,51 @@ mod evaluation_tests {
             OpenProjection::new("action-evaluation", "branch", &pack.digest),
             action_world_semantics(&pack),
         )
+    }
+
+    #[test]
+    fn typed_handoff_observes_preceding_wait_at_the_boundary() {
+        let (mut projection, mut world) = lock_fixture();
+        projection.sim_time_ms = 10;
+        world.entities.insert("other".into(), "actor".into());
+        world.custody_through.insert("key".into(), 17);
+        for (delay, accepted) in [(7, true), (8, false)] {
+            let intent = ActionIntent::with_id(
+                "timed-delivery",
+                vec![
+                    ActionStep {
+                        step_id: "wait".into(),
+                        depends_on: vec![],
+                        action: Action::wait(delay),
+                    },
+                    ActionStep {
+                        step_id: "give".into(),
+                        depends_on: vec!["wait".into()],
+                        action: Action::Transfer {
+                            item_id: "key".into(),
+                            to_actor_id: "other".into(),
+                        },
+                    },
+                ],
+            )
+            .unwrap();
+            let result = evaluate(
+                &projection,
+                &world,
+                ActionEvaluationInput {
+                    changes: &[],
+                    source_refs: &[],
+                    actor_ref: Some("npc-a"),
+                    job_id: "job",
+                    intent: Some(&intent),
+                    seq: 1,
+                },
+                &MockActionReplanner,
+            )
+            .unwrap();
+            assert_eq!(result.action_wait_total_ms, delay);
+            assert_eq!(result.action_changes.iter().any(|c|matches!(c,OpenChange::FactAssert{predicate,..} if predicate=="ownership_transferred")),accepted);
+        }
     }
 
     #[test]

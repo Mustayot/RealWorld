@@ -8,6 +8,11 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Review indexed [source evidence](docs/getting-started/quickstart.md#reviewing-source-evidence)
+  before compiling a selected starting point. Version 2 reviewed worlds
+  support individually held units and source-backed handoff deadlines.
+  Version 1 worlds remain readable.
+
 - Initialize, reopen, fork and replay owned [reviewed worlds](docs/getting-started/quickstart.md#reviewed-origins)
   with varying rosters and maps. [ADR-0006](docs/decisions/adr-0006-reviewed-worlds.md)
   records the new data format and the Rust fixture accessor lifetime change.

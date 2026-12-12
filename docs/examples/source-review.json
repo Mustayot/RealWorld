@@ -1,0 +1,408 @@
+{
+  "schema_version": "realworld.source-review/1",
+  "source": "Ina and her apprentice Vale make tide charts for the quay. Sol watches the salt garden.\nVale carries a blue countersign. Ina holds a second one, green.\nEach countersign may change hands only through the 1500th millisecond, inclusive.\nIna intends to send whichever valid countersign is available to Sol.\nVale says the blue mark is cracked. Ina says it is whole.\nNo one knows the last ferry's berth.\nAfter 2000 the new charter allows handoffs through 3000.\nA witness expects every countersign to return to the quay.\nMuch later Ina reveals the blue mark was hollow all along.",
+  "entries": [
+    {
+      "id": "early",
+      "world_id": "reviewed-charts-early",
+      "origin_ms": 500,
+      "locations": [
+        {
+          "id": "quay",
+          "name": "Chart House",
+          "aliases": [
+            "dock"
+          ],
+          "description": "Survey charts line the wall."
+        },
+        {
+          "id": "garden",
+          "name": "Salt Garden",
+          "aliases": [
+            "beds"
+          ],
+          "description": "Salt crystals glint on the beds."
+        }
+      ],
+      "actors": [
+        {
+          "id": "player",
+          "name": "Vale",
+          "role": "chart apprentice",
+          "location": "quay"
+        },
+        {
+          "id": "ina",
+          "name": "Ina",
+          "role": "chart maker",
+          "location": "quay",
+          "profile": {
+            "goal": "Complete the coastal survey.",
+            "knowledge": "Sol tends the salt garden.",
+            "disposition": "patient"
+          }
+        },
+        {
+          "id": "sol",
+          "name": "Sol",
+          "role": "gardener",
+          "location": "garden",
+          "profile": {
+            "goal": "Survey the western beds.",
+            "knowledge": "An irrigation channel leads to the quay.",
+            "disposition": "inquisitive"
+          }
+        }
+      ],
+      "routes": [
+        [
+          "quay",
+          "garden"
+        ],
+        [
+          "garden",
+          "quay"
+        ]
+      ],
+      "units": [
+        {
+          "id": "blue",
+          "description": "Blue countersign",
+          "owner": "player",
+          "basis": "blue-custody",
+          "deadline": {
+            "law": "old-charter",
+            "through_ms": 1500
+          }
+        },
+        {
+          "id": "green",
+          "description": "Green countersign",
+          "owner": "ina",
+          "basis": "green-custody",
+          "deadline": {
+            "law": "old-charter",
+            "through_ms": 1500
+          }
+        }
+      ]
+    },
+    {
+      "id": "late",
+      "world_id": "reviewed-charts-late",
+      "origin_ms": 2000,
+      "locations": [
+        {
+          "id": "quay",
+          "name": "Chart House",
+          "aliases": [
+            "dock"
+          ],
+          "description": "Survey charts line the wall."
+        },
+        {
+          "id": "garden",
+          "name": "Salt Garden",
+          "aliases": [
+            "beds"
+          ],
+          "description": "Salt crystals glint on the beds."
+        }
+      ],
+      "actors": [
+        {
+          "id": "player",
+          "name": "Vale",
+          "role": "chart apprentice",
+          "location": "quay"
+        },
+        {
+          "id": "ina",
+          "name": "Ina",
+          "role": "chart maker",
+          "location": "quay",
+          "profile": {
+            "goal": "Complete the coastal survey.",
+            "knowledge": "Sol tends the salt garden.",
+            "disposition": "patient"
+          }
+        },
+        {
+          "id": "sol",
+          "name": "Sol",
+          "role": "gardener",
+          "location": "garden",
+          "profile": {
+            "goal": "Survey the western beds.",
+            "knowledge": "An irrigation channel leads to the quay.",
+            "disposition": "inquisitive"
+          }
+        }
+      ],
+      "routes": [
+        [
+          "quay",
+          "garden"
+        ],
+        [
+          "garden",
+          "quay"
+        ]
+      ],
+      "units": [
+        {
+          "id": "blue",
+          "description": "Blue countersign",
+          "owner": "player",
+          "basis": "blue-custody",
+          "deadline": {
+            "law": "new-charter",
+            "through_ms": 3000
+          }
+        },
+        {
+          "id": "green",
+          "description": "Green countersign",
+          "owner": "ina",
+          "basis": "green-custody",
+          "deadline": {
+            "law": "new-charter",
+            "through_ms": 3000
+          }
+        }
+      ]
+    }
+  ],
+  "assertions": [
+    {
+      "statement": {
+        "id": "apprentice",
+        "kind": "relationship",
+        "text": "Vale trains under Ina.",
+        "scope": "public",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "apprentice",
+        "slot": "apprentice",
+        "line": 1,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "blue-custody",
+        "kind": "fact",
+        "text": "At entry Vale holds blue.",
+        "scope": "private:player",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "blue-custody",
+        "slot": "blue-custody",
+        "line": 2,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "I counted the blue piece in my pouch."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "green-custody",
+        "kind": "fact",
+        "text": "At entry Ina holds green.",
+        "scope": "private:ina",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "green-custody",
+        "slot": "green-custody",
+        "line": 2,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "I checked the green piece at dawn."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "old-charter",
+        "kind": "law",
+        "text": "Countersigns may change hands through 1500 ms inclusive.",
+        "scope": "public",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "old-charter",
+        "slot": "charter",
+        "line": 3,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": 2000
+    },
+    {
+      "statement": {
+        "id": "survey",
+        "kind": "plan",
+        "text": "Send a valid countersign to Sol if possible.",
+        "scope": "private:ina",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "survey",
+        "slot": "survey",
+        "line": 4,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "I made a note to myself."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "crack",
+        "kind": "rumor",
+        "text": "The blue mark is cracked.",
+        "scope": "public",
+        "effective_ms": 0,
+        "attributed_to": "player"
+      },
+      "evidence": {
+        "assertion": "crack",
+        "slot": "crack",
+        "line": 5,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "intact",
+        "kind": "rumor",
+        "text": "The blue mark is whole.",
+        "scope": "public",
+        "effective_ms": 0,
+        "attributed_to": "ina"
+      },
+      "evidence": {
+        "assertion": "intact",
+        "slot": "intact",
+        "line": 5,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "berth",
+        "kind": "unknown",
+        "text": "The last berth remains unconfirmed.",
+        "scope": "public",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "berth",
+        "slot": "berth",
+        "line": 6,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "new-charter",
+        "kind": "law",
+        "text": "Countersigns may change hands through 3000 ms inclusive.",
+        "scope": "public",
+        "effective_ms": 2000
+      },
+      "evidence": {
+        "assertion": "new-charter",
+        "slot": "charter",
+        "line": 7,
+        "revealed_ms": 2000,
+        "learned_ms": 2000,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "return",
+        "kind": "development",
+        "text": "All countersigns will return to the quay.",
+        "scope": "public",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "return",
+        "slot": "return",
+        "line": 8,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "Public record."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "hollow",
+        "kind": "fact",
+        "text": "The blue mark is hollow.",
+        "scope": "private:ina",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "hollow",
+        "slot": "hollow",
+        "line": 9,
+        "revealed_ms": 9000,
+        "learned_ms": 0,
+        "via": "I drilled the inner cavity."
+      },
+      "decision": "keep",
+      "until_ms": null
+    },
+    {
+      "statement": {
+        "id": "doubt",
+        "kind": "belief",
+        "text": "Blue may be cracked.",
+        "scope": "private:sol",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "doubt",
+        "slot": "doubt",
+        "line": 5,
+        "revealed_ms": 0,
+        "learned_ms": 0,
+        "via": "I heard Vale at breakfast."
+      },
+      "decision": "keep",
+      "until_ms": null
+    }
+  ]
+}
