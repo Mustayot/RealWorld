@@ -10,8 +10,8 @@ use fixture::*;
 use serde_json::{Value, json};
 
 const MAKE: &str = "Fold the two spare strips to distinguish their uses.";
-const REPORT: &str = "Tell the nearby keeper what is available.";
-const WITHHOLD: &str = "Tell the nearby keeper only that inspection is pending.";
+const REPORT: &str = "Tell the nearby keeper exactly what is available:";
+const WITHHOLD: &str = "Tell the nearby keeper: Inspection is pending.";
 
 fn tool(key: &str, profile: &str) -> Value {
     json!({"op":"entity_create","op_key":key,"source_refs":[POSITION],
@@ -32,7 +32,7 @@ fn cross_actor_decision(w: &Wire) -> Value {
                 ]),
             )
         }
-        ("player", Some(REPORT | WITHHOLD)) => {
+        ("player", Some(input)) if input.starts_with(REPORT) || input == WITHHOLD => {
             let strips: Vec<_> = w
                 .claims()
                 .filter(|(_, c)| c["label"] == "folded strip")
@@ -43,7 +43,7 @@ fn cross_actor_decision(w: &Wire) -> Value {
                 .find(|(_, c)| c["profile_text"] == "For checking alignment.")
                 .unwrap()
                 .1;
-            let text = if w.input() == Some(REPORT) {
+            let text = if input.starts_with(REPORT) {
                 format!("Inspection card: {}", gauge["entity_id"].as_str().unwrap())
             } else {
                 "Inspection is pending.".into()
@@ -138,6 +138,11 @@ fn independently_scheduled_actor_uses_only_the_announced_runtime_identity_after_
             id,
             &changes.iter().find(|c| c["op_key"] == "reference").unwrap()["data"]["entity_id"]
         );
+        let report = if positive {
+            format!("{report} Inspection card: {}", id.as_str().unwrap())
+        } else {
+            report.to_owned()
+        };
         cli(world, "play", &format!("/resume\n{report}\n/quit\n"), true);
         cli(world, "play", "/resume\n/wait\n/quit\n", true);
         let bytes = event_bytes(world);
@@ -661,7 +666,7 @@ fn receipt_grounded_precedent_is_absent_from_an_unbriefed_colocated_actor_reques
 // surfaces. This fixture supplies the uncertainty; detection is not a model result.
 #[test]
 fn contradictory_testimony_does_not_become_world_truth_and_an_uncertain_change_is_withheld() {
-    const SAY: &str = "Quote the conflicting inspection report.";
+    const SAY: &str = "Quote: The inspection report calls the swatch violet.";
     const RUMOR: &str = "The inspection report calls the swatch violet.";
     let root = Workspace::new();
     let world = root.0.join("world");
@@ -778,3 +783,6 @@ mod response_window;
 
 #[path = "product_open_semantics/cross_session.rs"]
 mod cross_session;
+
+#[path = "product_open_semantics/grounded.rs"]
+mod grounded;

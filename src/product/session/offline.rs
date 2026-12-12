@@ -39,6 +39,21 @@ pub(super) fn ordered_input(body: &Value) -> Result<(Map<String, Value>, Value)>
     Ok((fields, task.clone()))
 }
 
+/// Do not synthesize an unrelated action in place of an ordinary request.
+pub(super) fn player_decision(body: &Value) -> Result<Value> {
+    let (fields, _) = ordered_input(body)?;
+    let plan = fields.get("player_intent").ok_or_else(invalid)?;
+    if fields.get("actor_id").and_then(Value::as_str) != Some("player")
+        || fields.get("natural_language_input") != Some(&plan["original_text"])
+    {
+        return Err(invalid());
+    }
+    match plan["exact_hint"]["steps"].as_array().map(Vec::as_slice) {
+        Some([step]) => Ok(json!({"kind":"act","action":step["action"]})),
+        _ => Ok(json!({"kind":"idle"})),
+    }
+}
+
 pub(super) fn mind_update(body: &Value, actor: &str) -> Result<Value> {
     let (state, task) = ordered_input(body)?;
     if state.get("actor_id").and_then(Value::as_str) != Some(actor)

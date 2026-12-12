@@ -181,6 +181,7 @@ static WORLD_DEFINITIONS: &[&WorldDefinition] = &[&archive::DEFINITION, &snowbou
 pub(crate) struct PlayerVocabulary(&'static WorldDefinition);
 
 impl PlayerVocabulary {
+    #[cfg(test)]
     pub(crate) fn location_names(self) -> impl Iterator<Item = &'static str> {
         self.0.locations.iter().map(|&(_, name, _)| name)
     }
@@ -226,16 +227,15 @@ impl PlayerVocabulary {
         item: &str,
         recipient: &str,
     ) -> Option<(&'static str, &'static str)> {
+        let item = item.trim();
+        let item = item.strip_prefix('把').unwrap_or(item);
         let item = self
             .0
             .player_vocabulary
             .transfer_items
             .iter()
             .find_map(|&(id, phrases)| {
-                phrases
-                    .iter()
-                    .any(|phrase| item.contains(phrase))
-                    .then_some(id)
+                phrases.iter().any(|phrase| item == *phrase).then_some(id)
             })?;
         let recipient = self
             .0
@@ -244,10 +244,10 @@ impl PlayerVocabulary {
             .iter()
             .copied()
             .find(|id| {
-                recipient.contains(id)
+                recipient.trim() == *id
                     || self
                         .actor_name(id)
-                        .is_some_and(|name| recipient.contains(name))
+                        .is_some_and(|name| recipient.trim() == name)
             })?;
         Some((item, recipient))
     }
@@ -262,7 +262,7 @@ fn find_interaction(
         shortcut
             .phrases
             .iter()
-            .any(|phrase| text.contains(phrase))
+            .any(|phrase| text == *phrase)
             .then_some((shortcut.target_id, shortcut.affordance_id))
     })
 }

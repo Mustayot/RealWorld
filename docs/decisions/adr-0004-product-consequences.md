@@ -3,7 +3,40 @@
 Status: proposed for review with #106. Prospective implementation in this branch only.
 No historical rewrite, live authorization or new research verdict.
 
-## Authority
+## Prospective ordinary play: issues #126 and #138
+
+This decision supersedes the exclusive action gate below for ordinary play.
+It changes admission prospectively (ordinary interpretation contract v1),
+not the reducer or historical event bytes. The matched and player-silent
+studies keep separate decision policies.
+
+The console reserves explicit controls, exact waits and literal speech.
+Ordinary input goes to interpretation intact. Parsed targets are hints only.
+A judgment may withhold, clarify one missing choice, refuse or return
+consequences. Do not choose a second voluntary step on the player's behalf.
+The offline fixture echoes an exact hint or stays idle; it does not guess.
+
+A replacement binds the active fact, current head, authorized receipt, local
+material and issuer. Its cause explains why; it is not a dispatch key or
+permission. A non-voluntary process can cite a governing local rule and be
+observed on an independent turn. A process does not require a new actor or
+background writer. Simultaneous replacements check the same append prefix.
+
+| Relation | Trust responsibility |
+| --- | --- |
+| Presence | Verify own witnessed position and valid destination, including a genuinely new location. Do not require a walking edge. |
+| Possession | Verify previous holder, actual recipient, exclusivity and existing identity obligations. Do not infer distance. |
+| Keyed lock | Check current locked state, pack key rule and witnessed current custody. No documentary or identity verification follows. |
+| Observation | Keep scoped receipts, claims and private cognition. A recipient sees only its delivery, not sibling changes or private reasons. |
+
+This is not a generic write permission. Keep actor identity, authorization,
+clock arithmetic and append/replay integrity host-side. Existing typed
+paths retain their route, lock, custody, verification and audience checks.
+Do not introduce decorative parallel facts for position or possession.
+No historical rewrite, live authorization or new research verdict follows.
+The checks bind evidence and state, not general semantic entailment.
+
+## Prior authority
 
 In a pack with product profiles (private product-goal rules), only the
 host seed path may initialize protected ledgers. Ordinary proposals and

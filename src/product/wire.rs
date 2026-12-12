@@ -841,6 +841,7 @@ fn ordered_dynamic_state(actor_state: Option<&Value>) -> Result<String> {
         "natural_language_input",
         "player_identity",
         "player_intent",
+        "ordinary_play",
         "mind_retry_instruction",
     ];
     let ordered = fields

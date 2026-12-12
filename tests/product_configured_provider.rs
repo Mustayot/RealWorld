@@ -602,7 +602,7 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
     let cases = [
         (
             "accept",
-            "Please tell the archivist that my registration is unconfirmed.",
+            "Please tell the archivist: My registration is unconfirmed.",
             json!({"kind": "speak", "text": "My registration is unconfirmed."}),
             "speak",
             true,
@@ -1075,11 +1075,11 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
     let cases = [
         (
             "help",
-            Some("Please convey that RW4_CHECKED is the registration status."),
+            Some("Please convey the registration status: RW4_CHECKED"),
         ),
         (
             "block",
-            Some("Please convey that RW4_BLOCKED is the registration status."),
+            Some("Please convey the registration status: RW4_BLOCKED"),
         ),
         ("control", None),
     ];
@@ -1190,7 +1190,7 @@ fn matched_model_loopback_propagates_corrected_receipts_and_changes_decisions() 
             let correction = causal_command(
                 &mut session,
                 &root,
-                "Please privately inform the archivist that RW4_CORRECTION_UNCONFIRMED.",
+                "Please privately inform the archivist: RW4_CORRECTION_UNCONFIRMED",
             );
             assert_eq!(
                 correction["player_action"], "MODEL_PROPOSED",
