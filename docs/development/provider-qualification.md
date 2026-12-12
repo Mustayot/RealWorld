@@ -205,8 +205,8 @@ sends still require campaign-specific admission.
 
 Before publication, review both sides and the context of the proposed diff,
 commit and tag messages, paths, PR metadata, and generated evidence. Use
-an operator-maintained private denylist and the repository's secret
-scanning tools. Publish scope, dispositions and measurements in place of
+the repository's secret scanning tools and any configured operator-private
+checks. Publish scope, dispositions and measurements in place of
 raw captures, approval packets, endpoint or model identifiers.
 
 ## Research response-label configuration
@@ -232,21 +232,30 @@ bind synthetic labels to their own approved profiles.
 
 ## Publication check
 
-Prepare the proposed PR title and body in a local text file. Use a private
-denylist outside the checkout with one literal per line for operational
-identifiers and raw evidence references. Point the check at the publication
-base, the proposed metadata and each file selected for publication.
+Prepare the proposed PR title and body in a local text file. Always run the
+public scan against the publication base, proposed metadata and each file
+selected for publication.
 
 ```sh
-python scripts/check_publication.py --base <main-sha> --private-denylist <private-file> --publication <pr-text>
+python scripts/check_publication.py --base <main-sha> --publication <pr-text>
 ```
+
+If an operator-private denylist is configured, add `--private-denylist
+<private-file>`; keep the file outside the checkout, with one literal per
+line for operational identifiers and raw evidence references. Check any
+configured private inputs and report their actual results. If none are
+configured, report `NOT_CONFIGURED`; no waiver is required. A configured
+but unavailable input or a detected match is not `NOT_CONFIGURED` and
+must not be reported as a pass. This policy supersedes earlier blanket
+private-denylist requirements for new publication; historical results
+remain unchanged.
 
 The checker reads affected paths and complete postimages for outgoing
 commits, staged changes and the working tree. It checks commit messages,
 untracked publication candidates and each supplied file. For a tracked
 repository inventory, run `python scripts/check_publication.py --audit-tree
-HEAD --private-denylist <private-file>`. Use `--private-env <name>` to
-check a local credential in memory. Keep the denylist and configuration
+HEAD` and append any configured private inputs. Use `--private-env <name>`
+to check a local credential in memory. Keep the denylist and configuration
 outside the checkout.
 
 Review full-postimage and full-tree findings privately. Compare historical
