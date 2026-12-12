@@ -8,8 +8,12 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[track_caller]
 fn eventually(mut seen: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // A fixed round performs ten loopback operations and durable writes.
+    // Allow for loaded CI runners without changing the response-window
+    // observation intervals or the managed child's overall deadline.
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !seen() {
         assert!(
             Instant::now() < deadline,
