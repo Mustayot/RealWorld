@@ -40,3 +40,48 @@ require a new authorization and replay protocol. Bind at the reviewed
 boundary instead. Preserve the existing session, event, pack and provider
 versions, research fixtures and version 1 and 2 reviewed identities.
 Earlier readers reject version 3. No existing history is rewritten.
+
+## Data and reader impact
+
+See the [ferry dossier](../examples/ferry-roles.json) and the
+[entry procedure](../getting-started/quickstart.md#choosing-a-role).
+Use `realworld.source-review/2` with a nonempty `playable_roles` array
+of distinct actor IDs on every entry. All people have ordinary profiles.
+No actor, place, unit or statement can claim the reserved ID `player`.
+The review digest has a separate version domain. Review and compilation
+check all offered choices, not just one convenient default.
+
+The compiled version 3 origin adds `casting` to the version 2 shape.
+Its `playable` array is the approved list. Leave `selected` null or
+absent. Only initialization can set it, once. The canonical bound copy
+has the selected source ID, original profiles, private knowledge and all
+other authoring IDs. Treat it as private. A save is not a template.
+Listing options exposes only the eligible IDs, names and occupations.
+
+Validate every logical reference before translating the occupied address
+in the runtime copy. Keep the original typed document for revision and
+save. Translate actor identity, unit owners, private statement audiences
+and attributed speakers together. Evidence follows its statement.
+Descriptions are not searched or rewritten. Reference characters by name
+in prose and by logical ID in structured input. A private fact need not
+be the same as an outsider's report. Include a former habit or relationship
+as private reviewed material for each person who remembers it; one
+person's account does not make the memory mutual.
+
+The seed creates and activates each person once. Open receipts, current
+facts, the authorized view, actor and mind requests, player choice checks
+and slot records all use runtime addresses. The occupied profile, including
+its prior goal and disposition, is absent from the pack. There is no
+automatic memory extraction from a profile. Private rules provide the
+role's scoped evidence to judgment. The player can inspect the same
+reviewed recollections with `/recall`, without a call, time step, mind
+update or implied answer. It is an entry-time account, not a recap of
+later events or a claim of current ownership. Read current receipts for
+changes. Perception and return presentation remain separate work.
+
+The serialized requests retain the ordinary wire contract. The pack
+revision, which covers the binding, changes the material digest. On open,
+check recorded slot addresses against the bound roster and session before
+using them for scheduling. Existing unknown-outcome recovery remains in
+force. Offline tests establish scoping, not semantic accuracy or how a
+real person would respond.

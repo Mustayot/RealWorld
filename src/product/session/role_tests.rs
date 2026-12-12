@@ -1,0 +1,199 @@
+//! Compare the same ordinary turn under different reviewed role bindings.
+use super::*;
+
+const FERRY: &str = include_str!("../../../docs/examples/ferry-roles.json");
+
+fn life(role: &str) -> (PathBuf, ProductSession) {
+    let path = std::env::temp_dir().join(format!(
+        "rw-role-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let doc = path.with_extension("json");
+    fs::write(&doc, FERRY).unwrap();
+    let review = ProductWorldFixture::interpret_source(&doc, "dawn", None).unwrap();
+    let review: Value = serde_json::from_str(&review).unwrap();
+    let origin =
+        ProductWorldFixture::interpret_source(&doc, "dawn", review["accept"].as_str()).unwrap();
+    fs::write(&doc, origin).unwrap();
+    let fixture = ProductWorldFixture::reviewed_entry(&doc, Some(role)).unwrap();
+    fs::remove_file(doc).unwrap();
+    init_fixture(&path, fixture).unwrap();
+    let s = ProductSession::open(&path, None).unwrap();
+    (path, s)
+}
+
+fn wire(root: &Path, step: usize, id: &str) -> Value {
+    read_json(
+        &root
+            .join(EVIDENCE_DIR)
+            .join(format!("step-{step:03}-{id}-ActorIntent.request.json")),
+    )
+    .unwrap()
+}
+
+#[test]
+fn one_body_one_controller_and_no_inherited_intent() {
+    for (role, other, keeper) in [("liv", "noor", "player"), ("noor", "liv", "liv")] {
+        let (root, mut s) = life(role);
+        let start = s.runtime.projection().unwrap();
+        assert_eq!(s.fixture.npc_ids(), [other, "kit"]);
+        assert!(s.fixture.npc_profile("player").is_none());
+        assert!(s.fixture.npc_profile(role).is_none());
+        assert_eq!(s.banner()["player_role"]["id"], role);
+        assert_ne!(s.banner()["player_identity"], role);
+        assert!(ProductSession::open(&root, None).is_err());
+        let bodies = start
+            .entities
+            .values()
+            .filter(|e| e.semantic_kind == "actor" && e.active)
+            .collect::<Vec<_>>();
+        assert_eq!(bodies.len(), 3);
+        assert_eq!(bodies.iter().filter(|e| e.label == "player").count(), 1);
+        assert!(!bodies.iter().any(|e| e.label == role));
+        let facts = |predicate: &str| {
+            start
+                .current_facts
+                .values()
+                .filter(|f| !f.retired && f.predicate == predicate)
+                .map(|f| (f.subject_ref.as_str(), f.object.value.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(facts("ownership_transferred"), [("key", keeper)]);
+        let positions = facts("position_changed");
+        assert_eq!(positions.len(), 3);
+        assert!(positions.contains(&("player", "pier")));
+        for id in ["player", role, "nobody"] {
+            assert!(read_product_actor(&s.runtime, &s.fixture, id).is_err());
+            assert!(
+                validate_product_communication(
+                    &s.runtime,
+                    &s.fixture,
+                    "player",
+                    "speech",
+                    &[id.into()]
+                )
+                .is_err()
+            );
+        }
+        let (memory, error, window) = s.handle_console_line("/recall");
+        assert!(error.is_none() && matches!(window, ResponseWindow::Unchanged));
+        assert_eq!(memory.contains("Noor was my apprentice"), role == "liv");
+        assert_eq!(memory.contains("Liv taught me"), role == "noor");
+        for hidden in [
+            "Willow Bank",
+            "fifth board",
+            "first morning here",
+            "Take the dawn crossing alone",
+        ] {
+            assert!(!memory.contains(hidden));
+        }
+        assert!(s.dispatch("/recall kit").is_err());
+        assert_eq!(s.runtime.projection().unwrap(), start);
+        assert_eq!(s.cursor.next_step, 0);
+        let hunch = "I wonder if Willow Bank might be worth a visit.";
+        s.dispatch(hunch).unwrap();
+        let player = wire(&root, 0, "player");
+        let (fields, _) = offline::ordered_input(&player).unwrap();
+        assert_eq!(fields["player_intent"]["original_text"], hunch);
+        assert_eq!(fields["actor_id"], "player");
+        assert!(!fields.contains_key("current_goal"));
+        assert!(!player.to_string().contains("now docks at Willow Bank"));
+        assert!(!player.to_string().contains("Take the dawn crossing alone"));
+        assert!(player.to_string().contains("not a choice"));
+        assert_eq!(s.runtime.projection().unwrap(), start);
+        let words = "I will stay ashore.";
+        let speech = s.dispatch(&format!("/say {words}")).unwrap();
+        assert_eq!(speech["recipients"], json!([other, "kit"]));
+        for (step, id) in [(1, other), (2, "kit")] {
+            let actor = read_product_actor(&s.runtime, &s.fixture, id).unwrap();
+            assert_eq!(
+                actor
+                    .received_messages
+                    .iter()
+                    .filter(|m| m.speaker_id == "player" && m.text == words)
+                    .count(),
+                1
+            );
+            s.dispatch("/step").unwrap();
+            let request = wire(&root, step, id).to_string();
+            assert!(request.contains(words));
+            assert!(!request.contains("Willow Bank"));
+            assert_eq!(request.contains("Liv taught me"), id == "noor");
+            assert_eq!(
+                request.contains("reviewed:rumor:quoted:effective-ms:0:attributed-to:player"),
+                id == "noor"
+            );
+            assert_eq!(
+                request.contains("reviewed:rumor:news:effective-ms:0:attributed-to:player"),
+                id == "liv"
+            );
+            assert_eq!(request.contains("fifth board"), id == "liv");
+            assert_eq!(request.contains("first morning here"), id == "kit");
+        }
+        assert!(s.runtime.mind_state("player").unwrap().is_none());
+        assert!(s.runtime.mind_state(role).unwrap().is_none());
+        assert!(s.runtime.mind_state(other).unwrap().is_some());
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn identity_claims_or_an_old_habit_cannot_respond_for_the_player() {
+    let (root, mut s) = life("liv");
+    let before = s.runtime.projection().unwrap();
+    for response in [
+        json!({"kind":"idle","actor_id":"noor"}),
+        json!({"kind":"idle","player_role":"kit"}),
+        json!({"kind":"speak","text":"I promise to take the ferry."}),
+        json!({"kind":"act","action":{"kind":"MOVE","destination_id":"loft"}}),
+    ] {
+        consequence_tests::next_player(response);
+        let result = s.dispatch("I consider the weather.").unwrap();
+        assert!(result["model_failure"]["error"].is_string(), "{result}");
+        assert_eq!(s.runtime.projection().unwrap(), before);
+    }
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitted() {
+    let (root, mut s) = life("liv");
+    for (speaker, words) in [("Noor", "check my tide table"), ("Kit", "ferry queue")] {
+        consequence_tests::compare_recognition();
+        let frame = s.advance(1).unwrap();
+        assert_eq!(frame.stop, StepStop::Visible);
+        assert!(
+            frame.text.contains(speaker) && frame.text.contains(words),
+            "{}",
+            frame.text
+        );
+        assert_eq!(frame.receipts.len(), 1);
+    }
+    let view = read_product_player(&s.runtime, &s.fixture).unwrap();
+    assert_eq!(
+        view.received_messages
+            .iter()
+            .map(|m| m.speaker_id.as_str())
+            .collect::<Vec<_>>(),
+        ["noor", "kit"]
+    );
+    let before = s.runtime.projection().unwrap();
+    consequence_tests::next_player(json!({"kind":"speak","text":"This must not arrive."}));
+    consequence_tests::pause_after_capture(s.pause_signal());
+    assert_eq!(s.advance(1).unwrap().stop, StepStop::Paused);
+    assert_eq!(s.runtime.projection().unwrap(), before);
+    drop(s);
+    let mut cold = ProductSession::open(&root, None).unwrap();
+    assert_eq!(cold.runtime.projection().unwrap(), before);
+    assert!(!cold.handle_line("/recall").contains("must not arrive"));
+    assert_eq!(cold.cursor.next_step, 3);
+    assert!(cold.status().unwrap()["call_settlement"]["unsettled"] == true);
+    drop(cold);
+    fs::remove_dir_all(root).unwrap();
+}

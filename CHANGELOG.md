@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- [Choose a reviewed character](docs/getting-started/quickstart.md#choosing-a-role)
+  at entry, recall their past on demand and keep the binding across
+  reopen and fork. Existing player identities and histories are unchanged.
+
 - Review indexed [source evidence](docs/getting-started/quickstart.md#reviewing-source-evidence)
   before compiling a selected starting point. Version 2 reviewed worlds
   support individually held units and source-backed handoff deadlines.

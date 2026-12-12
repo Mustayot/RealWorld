@@ -198,3 +198,191 @@ fn invalid_or_missing_reviewed_material_never_selects_a_registered_world() {
     fs::write(path, original).unwrap();
     assert_eq!(replay(&f)["world_id"], "reviewed-harbor");
 }
+
+fn demo(options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(options)
+        .output_with_input(&[])
+        .unwrap()
+}
+
+fn ferry() -> Value {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/examples/ferry-roles.json"
+    );
+    let review = demo(&["source-review", "--input", source, "--entry", "dawn"]);
+    assert_success(&review);
+    let preview: Value = serde_json::from_slice(&review.stdout).unwrap();
+    let compiled = demo(&[
+        "source-compile",
+        "--input",
+        source,
+        "--entry",
+        "dawn",
+        "--accept",
+        preview["accept"].as_str().unwrap(),
+    ]);
+    assert_success(&compiled);
+    serde_json::from_slice(&compiled.stdout).unwrap()
+}
+
+#[test]
+fn reviewed_role_is_selected_once_then_follows_the_history() {
+    let origin = ferry();
+    let f = Fixture::empty("ferry");
+    let child = Fixture::empty("ferry-branch");
+    let path = f.0.with_extension("json");
+    fs::write(&path, origin.to_string()).unwrap();
+    let source = path.to_str().unwrap();
+    let cast = demo(&["roles", "--reviewed-world", source]);
+    assert_success(&cast);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&cast.stdout).unwrap(),
+        json!([{"id":"liv","name":"Liv","role":"ferry keeper"},{"id":"noor","name":"Noor","role":"apprentice"}])
+    );
+    let dir = f.0.to_str().unwrap();
+    assert_success(&demo(&[
+        "init",
+        "--session",
+        dir,
+        "--reviewed-world",
+        source,
+        "--role",
+        "liv",
+    ]));
+    fs::remove_file(path).unwrap();
+    let before = replay(&f);
+    assert_eq!(before["player_view"]["location_id"], "pier");
+    let output = f.run(
+        "play",
+        "/recall\n/say I am staying here.\ngo upstairs\n/quit\n",
+    );
+    assert_success(&output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    for term in [
+        "你是Liv",
+        "旧日关系",
+        "upstairs steps",
+        "当时以为",
+        "仍不确定",
+        "Noor当时说",
+        "Noor、Kit",
+    ] {
+        assert!(text.contains(term), "{text}");
+    }
+    for term in [
+        "fifth board",
+        "Willow Bank",
+        "Liv taught me",
+        "first morning here",
+    ] {
+        assert!(!text.contains(term), "{text}");
+    }
+    let after = replay(&f);
+    assert_eq!(after["player_view"]["location_id"], "loft");
+    let session = ProductSession::open(&f.0, None).unwrap();
+    let principal = session.banner()["player_identity"].clone();
+    drop(session);
+    for verb in ["replay", "play", "command-stream"] {
+        assert!(
+            !demo(&[verb, "--session", dir, "--role", "noor"])
+                .status
+                .success()
+        );
+    }
+    let fork = f.run(
+        "command-stream",
+        &format!("/resume\n/recall\n/fork {}\n/quit\n", child.0.display()),
+    );
+    assert_success(&fork);
+    assert!(
+        String::from_utf8(fork.stdout)
+            .unwrap()
+            .contains("upstairs steps")
+    );
+    let binding = fs::read(f.0.join("reviewed-world.json")).unwrap();
+    assert_eq!(
+        binding,
+        fs::read(child.0.join("reviewed-world.json")).unwrap()
+    );
+    let mut origin: Value = serde_json::from_slice(&binding).unwrap();
+    assert_eq!(origin["casting"]["selected"], "liv");
+    let child_session = ProductSession::open(&child.0, None).unwrap();
+    assert_ne!(child_session.banner()["player_identity"], principal);
+    assert_eq!(child_session.banner()["player_role"]["id"], "liv");
+    drop(child_session);
+    assert_success(&child.run("command-stream", "/recall\ngo wharf\n/quit\n"));
+    assert_eq!(replay(&child)["player_view"]["location_id"], "pier");
+    assert_eq!(replay(&f), after);
+    origin["casting"]["selected"] = json!("noor");
+    fs::write(f.0.join("reviewed-world.json"), origin.to_string()).unwrap();
+    let checkpoint = snapshot(&f.0);
+    for verb in ["replay", "play"] {
+        assert!(!f.run(verb, "/quit\n").status.success());
+        assert_eq!(snapshot(&f.0), checkpoint);
+    }
+    fs::write(f.0.join("reviewed-world.json"), binding).unwrap();
+    let ledger = f.0.join("product_slots.json");
+    let mut slots = checkpoint["slots"].clone();
+    slots["slots"]["product-player-slot-r0-s0"]["actor_id"] = json!("liv");
+    fs::write(ledger, slots.to_string()).unwrap();
+    assert!(!f.run("play", "/quit\n").status.success());
+    assert_eq!(
+        snapshot(&f.0)["world_projection"],
+        checkpoint["world_projection"]
+    );
+}
+
+#[test]
+fn reviewed_role_rejects_ambiguous_and_unauthorized_origins_before_publication() {
+    let origin = ferry();
+    let f = Fixture::empty("unbound");
+    let path = f.0.with_extension("json");
+    let start = |doc: &Value, options: &[&str]| {
+        fs::write(&path, doc.to_string()).unwrap();
+        let mut args = vec![
+            "init",
+            "--session",
+            f.0.to_str().unwrap(),
+            "--reviewed-world",
+            path.to_str().unwrap(),
+        ];
+        args.extend(options);
+        assert!(!demo(&args).status.success(), "{options:?}");
+        assert!(!f.0.exists());
+    };
+    for options in [
+        &[][..],
+        &["--role", "kit"],
+        &["--role", "Liv"],
+        &["--role", "player"],
+        &["--role", "liv", "--role", "noor"],
+        &["--world", "any"],
+    ] {
+        start(&origin, options);
+    }
+    for (pointer, value) in [
+        ("/casting/playable", json!(["liv", "liv"])),
+        ("/casting/playable", json!(["liv", "ghost"])),
+        ("/casting/selected", json!("noor")),
+        ("/actors/1/id", json!("liv")),
+        ("/actors/1/id", json!("player")),
+        ("/material/2/scope", json!("private:player")),
+        ("/index/units/0/owner", json!("player")),
+        ("/schema_version", json!("realworld.reviewed-world/2")),
+        (
+            "/material/2/text",
+            json!("A shell lies beneath the fifth board."),
+        ),
+    ] {
+        let mut bad = origin.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        start(&bad, &["--role", "liv"]);
+    }
+    start(
+        &serde_json::from_str(HARBOR).unwrap(),
+        &["--role", "porter"],
+    );
+    fs::remove_file(path).unwrap();
+}

@@ -16,6 +16,8 @@ mod offline;
 #[cfg(test)]
 mod offline_regressions;
 mod player_input;
+#[cfg(test)]
+mod role_tests;
 mod semantic_display;
 mod session_lifecycle;
 #[cfg(test)]
