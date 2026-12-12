@@ -386,3 +386,29 @@ fn quoting_or_echoing_the_input_is_not_a_choice_to_speak() {
     drop(session);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_directed_quote_can_precede_the_audience_in_the_sentence() {
+    let (root, mut session) = test_session("quoted-whisper");
+    consequence_tests::next_player(json!({
+        "kind": "act", "action": {"kind":"COMMUNICATE","recipient_ids":["npc-a"],
+            "channel":"whisper","speech_text":"Thanks"},
+        "player_choice":{"speech":"Thanks","channel":"whisper","listeners":["npc-a"]}
+    }));
+    let result = session.dispatch("I whisper “Thanks” to her.").unwrap();
+    assert_eq!(
+        result["authority"]["authority_status"], "accepted",
+        "{result}"
+    );
+    drop(session);
+    let replay = replay_session(&root).unwrap();
+    let last = replay["player_view"]["recent_actions"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(last["result"]["text"], "Thanks");
+    assert_eq!(last["result"]["channel"], "whisper");
+    assert_eq!(last["result"]["listener_refs"], json!(["npc-a"]));
+    fs::remove_dir_all(root).unwrap();
+}

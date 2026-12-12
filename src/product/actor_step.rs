@@ -23,6 +23,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 /// Model alias used by the product actor decision request.
 pub(crate) const PRODUCT_WIRE_TOKEN_CEILING: u32 = 32_768;
@@ -539,23 +540,33 @@ fn check_player_response(
                     || [('"', '"'), ('“', '”'), ('「', '」')]
                         .iter()
                         .any(|&(start, end)| {
-                            input
+                            let mut rest = input;
+                            while let Some((body, tail)) = rest
                                 .split_once(start)
-                                .and_then(|(_, body)| body.strip_suffix(end))
-                                == Some(s)
+                                .and_then(|(_, body)| body.split_once(end))
+                            {
+                                if body == s {
+                                    return true;
+                                }
+                                rest = tail;
+                            }
+                            false
                         }))
         })
     };
     let speech = |text: &Value, audience: &Value, channel: &Value| {
+        let Some(recipients) = listener_set(audience) else {
+            return false;
+        };
         quoted(text)
             && plan["exact_hint"].is_null()
-            && audience.as_array().is_some_and(|ids| {
-                !ids.is_empty()
-                    && ids
-                        .iter()
-                        .all(|id| listeners.iter().any(|listener| id == listener))
-            })
-            && choice == &json!({"speech":text,"listeners":audience,"channel":channel})
+            && recipients
+                .iter()
+                .all(|id| listeners.iter().any(|listener| listener.as_str() == *id))
+            && choice.as_object().is_some_and(|fields| fields.len() == 3)
+            && choice["speech"] == *text
+            && choice["channel"] == *channel
+            && listener_set(&choice["listeners"]) == Some(recipients)
     };
     let allowed = match decision["kind"].as_str() {
         Some("speak") => speech(&decision["text"], &json!(listeners), &json!("speech")),
@@ -584,6 +595,14 @@ fn check_player_response(
         return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
     }
     Ok(())
+}
+
+// Order is not part of the audience. Reject duplicates rather than
+// silently coalescing malformed delivery lists.
+fn listener_set(value: &Value) -> Option<BTreeSet<&str>> {
+    let ids = value.as_array()?;
+    let unique: BTreeSet<_> = ids.iter().map(Value::as_str).collect::<Option<_>>()?;
+    (!unique.is_empty() && unique.len() == ids.len()).then_some(unique)
 }
 
 fn player_effects(input: &str, proposal: &Value, choice: &Value) -> bool {
@@ -813,6 +832,37 @@ fn persist_product_experience(
 mod tests {
     use super::*;
     use crate::actor_response::normalize_model_decision_content_v2;
+
+    #[test]
+    fn directed_quotation_preserves_words_and_the_unique_listener_set() {
+        let listeners = ["reader".to_owned(), "keeper".to_owned()];
+        let reply = json!({"kind":"act", "action":{"kind":"COMMUNICATE","recipient_ids":listeners,
+            "channel":"whisper", "speech_text":"Thanks"}});
+        let mut choice =
+            json!({"speech":"Thanks","channel":"whisper","listeners":["keeper","reader"]});
+        for input in [
+            "I whisper “Thanks” to them.",
+            "I whisper 「Thanks」。",
+            "I whisper \"Thanks\".",
+        ] {
+            let state = json!({"player_intent":{"original_text":input}});
+            assert!(
+                check_player_response(&state, &listeners, &reply, &choice).is_ok(),
+                "{input}"
+            );
+        }
+        let other = json!({"player_intent":{"original_text":"I whisper “Thanks for waiting”."}});
+        assert!(check_player_response(&other, &listeners, &reply, &choice).is_err());
+        let state = json!({"player_intent":{"original_text":"I whisper “Thanks” to them."}});
+        for ids in [
+            json!(["keeper", "keeper"]),
+            json!(["keeper"]),
+            json!(["keeper", "reader", "outsider"]),
+        ] {
+            choice["listeners"] = ids;
+            assert!(check_player_response(&state, &listeners, &reply, &choice).is_err());
+        }
+    }
 
     #[test]
     fn product_decision_preserves_explicit_proposal_rejection() {

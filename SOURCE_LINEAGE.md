@@ -113,11 +113,11 @@ Files covered: 134
     166081  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     31624  src/product/actor_step.rs
+     33870  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
      35288  src/product/session/consequence_tests.rs
-     15712  src/product/session/input_regressions.rs
+     16714  src/product/session/input_regressions.rs
      20145  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
     168117  src/product/session/mod.rs
