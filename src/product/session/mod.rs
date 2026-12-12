@@ -107,6 +107,10 @@ struct CursorFile {
     next_step: usize,
     paused: bool,
     clean_stop: bool,
+    // A clarification has no world event. This flag can only stop the
+    // console timer, never authorize a send or supply a player answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pending_interpretation: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -583,6 +587,7 @@ fn init_fixture(root: &Path, fixture: ProductWorldFixture) -> Result<Value> {
             next_step: 0,
             paused: false,
             clean_stop: false,
+            pending_interpretation: false,
         },
     )?;
     let slots = SlotLedger::fresh();
@@ -820,6 +825,26 @@ impl ProductSession {
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
         let input = normalize_input_line(input);
+        let output = self.dispatch_line(input)?;
+        if output.get("player_action").is_some() {
+            let pending = matches!(
+                response_window_after_line(input, &output),
+                ResponseWindow::Await
+            );
+            if pending != self.cursor.pending_interpretation {
+                self.cursor.pending_interpretation = pending;
+                // Do not turn an already committed reply into an apparent
+                // failure. A stale hold after a crash is conservative; lifecycle
+                // publication also flushes the cleared flag.
+                if pending {
+                    write_json_atomically(&self.root.join(CURSOR_FILE), &self.cursor)?;
+                }
+            }
+        }
+        Ok(output)
+    }
+
+    fn dispatch_line(&mut self, input: &str) -> Result<Value> {
         if input.is_empty() {
             return Ok(json!({"status": "ignored_empty_input"}));
         }
@@ -922,6 +947,7 @@ impl ProductSession {
                 next_step: self.cursor.next_step,
                 paused: false,
                 clean_stop: false,
+                pending_interpretation: self.cursor.pending_interpretation,
             },
         )?;
         let child_slots = self.slots.fork_child();
@@ -992,6 +1018,32 @@ impl ProductSession {
             json!({"status":"enacted","mode":"HOST_AUTHORED/NOT_LIVE","scope_ref":scope,
                   "event_id":event.event_id,"event_digest":event.event_digest,"idempotent":event.idempotent_replay}),
         )
+    }
+
+    // Reconstruct from the role's own evidence, not transcript text or
+    // another actor's most recent activity. A fork may have lost evidence
+    // of the parent's reply; err on the side of yielding to the player.
+    fn awaiting_response(&self) -> Result<bool> {
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        let sequence = |receipt: &crate::product_view::ProductReceiptRef| {
+            receipt
+                .event_id
+                .strip_prefix("open-event-")
+                .and_then(|s| s.parse::<u64>().ok())
+        };
+        let last_action = view
+            .recent_action_receipts
+            .iter()
+            .filter_map(sequence)
+            .max()
+            .unwrap_or(0);
+        Ok(self.cursor.pending_interpretation
+            || view
+                .received_messages
+                .iter()
+                .map(|m| &m.receipt)
+                .chain(view.deliveries.iter().map(|d| &d.receipt))
+                .any(|r| sequence(r).is_none_or(|n| n > last_action)))
     }
 
     fn look(&self) -> Result<Value> {
@@ -2125,7 +2177,7 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
                 ResponseWindow::Continue
             }
         }
-        "/resume" | "/say" => ResponseWindow::Continue,
+        "/resume" => ResponseWindow::Unchanged,
         "" | "/look" | "/recall" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
             ResponseWindow::Unchanged
         }
@@ -2133,7 +2185,8 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
             || outcome["decision"]["kind"] == "clarify"
             || outcome["decision"]["action"]["kind"] == "CLARIFY"
             || outcome["authority"]["authority_status"] == "clarify"
-            || outcome.get("model_failure").is_some() =>
+            || outcome.get("model_failure").is_some()
+            || (outcome.get("player_action").is_some() && !outcome["event_id"].is_string()) =>
         {
             // A submitted line is not necessarily a settled player response.
             // In particular, reserve no next NPC turn while the console asks
@@ -2753,7 +2806,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                 }
             });
-            let mut awaiting_player = false;
+            let mut awaiting_player = session.awaiting_response()?;
             let background_interval = Duration::from_secs(2);
             let mut next_background_tick = Instant::now() + background_interval;
             print!("> ");

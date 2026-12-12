@@ -197,3 +197,44 @@ fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitt
     drop(cold);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn clarification_and_a_question_are_not_answers_across_a_break() {
+    let (root, mut s) = life("liv");
+    assert!(!s.awaiting_response().unwrap());
+    consequence_tests::compare_recognition();
+    assert_eq!(s.advance(1).unwrap().stop, StepStop::Visible);
+    let before = s.runtime.projection().unwrap();
+    for command in ["/look", "/recall", "/pause", "/resume", "/quit"] {
+        let (_, error, effect) = s.handle_console_line(command);
+        assert!(error.is_none() && matches!(effect, ResponseWindow::Unchanged));
+        assert_eq!(s.runtime.projection().unwrap(), before);
+    }
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    assert!(s.awaiting_response().unwrap());
+    s.dispatch("/resume").unwrap();
+    s.dispatch("/say Not today.").unwrap();
+    assert!(!s.awaiting_response().unwrap());
+    let after = s.runtime.projection().unwrap();
+    assert_eq!(after.seq, before.seq + 1);
+    assert_eq!(
+        after
+            .utterances
+            .values()
+            .filter(|u| u.exact_text == "Not today." && u.speaker_ref == "player")
+            .count(),
+        1
+    );
+    consequence_tests::next_player(json!({"kind":"clarify","text":"Which stair?"}));
+    let (_, error, effect) = s.handle_console_line("I examine the stairs.");
+    assert!(error.is_none() && matches!(effect, ResponseWindow::Await));
+    s.dispatch("/quit").unwrap();
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    s.dispatch("/resume").unwrap();
+    assert!(s.awaiting_response().unwrap());
+    assert_eq!(s.runtime.projection().unwrap(), after);
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}

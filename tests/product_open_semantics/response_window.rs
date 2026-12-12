@@ -115,9 +115,19 @@ fn console_reserves_no_next_actor_while_player_can_respond() {
             2,
             "closed world must reopen stopped"
         );
+        write!(stdin, "/resume\n/look\n").unwrap();
+        eventually(|| {
+            String::from_utf8_lossy(&reopen.captured_output().unwrap().0).contains("running")
+        });
+        thread::sleep(Duration::from_millis(2400));
+        assert_eq!(
+            server.request_count(),
+            2,
+            "resume did not answer or waive the exchange"
+        );
         write!(
             stdin,
-            "/resume\nPlease explain what I can verify before I decide.\n/quit\n"
+            "Please explain what I can verify before I decide.\n/quit\n"
         )
         .unwrap();
         drop(stdin);
