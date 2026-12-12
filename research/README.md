@@ -1,5 +1,8 @@
 # Research record
 
+See the [development roadmap](roadmap.md) for current acceptance gates and
+offline readiness.
+
 This directory contains the research record accompanying the prototype: its
 purpose, evidence grading, experiments and result scope, current verdict,
 citation and publication rules, and historical version relationships.

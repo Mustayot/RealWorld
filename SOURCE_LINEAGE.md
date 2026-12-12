@@ -119,7 +119,7 @@ Files covered: 133
      11433  src/product/session/input_regressions.rs
      20145  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    163154  src/product/session/mod.rs
+    166168  src/product/session/mod.rs
       3250  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
      38183  src/product/session/player_input.rs

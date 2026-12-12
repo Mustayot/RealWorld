@@ -198,6 +198,21 @@ fn six_cold_phases_derive_receipt_sensitive_changes_and_balance_the_role_ledgers
                 .iter()
                 .all(|c| c["state"] == "consumed" && c["response_digest"].is_string())
         );
+        // Publish sizes only: an independent reader can reproduce the cost
+        // operands without inspecting or quoting the captured request bodies.
+        for role in ["ActorIntent", "MindInterpreter"] {
+            let sizes: Vec<_> = calls
+                .iter()
+                .filter(|row| row["role"] == role)
+                .map(|row| row["provider_request_bytes"].as_u64().unwrap())
+                .collect();
+            eprintln!(
+                "matched request bytes: arm={arm} role={role} calls={} sum={} largest={}",
+                sizes.len(),
+                sizes.iter().sum::<u64>(),
+                sizes.iter().max().unwrap()
+            );
+        }
         let path = study.root.join(arm);
         let trace = fs::read_to_string(path.join("trace.jsonl")).unwrap();
         let outcomes: Vec<_> = trace

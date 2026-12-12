@@ -772,3 +772,9 @@ fn separate_product_packs_use_the_same_core_but_do_not_share_a_rule_or_checkpoin
 
 #[path = "product_open_semantics/location_scope.rs"]
 mod location_scope;
+
+#[path = "product_open_semantics/response_window.rs"]
+mod response_window;
+
+#[path = "product_open_semantics/cross_session.rs"]
+mod cross_session;

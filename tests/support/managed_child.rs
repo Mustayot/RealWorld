@@ -79,6 +79,11 @@ impl ManagedChild {
         }
     }
 
+    #[allow(dead_code)] // Only interactive integration cases need a live input pipe.
+    pub(crate) fn take_stdin(&mut self) -> Option<std::process::ChildStdin> {
+        self.child.stdin.take()
+    }
+
     pub(crate) fn id(&self) -> u32 {
         self.child.id()
     }

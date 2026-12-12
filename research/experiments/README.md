@@ -162,3 +162,7 @@ None of these failures was hidden by rerunning to obtain a pass.
 - Joint managed-transfer and product-layer scenario: not run (the chains
   never coexisted historically; see [history](../history/README.md)).
 - Concurrent multi-device writes: neither experiment nor commitment.
+
+For current decisions and prospective work see the [development
+roadmap](../roadmap.md), [causal-loop card](causal-loop-acceptance.md)
+and [player-value card](cross-session-player-value.md).
