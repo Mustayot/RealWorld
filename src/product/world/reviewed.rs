@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
+mod interpretation;
+
 const DOCUMENT: &str = "reviewed-world.json";
 const MAX_BYTES: u64 = 65_536;
 pub(super) const SEED_SOURCE: &str = "product:reviewed:SEED/NOT_LIVE";
@@ -25,6 +27,45 @@ pub(super) struct ReviewedWorld {
     pub(super) actors: Vec<Actor>,
     pub(super) routes: Vec<(String, String)>,
     material: Vec<Statement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) index: Option<IndexedOrigin>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IndexedOrigin {
+    entry_id: String,
+    review_sha256: String,
+    evidence: Vec<Provenance>,
+    pub(super) units: Vec<Unit>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Provenance {
+    assertion: String,
+    slot: String,
+    line: usize,
+    revealed_ms: u64,
+    learned_ms: Option<u64>,
+    via: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Unit {
+    pub(super) id: String,
+    pub(super) description: String,
+    pub(super) owner: String,
+    basis: String,
+    deadline: Option<Deadline>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Deadline {
+    law: String,
+    through_ms: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -100,7 +141,63 @@ fn check_text(text: &str) -> Result<()> {
     Ok(())
 }
 
+fn digest(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 impl ReviewedWorld {
+    pub(super) fn units(&self) -> &[Unit] {
+        self.index.as_ref().map_or(&[], |index| &index.units)
+    }
+
+    fn validate_index(&self, index: &IndexedOrigin) -> Result<()> {
+        if !valid_id(&index.entry_id)
+            || !digest(&index.review_sha256)
+            || index.evidence.len() != self.material.len()
+        {
+            return Err(invalid());
+        }
+        let mut slots = BTreeSet::new();
+        for (p, m) in index.evidence.iter().zip(&self.material) {
+            if p.assertion != m.id || !valid_id(&p.slot) || !slots.insert(&p.slot) || p.line == 0 {
+                return Err(invalid());
+            }
+            match (&p.via, p.learned_ms) {
+                (None, None) if m.scope == "hidden" => {}
+                (Some(text), Some(time))
+                    if m.scope != "hidden" && (m.effective_ms..=self.origin_ms).contains(&time) =>
+                {
+                    check_text(text)?
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        let mut bases = BTreeSet::new();
+        for unit in &index.units {
+            check_text(&unit.description)?;
+            if !self.actors.iter().any(|a| a.id == unit.owner)
+                || !bases.insert(&unit.basis)
+                || !self.material.iter().any(|m| {
+                    m.id == unit.basis
+                        && m.kind == "fact"
+                        && (m.scope == "public" || m.scope == format!("private:{}", unit.owner))
+                })
+                || unit.deadline.as_ref().is_some_and(|d| {
+                    !self
+                        .material
+                        .iter()
+                        .any(|m| m.id == d.law && m.kind == "law")
+                })
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
     fn canonical(&self) -> Result<Vec<u8>> {
         let document = serde_json::to_value(self).map_err(|_| invalid())?;
         let bytes = canonical_json(&document)?;
@@ -111,22 +208,22 @@ impl ReviewedWorld {
     }
 
     fn validate(&self) -> Result<()> {
-        if self.schema_version != "realworld.reviewed-world/1"
-            || !self.world_id.starts_with("reviewed-")
+        match (self.schema_version.as_str(), &self.index) {
+            ("realworld.reviewed-world/1", None) => {}
+            ("realworld.reviewed-world/2", Some(index)) => self.validate_index(index)?,
+            _ => return Err(invalid()),
+        }
+        if !self.world_id.starts_with("reviewed-")
             || !valid_id(&self.world_id)
             || self.world_id == "reviewed-"
-            || self.source_sha256.len() != 64
-            || !self
-                .source_sha256
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || !digest(&self.source_sha256)
         {
             return Err(invalid());
         }
         // OpenProposal accepts 32 changes. Each actor needs creation and activation.
         if self.locations.is_empty()
             || self.actors.len() < 2
-            || self.locations.len() + 2 * self.actors.len() > 32
+            || self.locations.len() + 2 * self.actors.len() + self.units().len() > 32
             || self.material.len() > 32
             || self.routes.len() > 64
         {
@@ -177,12 +274,21 @@ impl ReviewedWorld {
                 }
             }
         }
+        for unit in self.units() {
+            if !valid_id(&unit.id) || !ids.insert(&unit.id) {
+                return Err(invalid());
+            }
+        }
         for m in &self.material {
             if !valid_id(&m.id)
                 || !ids.insert(&m.id)
-                || !matches!(m.kind.as_str(), "law" | "fact" | "rumor" | "unknown")
+                || !(matches!(m.kind.as_str(), "law" | "fact" | "rumor" | "unknown")
+                    || self.index.is_some()
+                        && matches!(m.kind.as_str(), "relationship" | "plan" | "belief"))
                 || m.effective_ms > self.origin_ms
-                || (m.scope != "public" && !m.scope.strip_prefix("private:").is_some_and(actor))
+                || (m.scope != "public"
+                    && !(self.index.is_some() && m.scope == "hidden")
+                    && !m.scope.strip_prefix("private:").is_some_and(actor))
                 || (m.kind == "rumor") != m.attributed_to.is_some()
                 || m.attributed_to.as_deref().is_some_and(|id| !actor(id))
             {
@@ -225,21 +331,29 @@ impl ReviewedWorld {
           "routes": routes, "objects": [], "affordances": [], "material": statements})
     }
 
+    // One 1 ms seed wait for the world, then one for each actor. This is
+    // the clock at the first playable instant, inherited unchanged by forks.
+    fn simulation_origin_ms(&self) -> u64 {
+        self.actors.len() as u64 + 1
+    }
+
     fn pack(&self) -> Result<ResearchWorldPack> {
         self.validate()?;
         let revision = format!(
-            "reviewed-v1-{:x}",
+            "reviewed-v{}-{:x}",
+            if self.index.is_some() { 2 } else { 1 },
             base16ct::HexDisplay(&Sha256::digest(self.canonical()?))
         );
+        let mut origin = format!(
+            "origin_ms={}; source_sha256={}",
+            self.origin_ms, self.source_sha256
+        );
+        if self.index.is_some() {
+            origin.push_str(&format!("; simulation_origin_ms={}; source time = origin_ms + (sim_time_ms - simulation_origin_ms)",self.simulation_origin_ms()));
+        }
         let mut rules = vec![
             scoped_rule(SEED_ACTOR, SEED_SOURCE, PRODUCT_SEED_MODE),
-            WorldRule::public(
-                "reviewed:origin",
-                format!(
-                    "origin_ms={}; source_sha256={}",
-                    self.origin_ms, self.source_sha256
-                ),
-            ),
+            WorldRule::public("reviewed:origin", origin),
         ];
         for l in &self.locations {
             rules.push(WorldRule::public(
@@ -277,7 +391,45 @@ impl ReviewedWorld {
                 }
             }
         }
-        for m in &self.material {
+        for unit in self.units() {
+            rules.push(scoped_rule(
+                &unit.owner,
+                format!("owner:{}:{}", unit.id, unit.owner),
+                &format!("Initial custody from {}: {}", unit.basis, unit.description),
+            ));
+            if let Some(d) = &unit.deadline {
+                // Only host admission sees this precision annotation. Actors get the
+                // governing prose solely through its own reviewed knowledge scope.
+                let elapsed = match d.through_ms.checked_sub(self.origin_ms) {
+                    Some(delta) => delta
+                        .checked_add(self.simulation_origin_ms())
+                        .ok_or_else(|| Error::new("OVERFLOW"))?,
+                    None => 0, // expired before the first playable instant
+                };
+                rules.push(scoped_rule(
+                    SEED_ACTOR,
+                    format!("custody-through:{}:{elapsed}", unit.id),
+                    &d.law,
+                ));
+            }
+        }
+        for (i, m) in self.material.iter().enumerate() {
+            let scope = if m.scope == "hidden" {
+                format!("private:{SEED_ACTOR}")
+            } else {
+                m.scope.clone()
+            };
+            if let Some(index) = &self.index
+                && let (Some(via), Some(time)) =
+                    (&index.evidence[i].via, index.evidence[i].learned_ms)
+            {
+                rules.push(WorldRule {
+                    rule_ref: format!("reviewed:learned:{}:at-ms:{time}", m.id),
+                    text: via.clone(),
+                    access_scope: scope.clone(),
+                    formal_constraint: None,
+                });
+            }
             let mut key = format!(
                 "reviewed:{}:{}:effective-ms:{}",
                 m.kind, m.id, m.effective_ms
@@ -288,7 +440,7 @@ impl ReviewedWorld {
             rules.push(WorldRule {
                 rule_ref: key,
                 text: m.text.clone(),
-                access_scope: m.scope.clone(),
+                access_scope: scope,
                 formal_constraint: None,
             });
         }

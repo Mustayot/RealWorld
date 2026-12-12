@@ -18,6 +18,8 @@ mod offline_regressions;
 mod player_input;
 mod semantic_display;
 mod session_lifecycle;
+#[cfg(test)]
+mod source_tests;
 mod stepping;
 pub use stepping::{PauseSignal, PlayEvent, PlayerFrame, StepStop};
 
@@ -2471,6 +2473,23 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         return player_silent::command(&args[1..]);
     }
     match args[0].as_str() {
+        "source-review" | "source-compile" => {
+            let compile = args[0] == "source-compile";
+            if args.len() != if compile { 7 } else { 5 }
+                || args[1] != "--input"
+                || args[3] != "--entry"
+                || (compile && args[5] != "--accept")
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
+            let output = ProductWorldFixture::interpret_source(
+                Path::new(&args[2]),
+                &args[4],
+                args.get(6).map(String::as_str),
+            )?;
+            println!("{output}");
+            Ok(())
+        }
         "study-prepare" | "study-bind" | "study-step" | "study-report" => {
             let output = matched_study::command(args)?;
             println!(
@@ -3036,7 +3055,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json>]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json>]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
