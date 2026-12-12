@@ -1,0 +1,403 @@
+//! Deterministic text control over the same authorized account for opening,
+//! inspection, automatic and manual frames. No narration call or new witness.
+use super::{
+    PlayerFrame, PlayerVocabulary, ProductRunMode, ProductSession, StepStop, format_status,
+    render_recall,
+};
+use crate::product_view::scene::{Detail, Observation, Scene};
+use crate::{OpenFact, OpenObjectKind, Result};
+use serde_json::{Value, json};
+
+const PENDING: &str = "时间停在这里，是否回应由你决定。";
+const QUIET: &str = "暂无新的可见消息。";
+
+// Keep each attribution on one line, including for multi-line testimony.
+pub(super) fn inline(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\u{2028}' | '\u{2029}' => '↵',
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+fn actor(names: PlayerVocabulary, id: &str) -> String {
+    if id == "player" {
+        "你".into()
+    } else {
+        inline(names.actor_name(id).unwrap_or("有人"))
+    }
+}
+
+fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) -> String {
+    let subject = &fact.subject_ref;
+    let object = &fact.object.value;
+    let label = |id: &str| {
+        if id == "player" {
+            return "你".to_string();
+        }
+        if let Some(name) = names
+            .actor_name(id)
+            .or_else(|| names.location_name(id))
+            .or_else(|| names.item_name(id))
+        {
+            return inline(name);
+        }
+        if id.starts_with("entity-") {
+            return "未具名的事物".to_string();
+        }
+        inline(id)
+    };
+    match fact.predicate.as_str() {
+        "position" | "position_changed" if subject == "player" => {
+            format!(
+                "你到了 {}。",
+                inline(
+                    names
+                        .location_name(object)
+                        .or(place)
+                        .unwrap_or("尚未辨明的地方")
+                )
+            )
+        }
+        "ownership_transferred" => {
+            format!("{} 转归{}持有。", label(subject), actor(names, object))
+        }
+        predicate => {
+            let value = if fact.object.kind == OpenObjectKind::Ref {
+                label(object)
+            } else {
+                inline(object)
+            };
+            format!(
+                "{}的{}：{}",
+                label(subject),
+                inline(&predicate.replace('_', " ")),
+                value
+            )
+        }
+    }
+}
+
+fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String {
+    let mut lines = Vec::new();
+    if row.order_unknown {
+        lines.push("这几项的先后次序无法确认。".into());
+    }
+    for item in &row.details {
+        let line = match item {
+            Detail::Heard {
+                speaker,
+                channel,
+                text,
+            } => {
+                let how = match channel.as_str() {
+                    "whisper" => "低声对你说",
+                    "speech" => "说",
+                    _ => "传来消息",
+                };
+                format!("{}{how}：「{}」", actor(names, speaker), inline(text))
+            }
+            Detail::Said {
+                audience,
+                channel,
+                text,
+            } => {
+                let to = audience
+                    .iter()
+                    .map(|id| actor(names, id))
+                    .collect::<Vec<_>>()
+                    .join("、");
+                let how = if channel == "whisper" {
+                    "低声说"
+                } else {
+                    "说"
+                };
+                format!("你对{to}{how}：「{}」", inline(text))
+            }
+            Detail::Delivery { item, held, .. } => {
+                let now = if *held {
+                    ""
+                } else {
+                    "（现在已不在你手中）"
+                };
+                let name = names
+                    .item_name(item)
+                    .map(|s| format!("（{}）", inline(s)))
+                    .unwrap_or_default();
+                format!("你收到 {}{name}。{now}", inline(item))
+            }
+            Detail::Wait(ms) => format!("过去了 {ms} 毫秒。"),
+            Detail::Entity { label, description } => {
+                format!("{}：{}", inline(label), inline(description))
+            }
+            Detail::Assertion(fact) => {
+                let place = scene
+                    .location_receipt
+                    .as_ref()
+                    .filter(|r| r.receipt_id == row.receipt.receipt_id)
+                    .and(scene.location.as_deref());
+                describe_fact(names, fact, place)
+            }
+            Detail::Retraction { previous, .. } => match previous {
+                Some(fact) => format!("先前的记录已撤回：「{}」", describe_fact(names, fact, None)),
+                None => "先前的一项记录已撤回，原内容未能确认。".into(),
+            },
+        };
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+fn position(scene: &Scene) -> String {
+    let mut line = format!(
+        "你在 {}。",
+        inline(scene.location.as_deref().unwrap_or("尚未辨明的地方"))
+    );
+    if let Some(description) = &scene.description {
+        line.push_str(&inline(description));
+    }
+    if !scene.routes.is_empty() {
+        line.push_str(&format!(
+            "\n从这里可通往 {}。",
+            inline(&scene.routes.join("、"))
+        ));
+    }
+    line
+}
+
+fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
+    let mut lines = vec![position(scene)];
+    if !scene.held.is_empty() {
+        let items = scene
+            .held
+            .iter()
+            .map(|(id, _)| inline(names.item_name(id).unwrap_or(id)))
+            .collect::<Vec<_>>();
+        lines.push(format!("你手里有{}。", items.join("、")));
+    }
+    let skip = if full {
+        0
+    } else {
+        scene.observations.len().saturating_sub(5)
+    };
+    if !scene.observations.is_empty() {
+        lines.push(
+            if skip > 0 {
+                "最近的经历（/look 可查看更早的见闻）："
+            } else {
+                "此前的见闻："
+            }
+            .into(),
+        );
+        lines.extend(
+            scene.observations[skip..]
+                .iter()
+                .map(|row| describe(scene, names, row)),
+        );
+    }
+    lines.join("\n")
+}
+
+impl ProductSession {
+    pub(super) fn scene(&self) -> Result<Scene> {
+        let mut scene = Scene::read(&self.runtime, &self.fixture)?;
+        scene.pending |= self.cursor.pending_interpretation;
+        Ok(scene)
+    }
+
+    pub(super) fn opening(&self, banner: &Value) -> Result<(String, bool)> {
+        let scene = self.scene()?;
+        let mut lines = vec![match &self.mode {
+            ProductRunMode::OfflineFixture => "离线模拟，不会联系外部模型。".into(),
+            ProductRunMode::Live(_) => {
+                format!("已配置的提供方：{}", inline(self.mode.model_label()))
+            }
+        }];
+        if let Some(entry) = banner["entry"].as_str() {
+            lines.push(inline(entry));
+            let recall = self.fixture.recall()?;
+            if let Some(memory) = recall["history"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["kind"] == "relationship"))
+                .and_then(|r| r["text"].as_str())
+            {
+                lines.push(format!("旧日关系（当时的记忆）：「{}」", inline(memory)));
+            }
+        }
+        lines.push(context(&scene, self.fixture.player_vocabulary(), false));
+        if self.cursor.paused {
+            lines.push("已暂停。输入 /resume 恢复。".into());
+        }
+        if scene.pending {
+            lines.push(PENDING.into());
+        }
+        lines.push("直接描述你的行动或话语。输入 /help 查看控制命令。".into());
+        Ok((lines.join("\n"), scene.pending))
+    }
+
+    pub(super) fn scene_evidence(&self) -> Result<Value> {
+        let scene = self.scene()?;
+        let evidence = scene
+            .observations
+            .iter()
+            .map(|o| {
+                let facts =
+                    o.details
+                        .iter()
+                        .filter_map(|detail| match detail {
+                            Detail::Assertion(fact) => Some(&fact.fact_id),
+                            Detail::Retraction { fact_id, .. }
+                            | Detail::Delivery { fact_id, .. } => Some(fact_id),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                json!({"event":o.receipt.event_id,"receipt":o.receipt.receipt_id,"facts":facts})
+            })
+            .collect::<Vec<_>>();
+        Ok(
+            json!({"evidence":evidence,"held":scene.held,"position":scene.location_receipt.map(|r|r.receipt_id)}),
+        )
+    }
+
+    pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
+        let scene = self.scene()?;
+        let mut text = context(&scene, self.fixture.player_vocabulary(), true);
+        if scene.pending {
+            text.push_str(&format!("\n{PENDING}"));
+        }
+        Ok(PlayerFrame {
+            stop,
+            text,
+            receipts: scene
+                .observations
+                .iter()
+                .map(|o| o.receipt.receipt_id.clone())
+                .collect(),
+        })
+    }
+
+    pub(super) fn new_observations(&self, after: u64) -> Result<PlayerFrame> {
+        let scene = self.scene()?;
+        let names = self.fixture.player_vocabulary();
+        let mut receipts = Vec::new();
+        let mut lines = Vec::new();
+        for row in scene.observations.iter().filter(|row| row.seq > after) {
+            lines.push(describe(&scene, names, row));
+            receipts.push(row.receipt.receipt_id.clone());
+        }
+        let stop = if lines.is_empty() {
+            lines.push(QUIET.into());
+            StepStop::QuietBound
+        } else {
+            lines.push(PENDING.into());
+            StepStop::Visible
+        };
+        Ok(PlayerFrame {
+            stop,
+            text: lines.join("\n"),
+            receipts,
+        })
+    }
+
+    pub(super) fn player_result(&self, output: &Value) -> Result<PlayerFrame> {
+        let mut receipts = Vec::new();
+        let mut lines = Vec::new();
+        if output["player_action"] == "MODEL_PROPOSED" && output["mode"] == "OFFLINE_FIXTURE" {
+            lines.push("离线模拟：".into());
+        }
+        if let Some(id) = output["event_id"].as_str() {
+            let scene = self.scene()?;
+            let names = self.fixture.player_vocabulary();
+            for row in scene
+                .observations
+                .iter()
+                .filter(|o| o.receipt.event_id == id)
+            {
+                receipts.push(row.receipt.receipt_id.clone());
+                lines.push(describe(&scene, names, row));
+                if scene
+                    .location_receipt
+                    .as_ref()
+                    .is_some_and(|r| r.event_id == id)
+                    && let Some(desc) = &scene.description
+                {
+                    lines.push(inline(desc));
+                }
+            }
+            if output["execution"]["status"] == "partial_replanned" {
+                lines.push("只有部分行动完成。".into());
+            }
+        }
+        if receipts.is_empty() {
+            lines.push(unsettled(output));
+            if self.cursor.pending_interpretation {
+                lines.push(PENDING.into());
+            }
+        }
+        Ok(PlayerFrame {
+            stop: StepStop::Submitted,
+            text: lines.join("\n"),
+            receipts,
+        })
+    }
+
+    pub(super) fn ordinary_line(&self, input: &str, out: &Value) -> Result<String> {
+        let command = input.split_whitespace().next().unwrap_or_default();
+        Ok(match command {
+            "" => String::new(),
+            "/step" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
+            "/wait" => self.new_observations(out["before_seq"].as_u64().unwrap_or(u64::MAX))?.text,
+            "/look" => self.scene_frame(StepStop::Observed)?.text,
+            "/recall" => render_recall(out),
+            "/status" => format_status(out),
+            "/evidence" => format!("观察依据：{out}"),
+            "/pause" => "已暂停（paused）。".into(),
+            "/resume" => if self.scene()?.pending { format!("已恢复（running）。{PENDING}") } else { "已恢复（running）。".into() },
+            "/quit" => "已保存并退出。".into(),
+            "/fork" => "已从这里另存一条分支。".into(),
+            "/help" => "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；/pause 暂停；/resume 恢复；/quit 退出。诊断：/status /evidence。".into(),
+            _ => self.player_result(out)?.text,
+        })
+    }
+}
+
+// Interpretations that never became events are not scenes. Attribute the
+// question or ruling, and never read a proposed effect back as an action.
+fn unsettled(out: &Value) -> String {
+    let decision = &out["decision"];
+    let authority = &out["authority"]["authority_status"];
+    if out.get("model_failure").is_some() {
+        return "这次未能完成判断，不能确认结果。".into();
+    }
+    let prompt = if out["player_action"] == "CLARIFY" {
+        out["prompt"].as_str()
+    } else if decision["kind"] == "clarify" {
+        decision["text"].as_str()
+    } else if authority == "clarify" {
+        decision["proposal"]["safe_question"].as_str()
+    } else {
+        None
+    };
+    if let Some(text) = prompt {
+        return format!("需要澄清：「{}」", inline(text));
+    }
+    if authority == "rejected"
+        && decision["proposal"]["disposition"] == "reject"
+        && let Some(reason) = decision["proposal"]["reasoning_summary"].as_str()
+    {
+        return format!("没有发生。判断给出的理由：「{}」", inline(reason));
+    }
+    if authority == "rejected" || out["execution"]["status"] == "rejected" {
+        return "这次行动没有通过核验。".into();
+    }
+    if authority == "rejudge" {
+        return "结果仍有疑问，未自动重试。".into();
+    }
+    if decision["kind"] == "idle" && out["mode"] == "OFFLINE_FIXTURE" {
+        return "离线模拟无法判断这次尝试，世界没有因此改变。".into();
+    }
+    "没有可确认的新变化。".into()
+}

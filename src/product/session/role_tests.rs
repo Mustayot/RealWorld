@@ -4,6 +4,10 @@ use super::*;
 const FERRY: &str = include_str!("../../../docs/examples/ferry-roles.json");
 
 fn life(role: &str) -> (PathBuf, ProductSession) {
+    life_from(role, FERRY)
+}
+
+fn life_from(role: &str, source: &str) -> (PathBuf, ProductSession) {
     let path = std::env::temp_dir().join(format!(
         "rw-role-{}-{}",
         std::process::id(),
@@ -13,7 +17,7 @@ fn life(role: &str) -> (PathBuf, ProductSession) {
             .as_nanos()
     ));
     let doc = path.with_extension("json");
-    fs::write(&doc, FERRY).unwrap();
+    fs::write(&doc, source).unwrap();
     let review = ProductWorldFixture::interpret_source(&doc, "dawn", None).unwrap();
     let review: Value = serde_json::from_str(&review).unwrap();
     let origin =
@@ -201,7 +205,7 @@ fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitt
 #[test]
 fn clarification_and_a_question_are_not_answers_across_a_break() {
     let (root, mut s) = life("liv");
-    assert!(!s.awaiting_response().unwrap());
+    assert!(!s.scene().unwrap().pending);
     consequence_tests::compare_recognition();
     assert_eq!(s.advance(1).unwrap().stop, StepStop::Visible);
     let before = s.runtime.projection().unwrap();
@@ -212,10 +216,10 @@ fn clarification_and_a_question_are_not_answers_across_a_break() {
     }
     drop(s);
     let mut s = ProductSession::open(&root, None).unwrap();
-    assert!(s.awaiting_response().unwrap());
+    assert!(s.scene().unwrap().pending);
     s.dispatch("/resume").unwrap();
     s.dispatch("/say Not today.").unwrap();
-    assert!(!s.awaiting_response().unwrap());
+    assert!(!s.scene().unwrap().pending);
     let after = s.runtime.projection().unwrap();
     assert_eq!(after.seq, before.seq + 1);
     assert_eq!(
@@ -233,8 +237,134 @@ fn clarification_and_a_question_are_not_answers_across_a_break() {
     drop(s);
     let mut s = ProductSession::open(&root, None).unwrap();
     s.dispatch("/resume").unwrap();
-    assert!(s.awaiting_response().unwrap());
+    assert!(s.scene().unwrap().pending);
     assert_eq!(s.runtime.projection().unwrap(), after);
     drop(s);
     fs::remove_dir_all(root).unwrap();
+}
+
+fn act_as(s: &mut ProductSession, id: &str, action: Action) {
+    let seq = s.runtime.projection().unwrap().seq;
+    let intent = ActionIntent::with_id(
+        format!("turn-{seq}"),
+        vec![ActionStep {
+            step_id: "one".into(),
+            depends_on: vec![],
+            action,
+        }],
+    )
+    .unwrap();
+    let outcome = s
+        .runtime
+        .product_submit_actor_action(
+            AuthContext::Npc(id.into()),
+            "Morning by the ferry",
+            intent,
+            None,
+        )
+        .unwrap();
+    assert!(outcome.event.is_some());
+}
+
+#[test]
+fn the_same_pier_is_not_the_same_audience() {
+    let source = FERRY.replace("\"name\": \"Kit\"", "\"name\": \"Noora\"");
+    for (role, other) in [("liv", "noor"), ("noor", "liv")] {
+        let (root, mut s) = life_from(role, &source);
+        let opening = s.opening(&s.banner()).unwrap().0;
+        assert_eq!(opening.contains("Iron key"), role == "liv", "{opening}");
+        assert!(!opening.contains("Willow Bank") && !opening.contains("fifth board"));
+        let start = s.runtime.projection().unwrap().seq;
+        let mut say = |speaker: &str, listener: &str, channel: &str, text: &str| {
+            let recipients = vec![listener.to_owned()];
+            validate_product_communication(&s.runtime, &s.fixture, speaker, channel, &recipients)
+                .unwrap();
+            act_as(
+                &mut s,
+                speaker,
+                Action::Communicate {
+                    recipient_ids: recipients,
+                    channel: channel.into(),
+                    speech_text: text.into(),
+                },
+            );
+        };
+        say(other, "player", "speech", "The notice says 08:15, I think.");
+        for _ in 0..2 {
+            say(
+                "kit",
+                if role == "liv" { "player" } else { "liv" },
+                "whisper",
+                "The fare is 17.",
+            );
+        }
+        say(
+            "kit",
+            "player",
+            "speech",
+            "Correction: 08:50. Can you confirm?",
+        );
+        let before_move = s.runtime.projection().unwrap().seq;
+        act_as(
+            &mut s,
+            "kit",
+            Action::Move {
+                destination_id: "loft".into(),
+            },
+        );
+        let quiet = s.new_observations(before_move).unwrap();
+        assert_eq!(quiet.stop, StepStop::QuietBound);
+        assert!(quiet.receipts.is_empty() && !quiet.text.contains("Noora"));
+        let delta = s.new_observations(start).unwrap();
+        assert_eq!(delta.receipts.len(), if role == "liv" { 4 } else { 2 });
+        let view = s.handle_line("/look");
+        let speaker = if role == "liv" { "Noor" } else { "Liv" };
+        assert!(
+            view.contains(&format!("{speaker}说：「The notice says 08:15, I think.」")),
+            "{view}"
+        );
+        assert_eq!(
+            view.matches("Noora低声对你说：「The fare is 17.」").count(),
+            if role == "liv" { 2 } else { 0 }
+        );
+        assert!(view.contains("Noora说：「Correction: 08:50. Can you confirm?」"));
+        assert!(view.find("08:15").unwrap() < view.find("08:50").unwrap());
+        assert!(view.contains("A bell hangs over the steps.") && view.contains("是否回应"));
+        for hidden in [
+            "A skylight",
+            "Willow Bank",
+            "fifth board",
+            "first morning here",
+            "动作",
+            "MOVE",
+            "player_identity",
+            "open-event-",
+            "fact-",
+            "COMMUNICATE",
+        ] {
+            assert!(!view.contains(hidden), "{view}");
+        }
+        let history = s.runtime.projection().unwrap();
+        let observation = s.handle_event(PlayEvent::Observe).unwrap();
+        assert_eq!(observation.text, view);
+        assert_eq!(observation.receipts, delta.receipts);
+        let (evidence, error, window) = s.handle_console_line("/evidence");
+        assert!(error.is_none() && matches!(window, ResponseWindow::Unchanged));
+        assert!(delta.receipts.iter().all(|r| evidence.contains(r)));
+        s.dispatch("/quit").unwrap();
+        drop(s);
+        let mut cold = ProductSession::open(&root, None).unwrap();
+        assert_eq!(cold.handle_line("/look"), view);
+        assert_eq!(cold.runtime.projection().unwrap(), history);
+        cold.dispatch("/resume").unwrap();
+        let moved = cold.handle_event(PlayEvent::Submit("go upstairs")).unwrap();
+        assert!(
+            moved.text.contains("Bell Loft") && moved.text.contains("A skylight"),
+            "{}",
+            moved.text
+        );
+        assert!(!moved.text.contains("08:50") && !moved.text.contains("Noora"));
+        drop(cold);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

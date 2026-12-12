@@ -212,6 +212,19 @@ impl<'a> PlayerVocabulary<'a> {
         }
     }
 
+    /// Only public names and the occupied role's own original unit labels.
+    /// A later delivery does not reveal another role's private description.
+    pub(crate) fn item_name(self, id: &str) -> Option<&'a str> {
+        match self.0 {
+            Definition::Builtin(d) => d.objects.iter().find(|o| o.id == id).map(|o| o.name),
+            Definition::Reviewed(w) => w
+                .units()
+                .iter()
+                .find(|u| u.id == id && u.owner == "player")
+                .map(|u| u.description.as_str()),
+        }
+    }
+
     pub(crate) fn actor_name(self, id: &str) -> Option<&'a str> {
         match self.0 {
             Definition::Builtin(d) => d

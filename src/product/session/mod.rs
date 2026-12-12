@@ -16,6 +16,7 @@ mod offline;
 #[cfg(test)]
 mod offline_regressions;
 mod player_input;
+mod presentation;
 #[cfg(test)]
 mod role_tests;
 mod semantic_display;
@@ -812,12 +813,18 @@ impl ProductSession {
         } else {
             ResponseWindow::Unchanged
         };
+        if !self.command_stream && error.is_none() {
+            return match self.ordinary_line(input, &output) {
+                Ok(text) => (text, None, response_window),
+                Err(e) => (
+                    format!("无法确认可见结果：{}", e.code()),
+                    Some(e),
+                    ResponseWindow::Await,
+                ),
+            };
+        }
         (
-            if input.split_whitespace().next() == Some("/wait") && error.is_none() {
-                render_round(self.fixture.player_vocabulary(), &round_display(&output))
-            } else {
-                render_console_output(self.fixture.player_vocabulary(), input, &output)
-            },
+            render_console_output(self.fixture.player_vocabulary(), input, &output),
             error,
             response_window,
         )
@@ -857,6 +864,7 @@ impl ProductSession {
             let argument = parts.next().unwrap_or_default().trim();
             let result = match name {
                 "look" => self.look(),
+                "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait" => self.wait_round(),
                 "step" => self.advance(1).and_then(|frame| {
@@ -1018,32 +1026,6 @@ impl ProductSession {
             json!({"status":"enacted","mode":"HOST_AUTHORED/NOT_LIVE","scope_ref":scope,
                   "event_id":event.event_id,"event_digest":event.event_digest,"idempotent":event.idempotent_replay}),
         )
-    }
-
-    // Reconstruct from the role's own evidence, not transcript text or
-    // another actor's most recent activity. A fork may have lost evidence
-    // of the parent's reply; err on the side of yielding to the player.
-    fn awaiting_response(&self) -> Result<bool> {
-        let view = read_product_player(&self.runtime, &self.fixture)?;
-        let sequence = |receipt: &crate::product_view::ProductReceiptRef| {
-            receipt
-                .event_id
-                .strip_prefix("open-event-")
-                .and_then(|s| s.parse::<u64>().ok())
-        };
-        let last_action = view
-            .recent_action_receipts
-            .iter()
-            .filter_map(sequence)
-            .max()
-            .unwrap_or(0);
-        Ok(self.cursor.pending_interpretation
-            || view
-                .received_messages
-                .iter()
-                .map(|m| &m.receipt)
-                .chain(view.deliveries.iter().map(|d| &d.receipt))
-                .any(|r| sequence(r).is_none_or(|n| n > last_action)))
     }
 
     fn look(&self) -> Result<Value> {
@@ -2177,10 +2159,8 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
                 ResponseWindow::Continue
             }
         }
-        "/resume" => ResponseWindow::Unchanged,
-        "" | "/look" | "/recall" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
-            ResponseWindow::Unchanged
-        }
+        "" | "/resume" | "/look" | "/evidence" | "/recall" | "/status" | "/help" | "/pause"
+        | "/fork" | "/quit" => ResponseWindow::Unchanged,
         _ if outcome["player_action"] == "CLARIFY"
             || outcome["decision"]["kind"] == "clarify"
             || outcome["decision"]["action"]["kind"] == "CLARIFY"
@@ -2200,11 +2180,14 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
 fn render_recall(output: &Value) -> String {
     let mut lines = vec![format!(
         "{}的过往（初入时的记忆，不代表现状或你的选择）：",
-        output["role"]["name"].as_str().unwrap_or_default()
+        presentation::inline(output["role"]["name"].as_str().unwrap_or_default())
     )];
     for row in output["history"].as_array().into_iter().flatten() {
         let label = match row["kind"].as_str() {
-            Some("rumor") => format!("{}当时说", row["speaker"].as_str().unwrap_or_default()),
+            Some("rumor") => format!(
+                "{}当时说",
+                presentation::inline(row["speaker"].as_str().unwrap_or_default())
+            ),
             Some("unknown") => "仍不确定".into(),
             Some("belief") => "当时以为".into(),
             Some("plan") => "曾经的打算".into(),
@@ -2214,8 +2197,8 @@ fn render_recall(output: &Value) -> String {
         lines.push(format!(
             "{}：{}（{}）",
             label,
-            row["text"].as_str().unwrap_or_default(),
-            row["via"].as_str().unwrap_or_default()
+            presentation::inline(row["text"].as_str().unwrap_or_default()),
+            presentation::inline(row["via"].as_str().unwrap_or_default())
         ));
     }
     if lines.len() == 1 {
@@ -2787,10 +2770,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let mut session = ProductSession::open(root, config.as_deref())?;
             session.repair_once = repair;
             let banner = session.banner();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&banner).map_err(|_| Error::new("SERIALIZE_ERROR"))?
-            );
+            let (opening, mut awaiting_player) = session.opening(&banner)?;
+            println!("{opening}");
             append_transcript(
                 &session.root.join(TRANSCRIPT_FILE),
                 "output",
@@ -2806,7 +2787,6 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                 }
             });
-            let mut awaiting_player = session.awaiting_response()?;
             let background_interval = Duration::from_secs(2);
             let mut next_background_tick = Instant::now() + background_interval;
             print!("> ");
@@ -2874,13 +2854,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                     "background_output",
                                     &evidence,
                                 )?;
-                                println!("\n[世界自动运行]\n{output}");
+                                if awaiting_player {
+                                    print!("\n{output}\n> ");
+                                    io::stdout()
+                                        .flush()
+                                        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                                }
                             }
                             next_background_tick = Instant::now() + background_interval;
-                            print!("> ");
-                            io::stdout()
-                                .flush()
-                                .map_err(|_| Error::new("STORAGE_ERROR"))?;
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => {

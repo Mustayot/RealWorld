@@ -278,7 +278,18 @@ fn configured_correction_is_append_only_and_replay_preserves_prior_display() {
     let world = root.0.join("world");
     cli(&world, "init", "", false);
     let server = bind(&world, 2, color_decision);
-    let printed = cli(&world, "play", &format!("{OBSERVE}\n/quit\n"), true);
+    let printed = cli(
+        &world,
+        "play",
+        &format!("{OBSERVE}\n/evidence\n/quit\n"),
+        true,
+    );
+    let (ordinary, _) = printed.split_once("观察依据：").unwrap();
+    assert!(
+        ordinary.contains("blue")
+            && !ordinary.contains("open-event-")
+            && !ordinary.contains("fact-")
+    );
     let prefix = event_bytes(&world);
     let prior = events(&prefix).pop().unwrap();
     let old_id = &prior["normalized_changes"][0]["data"]["fact_id"];
@@ -290,9 +301,12 @@ fn configured_correction_is_append_only_and_replay_preserves_prior_display() {
     let corrected = cli(
         &world,
         "play",
-        &format!("/resume\n{CORRECT}\n/quit\n"),
+        &format!("/resume\n{CORRECT}\n/evidence\n/quit\n"),
         true,
     );
+    let (ordinary, _) = corrected.split_once("观察依据：").unwrap();
+    assert!(ordinary.contains("green") && ordinary.contains("撤回") && ordinary.contains("blue"));
+    assert!(!ordinary.contains("open-event-") && !ordinary.contains("fact-"));
     let bytes = event_bytes(&world);
     assert_eq!(bytes.len(), prefix.len() + 1);
     assert_eq!(bytes[..prefix.len()], prefix);
