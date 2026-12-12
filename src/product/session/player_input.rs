@@ -312,8 +312,7 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
     if let Some(rest) =
         strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
     {
-        let target = rest.trim().trim_end_matches(['。', '！', '!']);
-        let Some(destination_id) = vocabulary.location_id(target) else {
+        let Some(destination_id) = vocabulary.location_id(rest) else {
             return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {

@@ -59,7 +59,8 @@ The following are technical bounds, not laws of a fictional world.
   ASCII letter followed by lowercase letters, digits or hyphens, at most
   48 bytes in total. Reserve `player` for the one player actor. Do not use
   `author`, `verifier`, `system`, `product-seed`, `entity-*` or `player-*`.
-  Location ID, name and aliases must be unambiguous exact terms. Aliases
+  Location ID, name and aliases must be distinct, nonempty terms after
+  stripping trailing sentence punctuation (U+3002, U+FF01 or `!`). Aliases
   are provisional input hints, not permissions. Routes are distinct
   directed pairs of different locations. Supply both pairs for a return trip.
 - Each actor starts at one existing location. Every NPC has a private

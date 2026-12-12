@@ -141,7 +141,8 @@ impl ReviewedWorld {
             check_text(&l.description)?;
             for term in [&l.id, &l.name].into_iter().chain(&l.aliases) {
                 check_text(term)?;
-                if !terms.insert(term) {
+                let key = super::location_term(term);
+                if key.is_empty() || key.trim_end() != key || !terms.insert(key) {
                     return Err(invalid());
                 }
             }

@@ -178,6 +178,12 @@ struct WorldDefinition {
 
 static WORLD_DEFINITIONS: &[&WorldDefinition] = &[&archive::DEFINITION, &snowbound_inn::DEFINITION];
 
+/// Use the same destination key at admission and lookup. This applies to
+/// provisional move hints only; the original utterance remains untouched.
+fn location_term(text: &str) -> &str {
+    text.trim().trim_end_matches(['。', '！', '!'])
+}
+
 /// Read-only names and supported input shortcuts for one selected product world.
 #[derive(Clone, Copy)]
 pub(crate) struct PlayerVocabulary<'a>(&'a Definition);
@@ -221,6 +227,7 @@ impl<'a> PlayerVocabulary<'a> {
     }
 
     pub(crate) fn location_id(self, text: &str) -> Option<&'a str> {
+        let text = location_term(text);
         match self.0 {
             Definition::Builtin(d) => d
                 .locations
@@ -236,7 +243,9 @@ impl<'a> PlayerVocabulary<'a> {
                 .locations
                 .iter()
                 .find(|l| {
-                    l.id == text || l.name == text || l.aliases.iter().any(|alias| alias == text)
+                    l.id == text
+                        || location_term(&l.name) == text
+                        || l.aliases.iter().any(|alias| location_term(alias) == text)
                 })
                 .map(|l| l.id.as_str()),
         }

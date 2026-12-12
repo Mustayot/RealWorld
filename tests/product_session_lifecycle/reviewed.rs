@@ -138,6 +138,31 @@ fn reviewed_origins_resolve_independently_across_processes_and_forks() {
 }
 
 #[test]
+fn destination_terms_are_unique_as_actually_looked_up() {
+    let f = Fixture::empty("reviewed-terms");
+    for (first, second) in [
+        ("Harbor", "Harbor!"),
+        ("Harbor", "Harbor。！"),
+        ("pier", "pier！"),
+        ("quay", "quay!"),
+        ("quay", "！!"),
+    ] {
+        let mut world: Value = serde_json::from_str(HARBOR).unwrap();
+        if first == "Harbor" {
+            world["locations"][0]["name"] = json!(first);
+        }
+        world["locations"][1]["aliases"] = json!([second]);
+        let bad = init(&f.0, &world.to_string());
+        assert!(!bad.status.success(), "{first} vs {second}");
+        assert!(!f.0.exists());
+    }
+    let unique = HARBOR.replace("workshop", "Market!");
+    assert_success(&init(&f.0, &unique));
+    assert_success(&f.run("play", "go Market！\n/quit\n"));
+    assert_eq!(replay(&f)["player_view"]["location_id"], "yard");
+}
+
+#[test]
 fn invalid_or_missing_reviewed_material_never_selects_a_registered_world() {
     let f = Fixture::empty("reviewed-errors");
     for bad in [
