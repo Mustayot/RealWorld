@@ -1,0 +1,285 @@
+//! A presentation-independent, player-only account. Never send this to
+//! model consumers: it is not their bounded decision or retrieval view.
+
+use super::{
+    ProductDelivery, ProductMessage, ProductReceiptRef, ProductWorldFixture, player_history,
+};
+use crate::{Error, OpenAcceptedChange, OpenFact, OpenRuntime, OpenUtterance, Result};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) struct Scene {
+    pub location: Option<String>,
+    pub description: Option<String>,
+    pub routes: Vec<String>,
+    pub held: Vec<(String, String)>,
+    pub pending: bool,
+    pub location_receipt: Option<ProductReceiptRef>,
+    pub observations: Vec<Observation>,
+}
+
+pub(crate) struct Observation {
+    pub receipt: ProductReceiptRef,
+    pub seq: u64,
+    pub details: Vec<Detail>,
+    pub order_unknown: bool,
+}
+
+pub(crate) enum Detail {
+    Heard {
+        speaker: String,
+        channel: String,
+        text: String,
+    },
+    Said {
+        audience: Vec<String>,
+        channel: String,
+        text: String,
+    },
+    Delivery {
+        item: String,
+        fact_id: String,
+        held: bool,
+    },
+    Wait(u64),
+    Entity {
+        label: String,
+        description: String,
+    },
+    Assertion(OpenFact),
+    Retraction {
+        fact_id: String,
+        previous: Option<OpenFact>,
+    },
+}
+
+fn invalid() -> Error {
+    Error::new("UNAUTHORIZED_SOURCE")
+}
+
+impl Scene {
+    pub(crate) fn read(runtime: &OpenRuntime, fixture: &ProductWorldFixture) -> Result<Self> {
+        let ((view, rows), events, projection) = player_history(runtime, fixture)?;
+        let location = view.location_id.as_deref();
+        let description = location.and_then(|id| {
+            view.public_material["locations"]
+                .as_array()?
+                .iter()
+                .find(|l| l["id"] == id)?["description"]
+                .as_str()
+                .map(str::to_owned)
+        });
+        let names = fixture.player_vocabulary();
+        let mut scene = Self {
+            location: view
+                .witnessed_location_label
+                .clone()
+                .or_else(|| names.location_name(location?).map(str::to_owned)),
+            description,
+            routes: view
+                .reachable_location_ids
+                .iter()
+                .filter_map(|id| names.location_name(id).map(str::to_owned))
+                .collect(),
+            location_receipt: view.location_receipt.clone(),
+            held: Vec::new(),
+            pending: false,
+            observations: Vec::new(),
+        };
+        let events: BTreeMap<_, _> = events.iter().map(|e| (e.event_id.as_str(), e)).collect();
+        let mut messages = BTreeMap::<_, Vec<_>>::new();
+        let mut deliveries = BTreeMap::<_, Vec<_>>::new();
+        for m in &view.received_messages {
+            messages.entry(&m.receipt.receipt_id).or_default().push(m);
+        }
+        let mut held = BTreeMap::new();
+        for d in &view.deliveries {
+            deliveries.entry(&d.receipt.receipt_id).or_default().push(d);
+            if d.currently_held {
+                held.insert(
+                    d.fact_id.clone(),
+                    (d.item_id.clone(), d.receipt.receipt_id.clone()),
+                );
+            }
+        }
+        let mut known = BTreeMap::new();
+        for (receipt, payload) in rows {
+            // A fork's seed-position marker can be absent after moving.
+            // Join custody by the actual current ownership fact instead;
+            // the original room is not evidence for or against a grant.
+            for claim in payload["claims"].as_array().ok_or_else(invalid)? {
+                if let Some(fact) = claim
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<OpenFact>(s).ok())
+                    && fact.predicate == "ownership_transferred"
+                    && fact.qualifiers.get("provenance").map(String::as_str)
+                        == Some(crate::product_world::PRODUCT_SEED_MODE)
+                    && projection.current_facts.get(&fact.fact_id) == Some(&fact)
+                    && projection.witnesses(&receipt.receipt_id, "player", &fact)
+                {
+                    held.insert(fact.fact_id, (fact.subject_ref, receipt.receipt_id.clone()));
+                }
+            }
+            if receipt.seed_not_live {
+                continue;
+            }
+            let seq = receipt
+                .event_id
+                .strip_prefix("open-event-")
+                .and_then(|id| id.parse::<u64>().ok())
+                .ok_or_else(invalid)?;
+            let event = events.get(receipt.event_id.as_str());
+            let mut details = Vec::new();
+            let mut order_unknown = false;
+            if let Some(event) = event.filter(|e| e.actor_ref_or_none.as_deref() == Some("player"))
+            {
+                scene.pending = false;
+                let claims: BTreeSet<_> = payload["claims"]
+                    .as_array()
+                    .ok_or_else(invalid)?
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                for change in &event.normalized_changes {
+                    if let Some(detail) = authored(change, &claims, &mut known)? {
+                        details.push(detail);
+                    }
+                }
+            } else {
+                // A listener or recipient is not a witness to the rest of
+                // the event. Use the existing typed, audience-checked joins.
+                let changes = event.map(|e| e.normalized_changes.as_slice());
+                incoming(
+                    messages.remove(&receipt.receipt_id).unwrap_or_default(),
+                    deliveries.remove(&receipt.receipt_id).unwrap_or_default(),
+                    changes,
+                    &mut details,
+                    &mut order_unknown,
+                )?;
+                // If a fork retained the question but not the parent's own
+                // answer, yield conservatively instead of assuming consent.
+                scene.pending |= !details.is_empty();
+            }
+            if !details.is_empty() {
+                scene.observations.push(Observation {
+                    receipt,
+                    seq,
+                    details,
+                    order_unknown,
+                });
+            }
+        }
+        scene.held = held.into_values().collect();
+        Ok(scene)
+    }
+}
+
+fn incoming(
+    messages: Vec<&ProductMessage>,
+    gifts: Vec<&ProductDelivery>,
+    changes: Option<&[OpenAcceptedChange]>,
+    details: &mut Vec<Detail>,
+    order_unknown: &mut bool,
+) -> Result<()> {
+    let mut speech = messages.into_iter();
+    let mut ordered = Vec::new();
+    if let Some(changes) = changes {
+        for (index, c) in changes.iter().enumerate() {
+            if c.op == "utterance_record"
+                && c.data["listener_refs"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id == "player"))
+            {
+                ordered.push((index, speech.next().ok_or_else(invalid)?));
+            }
+        }
+        if speech.next().is_some() {
+            return Err(invalid());
+        }
+    } else {
+        // Legacy checkpoints do not retain the parent's operation order.
+        ordered.extend(speech.enumerate());
+    }
+    let mut rows = Vec::new();
+    for (index, m) in ordered {
+        *order_unknown |= m.intra_event_order_unknown;
+        rows.push((
+            index,
+            Detail::Heard {
+                speaker: m.speaker_id.clone(),
+                channel: m.channel.clone(),
+                text: m.text.clone(),
+            },
+        ));
+    }
+    let heard = !rows.is_empty();
+    for d in gifts {
+        let index = if let Some(changes) = changes {
+            changes
+                .iter()
+                .position(|c| c.op == "fact_assert" && c.data["fact_id"] == d.fact_id)
+                .ok_or_else(invalid)?
+        } else {
+            *order_unknown |= heard;
+            usize::MAX
+        };
+        rows.push((
+            index,
+            Detail::Delivery {
+                item: d.item_id.clone(),
+                fact_id: d.fact_id.clone(),
+                held: d.currently_held,
+            },
+        ));
+    }
+    rows.sort_by_key(|(index, _)| *index);
+    details.extend(rows.into_iter().map(|(_, row)| row));
+    Ok(())
+}
+
+// As in recent_authorized_actions, the player's own speech is backed
+// by the authored event and receipt; only listeners get the text claim.
+// Never parse an utterance as an assertion, even when it resembles one.
+fn authored(
+    change: &OpenAcceptedChange,
+    claims: &BTreeSet<&str>,
+    known: &mut BTreeMap<String, OpenFact>,
+) -> Result<Option<Detail>> {
+    let data = &change.data;
+    if change.op == "utterance_record" {
+        let u: OpenUtterance = serde_json::from_value(data.clone()).map_err(|_| invalid())?;
+        return Ok((u.speaker_ref == "player").then_some(Detail::Said {
+            audience: u.listener_refs,
+            channel: u.channel,
+            text: u.exact_text,
+        }));
+    }
+    let encoded = crate::canonical_json(data)?;
+    if !claims.contains(std::str::from_utf8(&encoded).map_err(|_| invalid())?) {
+        return Ok(None);
+    }
+    let detail = match change.op.as_str() {
+        "action_wait" => Detail::Wait(data["duration_ms"].as_u64().ok_or_else(invalid)?),
+        "entity_create" => Detail::Entity {
+            label: data["label"].as_str().ok_or_else(invalid)?.to_owned(),
+            description: data["profile_text"]
+                .as_str()
+                .ok_or_else(invalid)?
+                .to_owned(),
+        },
+        "fact_assert" => {
+            let fact: OpenFact = serde_json::from_value(data.clone()).map_err(|_| invalid())?;
+            known.insert(fact.fact_id.clone(), fact.clone());
+            Detail::Assertion(fact)
+        }
+        "fact_retire" => {
+            let id = data["fact_id"].as_str().ok_or_else(invalid)?;
+            Detail::Retraction {
+                fact_id: id.to_owned(),
+                previous: known.remove(id),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(detail))
+}

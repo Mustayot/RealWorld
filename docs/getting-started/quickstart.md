@@ -55,7 +55,7 @@ After initialization the directory contains:
 
 ```text
 session.json         Session identity, world and branch, pack digest
-cursor.json          Next step number, pause and clean-stop markers
+cursor.json          Next step, pause, clean stop and optional interpretation hold
 product_slots.json   Decision slots, live authorization bindings and call limits
 product_writer.lock  Single-writer file lock held by interactive process
 product_live_ledger.json  Copy of the same ledger
@@ -173,16 +173,21 @@ current facts and NPC profiles.
 target\release\realworld_demo.exe play --session local-run\session-1
 ```
 
-Startup prints a banner with `mode`, `model`, `world_id`, `branch_id`,
-`player_identity`, `player_input`, `commands` and `notice`. In offline mode,
-the literal localized notice is `OFFLINE_FIXTURE；没有真实 POST` (no real POST).
+Startup identifies offline simulation or the configured provider, then
+shows the current place, its public description, known routes, witnessed
+possessions and up to five recent observations. A selected role can also
+have an entry-time relationship memory. This is not a claim that the
+relationship is unchanged. A quoted report is what the speaker said,
+not proof of its contents. Quiet automatic steps do not print repeated
+prompts. The structured banner remains available in the local transcript.
 
 Available commands:
 
 | Command | Purpose |
 | --- | --- |
 | `/recall` | Recall scoped entry history in a selected role without acting |
-| `/look` | Print the player's authorized view; private NPC material is absent |
+| `/look` | Inspect the current scene and earlier witnessed changes without advancing |
+| `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
@@ -192,15 +197,21 @@ Available commands:
 | `/fork <directory>` | Derive a playable child session from the current common history checkpoint |
 | `/quit` | Pause, close research host and mark clean stop |
 
-Natural-language input also works. Clear, single actions take a fixed parsing
-fast path; composite plans and conditional sentences are interpreted by the
-model and then adjudicated by the authoritative system. Use a destination shown
-under the reachable locations in `/look` with a move command such as
-`go 阅览室` in the archive or `go 风口马厩` at the inn. Stable location IDs
-and aliases also work within the current world. Clarification lists that world's
-public location names. The world authority still checks whether a move is
-reachable from the player's current position. Explicit and automatic rounds
-use the same location and actor names.
+Describe an attempt in your own words. A precise duration such as
+`wait 5s` controls the clock. Otherwise, recognized phrases supply hints,
+not a menu or a limit on what the player may try. The offline control
+can follow an exact hint such as `go 阅览室` in the archive. It cannot
+interpret an unfamiliar attempt. A proposal alone is not an observation.
+
+The [scene account](../../src/product/view/scene.rs) uses authorized
+receipts, not the transcript. A correction can withdraw a prior observation
+without deleting it. Identical words heard twice remain two occurrences.
+If a historical fork lacks evidence of order, the display marks uncertainty;
+it does not reconstruct missing parent actions. An inspection repeats
+history as history. The [text display](../../src/product/session/presentation.rs)
+does not add ambient witnesses or infer reactions, intentions or causes.
+There is no narrator call. Structured replay and the timer-free
+`command-stream` remain available separately.
 
 One measured `/wait` produced one event for each of five NPCs
 (`wait_round` advances actors in `fixture.npc_ids()` order).
@@ -235,8 +246,14 @@ uses a separate session directory and loads operator JSON through
   quota is the smaller of profile and approval limits.
 - The interactive timer can start a single NPC decision after two seconds.
   A permitted message or delivery from a timer step or explicit `/step`
-  holds subsequent automatic advancement until the player replies or
-  explicitly continues. `/look` and `/status` do not continue. An explicit
+  holds subsequent automatic advancement. Inspection, pause and `/resume`
+  do not answer. A quiet manual advance covers only that step or round;
+  an earlier protected opportunity still holds the timer afterward.
+  A cold return reconstructs the hold from authorized history. An
+  unresolved interpretation may have no event, so the cursor can also
+  carry `pending_interpretation: true`. This optional stop flag supplies
+  no dialogue or authority. Old cursors default to false; older builds
+  with strict cursor readers cannot read a new pending flag. An explicit
   `/wait` still runs a whole round; a visible result holds the following
   timer step. A clarification or incomplete interpretation still needs
   a player response. An error propagated by the timed step holds the timer.

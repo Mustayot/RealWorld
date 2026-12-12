@@ -16,6 +16,7 @@ mod offline;
 #[cfg(test)]
 mod offline_regressions;
 mod player_input;
+mod presentation;
 #[cfg(test)]
 mod role_tests;
 mod semantic_display;
@@ -107,6 +108,10 @@ struct CursorFile {
     next_step: usize,
     paused: bool,
     clean_stop: bool,
+    // A clarification has no world event. This flag can only stop the
+    // console timer, never authorize a send or supply a player answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pending_interpretation: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -583,6 +588,7 @@ fn init_fixture(root: &Path, fixture: ProductWorldFixture) -> Result<Value> {
             next_step: 0,
             paused: false,
             clean_stop: false,
+            pending_interpretation: false,
         },
     )?;
     let slots = SlotLedger::fresh();
@@ -807,12 +813,18 @@ impl ProductSession {
         } else {
             ResponseWindow::Unchanged
         };
+        if !self.command_stream && error.is_none() {
+            return match self.ordinary_line(input, &output) {
+                Ok(text) => (text, None, response_window),
+                Err(e) => (
+                    format!("无法确认可见结果：{}", e.code()),
+                    Some(e),
+                    ResponseWindow::Await,
+                ),
+            };
+        }
         (
-            if input.split_whitespace().next() == Some("/wait") && error.is_none() {
-                render_round(self.fixture.player_vocabulary(), &round_display(&output))
-            } else {
-                render_console_output(self.fixture.player_vocabulary(), input, &output)
-            },
+            render_console_output(self.fixture.player_vocabulary(), input, &output),
             error,
             response_window,
         )
@@ -820,6 +832,26 @@ impl ProductSession {
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
         let input = normalize_input_line(input);
+        let output = self.dispatch_line(input)?;
+        if output.get("player_action").is_some() {
+            let pending = matches!(
+                response_window_after_line(input, &output),
+                ResponseWindow::Await
+            );
+            if pending != self.cursor.pending_interpretation {
+                self.cursor.pending_interpretation = pending;
+                // Do not turn an already committed reply into an apparent
+                // failure. A stale hold after a crash is conservative; lifecycle
+                // publication also flushes the cleared flag.
+                if pending {
+                    write_json_atomically(&self.root.join(CURSOR_FILE), &self.cursor)?;
+                }
+            }
+        }
+        Ok(output)
+    }
+
+    fn dispatch_line(&mut self, input: &str) -> Result<Value> {
         if input.is_empty() {
             return Ok(json!({"status": "ignored_empty_input"}));
         }
@@ -832,6 +864,7 @@ impl ProductSession {
             let argument = parts.next().unwrap_or_default().trim();
             let result = match name {
                 "look" => self.look(),
+                "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait" => self.wait_round(),
                 "step" => self.advance(1).and_then(|frame| {
@@ -922,6 +955,7 @@ impl ProductSession {
                 next_step: self.cursor.next_step,
                 paused: false,
                 clean_stop: false,
+                pending_interpretation: self.cursor.pending_interpretation,
             },
         )?;
         let child_slots = self.slots.fork_child();
@@ -2085,7 +2119,6 @@ impl ResponseWindow {
     fn for_step(stop: &Value) -> Self {
         match stop.as_str() {
             Some("Visible") => Self::Await,
-            Some("QuietBound") => Self::Continue,
             _ => Self::Unchanged,
         }
     }
@@ -2094,7 +2127,7 @@ impl ResponseWindow {
         if frame.stop == StepStop::Visible {
             Self::Await
         } else {
-            Self::Continue
+            Self::Unchanged
         }
     }
 
@@ -2122,18 +2155,19 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
             }) {
                 ResponseWindow::Await
             } else {
-                ResponseWindow::Continue
+                // Requesting one bounded advance is not a standing
+                // instruction to waive an earlier response opportunity.
+                ResponseWindow::Unchanged
             }
         }
-        "/resume" | "/say" => ResponseWindow::Continue,
-        "" | "/look" | "/recall" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
-            ResponseWindow::Unchanged
-        }
+        "" | "/resume" | "/look" | "/evidence" | "/recall" | "/status" | "/help" | "/pause"
+        | "/fork" | "/quit" => ResponseWindow::Unchanged,
         _ if outcome["player_action"] == "CLARIFY"
             || outcome["decision"]["kind"] == "clarify"
             || outcome["decision"]["action"]["kind"] == "CLARIFY"
             || outcome["authority"]["authority_status"] == "clarify"
-            || outcome.get("model_failure").is_some() =>
+            || outcome.get("model_failure").is_some()
+            || (outcome.get("player_action").is_some() && !outcome["event_id"].is_string()) =>
         {
             // A submitted line is not necessarily a settled player response.
             // In particular, reserve no next NPC turn while the console asks
@@ -2147,11 +2181,14 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
 fn render_recall(output: &Value) -> String {
     let mut lines = vec![format!(
         "{}的过往（初入时的记忆，不代表现状或你的选择）：",
-        output["role"]["name"].as_str().unwrap_or_default()
+        presentation::inline(output["role"]["name"].as_str().unwrap_or_default())
     )];
     for row in output["history"].as_array().into_iter().flatten() {
         let label = match row["kind"].as_str() {
-            Some("rumor") => format!("{}当时说", row["speaker"].as_str().unwrap_or_default()),
+            Some("rumor") => format!(
+                "{}当时说",
+                presentation::inline(row["speaker"].as_str().unwrap_or_default())
+            ),
             Some("unknown") => "仍不确定".into(),
             Some("belief") => "当时以为".into(),
             Some("plan") => "曾经的打算".into(),
@@ -2161,8 +2198,8 @@ fn render_recall(output: &Value) -> String {
         lines.push(format!(
             "{}：{}（{}）",
             label,
-            row["text"].as_str().unwrap_or_default(),
-            row["via"].as_str().unwrap_or_default()
+            presentation::inline(row["text"].as_str().unwrap_or_default()),
+            presentation::inline(row["via"].as_str().unwrap_or_default())
         ));
     }
     if lines.len() == 1 {
@@ -2734,10 +2771,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             let mut session = ProductSession::open(root, config.as_deref())?;
             session.repair_once = repair;
             let banner = session.banner();
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&banner).map_err(|_| Error::new("SERIALIZE_ERROR"))?
-            );
+            let (opening, mut awaiting_player) = session.opening(&banner)?;
+            println!("{opening}");
             append_transcript(
                 &session.root.join(TRANSCRIPT_FILE),
                 "output",
@@ -2753,7 +2788,6 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                 }
             });
-            let mut awaiting_player = false;
             let background_interval = Duration::from_secs(2);
             let mut next_background_tick = Instant::now() + background_interval;
             print!("> ");
@@ -2821,13 +2855,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                     "background_output",
                                     &evidence,
                                 )?;
-                                println!("\n[世界自动运行]\n{output}");
+                                if awaiting_player {
+                                    print!("\n{output}\n> ");
+                                    io::stdout()
+                                        .flush()
+                                        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+                                }
                             }
                             next_background_tick = Instant::now() + background_interval;
-                            print!("> ");
-                            io::stdout()
-                                .flush()
-                                .map_err(|_| Error::new("STORAGE_ERROR"))?;
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => {
