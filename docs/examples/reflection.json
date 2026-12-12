@@ -1,0 +1,23 @@
+{
+  "schema_version": "realworld.reviewed-world/1",
+  "world_id": "reviewed-harbor",
+  "origin_ms": 500,
+  "source_sha256": "f0277bb50a1eeecdcd1106ab6204f5d2f7af3ca9a4ae9682b6dd50a3626cacb5",
+  "locations": [
+    {"id":"quay", "name":"North Dock", "aliases":["pier"], "description":"A mirror faces the water."},
+    {"id":"yard", "name":"Shipyard", "aliases":["workshop"], "description":"The yard overlooks the dock."}
+  ],
+  "actors": [
+    {"id":"player", "name":"Faye", "role":"visitor", "location":"quay"},
+    {"id":"porter", "name":"Pia", "role":"porter", "location":"quay", "profile":{
+      "goal":"Check the arrival board.", "knowledge":"The launch is overdue.",
+      "disposition":"cautious", "secret":"The coral crate was switched."
+    }}
+  ],
+  "routes": [["quay","yard"],["yard","quay"]],
+  "material": [
+    {"id":"reflection", "kind":"law", "text":"A reflection carries light but never a message.", "scope":"public", "effective_ms":0},
+    {"id":"weather", "kind":"fact", "text":"The tide is rising.", "scope":"public", "effective_ms":300},
+    {"id":"sighting", "kind":"rumor", "text":"A lantern crossed the channel alone.", "scope":"private:porter", "effective_ms":490, "attributed_to":"player"}
+  ]
+}

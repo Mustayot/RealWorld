@@ -732,7 +732,8 @@ mod tests {
 
     #[test]
     fn archive_shortcuts_keep_their_existing_aliases() {
-        let archive = ProductWorldFixture::new().unwrap().player_vocabulary();
+        let archive_fixture = ProductWorldFixture::new().unwrap();
+        let archive = archive_fixture.player_vocabulary();
         for (target_id, affordance_id, inputs) in [
             (
                 "note-paper",
@@ -798,10 +799,10 @@ mod tests {
     #[test]
     fn archive_shortcuts_do_not_cross_worlds() {
         use crate::product_world::MOUNTAIN_INN_WORLD_ID;
-        let archive = ProductWorldFixture::new().unwrap().player_vocabulary();
-        let inn = ProductWorldFixture::for_world_id(MOUNTAIN_INN_WORLD_ID)
-            .unwrap()
-            .player_vocabulary();
+        let archive_fixture = ProductWorldFixture::new().unwrap();
+        let archive = archive_fixture.player_vocabulary();
+        let inn_fixture = ProductWorldFixture::for_world_id(MOUNTAIN_INN_WORLD_ID).unwrap();
+        let inn = inn_fixture.player_vocabulary();
         for (vocabulary, inputs) in [
             (
                 archive,
@@ -842,9 +843,8 @@ mod tests {
     #[test]
     fn model_plan_uses_the_same_world_vocabulary_without_dropping_clauses() {
         use crate::product_world::MOUNTAIN_INN_WORLD_ID;
-        let inn = ProductWorldFixture::for_world_id(MOUNTAIN_INN_WORLD_ID)
-            .unwrap()
-            .player_vocabulary();
+        let inn_fixture = ProductWorldFixture::for_world_id(MOUNTAIN_INN_WORLD_ID).unwrap();
+        let inn = inn_fixture.player_vocabulary();
         let text = "请去风口马厩，然后如果下雪就去回声岭旅店，接着去档案室";
         let PlayerInput::Model(plan) = classify(inn, text).unwrap() else {
             panic!("expected model routing for the whole plan");

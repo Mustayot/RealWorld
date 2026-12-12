@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+pub(crate) const PRODUCT_PACK_VERSION: &str = "realworld.product-pack/1";
 pub const RESEARCH_PROTOCOL_VERSION: &str = "r1.research/2.0";
 pub const CONTEXT_PROTOCOL_VERSION: &str = "r1.context/2.0";
 pub const PROVIDER_PROTOCOL_VERSION: &str = "r1.provider/1.0";
@@ -64,6 +65,43 @@ impl ResearchWorldPack {
         }
     }
 
+    /// Shared persistence also carries reviewed product rosters. Never let a
+    /// standalone metadata edit silently reorder or add decision principals.
+    pub(crate) fn validate_for_ledger(&self) -> Result<()> {
+        if self.version != PRODUCT_PACK_VERSION {
+            return self.validate();
+        }
+        self.pack.verify()?;
+        let ids = |prefix: &str| {
+            self.pack
+                .rules
+                .iter()
+                .filter_map(|rule| rule.rule_ref.strip_prefix(prefix))
+                .collect::<Vec<_>>()
+        };
+        let mut actors = ids("entity:actor:");
+        let places = ids("entity:location:");
+        let n = actors.len();
+        actors.retain(|id| *id != "player");
+        let mut unique = std::collections::BTreeSet::new();
+        if !self.pack.world_id.starts_with("reviewed-")
+            || actors.is_empty()
+            || places.is_empty()
+            || n != actors.len() + 1
+            || 2 * n + places.len() > 32
+            || actors != self.npc_ids
+            || places != self.location_ids
+            || actors
+                .iter()
+                .chain(&places)
+                .any(|id| id.is_empty() || *id == "player" || !unique.insert(*id))
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        Ok(())
+    }
+
+    /// Frozen research admission always uses its own protocol and shape.
     pub fn validate(&self) -> Result<()> {
         self.pack.verify()?;
         if self.version != RESEARCH_PROTOCOL_VERSION

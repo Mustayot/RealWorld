@@ -164,6 +164,19 @@ impl ResearchHost {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         world_pack.validate()?;
+        Self::create_ledger(path, world_pack, branch_id, session_id)
+    }
+
+    pub(crate) fn create_ledger(
+        path: impl AsRef<Path>,
+        world_pack: ResearchWorldPack,
+        branch_id: &str,
+        session_id: &str,
+    ) -> Result<Self> {
+        if session_id.is_empty() || branch_id.is_empty() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        world_pack.validate_for_ledger()?;
         // The ledger must not publish a genesis the host cannot load.
         scheduler_from_projection(&ResearchHead::genesis_projection(&world_pack), &world_pack)?;
         let store = ResearchStore::create(path, &world_pack, branch_id)?;

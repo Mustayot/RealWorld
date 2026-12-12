@@ -112,7 +112,8 @@ impl ProductSession {
                 })
                 .max()
                 .map_or(0, |(_, idx)| (idx + 1) % actors.len());
-            let outcome = self.run_decisions(Some(actors[next]));
+            let actor = actors[next].to_owned();
+            let outcome = self.run_decisions(Some(&actor));
             if self.pause_signal.requested() {
                 return self.handle_event(PlayEvent::FocusLost);
             }

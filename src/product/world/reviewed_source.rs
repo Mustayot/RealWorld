@@ -127,7 +127,7 @@ fn compile(value: Value) -> Result<ProductWorldFixture> {
         },
     }));
     let fixture = ProductWorldFixture {
-        definition,
+        definition: Definition::Builtin(definition),
         research_pack: build_research_pack(definition)?,
     };
     fixture.validate()?;
@@ -162,7 +162,7 @@ fn coast() -> Value {
 #[test]
 fn reviewed_pack_is_strict_and_preserves_archive_identity() {
     let archive = ProductWorldFixture::new().unwrap();
-    let compiled=compile(json!({"source":archive.definition.seed_ref,"origin":0,"effective":0,"world":archive.definition})).unwrap();
+    let compiled=compile(json!({"source":archive.builtin().seed_ref,"origin":0,"effective":0,"world":archive.builtin()})).unwrap();
     assert_eq!(compiled.open_pack().digest, archive.open_pack().digest);
     let seed = |f: &ProductWorldFixture| {
         let mut world = OpenRuntime::new_in_memory(f.open_pack().clone()).unwrap();
@@ -221,7 +221,7 @@ fn third_setting_acts_reopens_replays_and_forks_without_a_registered_loader() {
     let mut world = OpenRuntime::open(&path, pack.clone()).unwrap();
     seed_open_runtime(&mut world, &f).unwrap();
     assert!(world.events().unwrap().starts_with(&original));
-    for actor in f.npc_ids() {
+    for actor in &f.npc_ids() {
         let sources = pack.authorized_source_refs(Some(actor));
         assert_eq!(
             sources.iter().any(|id| id == "private:porter:secret"),
