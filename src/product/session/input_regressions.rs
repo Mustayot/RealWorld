@@ -307,6 +307,9 @@ fn ordinary_phrases_do_not_mutate_from_a_fragment() {
             "查看还没有名字的影子",
             "我们以前一起值过夜班，我把袖口翻过来接住霜花。",
             "wait until you hear the bells",
+            "wait 5 seconds if the bell rings",
+            "wait 5s while I read the note",
+            "等待5秒钟看他怎么说",
             "go mirror?",
             "I take my usual seat in the noodle shop we used to visit.",
         ]

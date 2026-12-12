@@ -15,6 +15,8 @@ Ordinary input goes to interpretation intact. Parsed targets are hints only.
 A judgment may withhold, clarify one missing choice, refuse or return
 consequences. Do not choose a second voluntary step on the player's behalf.
 The offline fixture echoes an exact hint or stays idle; it does not guess.
+Clarify a malformed numeric wait only when the entire argument is
+duration-shaped. Preserve surrounding prose for interpretation.
 
 A replacement binds the active fact, current head, authorized receipt, local
 material and issuer. Its cause explains why; it is not a dispatch key or
@@ -28,6 +30,14 @@ background writer. Simultaneous replacements check the same append prefix.
 | Possession | Verify previous holder, actual recipient, exclusivity and existing identity obligations. Do not infer distance. |
 | Keyed lock | Check current locked state, pack key rule and witnessed current custody. No documentary or identity verification follows. |
 | Observation | Keep scoped receipts, claims and private cognition. A recipient sees only its delivery, not sibling changes or private reasons. |
+
+The keyed relation is pack evidence for the host. An actor must cite
+current witnessed custody, not a previous holder’s private rule. Check
+the pack relation and lock state on the same head. A private rule cited
+without access still fails source validation. A fork preserves separately
+witnessed locations by matching the inherited entity claim to the
+checkpoint. Reserve the current location’s creation receipt as well as
+its position receipt in the bounded decision material.
 
 This is not a generic write permission. Keep actor identity, authorization,
 clock arithmetic and append/replay integrity host-side. Existing typed

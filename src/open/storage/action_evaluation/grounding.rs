@@ -94,12 +94,14 @@ pub(super) fn check(
             return Err(denied());
         }
         if predicate == "lock_state" {
+            // The host verifies the pack relation and current ownership.
+            // A recipient witnesses custody, not a former holder's private rule.
             let (key, _) = state.lock_basis(actor, subject_ref).map_err(|_| denied())?;
             if object.kind != OpenObjectKind::Text
                 || object.value != "unlocked"
                 || old.predicate != "ownership_transferred"
                 || old.subject_ref != key
-                || !source_refs.contains(&format!("lock-key:{subject_ref}:{key}"))
+                || old.object.value != actor
             {
                 return Err(denied());
             }

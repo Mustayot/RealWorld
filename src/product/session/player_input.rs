@@ -29,13 +29,7 @@ pub(super) fn classify(vocabulary: PlayerVocabulary, text: &str) -> Result<Playe
                 intent: player_action_intent(text.trim(), "WAIT", Action::Wait { duration_ms })?,
             });
         }
-        if rest
-            .trim()
-            .starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
-            && !player_clause_is_conditional(text)
-            && plan.steps.len() == 1
-            && !rest.contains(['?', '？'])
-        {
+        if rest.split(" then ").all(duration_shaped) && plan.steps.len() == 1 {
             return Ok(PlayerInput::Clarify {
                 prompt: "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
                     .into(),
@@ -389,6 +383,18 @@ fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
         .find_map(|prefix| input.strip_prefix(prefix))
 }
 
+// Clarify malformed clock controls only if the *whole* argument looks
+// like a duration (or a sequence of durations). Trailing prose is not a
+// parse error, even when the first token is an exact number of seconds.
+fn duration_shaped(argument: &str) -> bool {
+    let trimmed = argument.trim();
+    let unit = trimmed.trim_start_matches(|c: char| c.is_ascii_digit() || "+-.".contains(c));
+    let number = &trimmed[..trimmed.len() - unit.len()];
+    let unit = unit.trim();
+    number.bytes().any(|c| c.is_ascii_digit())
+        && (duration_multiplier(unit).is_some() || unit.bytes().all(|c| c.is_ascii_alphabetic()))
+}
+
 fn parse_duration_ms(text: &str) -> Option<u64> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -398,16 +404,19 @@ fn parse_duration_ms(text: &str) -> Option<u64> {
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(trimmed.len());
     let amount = trimmed[..end].parse::<u64>().ok()?;
-    let multiplier = match trimmed[end..].trim() {
+    amount
+        .checked_mul(duration_multiplier(trimmed[end..].trim())?)
+        .filter(|duration| (1..=3_600_000).contains(duration))
+}
+
+fn duration_multiplier(unit: &str) -> Option<u64> {
+    Some(match unit {
         "ms" | "millisecond" | "milliseconds" | "毫秒" => 1,
         "" | "s" | "sec" | "secs" | "second" | "seconds" | "秒" | "秒钟" => 1_000,
         "m" | "min" | "mins" | "minute" | "minutes" | "分" | "分钟" => 60_000,
         "h" | "hr" | "hrs" | "hour" | "hours" | "时" | "小时" => 3_600_000,
         _ => return None,
-    };
-    amount
-        .checked_mul(multiplier)
-        .filter(|duration| (1..=3_600_000).contains(duration))
+    })
 }
 
 fn player_action_intent(input: &str, label: &str, action: Action) -> Result<ActionIntent> {
