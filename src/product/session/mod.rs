@@ -168,6 +168,39 @@ impl SlotLedger {
         }
     }
 
+    // Only v3 origins have selectable roles. Never let an old NPC slot
+    // masquerade as a player occurrence or steer the restored scheduler.
+    fn check_cast_slots(&self, fixture: &ProductWorldFixture, session_id: &str) -> Result<()> {
+        if fixture.player_role().is_none() {
+            return Ok(());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (key, slot) in &self.slots {
+            let actor = &slot.actor_id;
+            let step = slot.step_index;
+            let prefix = format!("product-demo-{session_id}-");
+            let expected = if actor == PRODUCT_PLAYER_RUNTIME_PRINCIPAL {
+                let round = step / fixture.research_pack().npc_ids.len();
+                key == &format!("product-player-slot-r{round}-s{step}")
+                    && slot.job_id == format!("{prefix}player-r{round}-s{step}")
+            } else {
+                // A coarse round may span a slot-count boundary.
+                fixture.is_actor(actor)
+                    && key
+                        .strip_prefix("product-slot-r")
+                        .and_then(|s| s.strip_suffix(&format!("-s{step}-{actor}")))
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .is_some_and(|round| {
+                            slot.job_id == format!("{prefix}r{round}-s{step}-{actor}")
+                        })
+            };
+            if !expected || !seen.insert(step) {
+                return Err(Error::new("INVALID_REFERENCE"));
+            }
+        }
+        Ok(())
+    }
+
     fn has_legacy_live_slots(&self) -> bool {
         self.slots
             .values()
@@ -628,6 +661,7 @@ impl ProductSession {
         let fixture = ProductWorldFixture::resolve(&root, &meta.world_id, &meta.pack_digest)?;
         let mut cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
         let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
+        slots.check_cast_slots(&fixture, &meta.session_id)?;
         let mode = match study {
             Some((_, mode, limit)) => {
                 slots.max_slots = slots.max_slots.min(limit);
@@ -705,7 +739,7 @@ impl ProductSession {
     }
 
     pub fn banner(&self) -> Value {
-        json!({
+        let mut banner = json!({
             "mode": self.mode.label(),
             "model": self.mode.model_label(),
             "world_id": self.meta.world_id,
@@ -715,7 +749,16 @@ impl ProductSession {
             "player_input": "直接描述你想做的事。/say 只说话，wait 5s 只等待。离线模拟不推断陌生行为。",
             "commands": ["/look", "/step", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
             "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
-        })
+        });
+        if let Some(role) = self.fixture.player_role() {
+            banner["entry"] = json!(format!(
+                "你是{}（{}）。输入 /recall 可回想过往，接下来怎么做由你决定。",
+                role["name"].as_str().unwrap_or_default(),
+                role["role"].as_str().unwrap_or_default()
+            ));
+            banner["player_role"] = role;
+        }
+        banner
     }
 
     fn player_identity(&self) -> String {
@@ -787,6 +830,7 @@ impl ProductSession {
             let argument = parts.next().unwrap_or_default().trim();
             let result = match name {
                 "look" => self.look(),
+                "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait" => self.wait_round(),
                 "step" => self.advance(1).and_then(|frame| {
                     serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
@@ -2080,7 +2124,7 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
             }
         }
         "/resume" | "/say" => ResponseWindow::Continue,
-        "" | "/look" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
+        "" | "/look" | "/recall" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
             ResponseWindow::Unchanged
         }
         _ if outcome["player_action"] == "CLARIFY"
@@ -2098,6 +2142,33 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
     }
 }
 
+fn render_recall(output: &Value) -> String {
+    let mut lines = vec![format!(
+        "{}的过往（初入时的记忆，不代表现状或你的选择）：",
+        output["role"]["name"].as_str().unwrap_or_default()
+    )];
+    for row in output["history"].as_array().into_iter().flatten() {
+        let label = match row["kind"].as_str() {
+            Some("rumor") => format!("{}当时说", row["speaker"].as_str().unwrap_or_default()),
+            Some("unknown") => "仍不确定".into(),
+            Some("belief") => "当时以为".into(),
+            Some("plan") => "曾经的打算".into(),
+            Some("relationship") => "旧日关系".into(),
+            _ => "记得".into(),
+        };
+        lines.push(format!(
+            "{}：{}（{}）",
+            label,
+            row["text"].as_str().unwrap_or_default(),
+            row["via"].as_str().unwrap_or_default()
+        ));
+    }
+    if lines.len() == 1 {
+        lines.push("没有更多可回想的往事。".into());
+    }
+    lines.join("\n")
+}
+
 fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Value) -> String {
     if input.split_whitespace().next() == Some("/step")
         && let Some(text) = output["text"].as_str()
@@ -2110,6 +2181,9 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
     // Dispatch accepts a slash command followed by whitespace and arguments.
     // Render the same verb instead of falling back to the researcher payload.
     let command = input.split_whitespace().next().unwrap_or_default();
+    if command == "/recall" {
+        return render_recall(output);
+    }
     if command == "/look" {
         return render_player_view(
             vocabulary,
@@ -2472,7 +2546,17 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     if args[0] == "rehearse-player-silent" {
         return player_silent::command(&args[1..]);
     }
+    if args[0] != "init" && args.iter().any(|arg| arg == "--role") {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
     match args[0].as_str() {
+        "roles" if args.len() == 3 && args[1] == "--reviewed-world" => {
+            println!(
+                "{}",
+                ProductWorldFixture::role_options(Path::new(&args[2]))?
+            );
+            Ok(())
+        }
         "source-review" | "source-compile" => {
             let compile = args[0] == "source-compile";
             if args.len() != if compile { 7 } else { 5 }
@@ -2543,11 +2627,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         "init" => {
             let options = &args[1..];
             let mut keys = std::collections::BTreeSet::new();
-            if !matches!(options.len(), 2 | 4)
+            if !matches!(options.len(), 2 | 4 | 6)
                 || options.chunks_exact(2).any(|pair| {
                     !matches!(
                         pair[0].as_str(),
-                        "--session" | "--world" | "--reviewed-world"
+                        "--session" | "--world" | "--reviewed-world" | "--role"
                     ) || pair[1].starts_with("--")
                         || pair[1].is_empty()
                         || !keys.insert(pair[0].as_str())
@@ -2556,10 +2640,18 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 return Err(Error::new("INVALID_SCHEMA"));
             }
             let root = required_arg(args, "--session")?;
+            if (keys.contains("--role") && !keys.contains("--reviewed-world"))
+                || (keys.contains("--world") && keys.contains("--reviewed-world"))
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
             let value = if let Some(path) = optional_string_arg(args, "--reviewed-world") {
                 init_fixture(
                     Path::new(&root),
-                    ProductWorldFixture::from_reviewed(Path::new(&path))?,
+                    ProductWorldFixture::reviewed_entry(
+                        Path::new(&path),
+                        optional_string_arg(args, "--role").as_deref(),
+                    )?,
                 )?
             } else {
                 let world_id =
@@ -3055,7 +3147,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json>]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo roles --reviewed-world <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json> [--role <id>]]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
