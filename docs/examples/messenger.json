@@ -1,0 +1,38 @@
+{
+  "schema_version": "realworld.reviewed-world/1",
+  "world_id": "reviewed-icehouse",
+  "origin_ms": 70,
+  "source_sha256": "5b35079fa77940764384cdc99bf74b74c3049ccf1d93ebece5c09ae0a194cff0",
+  "locations": [
+    {"id":"landing", "name":"Steps", "aliases":["shore"], "description":"A mirror faces the water."},
+    {"id":"study", "name":"Sunroom", "aliases":["porch"], "description":"The windows catch the sun."},
+    {"id":"cellar", "name":"Icehouse", "aliases":[], "description":"A stream runs through the floor."},
+    {"id":"attic", "name":"Loft", "aliases":[], "description":"A small red flag hangs over the hatch."}
+  ],
+  "actors": [
+    {"id":"player", "name":"Kai", "role":"visitor", "location":"landing"},
+    {"id":"porter", "name":"Ira", "role":"attendant", "location":"landing", "profile":{
+      "goal":"Watch the weir.", "knowledge":"The water is flowing.", "disposition":"solemn", "secret":"A silver moth is in the box."
+    }},
+    {"id":"boatman", "name":"Yves", "role":"boatman", "location":"landing", "profile":{
+      "goal":"Count passengers.", "knowledge":"Dusk is near.", "disposition":"blunt"
+    }},
+    {"id":"host", "name":"Eli", "role":"owner", "location":"study", "profile":{
+      "goal":"Repair the latch.", "knowledge":"The latch sticks.", "disposition":"brisk"
+    }},
+    {"id":"guest", "name":"Lou", "role":"guest", "location":"study", "profile":{
+      "goal":"Finish the letter.", "knowledge":"The ink freezes easily.", "disposition":"polite"
+    }},
+    {"id":"runner", "name":"Mae", "role":"courier", "location":"cellar", "profile":{
+      "goal":"Find the lantern.", "knowledge":"The hatch is narrow.", "disposition":"quiet"
+    }},
+    {"id":"weatherman", "name":"Noel", "role":"observer", "location":"attic", "profile":{
+      "goal":"Read the gauge.", "knowledge":"Snow is forecast.", "disposition":"attentive"
+    }}
+  ],
+  "routes": [["landing","study"],["study","landing"],["study","cellar"],["cellar","attic"],["attic","study"]],
+  "material": [
+    {"id":"reflection", "kind":"law", "text":"A reflection may carry a message, unless the water is still. Whether ice counts is unknown.", "scope":"public", "effective_ms":0},
+    {"id":"ice", "kind":"unknown", "text":"The weir may yet freeze.", "scope":"private:boatman", "effective_ms":35}
+  ]
+}

@@ -14,6 +14,12 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new(label: &str) -> Self {
+        let fixture = Self::empty(label);
+        assert_success(&fixture.run("init", ""));
+        fixture
+    }
+
+    fn empty(label: &str) -> Self {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -22,9 +28,7 @@ impl Fixture {
             "realworld-product-control-{label}-{}-{nonce}",
             std::process::id()
         ));
-        let fixture = Self(root);
-        assert_success(&fixture.run("init", ""));
-        fixture
+        Self(root)
     }
 
     fn run(&self, verb: &str, input: &str) -> Output {
@@ -429,3 +433,6 @@ fn common_history_intervention_observation_and_replay_preflight() {
         assert_eq!(replay["player_view"], final_view["view"]);
     }
 }
+
+#[path = "product_session_lifecycle/reviewed.rs"]
+mod reviewed;
