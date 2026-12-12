@@ -27,6 +27,8 @@ struct Entry {
     actors: Vec<Actor>,
     routes: Vec<(String, String)>,
     units: Vec<Unit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playable_roles: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +55,15 @@ fn sha(bytes: &[u8]) -> String {
 fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String> {
     let input: Interpretation = serde_json::from_slice(raw).map_err(|_| invalid())?;
     let mut entry_ids = BTreeSet::new();
-    if input.schema_version != "realworld.source-review/1"
+    let version = match input.schema_version.as_str() {
+        "realworld.source-review/1" => 1,
+        "realworld.source-review/2" => 2,
+        _ => return Err(invalid()),
+    };
+    if input
+        .entries
+        .iter()
+        .any(|e| e.playable_roles.is_some() != (version == 2))
         || input.source.trim().is_empty()
         || input
             .entries
@@ -67,7 +77,7 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
         .into_iter()
         .find(|e| e.id == entry)
         .ok_or_else(invalid)?;
-    let digest = sha(format!("source-review/1:{}:{entry}", sha(raw)).as_bytes());
+    let digest = sha(format!("source-review/{version}:{}:{entry}", sha(raw)).as_bytes());
     if acceptance.is_some_and(|s| s != digest) {
         return Err(Error::new("STALE_SOURCE_REVIEW"));
     }
@@ -152,7 +162,17 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
         return preview.ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"));
     }
     let world = ReviewedWorld {
-        schema_version: "realworld.reviewed-world/2".into(),
+        schema_version: if version == 2 {
+            "realworld.reviewed-world/3"
+        } else {
+            "realworld.reviewed-world/2"
+        }
+        .into(),
+        casting: start.playable_roles.map(|playable| super::Casting {
+            playable,
+            selected: None,
+        }),
+        bound_origin: None,
         source_sha256: sha(input.source.as_bytes()),
         world_id: start.world_id,
         origin_ms: start.origin_ms,
@@ -167,7 +187,7 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
             units: start.units,
         }),
     };
-    world.pack()?;
+    world.validate_entry()?;
     if let Some(output) = preview {
         return Ok(output);
     }

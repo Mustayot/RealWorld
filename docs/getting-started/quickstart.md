@@ -131,6 +131,42 @@ A later disclosure can explain existing circumstances without telling the
 player or forcing a future scene. See [ADR-0007](../decisions/adr-0007-source-interpretation.md)
 for the time, provenance and inventory rules.
 
+### Choosing a role
+
+In the [ferry example](../examples/ferry-roles.json), Liv and Noor already
+know one another. Start two independent lives from the same reviewed
+entry. Keep the private source inspection and save out of the player view.
+Run the review as the author, then copy its non-null acceptance value.
+
+```sh
+cargo build --locked --bin realworld_demo
+demo=target/debug/realworld_demo
+root=$(mktemp -d)
+source_file=docs/examples/ferry-roles.json
+"$demo" source-review --input "$source_file" --entry dawn
+read -r token
+"$demo" source-compile --input "$source_file" --entry dawn --accept "$token" > "$root/ferry.json" &&
+  "$demo" roles --reviewed-world "$root/ferry.json"
+```
+
+Choose an offered ID, not a display name. In play, try `/recall`, then
+make your own choice. Liv could say `/say I am staying ashore.` or
+`go upstairs`. Neither is required. The offline fixture checks the
+mechanics and cannot improvise a natural reaction.
+
+```sh
+"$demo" init --session "$root/first" --reviewed-world "$root/ferry.json" --role liv
+"$demo" play --session "$root/first"
+"$demo" init --session "$root/second" --reviewed-world "$root/ferry.json" --role noor
+"$demo" play --session "$root/second"
+```
+
+Use `/quit` to finish each visit. Reopen the same directory without
+`--role`, then use `/resume`. A fork keeps the role. To change roles,
+start a new life. [ADR-0008](../decisions/adr-0008-reviewed-role.md)
+describes the binding and the difference between private memories,
+current facts and NPC profiles.
+
 ## 3. Interactive play
 
 ```powershell
@@ -145,6 +181,7 @@ Available commands:
 
 | Command | Purpose |
 | --- | --- |
+| `/recall` | Recall scoped entry history in a selected role without acting |
 | `/look` | Print the player's authorized view; private NPC material is absent |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |

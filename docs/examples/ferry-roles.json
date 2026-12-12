@@ -1,0 +1,302 @@
+{
+  "schema_version": "realworld.source-review/2",
+  "source": "liv: Liv carries the iron key.\nliv: The upstairs steps lead home to the Bell Loft.\nliv: Noor was my apprentice for three winters.\nliv: I usually take the first ferry and agreed to do so again.\nliv: I thought the red boat still used this pier.\nliv: The departure time might have changed.\nliv: The river may be closed today.\nnoor: Liv taught me to read the tides.\nnoor: I will be here at dawn.\nkit: This is my first morning here.\nhidden: The red boat now docks at Willow Bank.",
+  "entries": [
+    {
+      "id": "dawn",
+      "world_id": "reviewed-ferry",
+      "origin_ms": 100,
+      "actors": [
+        {
+          "id": "liv",
+          "name": "Liv",
+          "role": "ferry keeper",
+          "location": "pier",
+          "profile": {
+            "goal": "Take the dawn crossing alone.",
+            "knowledge": "The old gate is stiff.",
+            "disposition": "Reserved.",
+            "secret": "A shell lies beneath the fifth board."
+          }
+        },
+        {
+          "id": "noor",
+          "name": "Noor",
+          "role": "apprentice",
+          "location": "pier",
+          "profile": {
+            "goal": "Find the missing ledger.",
+            "knowledge": "The ledger has a torn spine.",
+            "disposition": "Reserved.",
+            "secret": null
+          }
+        },
+        {
+          "id": "kit",
+          "name": "Kit",
+          "role": "traveller",
+          "location": "pier",
+          "profile": {
+            "goal": "Wait for the noon boat.",
+            "knowledge": "The last boat was late.",
+            "disposition": "Reserved.",
+            "secret": null
+          }
+        }
+      ],
+      "locations": [
+        {
+          "id": "pier",
+          "name": "South Pier",
+          "aliases": [
+            "wharf"
+          ],
+          "description": "A bell hangs over the steps."
+        },
+        {
+          "id": "loft",
+          "name": "Bell Loft",
+          "aliases": [
+            "upstairs"
+          ],
+          "description": "A skylight overlooks the river."
+        }
+      ],
+      "routes": [
+        [
+          "pier",
+          "loft"
+        ],
+        [
+          "loft",
+          "pier"
+        ]
+      ],
+      "playable_roles": [
+        "liv",
+        "noor"
+      ],
+      "units": [
+        {
+          "id": "key",
+          "description": "Iron key",
+          "owner": "liv",
+          "basis": "key-custody"
+        }
+      ]
+    }
+  ],
+  "assertions": [
+    {
+      "statement": {
+        "id": "key-custody",
+        "kind": "fact",
+        "text": "Liv carries the iron key.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "key-custody",
+        "slot": "key-custody",
+        "line": 1,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I clipped it to my belt."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "home",
+        "kind": "fact",
+        "text": "The upstairs steps lead home to the Bell Loft.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "home",
+        "slot": "home",
+        "line": 2,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I climb them after each crossing."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "familiar",
+        "kind": "relationship",
+        "text": "Noor was my apprentice for three winters.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "familiar",
+        "slot": "familiar",
+        "line": 3,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "We shared the dawn watch."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "habit",
+        "kind": "plan",
+        "text": "I usually take the first ferry and agreed to do so again.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "habit",
+        "slot": "habit",
+        "line": 4,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I signed the roster last night."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "berth",
+        "kind": "belief",
+        "text": "I thought the red boat still used this pier.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "berth",
+        "slot": "berth",
+        "line": 5,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I remember its painted stern."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "sailing",
+        "kind": "unknown",
+        "text": "The departure time might have changed.",
+        "scope": "private:liv",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "sailing",
+        "slot": "sailing",
+        "line": 6,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "The timetable was smudged."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "news",
+        "kind": "rumor",
+        "text": "The river may be closed today.",
+        "scope": "private:liv",
+        "effective_ms": 0,
+        "attributed_to": "noor"
+      },
+      "evidence": {
+        "assertion": "news",
+        "slot": "news",
+        "line": 7,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I heard it yesterday."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "watch",
+        "kind": "relationship",
+        "text": "Liv taught me to read the tides.",
+        "scope": "private:noor",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "watch",
+        "slot": "watch",
+        "line": 8,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I kept our lessons in a notebook."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "quoted",
+        "kind": "rumor",
+        "text": "I will be here at dawn.",
+        "scope": "private:noor",
+        "effective_ms": 0,
+        "attributed_to": "liv"
+      },
+      "evidence": {
+        "assertion": "quoted",
+        "slot": "quoted",
+        "line": 9,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I heard Liv promise it at supper."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "stranger",
+        "kind": "fact",
+        "text": "This is my first morning here.",
+        "scope": "private:kit",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "stranger",
+        "slot": "stranger",
+        "line": 10,
+        "revealed_ms": 0,
+        "learned_ms": 1,
+        "via": "I arrived on foot at sunrise."
+      },
+      "until_ms": null,
+      "decision": "keep"
+    },
+    {
+      "statement": {
+        "id": "berth-change",
+        "kind": "fact",
+        "text": "The red boat now docks at Willow Bank.",
+        "scope": "hidden",
+        "effective_ms": 0
+      },
+      "evidence": {
+        "assertion": "berth-change",
+        "slot": "berth-change",
+        "line": 11,
+        "revealed_ms": 0,
+        "learned_ms": null,
+        "via": null
+      },
+      "until_ms": null,
+      "decision": "keep"
+    }
+  ]
+}

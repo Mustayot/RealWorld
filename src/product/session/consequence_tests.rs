@@ -5,6 +5,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::cell::{Cell, RefCell};
 
 thread_local! {
+    static CHECK_RECOGNITION: Cell<bool> = const { Cell::new(false) };
     static PLAYER: RefCell<Option<Value>> = const { RefCell::new(None) };
     static STARTS:Cell<u64>=const{Cell::new(0)};
     static STOP:Cell<&'static str>=const{Cell::new("")};
@@ -12,6 +13,15 @@ thread_local! {
     static IDLE_CONTROL:Cell<bool>=const{Cell::new(false)};
     static RETURN_POLICY:Cell<bool>=const{Cell::new(false)};
 }
+pub(super) fn compare_recognition() {
+    CHECK_RECOGNITION.set(true);
+}
+
+pub(super) fn pause_after_capture(signal: PauseSignal) {
+    SIGNAL.set(Some(signal));
+    STOP.set("after-capture");
+}
+
 pub(super) fn next_player(reply: Value) {
     PLAYER.set(Some(reply));
 }
@@ -60,6 +70,17 @@ pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
     if let Some(reply) = PLAYER.take() {
         assert_eq!(request.role, ResearchRole::ActorIntent);
         return Ok(reply);
+    }
+    if request.role == ResearchRole::ActorIntent && CHECK_RECOGNITION.replace(false) {
+        // One offline control, driven solely by the actual scoped wire.
+        let body = parse_json_persisted(&request.body)?;
+        let sources = body["messages"][1]["content"].as_str().unwrap();
+        let words = if sources.contains("Liv taught me to read the tides.") {
+            "Will you still check my tide table?"
+        } else {
+            "Is this the ferry queue?"
+        };
+        return Ok(json!({"kind":"speak","text":words}));
     }
     if !RETURN_POLICY.get() || request.role != ResearchRole::ActorIntent {
         return Ok(normal);

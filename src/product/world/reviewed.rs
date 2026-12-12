@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
+mod casting;
 mod interpretation;
+use casting::Casting;
 
 const DOCUMENT: &str = "reviewed-world.json";
 const MAX_BYTES: u64 = 65_536;
@@ -29,6 +31,12 @@ pub(super) struct ReviewedWorld {
     material: Vec<Statement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     index: Option<IndexedOrigin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    casting: Option<Casting>,
+    // Only populated by the trusted binder. Save the original logical IDs,
+    // never export the runtime-addressed copy as a new authored document.
+    #[serde(skip)]
+    bound_origin: Option<Vec<u8>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -208,9 +216,13 @@ impl ReviewedWorld {
     }
 
     fn validate(&self) -> Result<()> {
-        match (self.schema_version.as_str(), &self.index) {
-            ("realworld.reviewed-world/1", None) => {}
-            ("realworld.reviewed-world/2", Some(index)) => self.validate_index(index)?,
+        match (self.schema_version.as_str(), &self.index, &self.casting) {
+            ("realworld.reviewed-world/1", None, None) => {}
+            ("realworld.reviewed-world/2", Some(index), None) => self.validate_index(index)?,
+            ("realworld.reviewed-world/3", Some(index), Some(cast)) => {
+                self.validate_index(index)?;
+                self.validate_cast(cast)?;
+            }
             _ => return Err(invalid()),
         }
         if !self.world_id.starts_with("reviewed-")
@@ -252,7 +264,7 @@ impl ReviewedWorld {
             }
         }
         let actor = |id: &str| self.actors.iter().any(|a| a.id == id);
-        if !actor("player") {
+        if actor("player") != self.casting.is_none() {
             return Err(invalid());
         }
         for a in &self.actors {
@@ -275,12 +287,13 @@ impl ReviewedWorld {
             }
         }
         for unit in self.units() {
-            if !valid_id(&unit.id) || !ids.insert(&unit.id) {
+            if !valid_id(&unit.id) || unit.id == "player" || !ids.insert(&unit.id) {
                 return Err(invalid());
             }
         }
         for m in &self.material {
             if !valid_id(&m.id)
+                || m.id == "player"
                 || !ids.insert(&m.id)
                 || !(matches!(m.kind.as_str(), "law" | "fact" | "rumor" | "unknown")
                     || self.index.is_some()
@@ -338,12 +351,22 @@ impl ReviewedWorld {
     }
 
     fn pack(&self) -> Result<ResearchWorldPack> {
-        self.validate()?;
-        let revision = format!(
-            "reviewed-v{}-{:x}",
-            if self.index.is_some() { 2 } else { 1 },
-            base16ct::HexDisplay(&Sha256::digest(self.canonical()?))
-        );
+        let revision = if let Some(bytes) = &self.bound_origin {
+            format!(
+                "reviewed-v3-{:x}",
+                base16ct::HexDisplay(&Sha256::digest(bytes))
+            )
+        } else {
+            self.validate()?;
+            if self.casting.is_some() {
+                return Err(invalid());
+            }
+            format!(
+                "reviewed-v{}-{:x}",
+                if self.index.is_some() { 2 } else { 1 },
+                base16ct::HexDisplay(&Sha256::digest(self.canonical()?))
+            )
+        };
         let mut origin = format!(
             "origin_ms={}; source_sha256={}",
             self.origin_ms, self.source_sha256
@@ -381,6 +404,10 @@ impl ReviewedWorld {
                 format!("position:{id}:{}", a.location),
                 PRODUCT_SEED_MODE,
             ));
+            if id == "player" && self.casting.is_some() {
+                rules.push(scoped_rule(id, "reviewed:inherited-context",
+                    "Role history describes previous circumstances, not a choice, belief, obligation to comply or limit on attempts. Only the player's input supplies voluntary intent."));
+            }
             if let Some(p) = &a.profile {
                 for (field, text) in [
                     ("product-goal", &p.goal),
@@ -476,8 +503,8 @@ impl ReviewedWorld {
     }
 }
 
-impl ProductWorldFixture {
-    pub(crate) fn from_reviewed(path: &Path) -> Result<Self> {
+impl ReviewedWorld {
+    fn read(path: &Path) -> Result<Self> {
         let mut input = Vec::new();
         File::open(path)
             .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut input))
@@ -485,8 +512,28 @@ impl ProductWorldFixture {
         if input.len() as u64 > MAX_BYTES {
             return Err(Error::new("LIMIT_REACHED"));
         }
-        let world: ReviewedWorld = serde_json::from_slice(&input).map_err(|_| invalid())?;
+        serde_json::from_slice(&input).map_err(|_| invalid())
+    }
+}
+
+impl ProductWorldFixture {
+    pub(crate) fn from_reviewed(path: &Path) -> Result<Self> {
+        Self::compile_reviewed(ReviewedWorld::read(path)?)
+    }
+
+    fn compile_reviewed(mut world: ReviewedWorld) -> Result<Self> {
+        let withheld_secret = world.bind_role()?;
         let research_pack = world.pack()?;
+        if let Some(secret) = withheld_secret
+            && (contains_text(&world.public_material(), &secret)
+                || research_pack
+                    .pack
+                    .rules
+                    .iter()
+                    .any(|rule| rule.text.contains(&secret)))
+        {
+            return Err(invalid());
+        }
         Ok(Self {
             definition: Definition::Reviewed(Box::new(world)),
             research_pack,
@@ -507,8 +554,11 @@ impl ProductWorldFixture {
 
     pub(crate) fn save_origin(&self, root: &Path) -> Result<()> {
         if let Definition::Reviewed(world) = &self.definition {
-            std::fs::write(root.join(DOCUMENT), world.canonical()?)
-                .map_err(|_| Error::new("STORAGE_ERROR"))?;
+            let origin = match &world.bound_origin {
+                Some(bytes) => bytes,
+                None => &world.canonical()?,
+            };
+            std::fs::write(root.join(DOCUMENT), origin).map_err(|_| Error::new("STORAGE_ERROR"))?;
         }
         Ok(())
     }
