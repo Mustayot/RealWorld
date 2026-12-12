@@ -307,8 +307,11 @@ where
     if ordinary {
         if open_proposal.as_ref().is_some_and(|proposal| {
             proposal.changes.iter().any(|c| {
-                matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
-                if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
+                // Only a typed wait contributes elapsed time to event append.
+                // A raw wait in an ordinary draft cannot stand in for that clock.
+                matches!(c, crate::OpenChange::ActionWait { .. })
+                    || matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
+                        if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
             })
         }) {
             return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));

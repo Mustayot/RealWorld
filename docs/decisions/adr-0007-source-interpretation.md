@@ -37,8 +37,11 @@ an optional source-backed, inclusive handoff deadline for a particular
 unit. Check it at the transfer instant on the simulation clock, including
 preceding waits in the same intent. This is an explicit reviewed precision
 constraint, not a general ban, a trigger or a semantic dispatch key.
-Only an applicable law can ground it. Reports, private beliefs and attempts
-to declare new legislation in dialogue have no such authority. The same
+Only an applicable law can ground it. When an actor waits, only the
+typed wait path carries its duration into the simulation clock. Refuse
+raw wait operations in ordinary NPC drafts as for the player. Historical
+replay and study protocols are unchanged. Reports, private beliefs and
+attempts to legislate in dialogue have no governing authority. The same
 custody checks apply to the player and NPCs. Count named units, not mentions
 or lookalike objects. Unmodeled laws remain text for interpretation.
 

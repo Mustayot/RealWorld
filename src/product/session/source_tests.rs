@@ -284,3 +284,40 @@ fn later_knowledge_is_not_a_trigger_but_the_law_already_applies() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn ordinary_npc_wait_requires_the_elapsed_time_path() {
+    for typed in [true, false] {
+        let root = init("clock", INPUT);
+        let mut s = ProductSession::open(&root, None).unwrap();
+        let before = s.runtime.projection().unwrap();
+        let source = "position:ina:quay";
+        let wait = if typed {
+            json!({"kind":"act","action":{"kind":"WAIT","duration_ms":1001}})
+        } else {
+            json!({"kind":"open_proposal","open_proposal":{
+            "disposition":"propose","reasoning_summary":"Wait for a moment.",
+            "evidence_refs":[source],"unknowns":[],"changes":[{
+                "op":"action_wait","op_key":"pause","actor_ref":"ina",
+                "duration_ms":1001,"source_refs":[source]
+            }]}})
+        };
+        consequence_tests::next_player(wait);
+        let outcome = s.run_decisions(Some("ina")).unwrap();
+        let after = s.runtime.projection().unwrap();
+        if typed {
+            assert_eq!(after.sim_time_ms, before.sim_time_ms + 1001, "{outcome}");
+        } else {
+            assert_eq!(
+                outcome["actor_outcomes"][0]["error"], "UNAUTHORIZED_ACTION_FACT",
+                "{outcome}"
+            );
+            assert_eq!(after, before);
+        }
+        drop(s);
+        let reopened = ProductSession::open(&root, None).unwrap();
+        assert_eq!(reopened.runtime.projection().unwrap(), after);
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

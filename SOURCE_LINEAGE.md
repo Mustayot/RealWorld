@@ -113,7 +113,7 @@ Files covered: 137
     166081  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     33870  src/product/actor_step.rs
+     34113  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
      35288  src/product/session/consequence_tests.rs
@@ -128,7 +128,7 @@ Files covered: 137
       5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-     11024  src/product/session/source_tests.rs
+     12512  src/product/session/source_tests.rs
       5407  src/product/session/stepping.rs
      41362  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
