@@ -397,3 +397,132 @@ fn unresolved_drafts_never_replace_displayed_history_and_a_correction_appends() 
     assert_eq!(world.narration_count().unwrap(), 3);
     assert_eq!(world.model_call_count(), 0);
 }
+
+#[test]
+fn product_control_changes_are_atomic_and_never_self_attesting() {
+    let fixture = ProductWorldFixture::new().unwrap();
+    let mut world = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
+    seed_open_runtime(&mut world, &fixture).unwrap();
+    let source = "entity:actor:player";
+    accept(
+        &mut world,
+        AuthContext::Player,
+        "same label",
+        source,
+        json!([
+            entity("first", "loan-tag", source),
+            entity("second", "loan-tag", source)
+        ]),
+    );
+    let before = world.projection().unwrap();
+    let fact = before
+        .current_facts
+        .values()
+        .find(|f| f.subject_ref == "note-paper" && f.predicate == "ownership_transferred")
+        .unwrap();
+    let transfer = json!({"op":"fact_assert","op_key":"gift","source_refs":[source],"subject_ref":"note-paper","predicate":"ownership_transferred","object":{"kind":"ref","value":"npc-a"},"qualifiers":{}});
+    let retire = json!({"op":"fact_retire","op_key":"discard","source_refs":[source],"fact_ref":fact.fact_id,"reason":"discard"});
+    let mut forged = transfer.clone();
+    forged["qualifiers"] = json!({"domain_result":"identity_handoff"});
+    let mut control = transfer.clone();
+    control["predicate"] = json!("owner");
+    let mut alias = transfer.clone();
+    alias["subject_ref"] = json!("loan-tag");
+    for change in [retire, forged, control, alias] {
+        let job = world
+            .submit_text(AuthContext::Player, "mixed proposal")
+            .unwrap()
+            .job_id;
+        let raw = response(
+            &job,
+            source,
+            json!([entity("novel", "private decoy", source), change]),
+            &[],
+        );
+        assert_eq!(
+            world.mock_return(&job, &raw).unwrap().status,
+            OpenSubmissionStatus::Rejected
+        );
+        assert_eq!(
+            world.projection().unwrap().semantic_digest().unwrap(),
+            before.semantic_digest().unwrap()
+        );
+    }
+    let npc_source = "entity:actor:npc-a";
+    let remote_job = world
+        .submit_npc_speech(AuthContext::Npc("npc-a".into()), "not local")
+        .unwrap()
+        .job_id;
+    let remote = json!({"op":"utterance_record","op_key":"remote","source_refs":[npc_source],"speaker_ref":"npc-a","speaker_job_ref":remote_job,"listener_refs":["npc-c"],"channel":"speech","exact_text":"not local"});
+    let mut speech: Value =
+        serde_json::from_slice(&response(&remote_job, npc_source, json!([remote]), &[])).unwrap();
+    speech["candidate_kind"] = json!("npc_utterance");
+    let result = world
+        .mock_return(&remote_job, &serde_json::to_vec(&speech).unwrap())
+        .unwrap();
+    assert_eq!(result.status, OpenSubmissionStatus::Rejected);
+    assert_eq!(
+        world.projection().unwrap().semantic_digest().unwrap(),
+        before.semantic_digest().unwrap()
+    );
+    let stale = world
+        .submit_text(AuthContext::Player, "concurrent handoff")
+        .unwrap()
+        .job_id;
+    world.pause().unwrap();
+    let lost = world
+        .mock_return(&stale, &response(&stale, source, json!([transfer]), &[]))
+        .unwrap_err();
+    assert_eq!(lost.code(), "STALE_EPOCH");
+    world.reopen().unwrap();
+    world.cancel_job(&stale, "withdraw stale handoff").unwrap();
+    assert_eq!(
+        world.projection().unwrap().semantic_digest().unwrap(),
+        before.semantic_digest().unwrap()
+    );
+    let job = world
+        .submit_text(AuthContext::Player, "gift")
+        .unwrap()
+        .job_id;
+    let raw = response(
+        &job,
+        source,
+        json!([entity("novel", "private decoy", source), transfer]),
+        &[],
+    );
+    let accepted = world.mock_return(&job, &raw).unwrap();
+    assert_eq!(accepted.status, OpenSubmissionStatus::Accepted);
+    assert_eq!(
+        world.mock_return(&job, &raw).unwrap().status,
+        OpenSubmissionStatus::IdempotentReplay
+    );
+    let after = world.projection().unwrap();
+    let received = product_actor_sources(&world, &fixture, "npc-a").unwrap();
+    assert_eq!(received.view.deliveries.len(), 1);
+    assert!(received.view.deliveries[0].currently_held);
+    assert!(received.view.deliveries[0].receipt.source_refs.is_empty());
+    assert!(
+        !serde_json::to_string(&received.scoped_sources)
+            .unwrap()
+            .contains("private decoy")
+    );
+    assert!(
+        product_actor_sources(&world, &fixture, "npc-b")
+            .unwrap()
+            .view
+            .deliveries
+            .is_empty()
+    );
+    assert_eq!(after.seq, before.seq + 1);
+    assert_eq!(after.sim_time_ms, before.sim_time_ms);
+    let job = world
+        .submit_text(AuthContext::Player, "gift again")
+        .unwrap()
+        .job_id;
+    let raw = response(&job, source, json!([transfer]), &[]);
+    assert_eq!(
+        world.mock_return(&job, &raw).unwrap().status,
+        OpenSubmissionStatus::Rejected
+    );
+    assert_eq!(world.projection().unwrap(), after);
+}

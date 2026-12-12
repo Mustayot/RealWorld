@@ -146,8 +146,60 @@ where
             chat_parameters: crate::provider::ChatParameterPolicy::default(),
         },
         None,
+        None,
         provider,
     )
+}
+
+/// One linear transition. Only captured, matching responses leave this
+/// function. No retry branch, credential logic or alternate transport here.
+pub(crate) fn capture_once(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    request: &ModelRequest,
+    limit: Option<u64>,
+    interrupt: Option<&std::sync::atomic::AtomicBool>,
+    exchange: impl FnOnce(
+        &ProviderSendReservation,
+        &mut ResearchHost,
+    ) -> Result<MultiActorProviderExchange>,
+) -> Result<MultiActorProviderExchange> {
+    let check = || {
+        if interrupt.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
+            Err(Error::new("PRODUCT_INTERRUPTED"))
+        } else {
+            Ok(())
+        }
+    };
+    #[cfg(test)]
+    crate::product_demo::consequence_tests::cut("before-reserve");
+    check()?;
+    let reservation = host.reserve_product_provider_send(
+        &pending.call_id,
+        &request.request_digest,
+        &request.body,
+        limit,
+    )?;
+    let captured = exchange(&reservation, host)?;
+    let result = &captured.result;
+    if result.request_digest != request.request_digest {
+        return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
+    }
+    host.capture_provider_response(&pending.call_id, &pending.request_digest, result)?;
+    if result.finish_reason != "stop" || result.transport_status != 200 {
+        let error = Error::new("INVALID_PROVIDER_RESPONSE");
+        host.record_protocol_invalid_response(
+            &pending.call_id,
+            &pending.request_digest,
+            result,
+            error.code(),
+        )?;
+        return Err(error);
+    }
+    #[cfg(test)]
+    crate::product_demo::consequence_tests::cut("after-capture");
+    check()?;
+    Ok(captured)
 }
 
 pub(crate) fn run_product_actor_step_with_layout<F>(
@@ -157,6 +209,7 @@ pub(crate) fn run_product_actor_step_with_layout<F>(
     context: ProductActorCallContext<'_>,
     wire: ProductProviderWire<'_>,
     live_call_limit: Option<u64>,
+    interrupt: Option<&std::sync::atomic::AtomicBool>,
     mut provider: F,
 ) -> Result<ProductActorCallSummary>
 where
@@ -213,35 +266,24 @@ where
         Some(context.product_actor_state),
     )?;
     let request = finalize_product_provider_request(request, context.max_tokens, wire)?;
-    let reservation = host.reserve_product_provider_send(
-        &pending.call_id,
-        &request.request_digest,
-        &request.body,
-        live_call_limit,
-    )?;
-    let exchange = provider(
-        identity.step_index,
-        &identity.actor_id,
+    let exchange = capture_once(
+        host,
         &pending,
         &request,
-        &reservation,
-        host,
+        live_call_limit,
+        interrupt,
+        |reservation, host| {
+            provider(
+                identity.step_index,
+                &identity.actor_id,
+                &pending,
+                &request,
+                reservation,
+                host,
+            )
+        },
     )?;
     let result = exchange.result;
-    if result.request_digest != request.request_digest {
-        return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
-    }
-    host.capture_provider_response(&pending.call_id, &pending.request_digest, &result)?;
-    if result.finish_reason != "stop" || result.transport_status != 200 {
-        let error = Error::new("INVALID_PROVIDER_RESPONSE");
-        host.record_protocol_invalid_response(
-            &pending.call_id,
-            &pending.request_digest,
-            &result,
-            error.code(),
-        )?;
-        return Err(error);
-    }
     let normalization = normalize_captured_actor_response(host, &pending, &result)??;
     let decision = product_decision_value(&normalization)?;
     let output_kind = normalization.semantic_kind.clone();

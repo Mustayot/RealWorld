@@ -82,6 +82,7 @@ Available commands:
 | --- | --- |
 | `/look` | Print the player's authorized view; private NPC material is absent |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
+| `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
 | `/pause` | Pause both research host and world writes |
 | `/resume` | Reopen writes (meaningful only when paused) |
@@ -130,8 +131,15 @@ uses a separate session directory and loads operator JSON through
   separate approval, with top-level bound_session_id set to the session_id
   returned by /fork. Live calls cover player, NPC, mind and bounded retry;
   quota is the smaller of profile and approval limits.
-- Waiting more than two seconds for input may trigger automatic NPC rounds.
-  Use `/pause` or the approval quota to limit real calls.
+- The interactive timer can start a single NPC decision after two seconds.
+  A visible result or error stops automatic advancement until another action.
+  The terminal sees complete lines, not typing or OS focus events. Use
+  `/pause` before stepping away. Use `command-stream` for no timer.
+- A failed interpretation no longer requests a repair by default. To allow
+  the former bounded follow-up explicitly, add `--mind-repair once` to
+  `play` or `command-stream`. See the [exact eligibility and study
+  policies](../decisions/adr-0004-product-consequences.md#settlement-and-interruption).
+  A repair is a new counted call, not free recovery or a new approval.
 
 ```powershell
 target\release\realworld_demo.exe play --session local-run\live-1 --config local-run\operator-live.json

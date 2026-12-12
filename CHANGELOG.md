@@ -8,6 +8,14 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Support one-decision play and recipient-only handoff notices. The first
+  new product transfer upgrades that event and subsequent events to reducer
+  v4; older builds cannot continue those histories. See [ADR-0004](docs/decisions/adr-0004-product-consequences.md).
+- Bound decision observations independently of full authorized history.
+  Ordinary play and command streams now require an explicit
+  `--mind-repair once` to initiate a counted follow-up. The registered
+  matched and player-silent study policies remain separate.
+
 - Test open semantics through configured, credential-free product sessions. Fresh
   offline forks support explicit local rule enactment; product proposals can cite
   witnessed receipts and governing material. See [history compatibility](docs/decisions/adr-0003-scoped-semantic-material.md)

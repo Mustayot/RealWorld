@@ -8,6 +8,8 @@
 //! current A3/A4 authorization record.
 
 #[cfg(test)]
+pub(crate) mod consequence_tests;
+#[cfg(test)]
 mod input_regressions;
 mod matched_study;
 mod offline;
@@ -16,6 +18,8 @@ mod offline_regressions;
 mod player_input;
 mod semantic_display;
 mod session_lifecycle;
+mod stepping;
+pub use stepping::{PauseSignal, PlayEvent, PlayerFrame, StepStop};
 
 use self::player_input::{PlayerInput, PlayerIntentEnvelope};
 use crate::actor_response::MultiActorProviderExchange;
@@ -497,6 +501,8 @@ pub struct ProductSession {
     command_stream: bool, // opt-in process policy, never inherited by an interactive session
     _writer_lock: File,
     player_silent_control: bool,
+    repair_once: bool,
+    pause_signal: PauseSignal,
 }
 
 pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -689,6 +695,8 @@ impl ProductSession {
             command_stream: false,
             _writer_lock: writer_lock,
             player_silent_control: false,
+            repair_once: false,
+            pause_signal: PauseSignal::default(),
         };
         session.finish_lifecycle_open(recovery)?;
         Ok(session)
@@ -703,7 +711,7 @@ impl ProductSession {
             "player_identity": product_player_identity(&self.meta.session_id),
             "prompt_layout": self.mode.prompt_layout(),
             "player_input": "明确命令走快速路径；其他自然语言由当前模式的决策器解释为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
-            "commands": ["/look", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
+            "commands": ["/look", "/step", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
             "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
         })
     }
@@ -733,7 +741,11 @@ impl ProductSession {
             return (format!("ERROR {}", error.code()), Some(error));
         }
         (
-            render_console_output(self.fixture.player_vocabulary(), input, &output),
+            if input.split_whitespace().next() == Some("/wait") && error.is_none() {
+                render_round(self.fixture.player_vocabulary(), &round_display(&output))
+            } else {
+                render_console_output(self.fixture.player_vocabulary(), input, &output)
+            },
             error,
         )
     }
@@ -753,9 +765,18 @@ impl ProductSession {
             let result = match name {
                 "look" => self.look(),
                 "wait" => self.wait_round(),
+                "step" => self.advance(1).and_then(|frame| {
+                    serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
+                }),
                 "say" => self.player_speech(argument),
                 "pause" => self.pause(),
-                "resume" => self.resume(),
+                "resume" => {
+                    let result = self.resume();
+                    if result.is_ok() {
+                        self.pause_signal = PauseSignal::default();
+                    }
+                    result
+                }
                 "status" => self.status(),
                 "quit" => self.quit(),
                 "fork" => self.fork(argument),
@@ -976,17 +997,11 @@ impl ProductSession {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let player_view = read_product_player(&self.runtime, &self.fixture)?;
-        let location = player_view
-            .location_id
-            .clone()
-            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
-        let mut recipients = Vec::new();
-        for actor in self.fixture.npc_ids().iter().copied() {
-            let view = read_product_actor(&self.runtime, &self.fixture, actor)?;
-            if view.location_id.as_deref() == Some(location.as_str()) {
-                recipients.push(actor.to_owned());
-            }
-        }
+        let recipients = crate::product_view::listeners(
+            &self.runtime.projection()?,
+            &self.fixture,
+            &player_view,
+        )?;
         validate_product_communication(
             &self.runtime,
             &self.fixture,
@@ -1042,24 +1057,7 @@ impl ProductSession {
             }
         })?;
         let player_view = sources.view.clone();
-        let location = player_view
-            .location_id
-            .clone()
-            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
-        let mut recipients = Vec::new();
-        for actor in self.fixture.npc_ids().iter().copied() {
-            let view =
-                read_product_actor(&self.runtime, &self.fixture, actor).map_err(|error| {
-                    if error.code() == "STORAGE_ERROR" {
-                        Error::new("PLAYER_RECIPIENT_VIEW_STORAGE_ERROR")
-                    } else {
-                        error
-                    }
-                })?;
-            if view.location_id.as_deref() == Some(location.as_str()) {
-                recipients.push(actor.to_owned());
-            }
-        }
+        let recipients = sources.listeners.clone();
         if !recipients.is_empty() {
             validate_product_communication(
                 &self.runtime,
@@ -1164,6 +1162,7 @@ impl ProductSession {
             },
             mode.provider_wire(),
             live_call_limit,
+            Some(&self.pause_signal.0),
             |step, actor_id, pending, request, reservation, host| {
                 let exchange = provider_exchange(
                     &mode,
@@ -1286,15 +1285,27 @@ impl ProductSession {
     }
 
     fn wait_round(&mut self) -> Result<Value> {
+        self.run_decisions(None)
+    }
+
+    fn run_decisions(&mut self, one: Option<&str>) -> Result<Value> {
         self.ensure_running()?;
         if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let round = (self.cursor.next_step / self.fixture.npc_ids().len()) as u64;
+        let before_seq = self.runtime.projection()?.seq;
         let mut actors = 0usize;
         let mut actor_outcomes = Vec::new();
         let actor_ids = self.fixture.npc_ids().to_vec();
-        for actor in actor_ids.iter().copied() {
+        for actor in actor_ids
+            .iter()
+            .copied()
+            .filter(|a| one.is_none_or(|id| id == *a))
+        {
+            if self.pause_signal.requested() {
+                break;
+            }
             if self.remaining_slots()? == 0 {
                 if self.command_stream {
                     return Err(Error::new("LIMIT_REACHED"));
@@ -1342,31 +1353,13 @@ impl ProductSession {
             let prepared = (|| {
                 let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
                 let actor_view = sources.view.clone();
-                let mut communication_recipient_ids = Vec::new();
-                let player_view = read_product_player(&self.runtime, &self.fixture)?;
-                if player_view.location_id == actor_view.location_id {
-                    communication_recipient_ids.push("player".to_owned());
-                }
-                for other in actor_ids.iter().copied() {
-                    if other != actor {
-                        let other_view = read_product_actor(&self.runtime, &self.fixture, other)?;
-                        if other_view.location_id == actor_view.location_id {
-                            communication_recipient_ids.push(other.to_owned());
-                        }
-                    }
-                }
-                if !communication_recipient_ids.is_empty() {
-                    validate_product_communication(
-                        &self.runtime,
-                        &self.fixture,
-                        actor,
-                        "speech",
-                        &communication_recipient_ids,
-                    )?;
-                }
+                let communication_recipient_ids = sources.listeners.clone();
                 let mut mind_receipt_refs = Vec::new();
                 if let Some(receipt) = actor_view.location_receipt.as_ref() {
                     mind_receipt_refs.push(receipt.receipt_id.clone());
+                }
+                for delivery in &actor_view.deliveries {
+                    mind_receipt_refs.push(delivery.receipt.receipt_id.clone());
                 }
                 for message in &actor_view.received_messages {
                     if !mind_receipt_refs.contains(&message.receipt.receipt_id) {
@@ -1439,6 +1432,7 @@ impl ProductSession {
                 },
                 mode.provider_wire(),
                 live_call_limit,
+                Some(&self.pause_signal.0),
                 |step, actor_id, pending, request, reservation, host| {
                     provider_exchange_with_control(
                         &mode,
@@ -1460,6 +1454,31 @@ impl ProductSession {
                     let authority = summary.authority.as_ref();
                     let effect_committed = authority
                         .is_some_and(|a| a.event_id.is_some() && a.authority_status == "accepted");
+                    if let Some(slot) = self.slots.slots.get_mut(&slot_id) {
+                        slot.state = "consumed".into();
+                        slot.call_id = Some(summary.call_id.clone());
+                        slot.provider_mode = Some(summary.provider_mode.clone());
+                        slot.summary_digest = Some(summary_digest);
+                        slot.external_request = summary.external_request;
+                        slot.request_digest = Some(summary.provider_request_digest.clone());
+                        slot.response_digest = Some(summary.raw_body_digest.clone());
+                        slot.provider_request_id = Some(summary.provider_request_id.clone());
+                        slot.reported_model = Some(summary.reported_model.clone());
+                        slot.authority_event_id = authority.and_then(|item| item.event_id.clone());
+                        slot.authority_status =
+                            authority.map(|item| item.submission_status.clone());
+                        slot.execution_status =
+                            authority.and_then(|item| item.execution_status.clone());
+                    }
+                    if summary.external_request {
+                        self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
+                    }
+                    self.persist_cursor_and_slots()?;
+                    #[cfg(test)]
+                    consequence_tests::cut("after-world");
+                    if self.pause_signal.requested() {
+                        break;
+                    }
                     let mut mind_failure = None;
                     let mind_result =
                         match self.run_mind_interpretation(actor, step_index, effect_committed) {
@@ -1505,26 +1524,6 @@ impl ProductSession {
                         &self.root.join(TRACE_FILE),
                         &json!({"kind": "product_actor_step", "summary": summary}),
                     )?;
-                    if let Some(slot) = self.slots.slots.get_mut(&slot_id) {
-                        slot.state = "consumed".into();
-                        slot.call_id = Some(summary.call_id.clone());
-                        slot.provider_mode = Some(summary.provider_mode.clone());
-                        slot.summary_digest = Some(summary_digest);
-                        slot.external_request = summary.external_request;
-                        slot.request_digest = Some(summary.provider_request_digest.clone());
-                        slot.response_digest = Some(summary.raw_body_digest.clone());
-                        slot.provider_request_id = Some(summary.provider_request_id.clone());
-                        slot.reported_model = Some(summary.reported_model.clone());
-                        slot.authority_event_id = authority.and_then(|item| item.event_id.clone());
-                        slot.authority_status =
-                            authority.map(|item| item.submission_status.clone());
-                        slot.execution_status =
-                            authority.and_then(|item| item.execution_status.clone());
-                    }
-                    if summary.external_request {
-                        self.slots.real_post_count = self.slots.real_post_count.saturating_add(1);
-                    }
-                    self.persist_cursor_and_slots()?;
                     if self.player_silent_control
                         && mind_result["status"] != "committed"
                         && mind_result["reason"] != "no_receipt_backed_experience"
@@ -1553,6 +1552,7 @@ impl ProductSession {
             "mode": self.mode.label(),
             "round": round,
             "actors_stepped": actors,
+            "before_seq": before_seq,
             "player_view": view,
             "actor_outcomes": actor_outcomes,
             "researcher_trace": TRACE_FILE,
@@ -1579,7 +1579,8 @@ impl ProductSession {
                         && matches!(error.code(), "INVALID_REFERENCE" | "UNAUTHORIZED_SOURCE")) =>
             {
                 let retry_reason = error.code().to_owned();
-                if self.player_silent_control {
+                if self.player_silent_control || !self.repair_once || self.pause_signal.requested()
+                {
                     return Err(error);
                 }
                 append_jsonl(
@@ -1643,6 +1644,9 @@ impl ProductSession {
         if let Some(receipt) = actor_view.location_receipt.as_ref() {
             add_ref(&receipt.receipt_id, &receipt.event_id);
         }
+        for delivery in &actor_view.deliveries {
+            add_ref(&delivery.receipt.receipt_id, &delivery.receipt.event_id);
+        }
         for receipt in &actor_view.recent_action_receipts {
             add_ref(&receipt.receipt_id, &receipt.event_id);
         }
@@ -1689,43 +1693,28 @@ impl ProductSession {
         )?;
         let request = finalize_product_provider_request(request, mode.max_tokens(), wire)?;
         let live_call_limit = self.live_reservation_limit();
-        let reservation = self.host.reserve_product_provider_send(
-            &prepared.pending().call_id,
-            &request.request_digest,
-            &request.body,
-            live_call_limit,
-        )?;
-        let exchange = provider_exchange_with_control(
-            &mode,
-            &self.root.join(EVIDENCE_DIR),
-            &actor_view,
-            step_index.saturating_add(attempt.saturating_mul(100_000)),
-            actor,
+        let exchange = crate::product_actor_step::capture_once(
+            &mut self.host,
             prepared.pending(),
             &request,
-            &reservation,
-            &mut self.host,
-            self.player_silent_control,
+            live_call_limit,
+            Some(&self.pause_signal.0),
+            |reservation, host| {
+                provider_exchange_with_control(
+                    &mode,
+                    &self.root.join(EVIDENCE_DIR),
+                    &actor_view,
+                    step_index.saturating_add(attempt.saturating_mul(100_000)),
+                    actor,
+                    prepared.pending(),
+                    &request,
+                    reservation,
+                    host,
+                    self.player_silent_control,
+                )
+            },
         )?;
         let result = exchange.result;
-        if result.request_digest != request.request_digest {
-            return Err(Error::new("PROVIDER_PERMIT_REQUEST_DIGEST_MISMATCH"));
-        }
-        self.host.capture_provider_response(
-            &prepared.pending().call_id,
-            &prepared.pending().request_digest,
-            &result,
-        )?;
-        if result.finish_reason != "stop" || result.transport_status != 200 {
-            let error = Error::new("INVALID_PROVIDER_RESPONSE");
-            self.host.record_protocol_invalid_response(
-                &prepared.pending().call_id,
-                &prepared.pending().request_digest,
-                &result,
-                error.code(),
-            )?;
-            return Err(error);
-        }
         let output = match normalize_mind_update_content(
             &result.content_bytes,
             &prepared.pending().job_id,
@@ -1766,6 +1755,8 @@ impl ProductSession {
                 "personality_layers_persisted": true,
             }),
         )?;
+        #[cfg(test)]
+        consequence_tests::cut("before-mind");
         let ticket = self.host.prepare_provider_commit(&outcome)?;
         let commit = prepared.commit(&mut self.runtime, &mut self.host, &ticket, &outcome)?;
         if exchange.external_request {
@@ -1845,7 +1836,17 @@ impl ProductSession {
     fn status(&self) -> Result<Value> {
         let projection = self.runtime.projection()?;
         let head = self.host.head();
+        let calls =
+            crate::research_store::ResearchStore::product_call_index(&self.root.join(RESEARCH_DB))?;
         Ok(json!({
+            "call_settlement":{
+                "reservations":calls.iter().filter(|c| c.provider_request_digest.is_some()).count(),
+                "captured":calls.iter().filter(|c| c.response_digest.is_some()).count(),
+                "protocol_rejected":calls.iter().filter(|c|c.state=="response_received_protocol_invalid").count(),
+                "outcome_unknown":calls.iter().filter(|c|c.state=="outcome_unknown").count(),
+                "unsettled":self.host.has_unsettled_provider_send()?,
+                "reconciliation_required":self.host.has_pending_reconciliation()?,
+            },
             "mode": self.mode.label(),
             "model": self.mode.model_label(),
             "world_id": self.meta.world_id,
@@ -1954,11 +1955,14 @@ fn build_product_actor_state(
         .unwrap_or("0");
     Ok(json!({
         "schema": "realworld-demo.product-actor-state/2",
+        "bounded_observations":true,
+        "historical_receipt_ids":view.historical_receipt_ids,
         "actor_id": actor_id,
         "current_location": view.location_id,
         "reachable_location_ids": view.reachable_location_ids,
         "recent_action_results": view.recent_actions,
         "received_messages": view.received_messages,
+        "deliveries": (!view.deliveries.is_empty()).then_some(&view.deliveries),
         "effective_local_rules": view.effective_local_rules,
         "scoped_precedents": view.scoped_precedents,
         "current_goal": current_goal,
@@ -1990,6 +1994,11 @@ fn product_player_identity(session_id: &str) -> String {
 }
 
 fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Value) -> String {
+    if input == "/step"
+        && let Some(text) = output["text"].as_str()
+    {
+        return text.to_owned();
+    }
     if let Some(error) = output.get("error").and_then(Value::as_str) {
         return format!("错误：{error}");
     }
@@ -2004,7 +2013,7 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
         );
     }
     if command == "/wait" {
-        return render_round(vocabulary, output);
+        return render_round(vocabulary, &round_display(output));
     }
     if output.get("player_action").and_then(Value::as_str) == Some("COMMUNICATE") {
         let recipients = output["recipients"]
@@ -2098,10 +2107,34 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
         );
     }
     if command == "/help" {
-        return "命令：/look /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由当前模式的决策器解释并交给权威裁决。"
+        return "命令：/look /step /wait /say <text> /pause /resume /status /quit；明确行动走快速路径，其他自然语言由当前模式的决策器解释并交给权威裁决。"
             .into();
     }
     serde_json::to_string_pretty(output).unwrap_or_else(|_| "输出序列化失败".into())
+}
+
+// Scope the display before rendering. Neither an actor outcome, a researcher
+// trace nor a send counter is evidence that the player observed anything.
+fn round_display(output: &Value) -> Value {
+    let view = &output["player_view"];
+    let after = output["before_seq"].as_u64().unwrap_or(u64::MAX);
+    let new_rows = |key: &str| -> Vec<&Value> {
+        view[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| {
+                row["receipt"]["event_id"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("open-event-"))
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .is_some_and(|seq| seq > after)
+            })
+            .collect()
+    };
+    json!({"mode":output["mode"],"round":output["round"],"actors_stepped":output["actors_stepped"],
+    "player_view":{"location_id":view["location_id"],"reachable_location_ids":view["reachable_location_ids"],
+    "received_messages":new_rows("received_messages"),"deliveries":new_rows("deliveries")}})
 }
 
 fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
@@ -2111,29 +2144,17 @@ fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
     let mut lines = vec![format!(
         "[{mode}] 第 {round} 轮完成，{actors} 个 NPC 已回应："
     )];
-    // Research outcomes identify this round's events, not what a player heard.
-    // Display only text from the player's own receipt-backed observations.
-    let event_ids: std::collections::BTreeSet<_> = output["actor_outcomes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|outcome| outcome["authority"]["event_id"].as_str())
-        .collect();
     let view = &output["player_view"];
     for message in view["received_messages"].as_array().into_iter().flatten() {
-        if message["receipt"]["event_id"]
-            .as_str()
-            .is_some_and(|id| event_ids.contains(id))
-        {
-            lines.push(render_received_message(vocabulary, message));
-        }
+        lines.push(render_received_message(vocabulary, message));
+    }
+    for delivery in view["deliveries"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "收到 {}",
+            delivery["item_id"].as_str().unwrap_or("?")
+        ));
     }
     lines.push(render_player_position(vocabulary, view));
-    lines.push(format!(
-        "已记录 HTTP 响应：{}；研究证据：{}",
-        output["http_response_count"].as_u64().unwrap_or(0),
-        output["researcher_trace"].as_str().unwrap_or(TRACE_FILE)
-    ));
     lines.join("\n")
 }
 
@@ -2161,6 +2182,17 @@ fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&
             })
             .unwrap_or_else(|| "无".into())
     )];
+    for gift in view["deliveries"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "收到 {}（{}）",
+            gift["item_id"].as_str().unwrap_or("?"),
+            if gift["currently_held"] == true {
+                "持有中"
+            } else {
+                "已转交"
+            }
+        ));
+    }
     if let Some(messages) = view["received_messages"].as_array() {
         for message in messages {
             lines.push(render_received_message(vocabulary, message));
@@ -2418,19 +2450,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             Ok(())
         }
         "command-stream" => {
-            // Unlike interactive play, an absent or duplicate value must not
-            // silently select another mode or approve any implicit work.
-            let mut seen = std::collections::BTreeSet::new();
-            let options = &args[1..];
-            if options.len() % 2 != 0
-                || options.chunks_exact(2).any(|pair| {
-                    !matches!(pair[0].as_str(), "--session" | "--config")
-                        || pair[1].starts_with("--")
-                        || !seen.insert(pair[0].as_str())
-                })
-            {
-                return Err(Error::new("INVALID_SCHEMA"));
-            }
+            let repair = repair_option(args)?;
             let root = required_arg(args, "--session")?;
             let config = optional_arg(args, "--config");
             let mut session = ProductSession::open(root, config.as_deref())?;
@@ -2439,6 +2459,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             {
                 return Err(Error::new("OPEN_BLOCKED"));
             }
+            session.repair_once = repair;
             session.command_stream = true;
             for line in io::stdin().lock().lines() {
                 let line = line.map_err(|_| Error::new("STORAGE_ERROR"))?;
@@ -2455,9 +2476,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             Ok(())
         }
         "play" => {
+            let repair = repair_option(args)?;
             let root = required_arg(args, "--session")?;
             let config = optional_arg(args, "--config");
             let mut session = ProductSession::open(root, config.as_deref())?;
+            session.repair_once = repair;
             let banner = session.banner();
             println!(
                 "{}",
@@ -2478,6 +2501,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                 }
             });
+            let mut awaiting_player = false;
             let background_interval = Duration::from_secs(2);
             let mut next_background_tick = Instant::now() + background_interval;
             print!("> ");
@@ -2501,6 +2525,10 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             .next()
                             .unwrap_or_default();
                         let (output, error) = session.handle_line_with_error(&line);
+                        if error.is_none() && !matches!(command, "" | "/look" | "/status" | "/help")
+                        {
+                            awaiting_player = false;
+                        }
                         println!("\n{output}");
                         if matches!(command, "/pause" | "/resume" | "/quit") {
                             if let Some(error) = error {
@@ -2518,17 +2546,22 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         if Instant::now() >= next_background_tick {
-                            if !session.control_fenced
+                            if !awaiting_player
+                                && !session.control_fenced
                                 && !session.cursor.paused
                                 && !session.runtime.is_paused()?
                             {
-                                let (output, evidence) = match session.wait_round() {
-                                    Ok(value) => (
-                                        render_round(session.fixture.player_vocabulary(), &value),
-                                        serde_json::to_string_pretty(&value)
-                                            .unwrap_or_else(|_| "输出序列化失败".into()),
-                                    ),
+                                let (output, evidence) = match session.advance(1) {
+                                    Ok(value) => {
+                                        awaiting_player = value.stop == StepStop::Visible;
+                                        (
+                                            value.text.clone(),
+                                            serde_json::to_string_pretty(&value)
+                                                .unwrap_or_else(|_| "输出序列化失败".into()),
+                                        )
+                                    }
                                     Err(error) => {
+                                        awaiting_player = true;
                                         let message = format!("世界自动运行错误：{}", error.code());
                                         (message.clone(), message)
                                     }
@@ -2609,6 +2642,8 @@ fn provider_exchange_with_control(
     match mode {
         ProductRunMode::OfflineFixture => {
             reservation.consume_for_request(&request.request_digest)?;
+            #[cfg(test)]
+            consequence_tests::cut("after-start");
             let decision = if player_silent_control {
                 player_silent::wire_decision(request, actor_id)?
             } else if request.role == ResearchRole::MindInterpreter {
@@ -2622,6 +2657,8 @@ fn provider_exchange_with_control(
             } else {
                 json!({"kind": "idle"})
             };
+            #[cfg(test)]
+            let decision = consequence_tests::response(request, decision)?;
             let content =
                 serde_json::to_vec(&decision).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
             let raw_body = serde_json::to_vec(&json!({
@@ -2826,6 +2863,22 @@ fn append_transcript(path: &Path, kind: &str, text: &str) -> Result<()> {
     writeln!(file, "{line}").map_err(|_| Error::new("STORAGE_ERROR"))
 }
 
+fn repair_option(args: &[String]) -> Result<bool> {
+    let mut seen = std::collections::BTreeSet::new();
+    let options = &args[1..];
+    if options.len() % 2 != 0
+        || options.chunks_exact(2).any(|pair| {
+            !matches!(pair[0].as_str(), "--session" | "--config" | "--mind-repair")
+                || (pair[0] == "--mind-repair" && pair[1] != "once")
+                || pair[1].starts_with("--")
+                || !seen.insert(pair[0].as_str())
+        })
+    {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
+    Ok(seen.contains("--mind-repair"))
+}
+
 fn required_arg(args: &[String], name: &str) -> Result<PathBuf> {
     optional_arg(args, name).ok_or_else(|| Error::new("INVALID_SCHEMA"))
 }
@@ -2844,7 +2897,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>]\nrealworld_demo command-stream --session <dir> [--config <live.json>]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
@@ -2865,20 +2918,23 @@ mod tests {
             "location_id": "loc-inn",
             "reachable_location_ids": ["loc-stable", "loc-mirror"],
             "received_messages": [
-                {"speaker_id": "keeper-yan", "text": "hello", "receipt": {"event_id": "current"}},
-                {"speaker_id": "player", "text": "thanks", "receipt": {"event_id": "prior"}}
+                {"speaker_id": "keeper-yan", "text": "hello", "receipt": {"event_id": "open-event-3"}},
+                {"speaker_id": "player", "text": "thanks", "receipt": {"event_id": "open-event-2"}}
             ]
         });
         let look = render_console_output(inn, "/look", &json!({"view": view}));
         assert!(look.contains("你在 回声岭旅店；可去：风口马厩、loc-mirror"));
         assert!(look.contains("裴照：hello\n你：thanks"));
         assert!(!look.contains("霜脊山口"));
-        let round = render_round(
+        let round = render_console_output(
             inn,
+            "/wait",
             &json!({
+                "before_seq":2,
+                "researcher_trace":"private-trace",
                 "player_view": view,
                 "actor_outcomes": [
-                    {"actor_id": "keeper-yan", "authority": {"event_id": "current"}},
+                    {"actor_id": "keeper-yan", "authority": {"event_id": "open-event-2"}},
                     {"actor_id": "guide-rong", "decision": {"kind": "act",
                      "action": {"kind": "MOVE", "destination_id": "loc-snowpass"}}},
                     {"actor_id": "npc-a", "decision": {"kind": "idle"}}
@@ -2887,6 +2943,7 @@ mod tests {
         );
         assert!(round.contains("裴照：hello"));
         assert!(!round.contains("thanks"));
+        assert!(!round.contains("private-trace"));
         assert!(!round.contains("霜脊山口"));
         assert!(!round.contains("npc-a"));
         assert!(round.contains("玩家当前：回声岭旅店"));
@@ -3191,12 +3248,16 @@ mod tests {
             );
             let vocabulary = session.fixture.player_vocabulary();
             let visible_round = json!({
+                "before_seq":0,
                 "actor_outcomes": [{"actor_id": actor, "authority": {"event_id": event_id}}],
                 "player_view": heard,
             });
             let visible = render_console_output(vocabulary, "/wait", &visible_round);
             assert!(visible.contains(&format!("{name}：Hello.")) && visible.contains(start));
-            assert_eq!(render_round(vocabulary, &visible_round), visible);
+            assert_eq!(
+                render_round(vocabulary, &round_display(&visible_round)),
+                visible
+            );
 
             let action = session.dispatch(&format!("去{destination}")).unwrap();
             assert_eq!(action["player_action"], "MOVE");
@@ -3210,6 +3271,7 @@ mod tests {
             let expected = session.look().unwrap()["view"].clone();
             let round = json!({
                 "actor_outcomes": [{"actor_id": actor, "decision": {"kind": "idle"}}],
+                "before_seq":session.runtime.projection().unwrap().seq,
                 "player_view": expected,
             });
             // An idle outcome with no new receipt must not re-announce the
@@ -3217,7 +3279,7 @@ mod tests {
             let foreground = render_console_output(vocabulary, "/wait", &round);
             assert!(foreground.contains(&format!("玩家当前：{destination}")));
             assert!(!foreground.contains(name) && !foreground.contains("Hello."));
-            assert_eq!(render_round(vocabulary, &round), foreground);
+            assert_eq!(render_round(vocabulary, &round_display(&round)), foreground);
 
             drop(session);
             assert_eq!(replay_session(&root).unwrap()["player_view"], expected);

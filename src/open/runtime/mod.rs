@@ -586,7 +586,10 @@ impl OpenRuntime {
             attempt.read_set_digest.clone(),
         )
         .with_projection(self.store.projection()?);
-        match validator.validate(&attempt, raw)? {
+        match self.store.check_effects(
+            validator.validate(&attempt, raw)?,
+            &self.store.projection()?,
+        )? {
             AdmissionDecision::Ready(validated) => {
                 let projection = self.store.projection()?;
                 let record = self.jobs.record(job_id)?.clone();
@@ -941,7 +944,10 @@ impl OpenRuntime {
                     attempt.read_set_digest.clone(),
                 )
                 .with_projection(working_projection.clone());
-                let validated = match validator.validate(&attempt, raw)? {
+                let validated = match self
+                    .store
+                    .check_effects(validator.validate(&attempt, raw)?, &working_projection)?
+                {
                     AdmissionDecision::Ready(validated) => validated,
                     AdmissionDecision::Rejudge { reason } => {
                         let response = self.trusted_rejudge_or_reject(
@@ -1412,7 +1418,12 @@ impl OpenRuntime {
         } else {
             validator
         };
-        let decision = match (validator.validate(&attempt, raw), origin) {
+        let decision = match (
+            validator
+                .validate(&attempt, raw)
+                .and_then(|d| self.store.check_effects(d, &self.store.projection()?)),
+            origin,
+        ) {
             (Err(error), CandidateOrigin::CapturedProduct(rejected))
                 if matches!(error.code(), "UNAUTHORIZED_SOURCE" | "INVALID_REFERENCE")
                     && attempt.world_pack_digest == validator.pack_digest()
@@ -1627,7 +1638,9 @@ impl OpenRuntime {
     ) -> Result<OpenSubmission> {
         intent.validate()?;
         self.store.set_pending_action_intent(Some(intent));
-        self.mock_return_with_research(job_id, raw, research)
+        let result = self.mock_return_with_research(job_id, raw, research);
+        self.store.set_pending_action_intent(None);
+        result
     }
 
     /// Product-only bridge for a typed player action. The original player
@@ -3838,3 +3851,71 @@ mod authority_source_prepare_tests {
 
 #[cfg(test)]
 mod product_occurrence_tests;
+
+#[cfg(test)]
+#[test]
+fn trusted_preview_is_read_only_and_matches_a_committed_prefix() {
+    let pack = WorldPackSnapshot::new(
+        "preview",
+        "1",
+        vec![crate::WorldRule::public("source", "fixture")],
+    )
+    .unwrap();
+    let mut runtime = OpenRuntime::new_in_memory(pack.clone()).unwrap();
+    let admin = AuthContext::Administrator;
+    runtime.enable_trusted_batch(&admin).unwrap();
+    let dispatch = runtime
+        .begin_dispatch_set(&admin, 0)
+        .unwrap()
+        .dispatch_set_id;
+    let job = runtime
+        .submit_text_with_host_context(
+            AuthContext::Player,
+            "observe",
+            HostContextPlan::for_read_keys(["source:source"]),
+        )
+        .unwrap()
+        .job_id;
+    runtime
+        .register_dispatched_job(&admin, &dispatch, &job)
+        .unwrap();
+    runtime.seal_dispatch_set(&admin, &dispatch).unwrap();
+    let raw = serde_json::to_vec(&serde_json::json!({
+        "schema_version":"r1.open/1.0","job_ref":job,"candidate_id":"scoped",
+        "candidate_kind":"semantic_outcome","disposition":"propose",
+        "reasoning_summary":"offline","evidence_refs":["source"],"unknowns":[],
+        "changes":[{"op":"precedent_add","op_key":"finding","source_refs":["source"],
+            "scope_refs":["player"],"conditions_text":"at noon","result_text":"pause",
+            "evidence_refs":["source"],"exclusions_text":"other hours"}]
+    }))
+    .unwrap();
+    let attempt = runtime.jobs.begin_attempt(&job).unwrap();
+    let before = runtime.projection().unwrap();
+    let validator = OpenValidator::new(
+        pack,
+        attempt.run_epoch,
+        attempt.writer_generation,
+        attempt.base_head,
+        &attempt.read_set_digest,
+    )
+    .with_projection(before.clone());
+    let AdmissionDecision::Ready(changes) = validator.validate(&attempt, &raw).unwrap() else {
+        panic!("scoped proposal must be admissible")
+    };
+    let record = runtime.jobs.record(&job).unwrap();
+    let preview = runtime
+        .store
+        .preview_trusted_event(&before, &changes, &record.binding, &record.request_digest)
+        .unwrap();
+    assert_eq!(runtime.projection().unwrap(), before);
+    assert!(runtime.events().unwrap().is_empty());
+    assert_eq!(runtime.receipt_count().unwrap(), 0);
+    assert_eq!(runtime.outbox_count().unwrap(), 0);
+    runtime.mock_return_trusted(&job, &raw).unwrap();
+    assert_eq!(
+        runtime.events().unwrap()[0].reducer_version,
+        "open-reducer/3"
+    );
+    assert_eq!(preview, runtime.projection().unwrap());
+    assert_eq!(preview, runtime.replay_offline().unwrap());
+}

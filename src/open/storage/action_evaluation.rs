@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct ActionWorldSemantics {
+    pub(super) product: bool,
     entities: BTreeMap<String, String>,
     positions: BTreeMap<String, String>,
     routes: BTreeMap<String, BTreeSet<String>>,
@@ -377,7 +378,14 @@ fn apply_step(
 }
 
 pub(super) fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionWorldSemantics {
-    let mut semantics = ActionWorldSemantics::default();
+    // Pack-owned capability; proposal text and qualifiers never select policy.
+    let mut semantics = ActionWorldSemantics {
+        product: pack
+            .rules
+            .iter()
+            .any(|r| r.rule_ref.starts_with("private:") && r.rule_ref.ends_with(":product-goal")),
+        ..Default::default()
+    };
     for rule in &pack.rules {
         if let Some(value) = rule.rule_ref.strip_prefix("entity:") {
             let mut parts = value.splitn(2, ':');
@@ -469,6 +477,7 @@ pub(super) fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionW
 
 #[derive(Debug, Clone)]
 struct ActionSemanticState {
+    local_audience: bool,
     entities: BTreeMap<String, String>,
     entity_aliases: BTreeMap<String, String>,
     positions: BTreeMap<String, String>,
@@ -588,6 +597,82 @@ fn validate_replan_steps(steps: &[crate::ActionStep], accepted_step_ids: &[Strin
         .map_err(|_| Error::new("INVALID_REPLAN"))
 }
 
+/// Re-run on the exact append prefix, not merely the base of a dispatch.
+/// The only expressible free control effect is the same unqualified,
+/// pack-ID handoff accepted by the typed evaluator. Never accept attestations.
+pub(super) fn product_effects(
+    current: &OpenProjection,
+    world: &ActionWorldSemantics,
+    changes: &[OpenChange],
+    actor: Option<&str>,
+    typed: bool,
+    setup: bool,
+) -> Result<bool> {
+    if !world.product || setup {
+        return Ok(false);
+    }
+    let denied = || Error::new("UNAUTHORIZED_ACTION_FACT");
+    let mut state = ActionSemanticState::from_projection(current, world);
+    let mut handoff = false;
+    for change in changes {
+        match change {
+            OpenChange::FactRetire { fact_ref, .. } => {
+                let fact = current.current_facts.get(fact_ref).ok_or_else(denied)?;
+                if super::protected(&fact.predicate) {
+                    return Err(denied());
+                }
+            }
+            OpenChange::FactAssert {
+                subject_ref,
+                predicate,
+                object,
+                qualifiers,
+                ..
+            } if predicate == "ownership_transferred" => {
+                let actor = actor.ok_or_else(denied)?;
+                if typed
+                    || !qualifiers.is_empty()
+                    || object.kind != OpenObjectKind::Ref
+                    || !world.owners.contains_key(subject_ref)
+                    || !world.positions.contains_key(&object.value)
+                    || state.check_and_apply(
+                        actor,
+                        &Action::Transfer {
+                            item_id: subject_ref.clone(),
+                            to_actor_id: object.value.clone(),
+                        },
+                    ) != ActionCheck::Accepted
+                {
+                    return Err(denied());
+                }
+                handoff = true;
+            }
+            OpenChange::UtteranceRecord {
+                speaker_ref,
+                listener_refs,
+                channel,
+                exact_text,
+                ..
+            } => {
+                if actor != Some(speaker_ref.as_str())
+                    || state.check_and_apply(
+                        speaker_ref,
+                        &Action::Communicate {
+                            recipient_ids: listener_refs.clone(),
+                            channel: channel.clone(),
+                            speech_text: exact_text.clone(),
+                        },
+                    ) != ActionCheck::Accepted
+                {
+                    return Err(denied());
+                }
+            }
+            _ => super::reject_untrusted_action_facts(std::slice::from_ref(change), false)?,
+        }
+    }
+    Ok(handoff)
+}
+
 fn fact_event_order(fact: &OpenFact) -> (u64, &str) {
     let sequence = fact
         .fact_id
@@ -601,6 +686,7 @@ fn fact_event_order(fact: &OpenFact) -> (u64, &str) {
 impl ActionSemanticState {
     fn from_projection(projection: &OpenProjection, world: &ActionWorldSemantics) -> Self {
         let mut state = Self {
+            local_audience: world.product,
             entities: world.entities.clone(),
             entity_aliases: BTreeMap::new(),
             positions: world.positions.clone(),
@@ -970,6 +1056,14 @@ impl ActionSemanticState {
                 item_id,
                 to_actor_id,
             } => {
+                if self.local_audience
+                    && (actor_id == to_actor_id
+                        || !self.positions.contains_key(to_actor_id)
+                        || !self.positions.contains_key(actor_id)
+                        || !self.owners.contains_key(item_id))
+                {
+                    return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
+                }
                 let canonical_item_id = self.canonical_entity_ref(item_id);
                 let canonical_to_actor_id = self.canonical_entity_ref(to_actor_id);
                 let is_registered_item = self
@@ -1236,6 +1330,25 @@ impl ActionSemanticState {
                 }
                 ActionCheck::Accepted
             }
+            Action::Communicate {
+                recipient_ids,
+                channel,
+                ..
+            } if self.local_audience => {
+                if !matches!(channel.as_str(), "speech" | "whisper")
+                    || recipient_ids.is_empty()
+                    || recipient_ids.iter().collect::<BTreeSet<_>>().len() != recipient_ids.len()
+                    || self.positions.get(actor_id).is_none_or(|position| {
+                        recipient_ids
+                            .iter()
+                            .any(|id| actor_id == id || self.positions.get(id) != Some(position))
+                    })
+                {
+                    return ActionCheck::Rejected("PRODUCT_AUDIENCE_OUT_OF_RANGE");
+                }
+                ActionCheck::Accepted
+            }
+            // Historical non-product scenarios retain their explicit audience rules.
             // Communication remains governed by the existing utterance role
             // and listener-reference checks.  B02's world-state preconditions
             // apply to MOVE/TRANSFER/INTERACT, whose effects mutate structured

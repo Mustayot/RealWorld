@@ -102,6 +102,57 @@ impl ResearchStore {
         Self::open_internal(path, session_id, None, None)
     }
 
+    /// Independent cold reader for the offline consequence checker. No
+    /// migration, writer acquisition, ticket recovery or network entry.
+    #[cfg(test)]
+    pub(crate) fn replay_test_ledger(path: impl AsRef<Path>) -> String {
+        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let tx = conn.transaction().unwrap();
+        let meta = |key: &str| -> String {
+            tx.query_row(
+                "SELECT value FROM open_research_v2_meta WHERE key=?1",
+                [key],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let head: ResearchHead = serde_json::from_str(&meta("head_json")).unwrap();
+        let base: Value = serde_json::from_str(&meta("lineage_projection")).unwrap();
+        let mut digest = meta("lineage_head_digest");
+        let mut seq: u64 = meta("lineage_record_seq").parse().unwrap();
+        let mut statement = tx.prepare("SELECT seq,json,digest FROM open_research_v2_records ORDER BY CAST(seq AS INTEGER)").unwrap();
+        let mut rows = statement.query([]).unwrap();
+        let mut records = Vec::new();
+        while let Some(row) = rows.next().unwrap() {
+            let record: ResearchRecord =
+                serde_json::from_str(&row.get::<_, String>(1).unwrap()).unwrap();
+            seq += 1;
+            record.verify_digest().unwrap();
+            assert_eq!(record.previous_digest, digest);
+            assert_eq!(record.seq, seq.to_string());
+            assert_eq!(record.seq, row.get::<_, String>(0).unwrap());
+            assert_eq!(record.digest, row.get::<_, String>(2).unwrap());
+            assert_eq!(record.world_id, head.world_id);
+            assert_eq!(record.branch_id, head.branch_id);
+            digest = record.digest.clone();
+            records.push(record);
+        }
+        let replay = replay_projection_from(&base, &records).unwrap();
+        let (json, stored): (String, String) = tx
+            .query_row(
+                "SELECT json,digest FROM open_research_v2_projection WHERE id=0",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(replay, serde_json::from_str::<Value>(&json).unwrap());
+        assert_eq!(research_projection_digest(&replay).unwrap(), stored);
+        assert_eq!(head.projection_digest, stored);
+        assert_eq!(head.record_seq, seq.to_string());
+        assert_eq!(head.record_digest, digest);
+        digest
+    }
+
     /// Read control metadata without claiming a session or recovering sends.
     /// The regular open path still validates the complete research history.
     pub(crate) fn inspect_product_control(

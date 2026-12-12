@@ -115,12 +115,16 @@ pub(crate) fn finalize_product_provider_request(
         }
         body = gemini_product_body(&body)?;
     }
+    let bytes = canonical_json(&body)?;
+    if bytes.len() > 128 * 1024 {
+        return Err(Error::new("PRODUCT_CONTEXT_LIMIT"));
+    }
     ModelRequest::new(
         &request.request_id,
         &request.job_id,
         request.role,
         &request.model,
-        canonical_json(&body)?,
+        bytes,
     )
 }
 
@@ -779,6 +783,11 @@ fn append_history(
     let registry = product_history_registry();
     let mut streams = registry.lock().map_err(|_| Error::new("STORAGE_ERROR"))?;
     let stream = streams.entry(key).or_insert_with(ProductHistoryStream::new);
+    // A bounded selection is a complete head-local manifest. Never let
+    // evicted records re-enter via a process-local prefix from an earlier head.
+    if actor_state.is_some_and(|s| s["bounded_observations"] == true) {
+        stream.reset();
+    }
     stream.update_authorization_scope(&authorization_scope);
 
     let mut ordered_sources = sources
@@ -817,6 +826,8 @@ fn ordered_dynamic_state(actor_state: Option<&Value>) -> Result<String> {
         "reachable_location_ids",
         "recent_action_results",
         "received_messages",
+        "deliveries",
+        "historical_receipt_ids",
         "effective_local_rules",
         "scoped_precedents",
         "current_goal",
@@ -1103,6 +1114,30 @@ mod tests {
                 "final_input": final_input
             }
         })
+    }
+
+    #[test]
+    fn oversized_mandatory_profile_cannot_cross_the_final_wire_budget() {
+        let body = canonical_json(&json!({
+            "model":"fixture","messages":[{"role":"user","content":"x".repeat(128*1024)}]
+        }))
+        .unwrap();
+        let request =
+            ModelRequest::new("request", "job", ResearchRole::ActorIntent, "fixture", body)
+                .unwrap();
+        let wire = ProductProviderWire {
+            model: "fixture",
+            layout: ProductPromptLayout::default(),
+            chat_extensions: false,
+            protocol: crate::provider::ProviderProtocol::ChatCompletions,
+            chat_parameters: Default::default(),
+        };
+        assert_eq!(
+            finalize_product_provider_request(request, 64, wire)
+                .unwrap_err()
+                .code(),
+            "PRODUCT_CONTEXT_LIMIT"
+        );
     }
 
     #[test]

@@ -5,10 +5,7 @@ use crate::open_context::TrustedJobBinding;
 use crate::open_context_envelope::HostContextEnvelopeV1;
 use crate::open_domain::*;
 use crate::open_jobs::OpenJobRecord;
-use crate::open_reducer::{
-    DeterministicOpenReplay, OpenReplay, V1SubjectBindings, apply_event, event_digest,
-    normalized_data, visibility_observers,
-};
+use crate::open_reducer::{DeterministicOpenReplay, OpenReplay, V1SubjectBindings, apply_event};
 use crate::open_research::ResearchCommitRequest;
 use crate::open_semantics::ValidatedOpenChanges;
 use crate::open_trusted::{
@@ -25,6 +22,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 mod action_evaluation;
+mod event_append;
 
 mod execution;
 
@@ -524,6 +522,32 @@ impl OpenStore {
     }
     pub(crate) fn set_pending_research_commit(&mut self, request: Option<ResearchCommitRequest>) {
         self.pending_research_commit = request;
+    }
+
+    pub(crate) fn check_effects(
+        &self,
+        decision: crate::AdmissionDecision,
+        current: &OpenProjection,
+    ) -> Result<crate::AdmissionDecision> {
+        if let crate::AdmissionDecision::Ready(ref validated) = decision {
+            if let Err(e) = action_evaluation::product_effects(
+                current,
+                &self.action_world,
+                validated.changes(),
+                validated.actor_id_or_none(),
+                self.pending_action_intent.is_some(),
+                self.pending_trusted_mock_scenario,
+            ) {
+                if e.code() == "UNAUTHORIZED_ACTION_FACT" {
+                    return Ok(crate::AdmissionDecision::Rejected {
+                        code: e.code(),
+                        reason: None,
+                    });
+                }
+                return Err(e);
+            }
+        }
+        Ok(decision)
     }
 
     pub(crate) fn set_pending_action_intent(&mut self, intent: Option<ActionIntent>) {
@@ -1809,12 +1833,21 @@ impl OpenStore {
             if pending_command_digest.as_deref() != Some(input.command_digest.as_str()) {
                 return Err(Error::new("INVALID_REFERENCE"));
             }
+            action_evaluation::product_effects(
+                &current,
+                &self.action_world,
+                input.validated.changes(),
+                input.validated.actor_id_or_none(),
+                false,
+                false,
+            )?;
             let event = commit_trusted_event_in_tx(
                 &tx,
                 &current,
                 &input.validated,
                 &input.binding,
                 &input.command_digest,
+                self.action_world.product,
                 fault,
             )?;
             events.push(event);
@@ -1860,101 +1893,22 @@ impl OpenStore {
         {
             return Err(Error::new("INVALID_REFERENCE"));
         }
-        let seq = current
-            .seq
-            .checked_add(1)
-            .ok_or_else(|| Error::new("OVERFLOW"))?;
-        let event_id = format!("open-event-{seq}");
-        let mut resolved_refs: BTreeMap<String, String> = BTreeMap::new();
-        let mut normalized = Vec::new();
-        for change in validated.changes() {
-            let mut refs = identifiers_for(change, seq);
-            for (key, value) in &resolved_refs {
-                if key.starts_with('$') {
-                    refs.entry(key.clone()).or_insert_with(|| value.clone());
-                }
-            }
-            for (key, value) in &refs {
-                if key.starts_with('$') {
-                    resolved_refs.insert(key.clone(), value.clone());
-                }
-            }
-            let (op, data) = normalized_data(change, seq, change.op_key(), &refs)?;
-            let stored_refs: BTreeMap<String, String> = refs
-                .iter()
-                .filter(|(key, _)| !key.starts_with('$'))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect();
-            resolved_refs.extend(stored_refs.clone());
-            normalized.push(OpenAcceptedChange {
-                op_key: change.op_key().into(),
-                op,
-                data,
-                resolved_refs: stored_refs,
-            });
-        }
-        let event_resolved_refs: BTreeMap<String, String> = resolved_refs
-            .iter()
-            .filter(|(key, _)| !key.starts_with('$'))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        let mut event = OpenAcceptedEvent {
-            schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
-            event_id: event_id.clone(),
-            world_id: current.world_id.clone(),
-            branch_id: current.branch_id.clone(),
-            seq,
-            sim_time_ms: current.sim_time_ms,
-            origin_kind: "open_text_trusted".into(),
-            actor_ref_or_none: binding.actor_id_or_none.clone(),
-            parent_refs: if current.seq == 0 && current.head_digest == "genesis" {
-                Vec::new()
-            } else {
-                vec![current.head_digest.clone()]
-            },
-            job_ref: binding.job_id.clone(),
-            attempt_ref: binding.attempt_id.clone(),
-            origin_command_digest: command_digest.into(),
-            pack_digest: binding.world_pack_digest.clone(),
-            semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
-            source_refs: validated.source_refs().to_vec(),
-            reducer_version: current.reducer_for_append(&normalized).into(),
-            normalized_changes: normalized,
-            resolved_refs: event_resolved_refs,
-            visibility_receipts: Vec::new(),
-            visibility_receipt_observers: BTreeMap::new(),
-            expected_pre_state_digest: current.semantic_digest()?,
-            post_state_digest: String::new(),
-            previous_event_digest: current.head_digest.clone(),
-            event_digest: String::new(),
-        };
-        let observers = visibility_observers(&event)?;
-        event.visibility_receipts = observers
-            .iter()
-            .enumerate()
-            .map(|(index, _)| format!("receipt-{}-{}", event.event_id, index))
-            .collect();
-        event.visibility_receipt_observers = event
-            .visibility_receipts
-            .iter()
-            .cloned()
-            .zip(observers)
-            .collect();
-        let mut after = current.clone();
-        if after.bound_fact_subjects.is_none() {
-            let snapshot = self
-                .conn
-                .unchecked_transaction()
-                .map_err(|_| Error::new("STORAGE_ERROR"))?;
-            apply_writer_event(&snapshot, &mut after, &event)?;
-            snapshot.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
-        } else {
-            apply_writer_event(&self.conn, &mut after, &event)?;
-        }
-        event.post_state_digest = after.semantic_digest()?;
-        event.event_digest = event_digest(&event)?;
-        after.head_digest = event.event_digest;
-        Ok(after)
+        action_evaluation::product_effects(
+            current,
+            &self.action_world,
+            validated.changes(),
+            validated.actor_id_or_none(),
+            false,
+            false,
+        )?;
+        event_append::preview(
+            &self.conn,
+            current,
+            validated,
+            binding,
+            command_digest,
+            self.action_world.product,
+        )
     }
 
     pub(crate) fn finalize_trusted_settlement(
@@ -2896,12 +2850,15 @@ impl OpenStore {
         if binding.base_head != current.seq {
             return Err(Error::new("STALE_READ_SET"));
         }
-        let seq = current
-            .seq
-            .checked_add(1)
-            .ok_or_else(|| Error::new("OVERFLOW"))?;
-        let event_id = format!("open-event-{seq}");
-        let previous = current.head_digest.clone();
+        let seq = event_append::next_seq(&current)?;
+        action_evaluation::product_effects(
+            &current,
+            &self.action_world,
+            validated.changes(),
+            validated.actor_id_or_none(),
+            action_intent.is_some(),
+            trusted_mock_scenario,
+        )?;
         if action_intent.is_some() {
             reject_untrusted_action_facts(validated.changes(), trusted_mock_scenario)?;
         }
@@ -2918,132 +2875,21 @@ impl OpenStore {
             },
             &MockActionReplanner,
         )?;
-        let action_sim_time_after = current
-            .sim_time_ms
-            .checked_add(evaluation.action_wait_total_ms)
-            .ok_or_else(|| Error::new("OVERFLOW"))?;
-        let mut resolved_refs: BTreeMap<String, String> = BTreeMap::new();
-        let mut normalized = Vec::new();
-        for change in validated
-            .changes()
-            .iter()
-            .chain(evaluation.action_changes.iter())
-        {
-            let mut refs = identifiers_for(change, seq);
-            for (key, value) in &resolved_refs {
-                if key.starts_with('$') {
-                    refs.entry(key.clone()).or_insert_with(|| value.clone());
-                }
-            }
-            for (key, value) in &refs {
-                if key.starts_with('$') {
-                    resolved_refs.insert(key.clone(), value.clone());
-                }
-            }
-            let (op, data) = normalized_data(change, seq, change.op_key(), &refs)?;
-            let stored_refs: BTreeMap<String, String> = refs
-                .iter()
-                .filter(|(key, _)| !key.starts_with('$'))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect();
-            resolved_refs.extend(stored_refs.clone());
-            normalized.push(OpenAcceptedChange {
-                op_key: change.op_key().into(),
-                op,
-                data,
-                resolved_refs: stored_refs,
-            });
-        }
-        let event_resolved_refs: BTreeMap<String, String> = resolved_refs
-            .iter()
-            .filter(|(key, _)| !key.starts_with('$'))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        let mut event = OpenAcceptedEvent {
-            schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
-            event_id: event_id.clone(),
-            world_id: current.world_id.clone(),
-            branch_id: current.branch_id.clone(),
-            seq,
-            sim_time_ms: action_sim_time_after,
-            origin_kind: "open_text".into(),
-            actor_ref_or_none: binding.actor_id_or_none.clone(),
-            parent_refs: if current.seq == 0 && current.head_digest == "genesis" {
-                Vec::new()
-            } else {
-                vec![current.head_digest.clone()]
+        let event = event_append::append(
+            &tx,
+            &current,
+            event_append::Admitted {
+                validated,
+                binding,
+                command_digest,
+                product_play: self.action_world.product && !trusted_mock_scenario,
+                origin: event_append::Origin::Ordinary {
+                    action_changes: &evaluation.action_changes,
+                    elapsed_ms: evaluation.action_wait_total_ms,
+                },
             },
-            job_ref: binding.job_id.clone(),
-            attempt_ref: binding.attempt_id.clone(),
-            origin_command_digest: command_digest.into(),
-            pack_digest: binding.world_pack_digest.clone(),
-            semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
-            source_refs: validated.source_refs().to_vec(),
-            reducer_version: current.reducer_for_append(&normalized).into(),
-            normalized_changes: normalized,
-            resolved_refs: event_resolved_refs,
-            visibility_receipts: Vec::new(),
-            visibility_receipt_observers: BTreeMap::new(),
-            expected_pre_state_digest: current.semantic_digest()?,
-            post_state_digest: String::new(),
-            previous_event_digest: previous,
-            event_digest: String::new(),
-        };
-        let observers = visibility_observers(&event)?;
-        event.visibility_receipts = observers
-            .iter()
-            .enumerate()
-            .map(|(index, _)| format!("receipt-{}-{}", event.event_id, index))
-            .collect();
-        event.visibility_receipt_observers = event
-            .visibility_receipts
-            .iter()
-            .cloned()
-            .zip(observers)
-            .collect();
-        let mut after = current.clone();
-        apply_writer_event(&tx, &mut after, &event)?;
-        event.post_state_digest = after.semantic_digest()?;
-        event.event_digest = event_digest(&event)?;
-        after.head_digest = event.event_digest.clone();
-        let event_json =
-            serde_json::to_string(&event).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        tx.execute("INSERT INTO open_v1_events (seq,event_id,event_digest,previous_event_digest,json) VALUES (?1,?2,?3,?4,?5)", params![seq.to_string(), event.event_id, event.event_digest, event.previous_event_digest, event_json]).map_err(|_| Error::new("STORAGE_ERROR"))?;
-        check_fault(fault, OpenFaultPoint::AfterEvent)?;
-        let projection_json =
-            serde_json::to_string(&after).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        let state_digest = after.semantic_digest()?;
-        tx.execute(
-            "UPDATE open_v1_projections SET json=?1,state_digest=?2 WHERE id=0",
-            params![projection_json, state_digest],
-        )
-        .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        check_fault(fault, OpenFaultPoint::AfterProjection)?;
-        for visibility_id in &event.visibility_receipts {
-            let receipt_json = serde_json::to_string(
-                after
-                    .knowledge_receipts
-                    .get(visibility_id)
-                    .ok_or_else(|| Error::new("CORRUPT_STATE"))?,
-            )
-            .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-            tx.execute(
-                "INSERT INTO open_v1_visibility (id,event_id,json) VALUES (?1,?2,?3)",
-                params![visibility_id, event.event_id, receipt_json],
-            )
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        }
-        check_fault(fault, OpenFaultPoint::AfterReceipt)?;
-        let outbox_json = serde_json::to_string(
-            &serde_json::json!({"event_id": event.event_id, "status": "accepted"}),
-        )
-        .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        tx.execute(
-            "INSERT INTO open_v1_outbox (id,event_id,json) VALUES (?1,?2,?3)",
-            params![event.event_id, event.event_id, outbox_json],
-        )
-        .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        check_fault(fault, OpenFaultPoint::AfterOutbox)?;
+            fault,
+        )?;
         if let Some(research) = &research_commit {
             let record_json = serde_json::to_string(&serde_json::json!({
                 "record_id": research.record_id,
@@ -3315,6 +3161,7 @@ fn commit_trusted_event_in_tx(
     validated: &ValidatedOpenChanges,
     binding: &TrustedJobBinding,
     command_digest: &str,
+    product_play: bool,
     fault: Option<OpenFaultPoint>,
 ) -> Result<AcceptedOpenEventRef> {
     if binding.world_id != current.world_id
@@ -3323,133 +3170,19 @@ fn commit_trusted_event_in_tx(
     {
         return Err(Error::new("INVALID_REFERENCE"));
     }
-    let seq = current
-        .seq
-        .checked_add(1)
-        .ok_or_else(|| Error::new("OVERFLOW"))?;
-    let event_id = format!("open-event-{seq}");
-    let previous = current.head_digest.clone();
-    let mut resolved_refs: BTreeMap<String, String> = BTreeMap::new();
-    let mut normalized = Vec::new();
-    for change in validated.changes() {
-        let mut refs = identifiers_for(change, seq);
-        for (key, value) in &resolved_refs {
-            if key.starts_with('$') {
-                refs.entry(key.clone()).or_insert_with(|| value.clone());
-            }
-        }
-        for (key, value) in &refs {
-            if key.starts_with('$') {
-                resolved_refs.insert(key.clone(), value.clone());
-            }
-        }
-        let (op, data) = normalized_data(change, seq, change.op_key(), &refs)?;
-        let stored_refs: BTreeMap<String, String> = refs
-            .iter()
-            .filter(|(key, _)| !key.starts_with('$'))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        resolved_refs.extend(stored_refs.clone());
-        normalized.push(OpenAcceptedChange {
-            op_key: change.op_key().into(),
-            op,
-            data,
-            resolved_refs: stored_refs,
-        });
-    }
-    let event_resolved_refs: BTreeMap<String, String> = resolved_refs
-        .iter()
-        .filter(|(key, _)| !key.starts_with('$'))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    let mut event = OpenAcceptedEvent {
-        schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
-        event_id: event_id.clone(),
-        world_id: current.world_id.clone(),
-        branch_id: current.branch_id.clone(),
-        seq,
-        sim_time_ms: current.sim_time_ms,
-        origin_kind: "open_text_trusted".into(),
-        actor_ref_or_none: binding.actor_id_or_none.clone(),
-        parent_refs: if current.seq == 0 && current.head_digest == "genesis" {
-            Vec::new()
-        } else {
-            vec![current.head_digest.clone()]
+    let event = event_append::append(
+        tx,
+        current,
+        event_append::Admitted {
+            validated,
+            binding,
+            command_digest,
+            product_play,
+            origin: event_append::Origin::Trusted,
         },
-        job_ref: binding.job_id.clone(),
-        attempt_ref: binding.attempt_id.clone(),
-        origin_command_digest: command_digest.into(),
-        pack_digest: binding.world_pack_digest.clone(),
-        semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
-        source_refs: validated.source_refs().to_vec(),
-        reducer_version: current.reducer_for_append(&normalized).into(),
-        normalized_changes: normalized,
-        resolved_refs: event_resolved_refs,
-        visibility_receipts: Vec::new(),
-        visibility_receipt_observers: BTreeMap::new(),
-        expected_pre_state_digest: current.semantic_digest()?,
-        post_state_digest: String::new(),
-        previous_event_digest: previous,
-        event_digest: String::new(),
-    };
-    let observers = visibility_observers(&event)?;
-    event.visibility_receipts = observers
-        .iter()
-        .enumerate()
-        .map(|(index, _)| format!("receipt-{}-{}", event.event_id, index))
-        .collect();
-    event.visibility_receipt_observers = event
-        .visibility_receipts
-        .iter()
-        .cloned()
-        .zip(observers)
-        .collect();
-    let mut after = current.clone();
-    apply_writer_event(tx, &mut after, &event)?;
-    event.post_state_digest = after.semantic_digest()?;
-    event.event_digest = event_digest(&event)?;
-    after.head_digest = event.event_digest.clone();
-    let event_json = serde_json::to_string(&event).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-    tx.execute(
-        "INSERT INTO open_v1_events (seq,event_id,event_digest,previous_event_digest,json) VALUES (?1,?2,?3,?4,?5)",
-        params![seq.to_string(), event.event_id, event.event_digest, event.previous_event_digest, event_json],
-    )
-    .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    check_fault(fault, OpenFaultPoint::AfterEvent)?;
-    let projection_json =
-        serde_json::to_string(&after).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-    let state_digest = after.semantic_digest()?;
-    tx.execute(
-        "UPDATE open_v1_projections SET json=?1,state_digest=?2 WHERE id=0",
-        params![projection_json, state_digest],
-    )
-    .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    check_fault(fault, OpenFaultPoint::AfterProjection)?;
-    for visibility_id in &event.visibility_receipts {
-        let receipt_json = serde_json::to_string(
-            after
-                .knowledge_receipts
-                .get(visibility_id)
-                .ok_or_else(|| Error::new("CORRUPT_STATE"))?,
-        )
-        .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-        tx.execute(
-            "INSERT INTO open_v1_visibility (id,event_id,json) VALUES (?1,?2,?3)",
-            params![visibility_id, event.event_id, receipt_json],
-        )
-        .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    }
-    check_fault(fault, OpenFaultPoint::AfterReceipt)?;
-    let outbox_json = serde_json::to_string(
-        &serde_json::json!({"event_id": event.event_id, "status": "accepted"}),
-    )
-    .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
-    tx.execute(
-        "INSERT INTO open_v1_outbox (id,event_id,json) VALUES (?1,?2,?3)",
-        params![event.event_id, event.event_id, outbox_json],
-    )
-    .map_err(|_| Error::new("STORAGE_ERROR"))?;
-    check_fault(fault, OpenFaultPoint::AfterOutbox)?;
+        fault,
+    )?;
+    let seq = event.seq;
     let audit_json = serde_json::to_string(&serde_json::json!({
         "outcome_code": "ACCEPTED_TRUSTED",
         "job_id": binding.job_id,
@@ -4119,6 +3852,28 @@ fn read_projection(conn: &Connection) -> Result<OpenProjection> {
     serde_json::from_value(value).map_err(|_| Error::new("CORRUPT_STATE"))
 }
 
+fn protected(predicate: &str) -> bool {
+    matches!(
+        predicate,
+        "owner"
+            | "ownership_transferred"
+            | "position"
+            | "position_changed"
+            | "affordance"
+            | "interaction_applied"
+            | "lock_state"
+            | "identity_authorization"
+            | "source_document_registered"
+            | "commitment_status"
+            | "identity_verified"
+            | "source_verified"
+            | "commitment_verified"
+            | "catalogue_checked"
+            | "source_dependency_applied"
+            | "commitment_dependency_applied"
+    )
+}
+
 fn reject_untrusted_action_facts(
     changes: &[OpenChange],
     trusted_mock_scenario: bool,
@@ -4130,25 +3885,7 @@ fn reject_untrusted_action_facts(
             qualifiers: _,
             ..
         } = change
-            && matches!(
-                predicate.as_str(),
-                "owner"
-                    | "ownership_transferred"
-                    | "position"
-                    | "position_changed"
-                    | "affordance"
-                    | "interaction_applied"
-                    | "lock_state"
-                    | "identity_authorization"
-                    | "source_document_registered"
-                    | "commitment_status"
-                    | "identity_verified"
-                    | "source_verified"
-                    | "commitment_verified"
-                    | "catalogue_checked"
-                    | "source_dependency_applied"
-                    | "commitment_dependency_applied"
-            )
+            && protected(predicate)
         {
             if !trusted_mock_scenario {
                 return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
