@@ -27,7 +27,7 @@ fn response(wire: &Wire) -> Value {
         assert!(!wire.contains(PRIVATE));
         assert_eq!(wire.input(), Some(REPLY));
         return json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],
-            "channel":"speech","speech_text":REPLY}});
+            "channel":"speech","speech_text":REPLY},"player_choice":{"speech":REPLY,"channel":"speech","listeners":["npc-a"]}});
     }
     assert_eq!(wire.actor(), "npc-a");
     assert!(wire.input().is_none());

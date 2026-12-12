@@ -7,6 +7,7 @@ use crate::actor_request::actor_decision_request_with_product_state;
 use crate::actor_response::{
     ModelDecisionNormalization, MultiActorProviderExchange, accept_normalized_actor_response,
     commit_actor_provider_action, normalize_captured_actor_response,
+    normalize_captured_player_response,
 };
 use crate::open_wire::OpenProposalDraft;
 use crate::product_wire::{
@@ -284,7 +285,12 @@ where
         },
     )?;
     let result = exchange.result;
-    let normalization = normalize_captured_actor_response(host, &pending, &result)??;
+    let ordinary = context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1";
+    let normalization = if ordinary && identity.actor_id == "player" {
+        normalize_captured_player_response(host, &pending, &result)??
+    } else {
+        normalize_captured_actor_response(host, &pending, &result)??
+    };
     let decision = product_decision_value(&normalization)?;
     let output_kind = normalization.semantic_kind.clone();
     let output_text = normalization.output.text.clone();
@@ -297,7 +303,7 @@ where
         return Err(Error::new("STALE_EPOCH"));
     }
     host.verify_product_open_context(&outcome, &runtime.projection()?)?;
-    if context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1" {
+    if ordinary {
         if open_proposal.as_ref().is_some_and(|proposal| {
             proposal.changes.iter().any(|c| {
                 matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
@@ -307,7 +313,12 @@ where
             return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
         }
         if identity.actor_id == "player" {
-            check_player_response(context.product_actor_state, &decision)?;
+            check_player_response(
+                context.product_actor_state,
+                context.communication_recipient_ids,
+                &decision,
+                &normalization.mapping_result["player_choice"],
+            )?;
         }
     }
     let authority = if let Some(proposal) = open_proposal {
@@ -505,8 +516,14 @@ where
 }
 
 /// A typed reply may implement the first explicit step, not a different one.
-/// Verbatim speech still has to be an explicit choice in the semantic judgment.
-fn check_player_response(state: &Value, decision: &Value) -> Result<()> {
+/// A choice judgment is not a grant: verify the quoted text, host audience
+/// and complete set of effects independently of the model's explanation.
+fn check_player_response(
+    state: &Value,
+    listeners: &[String],
+    decision: &Value,
+    choice: &Value,
+) -> Result<()> {
     let plan = &state["player_intent"];
     let input = plan["original_text"]
         .as_str()
@@ -529,10 +546,25 @@ fn check_player_response(state: &Value, decision: &Value) -> Result<()> {
                         }))
         })
     };
+    let speech = |text: &Value, audience: &Value, channel: &Value| {
+        quoted(text)
+            && plan["exact_hint"].is_null()
+            && audience.as_array().is_some_and(|ids| {
+                !ids.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| listeners.iter().any(|listener| id == listener))
+            })
+            && choice == &json!({"speech":text,"listeners":audience,"channel":channel})
+    };
     let allowed = match decision["kind"].as_str() {
-        Some("speak") => quoted(&decision["text"]),
-        Some("act") if action["kind"] == "COMMUNICATE" => quoted(&action["speech_text"]),
-        Some("act") => {
+        Some("speak") => speech(&decision["text"], &json!(listeners), &json!("speech")),
+        Some("act") if action["kind"] == "COMMUNICATE" => speech(
+            &action["speech_text"],
+            &action["recipient_ids"],
+            &action["channel"],
+        ),
+        Some("act") if choice.is_null() => {
             let step = &plan["steps"][0];
             step["condition"].is_null()
                 && action == &step["action"]
@@ -544,48 +576,50 @@ fn check_player_response(state: &Value, decision: &Value) -> Result<()> {
                             .as_str()
                             .is_some_and(|first| input.starts_with(first))))
         }
-        Some("open_proposal")
-            if decision["proposal"]["changes"]
-                .as_array()
-                .is_some_and(|changes| {
-                    changes.iter().any(|change| {
-                        matches!(
-                            change["predicate"].as_str(),
-                            Some("position_changed" | "ownership_transferred" | "lock_state")
-                        )
-                    })
-                })
-                && decision["proposal"]["reasoning_summary"]
-                    .as_str()
-                    .and_then(|summary| summary.strip_prefix(input))
-                    .and_then(|rest| rest.strip_prefix([':', '：']))
-                    .is_none_or(|rest| rest.trim().is_empty()) =>
-        {
-            false
-        }
-        Some("open_proposal") => {
-            decision["proposal"]["changes"]
-                .as_array()
-                .is_some_and(|changes| {
-                    changes.iter().all(|change| {
-                        !matches!(
-                            change["op"].as_str(),
-                            Some(
-                                "utterance_record"
-                                    | "action_wait"
-                                    | "actor_activate"
-                                    | "local_rule_enact"
-                            )
-                        )
-                    })
-                })
-        }
-        _ => true,
+        Some("open_proposal") => player_effects(input, &decision["proposal"], choice),
+        Some("idle" | "clarify") => choice.is_null(),
+        _ => false,
     };
     if !allowed {
         return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
     }
     Ok(())
+}
+
+fn player_effects(input: &str, proposal: &Value, choice: &Value) -> bool {
+    let Some(changes) = proposal["changes"].as_array() else {
+        return false;
+    };
+    let mut operative = false;
+    for change in changes {
+        if matches!(
+            change["op"].as_str(),
+            Some("utterance_record" | "action_wait" | "actor_activate" | "local_rule_enact")
+        ) {
+            return false;
+        }
+        if matches!(
+            change["predicate"].as_str(),
+            Some("position_changed" | "ownership_transferred" | "lock_state")
+        ) {
+            operative = true;
+            let judgment = proposal["reasoning_summary"]
+                .as_str()
+                .and_then(|summary| summary.strip_prefix(input))
+                .and_then(|rest| rest.strip_prefix([':', '：']))
+                .map(str::trim);
+            if judgment.is_none_or(str::is_empty)
+                || judgment != change["qualifiers"]["cause"].as_str()
+            {
+                return false;
+            }
+        }
+    }
+    if !operative && choice.is_null() {
+        return true;
+    }
+    let effects: Vec<_> = changes.iter().map(|change| &change["op_key"]).collect();
+    !effects.is_empty() && choice == &json!({"attempt":input, "consequences":effects})
 }
 
 fn product_actor_intent(actor_id: &str, call_id: &str, action: Action) -> Result<ActionIntent> {

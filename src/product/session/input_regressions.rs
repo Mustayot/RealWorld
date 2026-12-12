@@ -361,3 +361,28 @@ fn an_unrelated_typed_step_and_invented_words_are_not_player_choices() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn quoting_or_echoing_the_input_is_not_a_choice_to_speak() {
+    let (root, mut session) = test_session("speech-scope");
+    let before = session.runtime.projection().unwrap();
+    let words = "I did not say “I agree.”";
+    for reply in [
+        json!({"kind":"speak","text":words}),
+        json!({"kind":"speak","text":"I agree."}),
+        json!({"kind":"speak","text":"I agree.","player_choice":{"speech":"I agree.","channel":"speech","listeners":["npc-b"]}}),
+        json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":words}}),
+        json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":words},
+           "player_choice":{"speech":words,"channel":"whisper","listeners":["npc-a"]}}),
+    ] {
+        consequence_tests::next_player(reply);
+        let result = session.dispatch(words).unwrap();
+        assert_eq!(
+            result["model_failure"]["error"], "UNAUTHORIZED_ACTION_FACT",
+            "{result}"
+        );
+        assert_eq!(session.runtime.projection().unwrap(), before);
+    }
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}

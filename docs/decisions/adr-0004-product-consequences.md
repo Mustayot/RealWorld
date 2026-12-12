@@ -18,6 +18,23 @@ The offline fixture echoes an exact hint or stays idle; it does not guess.
 Clarify a malformed numeric wait only when the entire argument is
 duration-shaped. Preserve surrounding prose for interpretation.
 
+The prospective ordinary player decoder `product-player-choice-v2/1`
+records an additional `player_choice` judgment alongside the V2 decision.
+A bare echo or quotation is insufficient: the judgment must specify the
+exact words, audience and channel. The host checks those against the
+input, current listeners and actual delivery, including directed speech.
+Explicit `/say` stays independent. For changes to position, custody or a
+lock, bind the full attempt and ordered consequence keys, not merely a
+summary prefix. Require the judgment to match the single shared cause.
+An omitted choice, changed audience or undeclared sibling cannot commit.
+
+This records interpretation, not independent player authorization. A
+consistent but mistaken reading of natural language remains possible.
+The frozen studies, independent actors and generic V2 parser do not
+accept this additional field. Raw responses remain unchanged. Old
+ordinary responses without the binding must not be replayed as new
+player decisions. Event replay still reads only committed history.
+
 A replacement binds the active fact, current head, authorized receipt, local
 material and issuer. Its cause explains why; it is not a dispatch key or
 permission. A non-voluntary process can cite a governing local rule and be

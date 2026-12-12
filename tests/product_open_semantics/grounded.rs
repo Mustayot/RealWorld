@@ -38,6 +38,9 @@ fn effect(w: &Wire, predicate: &str, destination: &str, cause: &str) -> Value {
         draft["evidence_refs"] = json!([receipt, law["rule_id"]]);
         draft["changes"][0]["source_refs"] = draft["evidence_refs"].clone();
     }
+    if let Some(input) = w.input() {
+        response["player_choice"] = json!({"attempt":input,"consequences":["consequence"]});
+    }
     response
 }
 
@@ -191,6 +194,7 @@ fn new_location_is_part_of_the_operative_view() {
         let make = json!({"op":"entity_create","op_key":"fold","local_ref":"$alcove","semantic_kind":"location",
             "label":"Inside the fold","profile_text":"A dry paper ledge.","source_refs":draft["evidence_refs"]});
         draft["changes"].as_array_mut().unwrap().insert(0, make);
+        answer["player_choice"]["consequences"] = json!(["fold", "consequence"]);
         answer
     });
     let out = cli(
@@ -217,7 +221,16 @@ fn new_location_is_part_of_the_operative_view() {
 #[test]
 fn unsupported_or_conflicting_transition_has_no_partial_effect() {
     for invalid in [
-        "old", "foreign", "uncited", "fake-law", "attempt", "extra", "double", "verify",
+        "old",
+        "foreign",
+        "uncited",
+        "fake-law",
+        "attempt",
+        "extra",
+        "double",
+        "verify",
+        "extra_effect",
+        "different_judgment",
     ] {
         let root = Workspace::new();
         let path = root.0.join(invalid);
@@ -239,6 +252,22 @@ fn unsupported_or_conflicting_transition_has_no_partial_effect() {
                         w.input().unwrap()
                     ))
                 }
+                "different_judgment" => {
+                    draft["reasoning_summary"] = json!(format!(
+                        "{}: whistled paper, then take a second voluntary step",
+                        w.input().unwrap()
+                    ))
+                }
+                "extra_effect" => {
+                    let other = effect(w, "position_changed", "loc-mirror", "whistled paper");
+                    draft["changes"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(other["open_proposal"]["changes"][0].clone());
+                    draft["changes"][1]["op_key"] = json!("second");
+                    let receipt = draft["changes"][1]["source_refs"][0].clone();
+                    draft["evidence_refs"].as_array_mut().unwrap().push(receipt);
+                }
                 "double" | "verify" => {
                     let mut sibling = change.clone();
                     sibling["op_key"] = json!("other");
@@ -251,6 +280,9 @@ fn unsupported_or_conflicting_transition_has_no_partial_effect() {
                 _ => unreachable!(),
             }
             draft["changes"][0] = change;
+            if matches!(invalid, "double" | "verify") {
+                answer["player_choice"]["consequences"] = json!(["consequence", "other"]);
+            }
             answer
         });
         cli(
@@ -404,6 +436,7 @@ fn recipient_can_use_a_key_without_receiving_the_givers_private_rule() {
         );
         change["qualifiers"] = json!({"previous":key["fact_id"],"cause":"the key fits"});
         let mut answer = proposal(witness, json!([change]));
+        answer["player_choice"] = json!({"attempt":w.input(),"consequences":["turn"]});
         answer["open_proposal"]["reasoning_summary"] =
             json!(format!("{}: the key fits", w.input().unwrap()));
         answer

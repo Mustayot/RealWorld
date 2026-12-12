@@ -603,7 +603,8 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         (
             "accept",
             "Please tell the archivist: My registration is unconfirmed.",
-            json!({"kind": "speak", "text": "My registration is unconfirmed."}),
+            json!({"kind": "speak", "text": "My registration is unconfirmed.",
+                "player_choice":{"speech":"My registration is unconfirmed.","channel":"speech","listeners":["npc-a"]}}),
             "speak",
             true,
         ),

@@ -287,6 +287,10 @@ fn ordinary_play_contract() -> String {
             "Without player input consider independent choices and involuntary world processes affecting this observer. A process is not an actor's choice.",
             "Use current witnessed facts and local laws, not a menu. Known routes are not exhaustive. A missing handler or technical limit is not a fictional prohibition."
         ],
+        "player_choice":[
+            "Only with player input: when speech was explicitly chosen add a root player_choice={speech:verbatim words,listeners:array of intended listener IDs,channel:speech or whisper}. A quotation, consideration or denial alone is not consent. Use speak only for all current listeners; for a chosen subset use act with action={kind:COMMUNICATE,recipient_ids,channel,speech_text}. Clarify a missing choice instead of guessing.",
+            "For player changes of position, possession or lock state add a root player_choice={attempt:exact original input,consequences:array of every op_key in order}. Include only effects of this one attempt. The concise judgment after the colon must equal the shared cause. Omit player_choice for other decisions."
+        ],
         "judgment":"Return kind=open_proposal with open_proposal={disposition,reasoning_summary,evidence_refs,unknowns,changes}. For a player consequence start reasoning_summary with the exact attempt, a colon, then a concise judgment. evidence_refs and unknowns are string arrays. For a supported effect use propose; for an in-world refusal use reject with reason_code and no changes; for a missing choice use clarify with safe_question and no changes.",
         "consequences":[
             "Every change has op, unique op_key and source_refs copied from authorized pack rules, local rules or receipt IDs in evidence_refs.",
