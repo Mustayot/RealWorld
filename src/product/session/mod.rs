@@ -3879,7 +3879,7 @@ mod tests {
             "kind":"INTERACT","target_id":"note-paper","affordance_id":"inspect_note","arguments":{}
         }}));
         let output = session
-            .dispatch("检查随身纸条，然后去档案室")
+            .dispatch("检查纸条，然后去档案室")
             .expect("composite natural-language dispatch");
         let completed = output["execution_summary"]["completed_steps"]
             .as_array()
