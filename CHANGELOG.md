@@ -15,6 +15,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Keep the offline Demo's synthetic mind updates scoped to the selected actor's
+  authorized goal and state instead of assigning the same archive story to
+  both worlds. Existing committed history is not rewritten.
 - Restore managed activation retries after a pre-commit crash leaves a cold SQLite
   rollback journal on Unix and Windows, without releasing either authority
   reservation. Preflight and fresh diagnostic reads also preserve SQLite's

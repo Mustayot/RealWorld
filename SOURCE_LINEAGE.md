@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 127
+Files covered: 129
 
 ```text
         71  src/actor/mod.rs
@@ -117,10 +117,12 @@ Files covered: 127
      11433  src/product/session/input_regressions.rs
      19972  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    162367  src/product/session/mod.rs
+    160659  src/product/session/mod.rs
+      3250  src/product/session/offline.rs
+      9539  src/product/session/offline_regressions.rs
      38183  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
-      6603  src/product/session/player_silent/policy.rs
+      5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
      31851  src/product/view.rs

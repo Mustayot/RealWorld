@@ -10,6 +10,9 @@
 #[cfg(test)]
 mod input_regressions;
 mod matched_study;
+mod offline;
+#[cfg(test)]
+mod offline_regressions;
 mod player_input;
 mod semantic_display;
 mod session_lifecycle;
@@ -2610,20 +2613,7 @@ fn provider_exchange_with_control(
                 player_silent::wire_decision(request, actor_id)?
             } else if request.role == ResearchRole::MindInterpreter {
                 let body = parse_json_persisted(&request.body)?;
-                let task = offline_mind_task_from_ordered_body(&body)?;
-                json!({
-                    "schema": crate::product_mind::PRODUCT_MIND_UPDATE_SCHEMA,
-                    "actor_id": task["actor_id"],
-                    "interpretation": "这次授权经历已被记录，后续决定将依据实际结果继续。",
-                    "beliefs": ["我应以已核验的登记信息为依据。"],
-                    "relationships": [],
-                    "current_goal": "根据已核验信息完成下一项档案查阅准备。",
-                    "completed_items": [],
-                    "unresolved_questions": ["档案登记与重新编号之间的关系仍需核对。"],
-                    "strategy": "先核验，再向可信的同地点角色交换信息；不重复已经完成的调查。",
-                    "personality": "在证据不足时保持谨慎，在证据充分时愿意合作。",
-                    "source_receipt_refs": task["source_receipt_refs"],
-                })
+                offline::mind_update(&body, actor_id)?
             } else if let Some(destination_id) = actor_view.reachable_location_ids.first() {
                 json!({
                     "kind": "act",
@@ -2727,26 +2717,6 @@ fn provider_exchange_with_control(
         #[cfg(not(feature = "live-model"))]
         ProductRunMode::Live(_config) => Err(Error::new("LIVE_MODEL_UNAVAILABLE")),
     }
-}
-
-fn offline_mind_task_from_ordered_body(body: &Value) -> Result<Value> {
-    body["messages"]
-        .as_array()
-        .and_then(|messages| {
-            messages.iter().find_map(|message| {
-                if message.get("role").and_then(Value::as_str) != Some("user") {
-                    return None;
-                }
-                let content = message.get("content")?.as_str()?;
-                let value = parse_json_persisted(content.as_bytes()).ok()?;
-                if value.get("section").and_then(Value::as_str) == Some("current_task") {
-                    value.get("task").cloned()
-                } else {
-                    None
-                }
-            })
-        })
-        .ok_or_else(|| Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"))
 }
 
 fn ensure_empty_directory(path: &Path) -> Result<()> {
@@ -3711,7 +3681,7 @@ mod tests {
             ]
         });
 
-        let task = offline_mind_task_from_ordered_body(&body).expect("ordered task");
+        let (_, task) = offline::ordered_input(&body).expect("ordered task");
         assert_eq!(task["actor_id"], "npc-a");
         assert_eq!(task["source_receipt_refs"][0], "receipt-1");
     }
