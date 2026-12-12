@@ -105,7 +105,7 @@ Files covered: 137
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
-    113243  src/open/storage/action_evaluation.rs
+    114982  src/open/storage/action_evaluation.rs
       5102  src/open/storage/action_evaluation/grounding.rs
       8384  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
@@ -128,15 +128,15 @@ Files covered: 137
       5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-      4152  src/product/session/source_tests.rs
+     11024  src/product/session/source_tests.rs
       5407  src/product/session/stepping.rs
      41362  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
      70627  src/product/wire.rs
       8919  src/product/world/archive.rs
      32120  src/product/world/mod.rs
-     22961  src/product/world/reviewed.rs
-      5392  src/product/world/reviewed/interpretation.rs
+     22975  src/product/world/reviewed.rs
+     10539  src/product/world/reviewed/interpretation.rs
      11132  src/product/world/reviewed_source.rs
      16146  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs

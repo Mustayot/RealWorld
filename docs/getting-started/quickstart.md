@@ -98,6 +98,39 @@ can exercise exact moves and actor scopes but cannot judge novel laws.
 See [ADR-0006](../decisions/adr-0006-reviewed-worlds.md) for field meanings,
 compatibility and bounds.
 
+### Reviewing source evidence
+
+The [chart house dossier](../examples/source-review.json) is an original,
+already interpreted example for two entry times. This is an editor tool,
+not automatic extraction. Keep both the review and compiled origin private.
+Review the numbered passages, assertions, dates, audiences and selected start
+before accepting. Resolve any listed conflicts and repeat the review.
+Use a new directory outside the repository:
+
+```sh
+cargo build --locked --bin realworld_demo
+demo=target/debug/realworld_demo
+root=$(mktemp -d)
+source_file=docs/examples/source-review.json
+"$demo" source-review --input "$source_file" --entry early
+```
+
+Copy the non-null `accept` value from that review. A different entry (try
+`late`) or an edited file needs its own review. Compile first; initialize only
+if compilation succeeds:
+
+```sh
+read -r token
+"$demo" source-compile --input "$source_file" --entry early --accept "$token" > "$root/origin.json" &&
+  "$demo" init --session "$root/life" --reviewed-world "$root/origin.json" &&
+  printf '/look\n/wait\n/quit\n' | "$demo" play --session "$root/life" &&
+  "$demo" replay --session "$root/life"
+```
+
+A later disclosure can explain existing circumstances without telling the
+player or forcing a future scene. See [ADR-0007](../decisions/adr-0007-source-interpretation.md)
+for the time, provenance and inventory rules.
+
 ## 3. Interactive play
 
 ```powershell

@@ -28,16 +28,16 @@ pub(super) struct ReviewedWorld {
     pub(super) routes: Vec<(String, String)>,
     material: Vec<Statement>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) index: Option<IndexedOrigin>,
+    index: Option<IndexedOrigin>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct IndexedOrigin {
+struct IndexedOrigin {
     entry_id: String,
     review_sha256: String,
     evidence: Vec<Provenance>,
-    pub(super) units: Vec<Unit>,
+    units: Vec<Unit>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -349,7 +349,10 @@ impl ReviewedWorld {
             self.origin_ms, self.source_sha256
         );
         if self.index.is_some() {
-            origin.push_str(&format!("; simulation_origin_ms={}; source time = origin_ms + (sim_time_ms - simulation_origin_ms)",self.simulation_origin_ms()));
+            origin.push_str(&format!(
+                "; simulation_origin_ms={}; source time = origin_ms + (sim_time_ms - simulation_origin_ms)",
+                self.simulation_origin_ms()
+            ));
         }
         let mut rules = vec![
             scoped_rule(SEED_ACTOR, SEED_SOURCE, PRODUCT_SEED_MODE),

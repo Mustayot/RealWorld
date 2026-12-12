@@ -47,3 +47,50 @@ knowledge scoped and let later discovery travel by normal receipts. Test
 the engineering boundary with original synthetic inputs and an external
 comparison, not a scripted future in the runtime. Actual model behavior,
 source fidelity and the player's experience remain separate questions.
+
+## Input and limits
+
+See the [synthetic dossier](../examples/source-review.json) and
+[Demo commands](../getting-started/quickstart.md#reviewing-source-evidence).
+The dossier is UTF-8 JSON, at most 1 MiB. It contains the chosen text in
+`source`, named `entries` and interpreted `assertions`. Each entry uses the
+same locations, aliases, actors, profiles and route contracts as version 1,
+but can choose different values. Its actor and place descriptions are
+reviewed snapshots, not extracted or checked for semantic accuracy.
+All source times are unsigned milliseconds on one author-selected axis.
+
+- Pair a statement ID with the same assertion ID in its evidence. Cite
+  a nonblank one-based line in the text. Record `effective_ms` (inclusive),
+  optional `until_ms` (exclusive) and `revealed_ms` (source disclosure).
+  Intervals select the origin only. There is no later timer or chapter
+  lookup. A `development` stays comparison-only regardless of its dates.
+- Give mutually exclusive readings the same `slot`. Resolve each active
+  `pending` claim and conflicting slot by editing decisions to `keep` or
+  `exclude` and reviewing again. Two attributed rumors can coexist in
+  separate slots; neither becomes the truth. Conflict discovery by meaning,
+  the selection of slots and checking the source are editorial work.
+- Keep the version 1 kinds and add `relationship`, `plan` and `belief`.
+  Each row has one audience: public, private to a named actor, or hidden.
+  Index how (`via`) and when (`learned_ms`) its audience learned it.
+  Hidden rows have neither. Knowledge acquired after entry is omitted:
+  the underlying assertion becomes hidden, not a future delivery.
+  Private explanations travel separately from statements under the same
+  scope. Neither disclosure chronology nor raw passages enter requests.
+  This is not a general multi-witness knowledge graph. Review indirect
+  leaks and player-visible wording before accepting.
+- A unit requires a unique ID, description, existing owner and a distinct
+  applicable custody fact visible to that owner. If a deadline is present,
+  cite the active law ID and its exact last permissible source instant
+  (`through_ms`). The editor checks that the text really entails this
+  constraint. The pack translates it to simulation time using one seed
+  millisecond for the world and one for each actor. Expired windows stay
+  closed. The host checks the limit without exposing hidden law text.
+  There is no automatic inventory extraction, fungible balance or general
+  interpreter for secret laws. The first seed batch now requires
+  `locations + 2 * actors + units <= 32`. Other version 1 bounds still apply.
+
+The review token binds exact dossier bytes and entry ID. The compiled
+document retains a digest of the decoded source text and the review token.
+Both are provenance, not a signature. Direct initialization still trusts
+the creator to supply reviewed data. The save binds its own canonical bytes.
+Do not treat access to the private inspection output or save as player access.

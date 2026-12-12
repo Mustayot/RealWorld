@@ -78,6 +78,7 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
     let mut conflicts = BTreeSet::new();
     let mut slots = BTreeSet::new();
     let mut review = Vec::new();
+    let mut passages = std::collections::BTreeMap::new();
     for assertion in input.assertions {
         let m = &assertion.statement;
         let p = &assertion.evidence;
@@ -112,21 +113,43 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
             "active"
         };
         if acceptance.is_none() {
-            review.push(json!({"passage":line,"claim":assertion,"disposition":disposition}));
+            // Index a passage once even when many claims cite the same line.
+            passages.insert(p.line.to_string(), *line);
+            review.push(json!({"claim":assertion,"disposition":disposition}));
         }
         if disposition == "active" {
-            material.push(assertion.statement);
-            evidence.push(assertion.evidence);
+            let mut statement = assertion.statement;
+            let mut provenance = assertion.evidence;
+            if provenance.learned_ms.is_some_and(|t| t > start.origin_ms) {
+                // A true cause need not yet have a witness. Neither the future
+                // audience nor its mechanism of discovery belongs to the save.
+                if statement.scope != "public"
+                    && !statement
+                        .scope
+                        .strip_prefix("private:")
+                        .is_some_and(|id| start.actors.iter().any(|a| a.id == id))
+                {
+                    return Err(invalid());
+                }
+                super::check_text(provenance.via.as_deref().ok_or_else(invalid)?)?;
+                statement.scope = "hidden".into();
+                provenance.learned_ms = None;
+                provenance.via = None;
+            }
+            material.push(statement);
+            evidence.push(provenance);
         }
     }
-    if acceptance.is_none() {
+    let preview = if acceptance.is_none() {
         let preview: Value = json!({"entry":start,"source_sha256":sha(input.source.as_bytes()),
-            "index":review,"unresolved":conflicts,
-            "accept":conflicts.is_empty().then_some(digest)});
-        return serde_json::to_string_pretty(&preview).map_err(|_| invalid());
-    }
+            "passages":passages,"index":review,"unresolved":conflicts,
+            "accept":conflicts.is_empty().then_some(&digest)});
+        Some(serde_json::to_string_pretty(&preview).map_err(|_| invalid())?)
+    } else {
+        None
+    };
     if !conflicts.is_empty() {
-        return Err(Error::new("UNRESOLVED_SOURCE_REVIEW"));
+        return preview.ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"));
     }
     let world = ReviewedWorld {
         schema_version: "realworld.reviewed-world/2".into(),
@@ -145,6 +168,9 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
         }),
     };
     world.pack()?;
+    if let Some(output) = preview {
+        return Ok(output);
+    }
     String::from_utf8(world.canonical()?).map_err(|_| invalid())
 }
 
@@ -164,5 +190,111 @@ impl super::ProductWorldFixture {
             return Err(Error::new("LIMIT_REACHED"));
         }
         interpret(&input, entry, acceptance)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const INPUT: &str = include_str!("../../../../docs/examples/source-review.json");
+    fn review(doc: &str, entry: &str) -> Value {
+        serde_json::from_str(&interpret(doc.as_bytes(), entry, None).unwrap()).unwrap()
+    }
+    fn compile(doc: &str, entry: &str) -> Value {
+        let token = review(doc, entry);
+        serde_json::from_str(
+            &interpret(
+                doc.as_bytes(),
+                entry,
+                Some(token["accept"].as_str().unwrap()),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn approval_binds_material_and_start_while_revelation_does_not_set_truth() {
+        let preview = review(INPUT, "early");
+        assert!(
+            preview["passages"]["9"]
+                .as_str()
+                .unwrap()
+                .contains("all along")
+        );
+        for (doc, entry) in [
+            (INPUT.to_owned(), "late"),
+            (INPUT.replace("at breakfast", "in the evening"), "early"),
+        ] {
+            assert_eq!(
+                interpret(doc.as_bytes(), entry, preview["accept"].as_str())
+                    .unwrap_err()
+                    .code(),
+                "STALE_SOURCE_REVIEW"
+            );
+        }
+        let early = compile(INPUT, "early");
+        let late = compile(INPUT, "late");
+        assert_eq!(early["source_sha256"], late["source_sha256"]);
+        for (world, yes, no) in [
+            (&early, "old-charter", "new-charter"),
+            (&late, "new-charter", "old-charter"),
+        ] {
+            let rows = world["material"].as_array().unwrap();
+            assert!(rows.iter().any(|m| m["id"] == yes));
+            assert!(
+                !rows
+                    .iter()
+                    .any(|m| m["id"] == no || m["kind"] == "development")
+            );
+            assert_eq!(
+                rows.iter()
+                    .filter(|m| m["kind"] == "rumor" && m["attributed_to"].is_string())
+                    .count(),
+                2
+            );
+            assert!(
+                rows.iter()
+                    .any(|m| m["id"] == "hollow" && m["scope"] == "private:ina")
+            );
+        }
+    }
+
+    #[test]
+    fn unresolved_conflicts_and_unfounded_constraints_cannot_publish() {
+        let input: Value = serde_json::from_str(INPUT).unwrap();
+        for edit in ["pending", "conflict"] {
+            let mut doc = input.clone();
+            if edit == "pending" {
+                doc["assertions"][0]["decision"] = json!("pending");
+            } else {
+                doc["assertions"][0]["evidence"]["slot"] = json!("charter");
+            }
+            let bytes = doc.to_string();
+            let index = review(&bytes, "early");
+            assert!(index["accept"].is_null());
+            assert!(!index["unresolved"].as_array().unwrap().is_empty());
+            doc["assertions"][0]["decision"] = json!("exclude");
+            assert!(
+                !compile(&doc.to_string(), "early")
+                    .to_string()
+                    .contains("trains under Ina")
+            );
+        }
+        for wrong in ["crack", "doubt", "new-charter", "return", "missing"] {
+            let mut doc = input.clone();
+            doc["entries"][0]["units"][0]["deadline"]["law"] = json!(wrong);
+            assert!(interpret(doc.to_string().as_bytes(), "early", None).is_err());
+        }
+        for bad in [
+            INPUT.replace("\"line\": 9", "\"line\": 0"),
+            INPUT.replace("\"id\": \"green\"", "\"id\": \"blue\""),
+            INPUT.replace("green-custody", "blue-custody"),
+        ] {
+            assert!(interpret(bad.as_bytes(), "early", None).is_err());
+        }
+        let mut world: ReviewedWorld = serde_json::from_value(compile(INPUT, "early")).unwrap();
+        world.schema_version = "realworld.reviewed-world/1".into();
+        assert!(world.pack().is_err());
     }
 }

@@ -1592,6 +1592,51 @@ mod evaluation_tests {
     }
 
     #[test]
+    fn typed_handoff_observes_preceding_wait_at_the_boundary() {
+        let (mut projection, mut world) = lock_fixture();
+        projection.sim_time_ms = 10;
+        world.entities.insert("other".into(), "actor".into());
+        world.custody_through.insert("key".into(), 17);
+        for (delay, accepted) in [(7, true), (8, false)] {
+            let intent = ActionIntent::with_id(
+                "timed-delivery",
+                vec![
+                    ActionStep {
+                        step_id: "wait".into(),
+                        depends_on: vec![],
+                        action: Action::wait(delay),
+                    },
+                    ActionStep {
+                        step_id: "give".into(),
+                        depends_on: vec!["wait".into()],
+                        action: Action::Transfer {
+                            item_id: "key".into(),
+                            to_actor_id: "other".into(),
+                        },
+                    },
+                ],
+            )
+            .unwrap();
+            let result = evaluate(
+                &projection,
+                &world,
+                ActionEvaluationInput {
+                    changes: &[],
+                    source_refs: &[],
+                    actor_ref: Some("npc-a"),
+                    job_id: "job",
+                    intent: Some(&intent),
+                    seq: 1,
+                },
+                &MockActionReplanner,
+            )
+            .unwrap();
+            assert_eq!(result.action_wait_total_ms, delay);
+            assert_eq!(result.action_changes.iter().any(|c|matches!(c,OpenChange::FactAssert{predicate,..} if predicate=="ownership_transferred")),accepted);
+        }
+    }
+
+    #[test]
     fn evaluation_materializes_transition_before_next_step_clears_it() {
         let (projection, world) = lock_fixture();
         let intent = ActionIntent::with_id(
