@@ -239,3 +239,41 @@ fn machine_commands_do_not_enable_pacing_or_ambient_speech() {
     drop(session);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_failed_quiet_round_displays_the_stop_and_reserves_no_automatic_turn() {
+    let (root, mut session) = role_tests::life("liv");
+    let mut clock = fixture(&mut session);
+    // Ordinary rounds report a failed actor as data, not a dispatch error.
+    consequence_tests::next_player(json!({"kind":"speak"}));
+    let (text, quit) = clock.line(&mut session, "/wait").unwrap();
+    assert!(text.contains("未完成") && !quit && clock.held, "{text}");
+    assert_eq!(
+        session.cursor.next_step, 2,
+        "the requested fixed round is unchanged"
+    );
+    clock.line(&mut session, "/look").unwrap();
+    clock.tick(&mut session, clock.next).unwrap();
+    assert_eq!(session.cursor.next_step, 2);
+    assert!(session.runtime.projection().unwrap().utterances.is_empty());
+
+    // A later failed mind must not be hidden behind a successful first actor.
+    for update in [
+        json!({"status":"failed","error":"INVALID_SCHEMA"}),
+        json!({"status":"skipped","reason":"call_budget_exhausted"}),
+    ] {
+        let round = json!({"before_seq":session.runtime.projection().unwrap().seq,
+            "actor_outcomes":[{"mind_update":{"status":"committed"}},{"mind_update":update}]});
+        assert!(matches!(
+            super::super::response_window_after_line("/wait", &round),
+            ResponseWindow::Await
+        ));
+        let text = session.ordinary_line("/wait", &round).unwrap();
+        assert!(
+            text.contains("未完成") && !text.contains("INVALID_SCHEMA"),
+            "{text}"
+        );
+    }
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}

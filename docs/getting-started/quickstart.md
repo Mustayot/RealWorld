@@ -267,7 +267,10 @@ uses a separate session directory and loads operator JSON through
   `realworld_demo play --session <dir> --terminal xterm`. Enter submits,
   Backspace deletes one character and Esc abandons a draft. Editing holds
   automatic advancement. A focus-loss report pauses the writers; focus
-  gain never resumes. This adapter requires terminal input and output.
+  gain never resumes. An unfinished line is parked in memory for an
+  explicit `/resume`, which restores it without submitting. `<` marks a
+  clipped preview; Enter sends the whole draft. Quitting discards drafts.
+  This adapter requires terminal input and output.
   Reports depend on the emulator and are processed between steps, not
   during an in-flight operation. Use `command-stream` for no timer.
 - A failed interpretation no longer requests a repair by default. To allow

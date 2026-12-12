@@ -2186,6 +2186,7 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
     let command = input.split_whitespace().next().unwrap_or_default();
     match command {
         "/step" | "/silent" => ResponseWindow::for_step(&outcome["stop"]),
+        "/wait" if stepping::incomplete_round(outcome) => ResponseWindow::Await,
         "/wait" => {
             // Fixed rounds remain a coarse, explicitly requested advance. If
             // the round displayed anything, do not start the next timer step.

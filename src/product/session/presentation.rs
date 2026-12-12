@@ -355,8 +355,10 @@ impl ProductSession {
             "" => String::new(),
             "/step" | "/silent" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
             "/wait" => {
-                self.new_observations(out["before_seq"].as_u64().unwrap_or(u64::MAX))?
-                    .text
+                let mut frame =
+                    self.new_observations(out["before_seq"].as_u64().unwrap_or(u64::MAX))?;
+                frame.report_incomplete(out);
+                frame.text
             }
             "/look" => self.scene_frame(StepStop::Observed)?.text,
             "/recall" => render_recall(out),

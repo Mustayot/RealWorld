@@ -214,6 +214,11 @@ pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
             }
             Input::Line(line) => {
                 let (output, quit) = clock.line(&mut session, &line)?;
+                if normalize_input_line(&line).split_whitespace().next() == Some("/resume")
+                    && let Reader::Terminal(terminal) = &mut reader
+                {
+                    clock.editing = terminal.restore_draft();
+                }
                 reader.show(&output, quit).map_err(io_error)?;
                 if quit {
                     break;
@@ -223,7 +228,10 @@ pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
             Input::FocusLost => {
                 session.handle_event(super::PlayEvent::FocusLost)?;
                 reader
-                    .show("已失焦并暂停。输入 /resume 恢复。", false)
+                    .show(
+                        "已失焦并暂停。输入 /resume 恢复，未提交的草稿会重新显示。",
+                        false,
+                    )
                     .map_err(io_error)?;
             }
             Input::Timeout => {
