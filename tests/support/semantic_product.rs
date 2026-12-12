@@ -101,7 +101,11 @@ pub(super) fn bind(
     };
     let approval = LiveApproval {
         version: "r1.approval/1".into(),
-        approval_id: "semantic-preflight".into(),
+        // A child session cannot reuse the parent's loopback approval.
+        approval_id: format!(
+            "semantic-preflight-{}",
+            session["session_id"].as_str().unwrap()
+        ),
         stage: "A3".into(),
         implementation_manifest_digest: "sha256:implementation".into(),
         study_manifest_digest: "sha256:study".into(),

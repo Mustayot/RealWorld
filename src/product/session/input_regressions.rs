@@ -307,6 +307,9 @@ fn ordinary_phrases_do_not_mutate_from_a_fragment() {
             "查看还没有名字的影子",
             "我们以前一起值过夜班，我把袖口翻过来接住霜花。",
             "wait until you hear the bells",
+            "wait 5 seconds if the bell rings",
+            "wait 5s while I read the note",
+            "等待5秒钟看他怎么说",
             "go mirror?",
             "I take my usual seat in the noodle shop we used to visit.",
         ]
@@ -357,4 +360,55 @@ fn an_unrelated_typed_step_and_invented_words_are_not_player_choices() {
         drop(session);
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[test]
+fn quoting_or_echoing_the_input_is_not_a_choice_to_speak() {
+    let (root, mut session) = test_session("speech-scope");
+    let before = session.runtime.projection().unwrap();
+    let words = "I did not say “I agree.”";
+    for reply in [
+        json!({"kind":"speak","text":words}),
+        json!({"kind":"speak","text":"I agree."}),
+        json!({"kind":"speak","text":"I agree.","player_choice":{"speech":"I agree.","channel":"speech","listeners":["npc-b"]}}),
+        json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":words}}),
+        json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":words},
+           "player_choice":{"speech":words,"channel":"whisper","listeners":["npc-a"]}}),
+    ] {
+        consequence_tests::next_player(reply);
+        let result = session.dispatch(words).unwrap();
+        assert_eq!(
+            result["model_failure"]["error"], "UNAUTHORIZED_ACTION_FACT",
+            "{result}"
+        );
+        assert_eq!(session.runtime.projection().unwrap(), before);
+    }
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_directed_quote_can_precede_the_audience_in_the_sentence() {
+    let (root, mut session) = test_session("quoted-whisper");
+    consequence_tests::next_player(json!({
+        "kind": "act", "action": {"kind":"COMMUNICATE","recipient_ids":["npc-a"],
+            "channel":"whisper","speech_text":"Thanks"},
+        "player_choice":{"speech":"Thanks","channel":"whisper","listeners":["npc-a"]}
+    }));
+    let result = session.dispatch("I whisper “Thanks” to her.").unwrap();
+    assert_eq!(
+        result["authority"]["authority_status"], "accepted",
+        "{result}"
+    );
+    drop(session);
+    let replay = replay_session(&root).unwrap();
+    let last = replay["player_view"]["recent_actions"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(last["result"]["text"], "Thanks");
+    assert_eq!(last["result"]["channel"], "whisper");
+    assert_eq!(last["result"]["listener_refs"], json!(["npc-a"]));
+    fs::remove_dir_all(root).unwrap();
 }

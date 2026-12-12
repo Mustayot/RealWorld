@@ -382,6 +382,13 @@ fn select_material(
     if let Some(r) = &view.location_receipt {
         selected.insert(r.receipt_id.clone());
     }
+    if let Some(location) = &view.location_id
+        && let Some((receipt, _)) = rows
+            .iter()
+            .find(|(r, _)| projection.witnesses_entity(&r.receipt_id, &view.actor_id, location))
+    {
+        selected.insert(receipt.receipt_id.clone());
+    }
     for fact in projection.current_facts.values().filter(|f| {
         !f.retired && f.predicate == "ownership_transferred" && f.object.value == view.actor_id
     }) {
@@ -738,6 +745,14 @@ fn build_view(
         }
         if deliveries(&mut view, projection, &receipt, &payload)?
             || witnessed_position.is_some()
+            // A place may have been created before the current position
+            // event. Verify the full entity claim, not just its event ID.
+            || claims.iter().any(|claim| {
+                claim.as_str()
+                    .and_then(|text| serde_json::from_str::<crate::OpenEntity>(text).ok())
+                    .is_some_and(|entity| entity.semantic_kind == "location"
+                        && anchor.witnesses_entity(&receipt.receipt_id, actor_id, &entity.entity_id))
+            })
             || projection
                 .current_facts
                 .values()

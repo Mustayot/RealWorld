@@ -48,7 +48,7 @@ fn cross_actor_decision(w: &Wire) -> Value {
             } else {
                 "Inspection is pending.".into()
             };
-            json!({"kind":"speak","text":text})
+            json!({"kind":"speak","text":text,"player_choice":{"speech":text,"channel":"speech","listeners":["npc-a"]}})
         }
         ("npc-a", None) => {
             assert!(
@@ -677,7 +677,9 @@ fn contradictory_testimony_does_not_become_world_truth_and_an_uncertain_change_i
         }
         assert!(w.claims().any(|(_,c)|c["predicate"]=="inspected_color" && c["object"]["value"]=="blue"));
         match w.input().unwrap() {
-            SAY => json!({"kind":"speak","text":RUMOR}),
+            SAY => {
+                json!({"kind":"speak","text":RUMOR,"player_choice":{"speech":RUMOR,"channel":"speech","listeners":["npc-a"]}})
+            }
             UNKNOWN => color_decision(w),
             _ => panic!("unplanned contradiction cell"),
         }

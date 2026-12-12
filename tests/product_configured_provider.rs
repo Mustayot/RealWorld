@@ -603,7 +603,8 @@ fn model_mediated_player_dispositions_preserve_authority_and_replay() {
         (
             "accept",
             "Please tell the archivist: My registration is unconfirmed.",
-            json!({"kind": "speak", "text": "My registration is unconfirmed."}),
+            json!({"kind": "speak", "text": "My registration is unconfirmed.",
+                "player_choice":{"speech":"My registration is unconfirmed.","channel":"speech","listeners":["npc-a"]}}),
             "speak",
             true,
         ),
@@ -968,7 +969,7 @@ fn causal_decision(body: &[u8]) -> Value {
             let input = causal_field(&state, "natural_language_input")
                 .as_str()
                 .unwrap();
-            if input.contains(CAUSAL_CORRECTION) {
+            let mut reply = if input.contains(CAUSAL_CORRECTION) {
                 json!({
                     "kind": "act",
                     "action": {
@@ -984,7 +985,15 @@ fn causal_decision(body: &[u8]) -> Value {
                 json!({"kind": "speak", "text": CAUSAL_BLOCKED})
             } else {
                 panic!("unexpected player input")
+            };
+            // The registered study uses this oracle too, but not the ordinary grammar.
+            if causal_field(&state, "ordinary_play")["schema"] == "ordinary/1" {
+                let words = reply.get("text").unwrap_or(&reply["action"]["speech_text"]);
+                reply["player_choice"] = json!({
+                    "speech": words, "channel": "speech", "listeners": ["npc-a"]
+                });
             }
+            reply
         }
         "npc-a" => {
             let latest = causal_field(&state, "received_messages")

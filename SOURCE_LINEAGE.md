@@ -25,8 +25,8 @@ Files covered: 134
 
 ```text
         71  src/actor/mod.rs
-     25781  src/actor/request.rs
-     14271  src/actor/response.rs
+     26624  src/actor/request.rs
+     16042  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
       1701  src/bin/bundle_stage_import.rs
@@ -106,30 +106,30 @@ Files covered: 134
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
     112075  src/open/storage/action_evaluation.rs
-      4984  src/open/storage/action_evaluation/grounding.rs
+      5102  src/open/storage/action_evaluation/grounding.rs
       8384  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
       2666  src/open/storage/genesis_recovery_tests.rs
     166081  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     30494  src/product/actor_step.rs
+     33870  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
      35288  src/product/session/consequence_tests.rs
-     14381  src/product/session/input_regressions.rs
+     16714  src/product/session/input_regressions.rs
      20145  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
     168117  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-     37534  src/product/session/player_input.rs
+     38043  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
       5364  src/product/session/stepping.rs
-     40586  src/product/view.rs
+     41362  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
      70627  src/product/wire.rs
       8919  src/product/world/archive.rs

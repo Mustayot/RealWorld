@@ -53,7 +53,7 @@ fn console_reserves_no_next_actor_while_player_can_respond() {
                 ("player", Some(input), _) => {
                     assert_eq!(input, "Please explain what I can verify before I decide.");
                     json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],
-                        "channel":"speech","speech_text":input}})
+                        "channel":"speech","speech_text":input},"player_choice":{"speech":input,"channel":"speech","listeners":["npc-a"]}})
                 }
                 _ => json!({"kind":"idle"}),
             }
@@ -217,7 +217,7 @@ fn clarification_holds_the_console_until_the_player_replies() {
     let server = bind(&world, 4, move |wire| match (wire.actor(), wire.input()) {
         ("player", Some(line)) if line == input => json!({"kind":"clarify","text":clue}),
         ("player", Some(line)) if line == reply => json!({"kind":"act","action":{
-                "kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":reply}}),
+                "kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":reply},"player_choice":{"speech":reply,"channel":"speech","listeners":["npc-a"]}}),
         _ => json!({"kind":"idle"}),
     });
     let mut child = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))

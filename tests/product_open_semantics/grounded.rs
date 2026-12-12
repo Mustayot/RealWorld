@@ -38,6 +38,9 @@ fn effect(w: &Wire, predicate: &str, destination: &str, cause: &str) -> Value {
         draft["evidence_refs"] = json!([receipt, law["rule_id"]]);
         draft["changes"][0]["source_refs"] = draft["evidence_refs"].clone();
     }
+    if let Some(input) = w.input() {
+        response["player_choice"] = json!({"attempt":input,"consequences":["consequence"]});
+    }
     response
 }
 
@@ -191,6 +194,7 @@ fn new_location_is_part_of_the_operative_view() {
         let make = json!({"op":"entity_create","op_key":"fold","local_ref":"$alcove","semantic_kind":"location",
             "label":"Inside the fold","profile_text":"A dry paper ledge.","source_refs":draft["evidence_refs"]});
         draft["changes"].as_array_mut().unwrap().insert(0, make);
+        answer["player_choice"]["consequences"] = json!(["fold", "consequence"]);
         answer
     });
     let out = cli(
@@ -217,7 +221,16 @@ fn new_location_is_part_of_the_operative_view() {
 #[test]
 fn unsupported_or_conflicting_transition_has_no_partial_effect() {
     for invalid in [
-        "old", "foreign", "uncited", "fake-law", "attempt", "extra", "double", "verify",
+        "old",
+        "foreign",
+        "uncited",
+        "fake-law",
+        "attempt",
+        "extra",
+        "double",
+        "verify",
+        "extra_effect",
+        "different_judgment",
     ] {
         let root = Workspace::new();
         let path = root.0.join(invalid);
@@ -239,6 +252,22 @@ fn unsupported_or_conflicting_transition_has_no_partial_effect() {
                         w.input().unwrap()
                     ))
                 }
+                "different_judgment" => {
+                    draft["reasoning_summary"] = json!(format!(
+                        "{}: whistled paper, then take a second voluntary step",
+                        w.input().unwrap()
+                    ))
+                }
+                "extra_effect" => {
+                    let other = effect(w, "position_changed", "loc-mirror", "whistled paper");
+                    draft["changes"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(other["open_proposal"]["changes"][0].clone());
+                    draft["changes"][1]["op_key"] = json!("second");
+                    let receipt = draft["changes"][1]["source_refs"][0].clone();
+                    draft["evidence_refs"].as_array_mut().unwrap().push(receipt);
+                }
                 "double" | "verify" => {
                     let mut sibling = change.clone();
                     sibling["op_key"] = json!("other");
@@ -251,6 +280,9 @@ fn unsupported_or_conflicting_transition_has_no_partial_effect() {
                 _ => unreachable!(),
             }
             draft["changes"][0] = change;
+            if matches!(invalid, "double" | "verify") {
+                answer["player_choice"]["consequences"] = json!(["consequence", "other"]);
+            }
             answer
         });
         cli(
@@ -363,4 +395,163 @@ fn independent_key_holder_must_prove_current_custody() {
         );
         assert_eq!(server.request_count(), 1);
     }
+}
+
+#[test]
+fn recipient_can_use_a_key_without_receiving_the_givers_private_rule() {
+    let root = Workspace::new();
+    let path = root.0.join("recipient");
+    cli(&path, "init", "", false);
+    let rule = "lock-key:archive-cabinet:archive-key";
+    let server = bind(&path, 3, move |w| {
+        if w.task()["task"]["schema"] == "realworld-demo.mind-update/1" {
+            return decide(w);
+        }
+        if w.actor() == "npc-a" {
+            assert!(w.stable_rule(rule).is_some());
+            return effect(
+                w,
+                "ownership_transferred",
+                "player",
+                "a gift for the reader",
+            );
+        }
+        assert_eq!(w.actor(), "player");
+        assert!(!w.contains(rule));
+        assert!(!w.contains("a gift for the reader"));
+        let key = w.state("ordinary_play")["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["subject_ref"] == "archive-key")
+            .unwrap();
+        let witness = key["receipt_id"].as_str().unwrap();
+        let mut change = fact(
+            "turn",
+            witness,
+            "archive-cabinet",
+            "lock_state",
+            "text",
+            "unlocked",
+        );
+        change["qualifiers"] = json!({"previous":key["fact_id"],"cause":"the key fits"});
+        let mut answer = proposal(witness, json!([change]));
+        answer["player_choice"] = json!({"attempt":w.input(),"consequences":["turn"]});
+        answer["open_proposal"]["reasoning_summary"] =
+            json!(format!("{}: the key fits", w.input().unwrap()));
+        answer
+    });
+    cli(&path, "play", "/step\n/quit\n", true);
+    let before = event_bytes(&path);
+    let out = cli(
+        &path,
+        "play",
+        "/resume\nI turn the new key in the cabinet.\n/quit\n",
+        true,
+    );
+    let after = event_bytes(&path);
+    assert_eq!(after.len(), before.len() + 1, "{out}");
+    let last = events(&after).pop().unwrap();
+    assert_eq!(
+        last["normalized_changes"][0]["data"]["object"]["value"],
+        "unlocked"
+    );
+    assert!(!last.to_string().contains(rule));
+    assert_eq!(replay(&path)["replayed_seq"], super::sequence(&last));
+    assert_eq!(server.request_count(), 3);
+}
+
+#[test]
+fn separately_witnessed_destination_survives_fork_and_later_reentry() {
+    let root = Workspace::new();
+    let path = root.0.join("origin");
+    let branch = root.0.join("branch");
+    cli(&path, "init", "", false);
+    let server = bind(&path, 2, |w| {
+        if w.input() == Some("I unfold the chart.") {
+            return proposal(
+                POSITION,
+                json!([{"op":"entity_create","op_key":"ledge",
+                "local_ref":"$ledge","semantic_kind":"location","label":"Under the chart",
+                "profile_text":"A sheltered ledge.","source_refs":[POSITION]}]),
+            );
+        }
+        enter_ledge(w)
+    });
+    cli(
+        &path,
+        "play",
+        "I unfold the chart.\nI enter the ledge.\n/quit\n",
+        true,
+    );
+    let original = replay(&path);
+    assert_eq!(
+        original["player_view"]["witnessed_location_label"],
+        "Under the chart"
+    );
+    assert_eq!(server.request_count(), 2);
+    cli(
+        &path,
+        "play",
+        &format!("/resume\n/fork {}\n/quit\n", branch.display()),
+        true,
+    );
+    let inherited = replay(&branch);
+    assert_eq!(
+        inherited["player_view"]["witnessed_location_label"],
+        "Under the chart"
+    );
+    let server = bind(&branch, 2, |w| {
+        if w.input() == Some("I leave the ledge.") {
+            assert_eq!(
+                w.state("ordinary_play")["location_label"],
+                "Under the chart"
+            );
+            return effect(w, "position_changed", "loc-commons", "the chart closes");
+        }
+        enter_ledge(w)
+    });
+    cli(
+        &branch,
+        "play",
+        "/resume\nI leave the ledge.\n/quit\n",
+        true,
+    );
+    assert_eq!(replay(&branch)["player_view"]["location_id"], "loc-commons");
+    cli(
+        &branch,
+        "play",
+        "/resume\nI return to the ledge.\n/quit\n",
+        true,
+    );
+    let after = replay(&branch);
+    assert_eq!(
+        after["player_view"]["location_id"],
+        original["player_view"]["location_id"]
+    );
+    assert_eq!(
+        after["player_view"]["witnessed_location_label"],
+        "Under the chart"
+    );
+    assert_eq!(server.request_count(), 2);
+}
+
+fn enter_ledge(w: &Wire) -> Value {
+    let (source, entity) = w
+        .claims()
+        .find(|(_, c)| c["label"] == "Under the chart")
+        .unwrap();
+    let mut answer = effect(
+        w,
+        "position_changed",
+        entity["entity_id"].as_str().unwrap(),
+        "the chart opens",
+    );
+    let draft = &mut answer["open_proposal"];
+    draft["evidence_refs"]
+        .as_array_mut()
+        .unwrap()
+        .push(source["payload"]["source_receipt_refs"][0].clone());
+    draft["changes"][0]["source_refs"] = draft["evidence_refs"].clone();
+    answer
 }

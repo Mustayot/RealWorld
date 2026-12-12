@@ -377,6 +377,47 @@ pub(crate) fn normalize_captured_actor_response(
         ResearchRole::ActorIntent,
         &pending.job_id,
     );
+    record_normalization(host, pending, result, normalized)
+}
+
+/// Only ordinary player turns carry the additional choice judgment.
+/// Decode the inner V2 decision unchanged; never rewrite captured bytes or
+/// broaden the grammar accepted by research or independent actors.
+pub(crate) fn normalize_captured_player_response(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    result: &ProviderResult,
+) -> Result<Result<ModelDecisionNormalization>> {
+    let normalized = (|| {
+        let invalid = || Error::new("INVALID_SCHEMA");
+        let mut raw =
+            crate::wire::parse_json_strict(&result.content_bytes).map_err(|_| invalid())?;
+        let choice = raw
+            .as_object_mut()
+            .ok_or_else(invalid)?
+            .remove("player_choice");
+        let wire: ModelDecisionWireV2 = serde_json::from_value(raw).map_err(|_| invalid())?;
+        let mut normalized = wire.normalize(ResearchRole::ActorIntent, &pending.job_id)?;
+        if let Some(choice) = choice {
+            if !choice.is_object() {
+                return Err(invalid());
+            }
+            normalized.mapping_result["player_choice"] = choice;
+            normalized.mapping_result["decoder_version"] = json!(PLAYER_CHOICE_DECODER);
+        }
+        Ok(normalized)
+    })();
+    record_normalization(host, pending, result, normalized)
+}
+
+const PLAYER_CHOICE_DECODER: &str = "product-player-choice-v2/1";
+
+fn record_normalization(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    result: &ProviderResult,
+    normalized: Result<ModelDecisionNormalization>,
+) -> Result<Result<ModelDecisionNormalization>> {
     if let Err(error) = &normalized {
         host.record_protocol_invalid_response(
             &pending.call_id,
@@ -399,7 +440,11 @@ pub(crate) fn accept_normalized_actor_response(
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        MODEL_DECISION_DECODER_VERSION_V2,
+        if normalization.mapping_result.get("player_choice").is_some() {
+            PLAYER_CHOICE_DECODER
+        } else {
+            MODEL_DECISION_DECODER_VERSION_V2
+        },
         MODEL_DECISION_WIRE_V2,
         normalization.mapping_result.clone(),
     )
