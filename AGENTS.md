@@ -129,8 +129,10 @@ scope, bilingual surfaces and evidence exceptions.
   records and required protocol attribution.
 - Before publishing provider or evidence changes, follow the
   [publication check](docs/development/provider-qualification.md#publication-check).
-  Check the outgoing commits, PR text and each intended attachment against
-  the operator's private denylist. Share scoped findings and limitations.
+  Run the public scan and review outgoing commits, PR text and attachments.
+  Check configured operator-private inputs when available; if none are
+  configured, report NOT_CONFIGURED without requiring a waiver. Share scoped
+  findings and limitations.
 
 ## Evidence and claim boundaries
 
