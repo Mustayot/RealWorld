@@ -2119,7 +2119,6 @@ impl ResponseWindow {
     fn for_step(stop: &Value) -> Self {
         match stop.as_str() {
             Some("Visible") => Self::Await,
-            Some("QuietBound") => Self::Continue,
             _ => Self::Unchanged,
         }
     }
@@ -2128,7 +2127,7 @@ impl ResponseWindow {
         if frame.stop == StepStop::Visible {
             Self::Await
         } else {
-            Self::Continue
+            Self::Unchanged
         }
     }
 
@@ -2156,7 +2155,9 @@ fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
             }) {
                 ResponseWindow::Await
             } else {
-                ResponseWindow::Continue
+                // Requesting one bounded advance is not a standing
+                // instruction to waive an earlier response opportunity.
+                ResponseWindow::Unchanged
             }
         }
         "" | "/resume" | "/look" | "/evidence" | "/recall" | "/status" | "/help" | "/pause"

@@ -246,8 +246,9 @@ uses a separate session directory and loads operator JSON through
   quota is the smaller of profile and approval limits.
 - The interactive timer can start a single NPC decision after two seconds.
   A permitted message or delivery from a timer step or explicit `/step`
-  holds subsequent automatic advancement until the player replies or
-  explicitly advances. Inspection, pause and `/resume` do not answer.
+  holds subsequent automatic advancement. Inspection, pause and `/resume`
+  do not answer. A quiet manual advance covers only that step or round;
+  an earlier protected opportunity still holds the timer afterward.
   A cold return reconstructs the hold from authorized history. An
   unresolved interpretation may have no event, so the cursor can also
   carry `pending_interpretation: true`. This optional stop flag supplies

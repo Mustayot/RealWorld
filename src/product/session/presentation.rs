@@ -290,6 +290,9 @@ impl ProductSession {
         }
         let stop = if lines.is_empty() {
             lines.push(QUIET.into());
+            if scene.pending {
+                lines.push(PENDING.into());
+            }
             StepStop::QuietBound
         } else {
             lines.push(PENDING.into());

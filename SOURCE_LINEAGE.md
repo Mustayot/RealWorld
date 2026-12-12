@@ -120,21 +120,21 @@ Files covered: 141
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    175783  src/product/session/mod.rs
+    175876  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
      38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     14779  src/product/session/presentation.rs
-     14916  src/product/session/role_tests.rs
+     14868  src/product/session/presentation.rs
+     17061  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
      12512  src/product/session/source_tests.rs
       3630  src/product/session/stepping.rs
      41658  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-     10064  src/product/view/scene.rs
+     10244  src/product/view/scene.rs
      70627  src/product/wire.rs
       8919  src/product/world/archive.rs
      32672  src/product/world/mod.rs

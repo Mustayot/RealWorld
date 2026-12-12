@@ -92,33 +92,35 @@ impl Scene {
         for m in &view.received_messages {
             messages.entry(&m.receipt.receipt_id).or_default().push(m);
         }
+        let mut held = BTreeMap::new();
         for d in &view.deliveries {
             deliveries.entry(&d.receipt.receipt_id).or_default().push(d);
             if d.currently_held {
-                scene
-                    .held
-                    .push((d.item_id.clone(), d.receipt.receipt_id.clone()));
+                held.insert(
+                    d.fact_id.clone(),
+                    (d.item_id.clone(), d.receipt.receipt_id.clone()),
+                );
             }
         }
         let mut known = BTreeMap::new();
         for (receipt, payload) in rows {
-            // A seed grant isn't a new handoff. Match its exact claim to a
-            // still-current fact from this receipt. Never infer possession
-            // from reviewed prose, a speaker or a co-located actor.
-            if receipt.seed_not_live {
-                for claim in payload["claims"].as_array().ok_or_else(invalid)? {
-                    if let Some(fact) = claim
-                        .as_str()
-                        .and_then(|s| serde_json::from_str::<OpenFact>(s).ok())
-                        && fact.predicate == "ownership_transferred"
-                        && projection.current_facts.get(&fact.fact_id) == Some(&fact)
-                        && projection.witnesses(&receipt.receipt_id, "player", &fact)
-                    {
-                        scene
-                            .held
-                            .push((fact.subject_ref, receipt.receipt_id.clone()));
-                    }
+            // A fork's seed-position marker can be absent after moving.
+            // Join custody by the actual current ownership fact instead;
+            // the original room is not evidence for or against a grant.
+            for claim in payload["claims"].as_array().ok_or_else(invalid)? {
+                if let Some(fact) = claim
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<OpenFact>(s).ok())
+                    && fact.predicate == "ownership_transferred"
+                    && fact.qualifiers.get("provenance").map(String::as_str)
+                        == Some(crate::product_world::PRODUCT_SEED_MODE)
+                    && projection.current_facts.get(&fact.fact_id) == Some(&fact)
+                    && projection.witnesses(&receipt.receipt_id, "player", &fact)
+                {
+                    held.insert(fact.fact_id, (fact.subject_ref, receipt.receipt_id.clone()));
                 }
+            }
+            if receipt.seed_not_live {
                 continue;
             }
             let seq = receipt
@@ -167,6 +169,7 @@ impl Scene {
                 });
             }
         }
+        scene.held = held.into_values().collect();
         Ok(scene)
     }
 }

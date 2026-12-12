@@ -368,3 +368,63 @@ fn the_same_pier_is_not_the_same_audience() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn inherited_custody_does_not_depend_on_the_starting_room() {
+    for role in ["liv", "noor"] {
+        let (root, mut s) = life(role);
+        let child = root.join("fork");
+        let expected = s.scene().unwrap().held;
+        assert_eq!(expected.len(), usize::from(role == "liv"));
+        s.dispatch("go upstairs").unwrap();
+        assert_eq!(s.scene().unwrap().held, expected);
+        s.fork(child.to_str().unwrap()).unwrap();
+        drop(s);
+        for dir in [&root, &child] {
+            let mut cold = ProductSession::open(dir, None).unwrap();
+            let scene = cold.scene().unwrap();
+            assert_eq!(scene.location.as_deref(), Some("Bell Loft"));
+            assert_eq!(scene.held, expected);
+            assert_eq!(
+                cold.handle_line("/look").matches("Iron key").count(),
+                expected.len()
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_bounded_quiet_advance_preserves_the_displayed_response_hold() {
+    for held in [false, true] {
+        let (root, mut s) = life("liv");
+        let mut awaiting = false;
+        if held {
+            consequence_tests::compare_recognition();
+            let (_, error, effect) = s.handle_console_line("/step");
+            assert!(error.is_none());
+            effect.apply(&mut awaiting);
+            assert!(awaiting);
+        }
+        for line in ["/step", "/wait", "/look", "/pause", "/resume"] {
+            let (text, error, effect) = s.handle_console_line(line);
+            assert!(error.is_none(), "{text}");
+            effect.apply(&mut awaiting);
+            assert_eq!(awaiting, held, "{line}: {text}");
+            assert_eq!(s.scene().unwrap().pending, held);
+            if line != "/pause" {
+                assert_eq!(text.contains("是否回应"), held, "{line}: {text}");
+            }
+        }
+        assert!(
+            s.runtime
+                .projection()
+                .unwrap()
+                .utterances
+                .values()
+                .all(|u| u.speaker_ref != "player")
+        );
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
