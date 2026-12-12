@@ -66,6 +66,38 @@ research.sqlite      Research-host store
 evidence/            Persisted request and response per call
 ```
 
+### Reviewed origins
+
+Use the same executable with [a small harbor](../examples/reflection.json)
+and [a larger icehouse](../examples/messenger.json). These synthetic
+examples cover [#140](https://github.com/Mustayot/RealWorld/issues/140)'s
+first contrast: optical reflection versus a reflection that can carry a
+message under conditions. No recompilation, model connection
+or registration is needed. Run from the repository root with new paths:
+
+```sh
+cargo build --locked --bin realworld_demo
+demo=target/debug/realworld_demo
+root=$(mktemp -d)
+"$demo" init --session "$root/a" --reviewed-world docs/examples/reflection.json
+"$demo" init --session "$root/b" --reviewed-world docs/examples/messenger.json
+for id in a b; do
+  printf '/look\n/wait\n/quit\n' | "$demo" play --session "$root/$id"
+  printf '/resume\n/fork %s\n/quit\n' "$root/$id-child" | "$demo" play --session "$root/$id"
+  "$demo" replay --session "$root/$id-child"
+done
+printf 'go workshop\n/quit\n' | "$demo" play --session "$root/a-child"
+printf 'go porch\n/quit\n' | "$demo" play --session "$root/b-child"
+```
+
+Do not combine `--world` and `--reviewed-world`. The reviewed save contains
+a private `reviewed-world.json`; keep it with its session. Subsequent
+commands use the saved copy, never the input path. Changing it invalidates
+the binding. To edit a world, initialize a new origin. The offline responder
+can exercise exact moves and actor scopes but cannot judge novel laws.
+See [ADR-0006](../decisions/adr-0006-reviewed-worlds.md) for field meanings,
+compatibility and bounds.
+
 ## 3. Interactive play
 
 ```powershell

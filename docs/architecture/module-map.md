@@ -80,7 +80,8 @@ new crate dependency graph or proving lower coupling.
 | `src/product/actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product/session/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
 | `src/product/session/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
-| `src/product/world/mod.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Console aliases and shortcuts stay outside the pack and seed. |
+| `src/product/world/mod.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Built-in shortcuts stay outside their pack and seed. |
+| `src/product/world/reviewed.rs` | Validate and lower owned reviewed data, resolve a digest-bound save and preserve scoped evidence. Reviewed aliases participate in the origin digest. See [ADR-0006](../decisions/adr-0006-reviewed-worlds.md). |
 | `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs` | Each private module owns one world's actors, profiles, routes, rules, seed facts and input shortcuts. Edit the selected world's file to change its content. |
 | `src/product/world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |
 | `src/product/view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |

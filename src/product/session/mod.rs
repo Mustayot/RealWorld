@@ -40,8 +40,8 @@ use crate::product_wire::{
     ProductPromptLayout, ProductProviderWire, finalize_product_provider_request,
 };
 use crate::product_world::{
-    PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_UNSUPPORTED, PRODUCT_WORLD_ID, PlayerVocabulary,
-    ProductWorldFixture, SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
+    PRODUCT_NPC_IDS, PRODUCT_SEED_MODE, PRODUCT_WORLD_ID, PlayerVocabulary, ProductWorldFixture,
+    SNOWBOUND_INN_WORLD_ID, seed_open_runtime,
 };
 use crate::provider_http::HttpModelTransport;
 use crate::research_domain::ResearchRole;
@@ -510,8 +510,10 @@ pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
 }
 
 pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<Value> {
-    let root = root.as_ref();
-    let fixture = ProductWorldFixture::for_world_id(world_id)?;
+    init_fixture(root.as_ref(), ProductWorldFixture::for_world_id(world_id)?)
+}
+
+fn init_fixture(root: &Path, fixture: ProductWorldFixture) -> Result<Value> {
     ensure_empty_directory(root)?;
     fs::create_dir_all(root.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
     let session_id = make_session_id(root)?;
@@ -524,19 +526,19 @@ pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<
         seed_mode: PRODUCT_SEED_MODE.into(),
         matched_study: None,
     };
+    fixture.save_origin(root)?;
     let mut runtime = OpenRuntime::create_with_branch(
         root.join(OPEN_DB),
         fixture.open_pack().clone(),
         PRODUCT_BRANCH_ID,
     )?;
     let seed = seed_open_runtime(&mut runtime, &fixture)?;
-    let _host = ResearchHost::create(
+    let _host = ResearchHost::create_ledger(
         root.join(RESEARCH_DB),
         fixture.research_pack().clone(),
         PRODUCT_BRANCH_ID,
         &session_id,
     )?;
-    write_json(&root.join(META_FILE), &meta)?;
     write_json(
         &root.join(CURSOR_FILE),
         &CursorFile {
@@ -558,10 +560,11 @@ pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<
             "branch_id": PRODUCT_BRANCH_ID,
             "pack_digest": fixture.open_pack().digest,
             "public_material": fixture.public_material(),
-            "unsupported": PRODUCT_UNSUPPORTED,
+            "unsupported": fixture.unsupported(),
         }),
     )?;
     write_json(&root.join("seed.json"), &seed)?;
+    write_json_atomically(&root.join(META_FILE), &meta)?;
     Ok(json!({
         "status": "initialized",
         "mode": PRODUCT_SEED_MODE,
@@ -620,10 +623,7 @@ impl ProductSession {
         writer_lock
             .try_lock()
             .map_err(|_| Error::new("WRITER_NOT_ACTIVE"))?;
-        let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
-        if fixture.open_pack().digest != meta.pack_digest {
-            return Err(Error::new("INVALID_REFERENCE"));
-        }
+        let fixture = ProductWorldFixture::resolve(&root, &meta.world_id, &meta.pack_digest)?;
         let mut cursor: CursorFile = read_json(&root.join(CURSOR_FILE))?;
         let mut slots: SlotLedger = read_json(&root.join(SLOT_FILE))?;
         let mode = match study {
@@ -822,6 +822,7 @@ impl ProductSession {
         if argument.trim().is_empty() {
             return Err(Error::new("INVALID_REFERENCE"));
         }
+        ProductWorldFixture::resolve(&self.root, &self.meta.world_id, &self.meta.pack_digest)?;
         ensure_empty_directory(&target)?;
         fs::create_dir_all(target.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
 
@@ -865,7 +866,7 @@ impl ProductSession {
             seed_mode: self.meta.seed_mode.clone(),
             matched_study: None,
         };
-        write_json(&target.join(META_FILE), &child_meta)?;
+        self.fixture.save_origin(&target)?;
         write_json(
             &target.join(CURSOR_FILE),
             &CursorFile {
@@ -894,7 +895,7 @@ impl ProductSession {
                     "source_open_seq": parent_projection.seq,
                     "source_open_head_digest": parent_projection.head_digest,
                 },
-                "unsupported": PRODUCT_UNSUPPORTED,
+                "unsupported": self.fixture.unsupported(),
             }),
         )?;
         write_json(
@@ -908,6 +909,7 @@ impl ProductSession {
                 "source_open_seq": parent_projection.seq,
             }),
         )?;
+        write_json_atomically(&target.join(META_FILE), &child_meta)?;
         Ok(json!({
             "status": "forked",
             "target": target,
@@ -1097,7 +1099,7 @@ impl ProductSession {
         }
 
         let step_index = self.allocate_step()?;
-        let round = (step_index / self.fixture.npc_ids().len()) as u64;
+        let round = (step_index / self.fixture.research_pack().npc_ids.len()) as u64;
         let player_identity = self.player_identity();
         let job_id = format!(
             "product-demo-{}-player-r{}-s{}",
@@ -1318,14 +1320,14 @@ impl ProductSession {
         if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
         }
-        let round = (self.cursor.next_step / self.fixture.npc_ids().len()) as u64;
+        let round = (self.cursor.next_step / self.fixture.research_pack().npc_ids.len()) as u64;
         let before_seq = self.runtime.projection()?.seq;
         let mut actors = 0usize;
         let mut actor_outcomes = Vec::new();
-        let actor_ids = self.fixture.npc_ids().to_vec();
+        let actor_ids = self.fixture.research_pack().npc_ids.clone();
         for actor in actor_ids
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|a| one.is_none_or(|id| id == *a))
         {
             if self.pause_signal.requested() {
@@ -2426,7 +2428,7 @@ fn format_status(output: &Value) -> String {
     )
 }
 
-fn actor_label(vocabulary: PlayerVocabulary, id: &str) -> &str {
+fn actor_label<'a>(vocabulary: PlayerVocabulary<'a>, id: &'a str) -> &'a str {
     if id == "player" {
         "你"
     } else {
@@ -2434,18 +2436,15 @@ fn actor_label(vocabulary: PlayerVocabulary, id: &str) -> &str {
     }
 }
 
-fn location_label(vocabulary: PlayerVocabulary, id: &str) -> &str {
+fn location_label<'a>(vocabulary: PlayerVocabulary<'a>, id: &'a str) -> &'a str {
     vocabulary.location_name(id).unwrap_or(id)
 }
 
 pub fn replay_session(root: impl AsRef<Path>) -> Result<Value> {
     let root = root.as_ref();
     let meta: SessionMeta = read_json(&root.join(META_FILE))?;
-    let fixture = ProductWorldFixture::for_world_id(&meta.world_id)?;
-    if meta.schema_version != PRODUCT_SESSION_SCHEMA
-        || meta.branch_id.is_empty()
-        || meta.pack_digest != fixture.open_pack().digest
-    {
+    let fixture = ProductWorldFixture::resolve(root, &meta.world_id, &meta.pack_digest)?;
+    if meta.schema_version != PRODUCT_SESSION_SCHEMA || meta.branch_id.is_empty() {
         return Err(Error::new("INVALID_REFERENCE"));
     }
     let snapshot =
@@ -2523,10 +2522,31 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             }
         }
         "init" => {
+            let options = &args[1..];
+            let mut keys = std::collections::BTreeSet::new();
+            if !matches!(options.len(), 2 | 4)
+                || options.chunks_exact(2).any(|pair| {
+                    !matches!(
+                        pair[0].as_str(),
+                        "--session" | "--world" | "--reviewed-world"
+                    ) || pair[1].starts_with("--")
+                        || pair[1].is_empty()
+                        || !keys.insert(pair[0].as_str())
+                })
+            {
+                return Err(Error::new("INVALID_SCHEMA"));
+            }
             let root = required_arg(args, "--session")?;
-            let world_id =
-                optional_string_arg(args, "--world").unwrap_or(PRODUCT_WORLD_ID.to_owned());
-            let value = init_session_for_world(root, &world_id)?;
+            let value = if let Some(path) = optional_string_arg(args, "--reviewed-world") {
+                init_fixture(
+                    Path::new(&root),
+                    ProductWorldFixture::from_reviewed(Path::new(&path))?,
+                )?
+            } else {
+                let world_id =
+                    optional_string_arg(args, "--world").unwrap_or(PRODUCT_WORLD_ID.to_owned());
+                init_session_for_world(root, &world_id)?
+            };
             println!(
                 "{}",
                 serde_json::to_string_pretty(&value).map_err(|_| Error::new("SERIALIZE_ERROR"))?
@@ -3016,7 +3036,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 
 fn print_help() {
     println!(
-        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
+        "realworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json>]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );
     println!(
         "realworld_demo enact-rule --session <fresh-offline-fork> --scope <location> --source <public-location-ref> --text <rule>"
@@ -3030,9 +3050,9 @@ mod tests {
 
     #[test]
     fn rendering_uses_only_selected_world_labels_for_supplied_ids() {
-        let inn = ProductWorldFixture::for_world_id(crate::product_world::MOUNTAIN_INN_WORLD_ID)
-            .unwrap()
-            .player_vocabulary();
+        let fixture =
+            ProductWorldFixture::for_world_id(crate::product_world::MOUNTAIN_INN_WORLD_ID).unwrap();
+        let inn = fixture.player_vocabulary();
         let view = json!({
             "location_id": "loc-inn",
             "reachable_location_ids": ["loc-stable", "loc-mirror"],
@@ -3397,6 +3417,7 @@ mod tests {
             });
             // An idle outcome with no new receipt must not re-announce the
             // actor (or even the previous, genuinely observed utterance).
+            let vocabulary = session.fixture.player_vocabulary();
             let foreground = render_console_output(vocabulary, "/wait", &round);
             assert!(foreground.contains(&format!("玩家当前：{destination}")));
             assert!(!foreground.contains(name) && !foreground.contains("Hello."));

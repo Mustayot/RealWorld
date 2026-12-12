@@ -42,9 +42,9 @@ game ready for release.
 
 ### Capabilities
 
-- Run five NPCs and three locations in one authoritative world; players act
-  through natural language or commands. Each world's definition in
-  `src/product/world/` supplies its actors.
+- Run one authoritative world per session. Built-in fixtures have five NPCs
+  and three locations. [Reviewed origins](../decisions/adr-0006-reviewed-worlds.md)
+  supply their own roster and map. Players act through language or commands.
 - Model-mediated actions follow authorized views, request construction,
   applicable permission and admission, semantic validation, deterministic
   reduction and SQLite commit boundaries. Deterministic fast paths need
@@ -135,7 +135,7 @@ See [quick start](../getting-started/quickstart.md) for commands.
    and door of the sealed archive.
 4. `OpenRuntime::create_with_branch` (`src/open/runtime/mod.rs`) creates
    `open.sqlite`; `seed_open_runtime` writes seed events.
-5. `ResearchHost::create` (`src/research/host.rs`) creates
+5. `ResearchHost::create_ledger` (`src/research/host.rs`) creates
    `research.sqlite`.
 6. Persist `session.json` (`SessionMeta`), `cursor.json` (`CursorFile`),
    `product_slots.json` and `product_live_ledger.json` (`SlotLedger`),
@@ -349,7 +349,7 @@ and consult the inventory before making a new capability claim.
 | Semantic validation criteria | `src/open/semantics.rs` (`OpenValidator::validate`, `AdmissionDecision`) |
 | Reduce events to projection | `src/open/reducer.rs` (`DeterministicOpenReplay`) |
 | Atomic world commit | `src/open/storage/mod.rs` (`OpenCommitter::commit`, `OpenFaultPoint`) |
-| World and NPC content | `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs` |
+| World and NPC content | `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs`, `src/product/world/reviewed.rs` |
 | Managed transfer | `src/migration/authority_registry.rs`, `src/migration/fence.rs`, `src/migration/export.rs`, `src/migration/import/mod.rs`, `src/bin/managed_transfer.rs`; [mechanism](../mechanisms/managed-transfer.md) |
 | Run tests and configure features | [Build and test](../development/build-and-test.md) |
 | Evidence and gates | `research/`; [known limitations](../limitations/known-limitations.md) for offline artifacts and operator directories |

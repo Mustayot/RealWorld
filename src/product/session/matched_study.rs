@@ -52,7 +52,8 @@ struct Plan {
 }
 impl Plan {
     fn validate(&self) -> Result<()> {
-        let vocab = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID)?.player_vocabulary();
+        let fixture = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID)?;
+        let vocab = fixture.player_vocabulary();
         let inputs = [&self.help, &self.block, &self.correction];
         for input in inputs {
             if input.trim() != input

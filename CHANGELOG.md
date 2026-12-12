@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Initialize, reopen, fork and replay owned [reviewed worlds](docs/getting-started/quickstart.md#reviewed-origins)
+  with varying rosters and maps. [ADR-0006](docs/decisions/adr-0006-reviewed-worlds.md)
+  records the new data format and the Rust fixture accessor lifetime change.
+
 - Send ordinary player attempts intact for scoped interpretation. Bind
   operative changes of position, possession and keyed locks to witnessed
   prior facts rather than a list of allowed causes. See [ADR-0004](docs/decisions/adr-0004-product-consequences.md).

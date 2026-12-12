@@ -57,6 +57,7 @@ pub struct StoredCall {
 }
 
 pub(crate) struct ResearchControlSnapshot {
+    pub pack: ResearchWorldPack,
     pub head: ResearchHead,
     pub session_id: String,
     pub paused: bool,
@@ -92,7 +93,7 @@ impl ResearchStore {
         pack: &ResearchWorldPack,
         branch_id: &str,
     ) -> Result<Self> {
-        pack.validate()?;
+        pack.validate_for_ledger()?;
         let path = path.as_ref().to_path_buf();
         let conn = Connection::open(&path).map_err(|_| Error::new("STORAGE_ERROR"))?;
         Self::initialize(conn, Some(path), pack, branch_id)
@@ -197,8 +198,10 @@ impl ResearchStore {
         validate_reconciliation_tickets(&tx, &head, &tickets)?;
         let pending_reconciliation =
             !tickets.is_empty() || reason.as_deref() == Some(RECONCILIATION_REQUIRED);
+        let pack_json = required("pack_json")?;
         tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
         Ok(ResearchControlSnapshot {
+            pack: serde_json::from_str(&pack_json).map_err(|_| Error::new("CORRUPT_STATE"))?,
             head,
             session_id,
             paused,
@@ -269,7 +272,7 @@ impl ResearchStore {
             .map_err(|_| Error::new("CORRUPT_STATE"))?;
         let world_pack: ResearchWorldPack =
             serde_json::from_str(&pack_json).map_err(|_| Error::new("CORRUPT_STATE"))?;
-        world_pack.validate()?;
+        world_pack.validate_for_ledger()?;
         if head.world_id != world_pack.pack.world_id || head.pack_digest != world_pack.pack.digest {
             return Err(Error::new("INVALID_REFERENCE"));
         }

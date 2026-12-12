@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 134
+Files covered: 135
 
 ```text
         71  src/actor/mod.rs
@@ -118,33 +118,34 @@ Files covered: 134
         52  src/product/mod.rs
      35288  src/product/session/consequence_tests.rs
      16714  src/product/session/input_regressions.rs
-     20145  src/product/session/matched_study.rs
+     20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    168117  src/product/session/mod.rs
+    169298  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-     38043  src/product/session/player_input.rs
+     38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
-     44699  src/product/session/session_lifecycle.rs
-      5364  src/product/session/stepping.rs
+     44752  src/product/session/session_lifecycle.rs
+      5407  src/product/session/stepping.rs
      41362  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
      70627  src/product/wire.rs
       8919  src/product/world/archive.rs
-     29460  src/product/world/mod.rs
-     11100  src/product/world/reviewed_source.rs
-     14136  src/product/world/seed.rs
+     32120  src/product/world/mod.rs
+     17459  src/product/world/reviewed.rs
+     11132  src/product/world/reviewed_source.rs
+     15533  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
-     14353  src/research/domain.rs
-    106218  src/research/host.rs
+     15832  src/research/domain.rs
+    106639  src/research/host.rs
       4954  src/research/mind.rs
        113  src/research/mod.rs
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
-    116476  src/research/store.rs
+    116673  src/research/store.rs
       2295  src/research/store/product_call_evidence.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs

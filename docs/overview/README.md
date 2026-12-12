@@ -30,8 +30,10 @@ answered. See [Research status](#research-status).
 
 ## Overview
 
-The prototype runs one authoritative world with five NPCs and three locations
-inside a single SQLite database per store. A model is only ever asked for a
+The research baseline runs one authoritative world with five NPCs and
+three locations. Product sessions can also load a variable roster and
+map from [reviewed data](../getting-started/quickstart.md#reviewed-origins).
+Each store keeps its own database or session files. A model is only ever asked for a
 *semantic proposal* (what an actor intends, what a fact means, what an NPC
 believes). The program keeps the parts that must not be guessed: identity,
 numeric fields, time, ordering, idempotency, write ownership, and the event

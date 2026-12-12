@@ -309,7 +309,8 @@ pub(super) fn open_writers(
         &meta.branch_id,
     )?;
     let research = ResearchStore::inspect_product_control(root.join(RESEARCH_DB))?;
-    if research.head.world_id != fixture.research_pack().pack.world_id
+    if &research.pack != fixture.research_pack()
+        || research.head.world_id != fixture.research_pack().pack.world_id
         || research.head.pack_digest != fixture.research_pack().pack.digest
         || research.head.branch_id != meta.branch_id
     {

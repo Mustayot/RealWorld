@@ -1,6 +1,6 @@
 //! Publish ordered seed batches and resume a matching committed prefix.
 
-use super::{PRODUCT_UNSUPPORTED, ProductWorldFixture};
+use super::{Definition, PRODUCT_SEED_MODE, ProductWorldFixture, SEED_ACTOR};
 use crate::{
     Action, ActionIntent, ActionStep, AuthContext, Error, OpenProposal, OpenRuntime,
     OpenSubmissionStatus, ResearchCommitRequest, Result,
@@ -28,6 +28,28 @@ fn entity(id: &str, kind: &str, profile: &str, source_ref: &str) -> Value {
 }
 
 impl ProductWorldFixture {
+    pub(super) fn seed_ref(&self) -> &'static str {
+        match &self.definition {
+            Definition::Builtin(d) => d.seed_ref,
+            Definition::Reviewed(_) => super::reviewed::SEED_SOURCE,
+        }
+    }
+
+    fn seed_positions(&self) -> Vec<(&str, &str)> {
+        match &self.definition {
+            Definition::Builtin(d) => d
+                .actors
+                .iter()
+                .map(|&(id, _, _, place)| (id, place))
+                .collect(),
+            Definition::Reviewed(w) => w
+                .actors
+                .iter()
+                .map(|a| (a.id.as_str(), a.location.as_str()))
+                .collect(),
+        }
+    }
+
     /// Bind the logical location used by movement to its seed entity, rather
     /// than equating later objects with the same display label to the room.
     pub(crate) fn canonical_location<'a>(
@@ -48,7 +70,7 @@ impl ProductWorldFixture {
             .filter(|entity| {
                 entity.semantic_kind == "location"
                     && entity.label == location
-                    && entity.source_refs == [self.definition.seed_ref]
+                    && entity.source_refs == [self.seed_ref()]
             })
             .map(|entity| entity.entity_id.as_str())
     }
@@ -96,29 +118,50 @@ fn fact_value(
 }
 
 fn world_changes(fixture: &ProductWorldFixture) -> Vec<Value> {
-    let definition = fixture.definition;
     let mut changes = Vec::new();
-    for &(id, name, description) in definition.locations {
+    let source = fixture.seed_ref();
+    let mut add_location = |id: &str, name: &str, description: &str| {
         changes.push(entity(
             id,
             "location",
             &format!("{name}。{description}"),
-            definition.seed_ref,
+            source,
         ));
+    };
+    match &fixture.definition {
+        Definition::Builtin(d) => {
+            for &(id, name, description) in d.locations {
+                add_location(id, name, description);
+            }
+        }
+        Definition::Reviewed(w) => {
+            for l in &w.locations {
+                add_location(&l.id, &l.name, &l.description);
+            }
+        }
     }
-    for &(id, name, role, _) in definition.actors {
-        changes.push(entity(
-            id,
-            "actor",
-            &format!("{name}（{role}）"),
-            definition.seed_ref,
-        ));
+    let mut add_actor = |id: &str, name: &str, role: &str| {
+        changes.push(entity(id, "actor", &format!("{name}（{role}）"), source));
         changes.push(json!({
             "op_key": format!("product-seed-activate-{id}"), "op": "actor_activate",
-            "source_refs": [definition.seed_ref], "actor_ref": local_ref(id),
-            "mind_seed_receipt_refs": [], "activation_reason": definition.seed_mode,
+            "source_refs": [source], "actor_ref": local_ref(id),
+            "mind_seed_receipt_refs": [], "activation_reason": PRODUCT_SEED_MODE,
         }));
-    }
+    };
+    let definition = match &fixture.definition {
+        Definition::Builtin(d) => {
+            for &(id, name, role, _) in d.actors {
+                add_actor(id, name, role);
+            }
+            *d
+        }
+        Definition::Reviewed(w) => {
+            for a in &w.actors {
+                add_actor(&a.id, &a.name, &a.role);
+            }
+            return changes;
+        }
+    };
     for object in definition.objects {
         changes.push(entity(
             object.id,
@@ -156,13 +199,16 @@ pub fn seed_open_runtime(
 ) -> Result<ProductSeedSummary> {
     fixture.validate()?;
     let projection = fixture.check_runtime(runtime)?;
-    let definition = fixture.definition;
+    let objects = match &fixture.definition {
+        Definition::Builtin(d) => d.objects,
+        Definition::Reviewed(_) => &[],
+    };
     let mut batches = vec![(
-        definition.seed_actor,
-        definition.seed_ref.to_owned(),
+        SEED_ACTOR,
+        fixture.seed_ref().to_owned(),
         world_changes(fixture),
     )];
-    for &(actor, _, _, location) in definition.actors {
+    for (actor, location) in fixture.seed_positions() {
         let source = format!("position:{actor}:{location}");
         let mut changes = vec![fact_existing(
             &format!("position-{actor}"),
@@ -171,10 +217,9 @@ pub fn seed_open_runtime(
             "position_changed",
             "ref",
             location,
-            definition.seed_mode,
+            PRODUCT_SEED_MODE,
         )];
-        for object in definition
-            .objects
+        for object in objects
             .iter()
             .filter(|object| object.initial_owner == Some(actor))
         {
@@ -186,7 +231,7 @@ pub fn seed_open_runtime(
                 "ownership_transferred",
                 "ref",
                 owner,
-                definition.seed_mode,
+                PRODUCT_SEED_MODE,
             ));
         }
         batches.push((actor, source, changes));
@@ -196,7 +241,7 @@ pub fn seed_open_runtime(
         return Err(Error::new("INVALID_PRODUCT_SEED_PREFIX"));
     }
     for (event, (actor, source, changes)) in persisted.iter().zip(&batches) {
-        let raw = seed_proposal(&event.job_ref, actor, source, changes, definition.seed_mode)?;
+        let raw = seed_proposal(&event.job_ref, actor, source, changes, PRODUCT_SEED_MODE)?;
         let digest = OpenProposal::parse(&raw)?.digest()?;
         if event.actor_ref_or_none.as_deref() != Some(*actor)
             || !runtime.committed_proposal_matches(event, &digest)?
@@ -214,16 +259,16 @@ pub fn seed_open_runtime(
             actor,
             &source,
             changes,
-            definition.seed_mode,
+            PRODUCT_SEED_MODE,
         )?);
     }
     Ok(ProductSeedSummary {
-        mode: definition.seed_mode,
+        mode: PRODUCT_SEED_MODE,
         world_id: projection.world_id,
         branch_id: projection.branch_id,
         event_ids,
         model_events: 0,
-        unsupported: PRODUCT_UNSUPPORTED,
+        unsupported: fixture.unsupported(),
     })
 }
 
@@ -294,13 +339,12 @@ pub(super) fn commit_first_reviewed(
     runtime: &mut OpenRuntime,
     fixture: &ProductWorldFixture,
 ) -> Result<String> {
-    let d = fixture.definition;
     commit_seed_batch(
         runtime,
-        d.seed_actor,
-        d.seed_ref,
+        SEED_ACTOR,
+        fixture.seed_ref(),
         world_changes(fixture),
-        d.seed_mode,
+        PRODUCT_SEED_MODE,
     )
 }
 
@@ -316,7 +360,7 @@ mod tests {
         assert!(complete.event_ids.len() > 1);
 
         let mut resumed = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
-        let definition = fixture.definition;
+        let definition = fixture.builtin();
         let first_id = commit_seed_batch(
             &mut resumed,
             definition.seed_actor,
@@ -347,7 +391,7 @@ mod tests {
     fn check_mismatched_prefix(world_id: &str) {
         let fixture = ProductWorldFixture::for_world_id(world_id).unwrap();
         let mut runtime = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
-        let definition = fixture.definition;
+        let definition = fixture.builtin();
         let mut changes = world_changes(&fixture);
         assert_eq!(changes[0]["op"], "entity_create");
         changes[0]["profile_text"] = json!("different committed location profile");
@@ -373,7 +417,7 @@ mod tests {
     fn a_peer_with_identical_actor_and_text_is_not_a_seed_job() {
         let fixture = ProductWorldFixture::for_world_id(PRODUCT_WORLD_ID).unwrap();
         let mut runtime = OpenRuntime::new_in_memory(fixture.open_pack().clone()).unwrap();
-        let definition = fixture.definition;
+        let definition = fixture.builtin();
         let auth = if definition.seed_actor == "player" {
             AuthContext::Player
         } else {

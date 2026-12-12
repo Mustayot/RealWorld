@@ -1,6 +1,8 @@
 //! Select and validate product world fixtures and derive their packs and public material.
 
 mod archive;
+mod reviewed;
+use reviewed::ReviewedWorld;
 #[cfg(test)]
 mod reviewed_source;
 mod seed;
@@ -176,50 +178,92 @@ struct WorldDefinition {
 
 static WORLD_DEFINITIONS: &[&WorldDefinition] = &[&archive::DEFINITION, &snowbound_inn::DEFINITION];
 
+/// Use the same destination key at admission and lookup. This applies to
+/// provisional move hints only; the original utterance remains untouched.
+fn location_term(text: &str) -> &str {
+    text.trim().trim_end_matches(['。', '！', '!'])
+}
+
 /// Read-only names and supported input shortcuts for one selected product world.
 #[derive(Clone, Copy)]
-pub(crate) struct PlayerVocabulary(&'static WorldDefinition);
+pub(crate) struct PlayerVocabulary<'a>(&'a Definition);
 
-impl PlayerVocabulary {
+impl<'a> PlayerVocabulary<'a> {
     #[cfg(test)]
-    pub(crate) fn location_names(self) -> impl Iterator<Item = &'static str> {
-        self.0.locations.iter().map(|&(_, name, _)| name)
+    pub(crate) fn location_names(self) -> impl Iterator<Item = &'a str> {
+        let names: Vec<_> = match self.0 {
+            Definition::Builtin(d) => d.locations.iter().map(|&(_, name, _)| name).collect(),
+            Definition::Reviewed(w) => w.locations.iter().map(|l| l.name.as_str()).collect(),
+        };
+        names.into_iter()
     }
 
-    pub(crate) fn location_name(self, id: &str) -> Option<&'static str> {
-        self.0
-            .locations
-            .iter()
-            .find_map(|&(location, name, _)| (location == id).then_some(name))
+    pub(crate) fn location_name(self, id: &str) -> Option<&'a str> {
+        match self.0 {
+            Definition::Builtin(d) => d
+                .locations
+                .iter()
+                .find_map(|&(key, name, _)| (key == id).then_some(name)),
+            Definition::Reviewed(w) => w
+                .locations
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| l.name.as_str()),
+        }
     }
 
-    pub(crate) fn actor_name(self, id: &str) -> Option<&'static str> {
-        self.0
-            .actors
-            .iter()
-            .find_map(|&(actor, name, _, _)| (actor == id).then_some(name))
+    pub(crate) fn actor_name(self, id: &str) -> Option<&'a str> {
+        match self.0 {
+            Definition::Builtin(d) => d
+                .actors
+                .iter()
+                .find_map(|&(key, name, _, _)| (key == id).then_some(name)),
+            Definition::Reviewed(w) => w
+                .actors
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.name.as_str()),
+        }
     }
 
-    pub(crate) fn location_id(self, text: &str) -> Option<&'static str> {
-        self.0
-            .locations
-            .iter()
-            .find_map(|&(id, name, _)| (text == id || text == name).then_some(id))
-            .or_else(|| {
-                self.0
-                    .player_vocabulary
-                    .location_aliases
-                    .iter()
-                    .find_map(|&(id, aliases)| aliases.contains(&text).then_some(id))
-            })
+    pub(crate) fn location_id(self, text: &str) -> Option<&'a str> {
+        let text = location_term(text);
+        match self.0 {
+            Definition::Builtin(d) => d
+                .locations
+                .iter()
+                .find_map(|&(id, name, _)| (text == id || text == name).then_some(id))
+                .or_else(|| {
+                    d.player_vocabulary
+                        .location_aliases
+                        .iter()
+                        .find_map(|&(id, aliases)| aliases.contains(&text).then_some(id))
+                }),
+            Definition::Reviewed(w) => w
+                .locations
+                .iter()
+                .find(|l| {
+                    l.id == text
+                        || location_term(&l.name) == text
+                        || l.aliases.iter().any(|alias| location_term(alias) == text)
+                })
+                .map(|l| l.id.as_str()),
+        }
+    }
+
+    fn shortcuts(self) -> Option<&'static PlayerVocabularySpec> {
+        match self.0 {
+            Definition::Builtin(d) => Some(&d.player_vocabulary),
+            Definition::Reviewed(_) => None,
+        }
     }
 
     pub(crate) fn investigation(self, text: &str) -> Option<(&'static str, &'static str)> {
-        find_interaction(self.0.player_vocabulary.investigations, text)
+        find_interaction(self.shortcuts()?.investigations, text)
     }
 
     pub(crate) fn interaction(self, text: &str) -> Option<(&'static str, &'static str)> {
-        find_interaction(self.0.player_vocabulary.interactions, text)
+        find_interaction(self.shortcuts()?.interactions, text)
     }
 
     pub(crate) fn transfer(
@@ -230,16 +274,14 @@ impl PlayerVocabulary {
         let item = item.trim();
         let item = item.strip_prefix('把').unwrap_or(item);
         let item = self
-            .0
-            .player_vocabulary
+            .shortcuts()?
             .transfer_items
             .iter()
             .find_map(|&(id, phrases)| {
                 phrases.iter().any(|phrase| item == *phrase).then_some(id)
             })?;
         let recipient = self
-            .0
-            .player_vocabulary
+            .shortcuts()?
             .transfer_recipients
             .iter()
             .copied()
@@ -267,8 +309,13 @@ fn find_interaction(
     })
 }
 
+enum Definition {
+    Builtin(&'static WorldDefinition),
+    Reviewed(Box<ReviewedWorld>),
+}
+
 pub struct ProductWorldFixture {
-    definition: &'static WorldDefinition,
+    definition: Definition,
     research_pack: ResearchWorldPack,
 }
 
@@ -286,7 +333,7 @@ impl ProductWorldFixture {
             .ok_or_else(|| Error::new("UNKNOWN_PRODUCT_WORLD"))?;
         let research_pack = build_research_pack(definition)?;
         let fixture = Self {
-            definition,
+            definition: Definition::Builtin(definition),
             research_pack,
         };
         fixture.validate()?;
@@ -299,47 +346,74 @@ impl ProductWorldFixture {
     }
 
     pub fn world_id(&self) -> &str {
-        self.definition.world_id
+        &self.research_pack.pack.world_id
     }
 
-    pub(crate) fn player_vocabulary(&self) -> PlayerVocabulary {
-        PlayerVocabulary(self.definition)
+    #[cfg(test)]
+    fn builtin(&self) -> &'static WorldDefinition {
+        let Definition::Builtin(d) = self.definition else {
+            panic!("expected built-in data")
+        };
+        d
     }
 
-    pub fn npc_ids(&self) -> &[&'static str] {
-        self.definition.npc_ids
+    pub(crate) fn player_vocabulary(&self) -> PlayerVocabulary<'_> {
+        PlayerVocabulary(&self.definition)
     }
 
-    pub fn location_ids(&self) -> &[&'static str] {
-        self.definition.location_ids
+    pub fn npc_ids(&self) -> Vec<&str> {
+        self.research_pack
+            .npc_ids
+            .iter()
+            .map(String::as_str)
+            .collect()
     }
 
-    pub fn routes(&self) -> &[(&'static str, &'static str)] {
-        self.definition.routes
+    pub fn location_ids(&self) -> Vec<&str> {
+        self.research_pack
+            .location_ids
+            .iter()
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn routes(&self) -> Vec<(&str, &str)> {
+        match &self.definition {
+            Definition::Builtin(d) => d.routes.to_vec(),
+            Definition::Reviewed(w) => w
+                .routes
+                .iter()
+                .map(|(from, to)| (from.as_str(), to.as_str()))
+                .collect(),
+        }
     }
 
     pub fn is_actor(&self, id: &str) -> bool {
-        id == "player" || self.definition.npc_ids.contains(&id)
+        id == "player" || self.research_pack.npc_ids.iter().any(|a| a == id)
     }
 
-    /// The profile is private actor material. Callers must already be
-    /// operating under the matching actor context.
+    /// Callers must already be operating under the matching actor context.
     pub fn npc_profile(&self, actor_id: &str) -> Option<Value> {
-        self.definition
-            .profiles
-            .iter()
-            .find(|(id, _, _, _, _)| *id == actor_id)
-            .map(|(_, goal, knowledge, disposition, _)| {
-                json!({
-                    "initial_goal": goal,
-                    "initial_knowledge": knowledge,
-                    "disposition": disposition,
-                })
-            })
+        match &self.definition {
+            Definition::Builtin(d) => profile_for_definition(d, actor_id),
+            Definition::Reviewed(w) => w.profile(actor_id),
+        }
     }
 
     pub fn public_material(&self) -> Value {
-        public_material_for(self.definition)
+        match &self.definition {
+            Definition::Builtin(d) => public_material_for(d),
+            Definition::Reviewed(w) => w.public_material(),
+        }
+    }
+
+    pub(crate) fn unsupported(&self) -> &'static [&'static str] {
+        match &self.definition {
+            Definition::Builtin(_) => PRODUCT_UNSUPPORTED,
+            Definition::Reviewed(_) => {
+                &["UNSUPPORTED: source extraction and semantic verification"]
+            }
+        }
     }
 
     pub fn is_seed_event(&self, event: &OpenAcceptedEvent) -> bool {
@@ -359,8 +433,11 @@ impl ProductWorldFixture {
     }
 
     pub fn validate(&self) -> Result<()> {
+        let definition = match &self.definition {
+            Definition::Reviewed(_) => return self.research_pack.validate_for_ledger(),
+            Definition::Builtin(d) => *d,
+        };
         self.research_pack.validate()?;
-        let definition = self.definition;
         let mut ids = BTreeSet::new();
         let unique_ids = definition
             .location_ids
