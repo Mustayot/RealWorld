@@ -11,7 +11,7 @@ pub(crate) struct ProductCallEvidence {
     pub(crate) call_id: String,
     job_id: String,
     role: String,
-    state: String,
+    pub(crate) state: String,
     request_digest: String,
     pub(crate) provider_request_digest: Option<String>,
     pub(crate) response_digest: Option<String>,

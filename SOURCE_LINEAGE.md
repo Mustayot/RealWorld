@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 127
+Files covered: 133
 
 ```text
         71  src/actor/mod.rs
@@ -86,7 +86,7 @@ Files covered: 127
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29847  src/open/context_envelope.rs
-      9170  src/open/domain.rs
+      9457  src/open/domain.rs
      13265  src/open/execution.rs
       3946  src/open/execution_mock.rs
       2093  src/open/execution_prompt.rs
@@ -96,39 +96,45 @@ Files covered: 127
       2824  src/open/narration.rs
       2556  src/open/observation.rs
       4867  src/open/pack.rs
-     34502  src/open/reducer.rs
+     36914  src/open/reducer.rs
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    154782  src/open/runtime/mod.rs
+    157814  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
-    107661  src/open/storage/action_evaluation.rs
+    112122  src/open/storage/action_evaluation.rs
+      8384  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
       2666  src/open/storage/genesis_recovery_tests.rs
-    179056  src/open/storage/mod.rs
+    166081  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     25199  src/product/actor_step.rs
+     26509  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
+     34270  src/product/session/consequence_tests.rs
      11433  src/product/session/input_regressions.rs
-     19972  src/product/session/matched_study.rs
+     20145  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    162367  src/product/session/mod.rs
+    163154  src/product/session/mod.rs
+      3250  src/product/session/offline.rs
+      9539  src/product/session/offline_regressions.rs
      38183  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
-      6603  src/product/session/player_silent/policy.rs
+      5639  src/product/session/player_silent/policy.rs
       3100  src/product/session/semantic_display.rs
      44699  src/product/session/session_lifecycle.rs
-     31851  src/product/view.rs
+      5364  src/product/session/stepping.rs
+     37567  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-     69293  src/product/wire.rs
+     70602  src/product/wire.rs
       8919  src/product/world/archive.rs
-     28605  src/product/world/mod.rs
-     13822  src/product/world/seed.rs
+     29424  src/product/world/mod.rs
+     11100  src/product/world/reviewed_source.rs
+     14136  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
      16732  src/research/context.rs
      14353  src/research/domain.rs
@@ -137,8 +143,8 @@ Files covered: 127
        113  src/research/mod.rs
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
-    113977  src/research/store.rs
-      2284  src/research/store/product_call_evidence.rs
+    116476  src/research/store.rs
+      2295  src/research/store/product_call_evidence.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs
@@ -150,7 +156,7 @@ Files covered: 127
      35454  src/study/runner/plan.rs
     221247  src/study/three_branch.rs
     119203  src/verification/evidence_verifier.rs
-      7011  src/verification/implementation_manifest.rs
+      7200  src/verification/implementation_manifest.rs
 ```
 
 ## Regenerate

@@ -332,6 +332,9 @@ fn run_phase(
         return Err(Error::new("OPEN_BLOCKED"));
     }
     session.command_stream = true;
+    // Registered command-stream treatment: one INVALID_SCHEMA repair,
+    // still subject to the branch reservation and approval ceilings.
+    session.repair_once = true;
     let status = session.status()?;
     if status["open_seq"] != before["open_seq"]
         || status["open_head_digest"] != before["open_head_digest"]

@@ -151,6 +151,7 @@ enum ReducerVersion {
     V1,
     V2,
     ScopedMaterial,
+    Transfer,
 }
 
 impl ReducerVersion {
@@ -158,6 +159,7 @@ impl ReducerVersion {
         match version {
             V1_OPEN_REDUCER_VERSION => Ok(Self::V1),
             OPEN_REDUCER_VERSION => Ok(Self::V2),
+            TRANSFER_REDUCER => Ok(Self::Transfer),
             SCOPED_MATERIAL_REDUCER => Ok(Self::ScopedMaterial),
             _ => Err(Error::new("UNSUPPORTED_VERSION")),
         }
@@ -259,17 +261,34 @@ pub(crate) fn apply_event(
     if projection.seq + 1 != event.seq {
         return Err(Error::new("CORRUPT_STATE"));
     }
+    if projection.transfer_receipts && version != ReducerVersion::Transfer {
+        return Err(Error::new("UNSUPPORTED_VERSION"));
+    }
+    if version == ReducerVersion::Transfer {
+        let observers = visibility_observers(event)?;
+        if observers.len() != event.visibility_receipt_observers.len()
+            || observers.len() != event.visibility_receipts.len()
+            || observers.iter().enumerate().any(|(i, actor)| {
+                let id = format!("receipt-{}-{i}", event.event_id);
+                event.visibility_receipts[i] != id
+                    || event.visibility_receipt_observers.get(&id) != Some(actor)
+            })
+        {
+            return Err(Error::new("CORRUPT_STATE"));
+        }
+        projection.transfer_receipts = true;
+    }
     match version {
         ReducerVersion::V1 if projection.bound_fact_subjects.is_some() => {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        _ if version != ReducerVersion::ScopedMaterial
+        _ if version < ReducerVersion::ScopedMaterial
             && projection.reducer_for_append(&event.normalized_changes)
                 == SCOPED_MATERIAL_REDUCER =>
         {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        ReducerVersion::V2 | ReducerVersion::ScopedMaterial
+        ReducerVersion::V2 | ReducerVersion::ScopedMaterial | ReducerVersion::Transfer
             if projection.bound_fact_subjects.is_none() =>
         {
             projection.bound_fact_subjects = Some(std::mem::take(v1_bindings));
@@ -316,7 +335,9 @@ pub(crate) fn apply_event(
                                     || label_for(&previous.subject_ref)
                                         == label_for(&fact.subject_ref)
                             }
-                            ReducerVersion::V2 | ReducerVersion::ScopedMaterial => {
+                            ReducerVersion::V2
+                            | ReducerVersion::ScopedMaterial
+                            | ReducerVersion::Transfer => {
                                 let previous_id = projection
                                     .bound_fact_subjects
                                     .as_ref()
@@ -460,6 +481,25 @@ pub(crate) fn apply_event(
     Ok(())
 }
 
+fn transfer(event: &OpenAcceptedEvent, change: &OpenAcceptedChange) -> Result<Option<OpenFact>> {
+    if event.reducer_version != TRANSFER_REDUCER
+        || change.op != "fact_assert"
+        || change.data["predicate"] != "ownership_transferred"
+    {
+        return Ok(None);
+    }
+    let fact: OpenFact =
+        serde_json::from_value(change.data.clone()).map_err(|_| Error::new("CORRUPT_STATE"))?;
+    if fact.object.kind != crate::OpenObjectKind::Ref
+        || fact.object.value.is_empty()
+        || fact.retired
+        || event.actor_ref_or_none.is_none()
+    {
+        return Err(Error::new("CORRUPT_STATE"));
+    }
+    Ok(Some(fact))
+}
+
 /// Derive witnesses from trusted accepted changes. Model-supplied listener
 /// claims are only used after the change has passed role/reference validation;
 /// actorless events therefore have no implicit player witness.
@@ -472,6 +512,9 @@ pub(crate) fn visibility_observers(event: &OpenAcceptedEvent) -> Result<Vec<Stri
         observers.insert(actor.to_string());
     }
     for change in &event.normalized_changes {
+        if let Some(gift) = transfer(event, change)? {
+            observers.insert(gift.object.value);
+        }
         if change.op == "utterance_record" {
             let utterance: OpenUtterance = serde_json::from_value(change.data.clone())
                 .map_err(|_| Error::new("CORRUPT_STATE"))?;
@@ -488,7 +531,16 @@ pub(crate) fn visibility_observers(event: &OpenAcceptedEvent) -> Result<Vec<Stri
 
 fn observation_payload(event: &OpenAcceptedEvent, observer_id: &str) -> Result<String> {
     let mut claims = Vec::new();
+    let mut deliveries = Vec::new();
     for change in &event.normalized_changes {
+        if let Some(gift) = transfer(event, change)?
+            && gift.object.value == observer_id
+        {
+            let delivery = serde_json::json!({"item_id":gift.subject_ref,"fact_id":gift.fact_id,"disposition":"received"});
+            claims
+                .push(serde_json::to_string(&delivery).map_err(|_| Error::new("INVALID_SCHEMA"))?);
+            deliveries.push(delivery);
+        }
         if change.op == "utterance_record" {
             let utterance: OpenUtterance = serde_json::from_value(change.data.clone())
                 .map_err(|_| Error::new("CORRUPT_STATE"))?;
@@ -507,18 +559,26 @@ fn observation_payload(event: &OpenAcceptedEvent, observer_id: &str) -> Result<S
             );
         }
     }
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "observer_id": observer_id,
         "source_event_ref": event.event_id,
         "source_refs": observer_source_refs(event, observer_id),
         "claims": claims,
     });
+    if !deliveries.is_empty() {
+        payload["deliveries"] = Value::Array(deliveries);
+    }
     crate::canonical_json(&payload)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .map_err(|_| Error::new("INVALID_SCHEMA"))
 }
 
 fn observer_source_refs(event: &OpenAcceptedEvent, observer_id: &str) -> Vec<String> {
+    if event.reducer_version == TRANSFER_REDUCER
+        && event.actor_ref_or_none.as_deref() != Some(observer_id)
+    {
+        return Vec::new();
+    }
     event
         .source_refs
         .iter()

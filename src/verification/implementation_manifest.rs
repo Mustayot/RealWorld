@@ -70,6 +70,13 @@ const INPUTS: &[(&str, &[u8])] = &[
         )),
     ),
     (
+        "src/open/storage/event_append.rs",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/open/storage/event_append.rs"
+        )),
+    ),
+    (
         "src/open/storage/mod.rs",
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),

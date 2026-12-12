@@ -365,3 +365,33 @@ fn moved_study_remains_a_read_only_evidence_archive() {
     );
     assert_eq!(server.request_count(), 0);
 }
+
+#[test]
+fn registered_shape_repair_is_counted_and_never_repeats_the_actor() {
+    for cap in [3, 4] {
+        let server = FakeHttpServer::start_with_responder(|b| {
+            let mut decision = causal_decision(b);
+            if decision["schema"] == "realworld-demo.mind-update/1" {
+                decision = json!({"invalid_fixture_shape": true});
+            }
+            causal_response(&decision)
+        });
+        let study = Study::new(&server, [cap, 32, 30]);
+        data(study.bind());
+        let stop = if cap == 3 {
+            "LIMIT_REACHED"
+        } else {
+            "INVALID_SCHEMA"
+        };
+        denied(study.phase("help-1").output_bounded().unwrap(), stop);
+        let report = study.report();
+        assert_eq!(report["phases"][0]["reason"], stop);
+        assert_eq!(report["reserved_calls"], cap);
+        assert_eq!(server.request_count() as u64, cap);
+        denied(
+            study.phase("help-1").output_bounded().unwrap(),
+            "OPEN_BLOCKED",
+        );
+        assert_eq!(server.request_count() as u64, cap);
+    }
+}

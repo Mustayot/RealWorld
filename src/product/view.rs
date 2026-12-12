@@ -35,7 +35,21 @@ pub struct ProductMessage {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ProductDelivery {
+    pub item_id: String,
+    pub fact_id: String,
+    pub currently_held: bool,
+    pub receipt: ProductReceiptRef,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ProductAuthorizedView {
+    /// Chronological selection, only on bounded decision material. Claims are
+    /// historical observations, not assertions about current world state.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub historical_receipt_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deliveries: Vec<ProductDelivery>,
     pub actor_id: String,
     pub location_id: Option<String>,
     pub location_receipt: Option<ProductReceiptRef>,
@@ -59,6 +73,7 @@ pub struct ProductAuthorizedView {
 }
 
 pub struct ProductActorSources {
+    pub(crate) listeners: Vec<String>,
     pub view: ProductAuthorizedView,
     pub authoritative_public_sources: Vec<AuthoritativePublicSource>,
     pub scoped_sources: Vec<ResearchSource>,
@@ -178,7 +193,9 @@ pub fn product_actor_sources(
     fixture: &ProductWorldFixture,
     actor_id: &str,
 ) -> Result<ProductActorSources> {
-    let (projection, _events, (view, observations)) = read_npc(runtime, fixture, actor_id)?;
+    let (projection, _events, (mut view, mut observations)) = read_npc(runtime, fixture, actor_id)?;
+    let listeners = listeners(&projection, fixture, &view)?;
+    select_material(&projection, &mut view, &mut observations)?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
     }
@@ -238,6 +255,7 @@ pub fn product_actor_sources(
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(ProductActorSources {
+        listeners,
         view,
         authoritative_public_sources: vec![public],
         scoped_sources,
@@ -257,7 +275,7 @@ pub fn product_player_sources(
     let events = runtime.events()?;
     let initial_projection = runtime.initial_projection();
     let fork_origin = runtime.branch_origin()?;
-    let (view, observations) = build_view(
+    let (mut view, mut observations) = build_view(
         &projection,
         &events,
         fixture,
@@ -266,6 +284,7 @@ pub fn product_player_sources(
         Some(&initial_projection),
         fork_origin.as_ref(),
     )?;
+    select_material(&projection, &mut view, &mut observations)?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
     }
@@ -323,10 +342,95 @@ pub fn product_player_sources(
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(ProductActorSources {
+        listeners: listeners(&projection, fixture, &view)?,
         view,
         authoritative_public_sources: vec![public],
         scoped_sources,
     })
+}
+
+pub(crate) fn listeners(
+    projection: &OpenProjection,
+    fixture: &ProductWorldFixture,
+    view: &ProductAuthorizedView,
+) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    for actor in std::iter::once("player")
+        .chain(fixture.npc_ids().iter().copied())
+        .filter(|id| *id != view.actor_id)
+    {
+        let position = current_position_fact(projection, fixture, actor)?
+            .ok_or_else(|| Error::new("OPEN_BLOCKED"))?;
+        if Some(&position.object.value) == view.location_id.as_ref() {
+            ids.push(actor.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
+/// Rank only validated receipts. The full read APIs above are deliberately
+/// independent of the bounded decision view. Never summarize testimony as fact.
+fn select_material(
+    projection: &OpenProjection,
+    view: &mut ProductAuthorizedView,
+    rows: &mut Vec<(ProductReceiptRef, Value)>,
+) -> Result<()> {
+    const WINDOW: usize = 16;
+    let mut selected = BTreeSet::new();
+    if let Some(r) = &view.location_receipt {
+        selected.insert(r.receipt_id.clone());
+    }
+    for delivery in &view.deliveries {
+        if delivery.currently_held {
+            selected.insert(delivery.receipt.receipt_id.clone());
+        }
+    }
+    for p in &view.scoped_precedents {
+        for id in p.source_refs.iter().chain(&p.evidence_refs) {
+            if projection.knowledge_receipts.contains_key(id) {
+                selected.insert(id.clone());
+            }
+        }
+    }
+    if selected.len() > WINDOW {
+        return Err(Error::new("PRODUCT_CONTEXT_LIMIT"));
+    }
+    // Give each distinct speaker/text occurrence class a chance before filling
+    // spare slots with repeated testimony. Retain both statements when wording
+    // changes: no semantic supersession inferred from mere similarity.
+    let mut distinct = BTreeSet::new();
+    let mut preferred = BTreeSet::new();
+    for msg in view.received_messages.iter().rev() {
+        if distinct.insert((&msg.speaker_id, &msg.channel, &msg.text)) {
+            preferred.insert(&msg.receipt.receipt_id);
+        }
+    }
+    // Recency never promotes arbitrary claim text into an authority lookup.
+    // Typed deliveries and the current rule provenance are mandatory above.
+    for (r, _) in rows
+        .iter()
+        .rev()
+        .filter(|(r, _)| preferred.contains(&r.receipt_id))
+        .take(8)
+        .chain(rows.iter().rev())
+    {
+        if selected.len() == WINDOW {
+            break;
+        }
+        selected.insert(r.receipt_id.clone());
+    }
+    let keep = |r: &ProductReceiptRef| selected.contains(&r.receipt_id);
+    rows.retain(|(r, _)| keep(r));
+    view.historical_receipt_ids = rows.iter().map(|(r, _)| r.receipt_id.clone()).collect();
+    if view.historical_receipt_ids.len() != selected.len() {
+        return Err(Error::new("UNAUTHORIZED_SOURCE"));
+    }
+    view.received_messages.retain(|m| keep(&m.receipt));
+    view.deliveries.retain(|d| keep(&d.receipt));
+    view.recent_action_receipts.retain(keep);
+    view.recent_actions
+        .retain(|a| rows.iter().any(|(r, _)| a["event_id"] == r.event_id));
+    Ok(())
 }
 
 fn public_world_facts(view: &ProductAuthorizedView) -> Vec<Value> {
@@ -365,6 +469,45 @@ fn read_npc(
     Ok((projection, events, view))
 }
 
+// Only typed receipt material can create a delivery. Never parse prose as a fact.
+fn deliveries(
+    view: &mut ProductAuthorizedView,
+    projection: &OpenProjection,
+    receipt: &ProductReceiptRef,
+    payload: &Value,
+) -> Result<bool> {
+    let Some(rows) = payload.get("deliveries") else {
+        return Ok(false);
+    };
+    let invalid = || Error::new("UNAUTHORIZED_SOURCE");
+    let prefix = format!(
+        "fact-{}-",
+        receipt
+            .event_id
+            .strip_prefix("open-event-")
+            .ok_or_else(invalid)?
+    );
+    for row in rows.as_array().ok_or_else(invalid)? {
+        let id = row["fact_id"].as_str().ok_or_else(invalid)?;
+        let fact = projection.current_facts.get(id).ok_or_else(invalid)?;
+        if !id.starts_with(&prefix)
+            || fact.predicate != "ownership_transferred"
+            || fact.object.value != view.actor_id
+            || row["item_id"] != fact.subject_ref
+            || row["disposition"] != "received"
+        {
+            return Err(invalid());
+        }
+        view.deliveries.push(ProductDelivery {
+            item_id: fact.subject_ref.clone(),
+            fact_id: id.into(),
+            currently_held: !fact.retired,
+            receipt: receipt.clone(),
+        });
+    }
+    Ok(true)
+}
+
 fn build_view(
     projection: &OpenProjection,
     events: &[OpenAcceptedEvent],
@@ -381,6 +524,8 @@ fn build_view(
     }
     let current_position = current_position_fact(projection, fixture, actor_id)?;
     let mut view = ProductAuthorizedView {
+        historical_receipt_ids: Vec::new(),
+        deliveries: Vec::new(),
         actor_id: actor_id.into(),
         location_id: None,
         location_receipt: None,
@@ -396,6 +541,11 @@ fn build_view(
     let mut scoped = Vec::new();
     let mut ordered = Vec::new();
     let mut inherited = Vec::new();
+    let event_index: std::collections::BTreeMap<_, _> =
+        events.iter().map(|e| (&e.event_id, e)).collect();
+    if event_index.len() != events.len() {
+        return Err(Error::new("CORRUPT_STATE"));
+    }
     let mut authorized_event_ids = BTreeSet::new();
     for observation in observations {
         if observation.observer_id != actor_id
@@ -410,7 +560,7 @@ fn build_view(
         ) else {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         };
-        let Some(event) = events.iter().find(|event| &event.event_id == event_id) else {
+        let Some(event) = event_index.get(event_id).copied() else {
             if fork_origin.is_none() {
                 view.blocked
                     .push("OPEN_BLOCKED: receipt source event is outside this branch");
@@ -540,7 +690,10 @@ fn build_view(
         if !candidates.is_empty() {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
-        if witnessed_position.is_some() || heard {
+        if deliveries(&mut view, projection, &receipt, &payload)?
+            || witnessed_position.is_some()
+            || heard
+        {
             scoped.push((receipt, payload));
         }
     }
@@ -604,7 +757,11 @@ fn build_view(
             });
             heard = true;
         }
-        if witnessed_position || heard || event.actor_ref_or_none.as_deref() == Some(actor_id) {
+        if deliveries(&mut view, projection, &receipt, &payload)?
+            || witnessed_position
+            || heard
+            || event.actor_ref_or_none.as_deref() == Some(actor_id)
+        {
             scoped.push((receipt, payload));
         }
     }

@@ -746,7 +746,7 @@ fn command_stream_stops_before_later_actors_and_commands_on_transport_failure() 
 
 #[test]
 fn command_stream_records_whether_an_action_preceded_failed_mind_repair() {
-    for committed in [false, true] {
+    for (committed, repair) in [(false, true), (true, true), (true, false), (false, false)] {
         let root = CausalRoot::new("mind-stop");
         let before = realworld::product_demo::replay_session(&root.0).unwrap();
         let server = FakeHttpServer::start_with_responder(move |body| {
@@ -763,17 +763,23 @@ fn command_stream_records_whether_an_action_preceded_failed_mind_repair() {
             })
         });
         causal_loopback_config(&root.0, &server, 8);
-        let out = configured_commands(
-            "command-stream",
-            &root.0,
-            &root.0.join("provider.json"),
-            "/wait\n/say shouldn't run\n",
-        );
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_realworld_demo"));
+        cmd.args(["command-stream", "--session"])
+            .arg(&root.0)
+            .arg("--config")
+            .arg(root.0.join("provider.json"));
+        if repair {
+            cmd.args(["--mind-repair", "once"]);
+        }
+        let out = cmd
+            .env("REALWORLD_TEST_PROVIDER_KEY", "loopback-test-only")
+            .output_with_input(b"/wait\n/say shouldn't run\n")
+            .expect("bounded demo process");
         assert!(!out.status.success(), "{out:?}");
         assert_eq!(
             server.request_count(),
-            3,
-            "one actor + two counted mind attempts"
+            if repair { 3 } else { 2 },
+            "repair must be explicit and separately counted"
         );
         let trace: Vec<Value> = fs::read_to_string(root.0.join("trace.jsonl"))
             .unwrap()
@@ -782,6 +788,10 @@ fn command_stream_records_whether_an_action_preceded_failed_mind_repair() {
             .collect();
         for kind in ["product_mind_schema_retry", "product_mind_step_error"] {
             let rows: Vec<_> = trace.iter().filter(|r| r["kind"] == kind).collect();
+            if !repair && kind == "product_mind_schema_retry" {
+                assert!(rows.is_empty());
+                continue;
+            }
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0]["world_action_already_committed"], committed);
         }

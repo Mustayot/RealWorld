@@ -1,6 +1,6 @@
 //! Scripted calibration response, never a model or a semantic adjudicator.
 //! No branch, arm, round, wall clock, global projection or foreign mind is an input.
-use super::super::{ModelRequest, ResearchRole, offline_mind_task_from_ordered_body};
+use super::super::{ModelRequest, ResearchRole, offline};
 use crate::wire::parse_json_persisted;
 use crate::{Error, Result};
 use serde_json::{Map, Value, json};
@@ -23,37 +23,9 @@ fn invalid() -> Error {
     Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID")
 }
 
-fn state(body: &Value) -> Result<Map<String, Value>> {
-    let mut sections = body["messages"]
-        .as_array()
-        .ok_or_else(invalid)?
-        .iter()
-        .filter(|m| m["role"] == "user")
-        .map(|m| parse_json_persisted(m["content"].as_str().ok_or_else(invalid)?.as_bytes()))
-        .collect::<Result<Vec<_>>>()?;
-    sections.retain(|v| v["section"] == "dynamic_state");
-    let [section] = sections.as_slice() else {
-        return Err(invalid());
-    };
-    let mut fields = Map::new();
-    for field in section["fields"].as_array().ok_or_else(invalid)? {
-        let name = field["name"].as_str().ok_or_else(invalid)?;
-        if fields
-            .insert(
-                name.to_owned(),
-                field.get("value").ok_or_else(invalid)?.clone(),
-            )
-            .is_some()
-        {
-            return Err(invalid());
-        }
-    }
-    Ok(fields)
-}
-
 pub(super) fn decision(request: &ModelRequest, actor: &str) -> Result<Value> {
     let body = parse_json_persisted(&request.body)?;
-    let fields = state(&body)?;
+    let (fields, task) = offline::ordered_input(&body)?;
     if fields.get("actor_id").and_then(Value::as_str) != Some(actor) {
         return Err(invalid());
     }
@@ -63,7 +35,6 @@ pub(super) fn decision(request: &ModelRequest, actor: &str) -> Result<Value> {
         .filter(|s| !s.is_empty())
         .ok_or_else(invalid)?;
     if request.role == ResearchRole::MindInterpreter {
-        let task = offline_mind_task_from_ordered_body(&body)?;
         if task["actor_id"] != actor {
             return Err(invalid());
         }

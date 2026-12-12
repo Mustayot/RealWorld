@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 pub(crate) const V1_OPEN_REDUCER_VERSION: &str = "open-reducer/1";
 /// Baseline writer version for histories without scoped governing material.
 pub const OPEN_REDUCER_VERSION: &str = "open-reducer/2";
+pub(crate) const TRANSFER_REDUCER: &str = "open-reducer/4";
 pub(crate) const SCOPED_MATERIAL_REDUCER: &str = "open-reducer/3";
 
 mod u64_string {
@@ -137,6 +138,8 @@ pub struct OpenProjection {
     pub local_rules: BTreeMap<String, LocalRule>,
     pub precedents: BTreeMap<String, OpenPrecedent>,
     pub utterances: BTreeMap<String, OpenUtterance>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) transfer_receipts: bool,
     pub knowledge_receipts: BTreeMap<String, OpenVisibilityReceipt>,
     pub pending_jobs: BTreeMap<String, String>,
     pub head_digest: String,
@@ -161,6 +164,7 @@ impl OpenProjection {
             local_rules: BTreeMap::new(),
             precedents: BTreeMap::new(),
             utterances: BTreeMap::new(),
+            transfer_receipts: false,
             knowledge_receipts: BTreeMap::new(),
             pending_jobs: BTreeMap::new(),
             head_digest: "genesis".into(),
@@ -168,6 +172,9 @@ impl OpenProjection {
     }
 
     pub(crate) fn reducer_for_append(&self, changes: &[OpenAcceptedChange]) -> &'static str {
+        if self.transfer_receipts {
+            return TRANSFER_REDUCER;
+        }
         if !self.local_rules.is_empty()
             || self.precedents.values().any(|p| !p.source_refs.is_empty())
             || changes.iter().any(|c| {

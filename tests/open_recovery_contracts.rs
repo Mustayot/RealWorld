@@ -206,3 +206,6 @@ fn retry_does_not_reinitialize_an_existing_unmarked_or_managed_store() {
         assert_eq!(fs::read(&path).unwrap(), before);
     }
 }
+
+#[path = "open_recovery_contracts/event_append.rs"]
+mod event_append;

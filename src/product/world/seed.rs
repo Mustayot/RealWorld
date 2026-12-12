@@ -290,6 +290,21 @@ fn seed_proposal(
 }
 
 #[cfg(test)]
+pub(super) fn commit_first_reviewed(
+    runtime: &mut OpenRuntime,
+    fixture: &ProductWorldFixture,
+) -> Result<String> {
+    let d = fixture.definition;
+    commit_seed_batch(
+        runtime,
+        d.seed_actor,
+        d.seed_ref,
+        world_changes(fixture),
+        d.seed_mode,
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::product_world::{MOUNTAIN_INN_WORLD_ID, PRODUCT_WORLD_ID};

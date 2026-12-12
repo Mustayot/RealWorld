@@ -1,0 +1,115 @@
+# ADR-0004: Product effects and observation
+
+Status: proposed for review with #106. Prospective implementation in this branch only.
+No historical rewrite, live authorization or new research verdict.
+
+## Authority
+
+In a pack with product profiles (private product-goal rules), only the
+host seed path may initialize protected ledgers. Ordinary proposals and
+trusted dispatches carry no setup right. Open checks a free handoff with
+the typed transfer operation on the append prefix: principal, stable pack
+IDs, actual owner and required verification must agree. Unknown or invented
+bindings and asserted verification qualifiers fail. A free handoff requires
+an unqualified ownership_transferred reference; no simultaneous typed
+intent. Other protected facts, including positions, locks, verification and
+dependencies, cannot be retired or replaced through free syntax. Use the
+corresponding evaluated operation. Descriptive assertions, testimony,
+precedents and authorized branch setup retain their existing semantics.
+
+Player shortcuts and actor actions reach the typed evaluator. Speech and
+whispers require distinct co-located listeners under the same writer.
+The typed path keeps step-level negative results; a rejected proposal
+publishes no sibling changes. The transaction repeats admission after
+the preliminary decision. Existing non-product research scenarios retain
+their pack-specific control rules. No new cabinet or transfer-distance rule.
+
+## Observation
+
+The first validated product handoff after setup selects open-reducer/4.
+A projection flag (absent when false) carries that floor through every
+later event and fork. Earlier readers must reject v4. Old v1–v3 events
+retain their exact digests and audience, including old handoffs. V4
+revalidates the complete ordered receipt map during replay.
+
+Each transfer adds the recipient, not nearby actors. Their typed delivery
+contains only a fact ID, item and disposition tied to this event; never
+the giver’s evidence or sibling facts. Speech remains independently
+listener-scoped. A message quoting delivery JSON cannot create a delivery.
+The view joins to the same accepted fact after reopen or fork. Retirement
+after onward transfer changes current possession, not receipt history.
+
+## Settlement and interruption
+
+Ordinary sessions now default to stop on a failed interpretation, rather
+than spending another call automatically. This is a prospective default
+change for review before merge. The explicit invocation policy
+`--mind-repair once` retains the former bounded behavior in either mode:
+schema failure only in command-stream; interactive play also permits an
+invalid or unauthorized source reference to be corrected. Never introduce
+new evidence in the repair. No actor or world effect is retried.
+
+The registered matched protocol separately selects one shape repair on
+`INVALID_SCHEMA` only, as specified in
+[the frozen procedure](../../research/experiments/matched-product-causal-loop.md).
+Player-silent never repairs. Neither study inherits command-line consent.
+Each permitted repair still requires a fresh job, reservation, request
+digest, permit and remaining quota. No repair upon an uncertain send or
+pause. The configured control exercises both the original three attempts
+with opt-in and two attempts without it.
+
+Actor and mind calls share reserve, one exchange, capture and transport
+outcome checks. Role normalization, commit tickets and authority readback
+remain separate. Publish the consumed actor slot before interpreting the
+mind or writing diagnostics. An issued job is not a send. A reservation
+without a capture is not proof of delivery. Preserve unknown status on
+reopen, even if no bytes are available. The reporting copy cannot
+authorize work. A host pause signal is checked before reservation, after
+capture and before cognition. A captured result interrupted before role
+admission is not an invalid response and never effects a world write.
+
+The session allocates a durable slot before a player-model or NPC call.
+ResearchHost owns jobs, permits, exact request reservations, response
+capture, protocol rejection and settlement. The provider consumes the
+single-use reservation. Only a matching Open ticket and current read set
+can publish an effect. The independent readback, not the transcript,
+witnesses it. A subsequent private interpretation has a separate job.
+Pause/control publication uses the existing durable intent; failed
+publication fences further play. The reporting file can lag. Never
+reconstruct usage from response counts or resume an uncertain delivery.
+
+| Interrupted before / after | Reserved | Started in fixture | Captured | World effects | Unknown on reopen |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before reservation | 0 | 0 | 0 | 0 | 1 |
+| After start | 1 | 1 | 0 | 0 | 1 |
+| After capture | 1 | 1 | 1 | 0 | 1 |
+| After world | 1 | 1 | 1 | 1 | 0 |
+| Before mind publication | 2 | 2 | 2 | 1 | 1 |
+
+The issued job can become unknown without a reservation. Start here
+means observed entry into the synthetic exchange, not provider delivery.
+Both reopens require identical ledgers, zero protocol rejections and no
+new calls. The separate configured loopback tests cover actual malformed
+responses, transport loss, caps and repair. The branch keeps raw diagnostic
+transcripts for scoped study audit but rounds display only player receipts
+after the starting sequence. A timer is not a background writer. A host
+can signal focus loss during exchange; this is not OS-level integration.
+
+## Decision material
+
+Build an event index over one checked projection, authorize and bind
+receipts first, then rank them. No persisted search index or global
+retrieval. Complete reads and cold replay do not apply this selection.
+Reserve location, current deliveries and applicable precedent references.
+Give the latest occurrence of each distinct speaker/channel/text priority
+for up to eight observations, then use recency to fill sixteen total.
+Preserve testimony as testimony. Supersession cannot be inferred from
+similar wording or from somebody else's unobserved action. The original
+event is history; only explicit current fields state possession or position.
+The dynamic historical receipt IDs and scoped source payloads in each
+retained request are its selection manifest. Rebuild the bounded history
+each preparation. Old request digests are not interchangeable. Excess
+mandatory rows or over 128 KiB of serialized product input stop before
+reservation. Provider limits may be smaller.
+
+See the [offline comparisons and stopping decisions](adr-0005-offline-alternatives.md).

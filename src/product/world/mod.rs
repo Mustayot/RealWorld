@@ -1,6 +1,8 @@
 //! Select and validate product world fixtures and derive their packs and public material.
 
 mod archive;
+#[cfg(test)]
+mod reviewed_source;
 mod seed;
 mod snowbound_inn;
 
@@ -21,13 +23,17 @@ pub static PRODUCT_WORLD_IDS: &[&str] = &[PRODUCT_WORLD_ID, MOUNTAIN_INN_WORLD_I
 pub const PRODUCT_SEED_MODE: &str = "SEED/NOT_LIVE";
 pub const PRODUCT_UNSUPPORTED: &[&str] = &[
     "OPEN_BLOCKED: cabinet registration authorization and archive record access",
-    "UNSUPPORTED: authority-level location checks for cabinet unlock and communication",
-    "UNSUPPORTED: recipient inventory observation for typed TRANSFER",
+    "UNSUPPORTED: authority-level location checks for cabinet unlock",
 ];
 
 const SEED_ACTOR: &str = "product-seed";
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct ObjectSpec {
     id: &'static str,
     kind: &'static str,
@@ -41,6 +47,11 @@ struct ObjectSpec {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct EnvironmentSpec {
     id: &'static str,
     name: &'static str,
@@ -50,6 +61,11 @@ struct EnvironmentSpec {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct ConflictSpec {
     id: &'static str,
     title: &'static str,
@@ -59,12 +75,22 @@ struct ConflictSpec {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct SemanticRuleSpec {
     id: &'static str,
     text: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct AffordanceSpec {
     target_id: &'static str,
     affordance_id: &'static str,
@@ -73,6 +99,11 @@ struct AffordanceSpec {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct InitialFactSpec {
     key: &'static str,
     source_ref: &'static str,
@@ -83,6 +114,11 @@ struct InitialFactSpec {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct AdditionalRuleSpec {
     rule_ref: &'static str,
     text: &'static str,
@@ -90,12 +126,14 @@ struct AdditionalRuleSpec {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct InteractionShortcut {
     target_id: &'static str,
     affordance_id: &'static str,
     phrases: &'static [&'static str],
 }
 
+#[cfg_attr(test, derive(serde::Serialize))]
 struct PlayerVocabularySpec {
     location_aliases: &'static [(&'static str, &'static [&'static str])],
     investigations: &'static [InteractionShortcut],
@@ -104,6 +142,7 @@ struct PlayerVocabularySpec {
     transfer_recipients: &'static [&'static str],
 }
 
+#[cfg_attr(test, derive(serde::Serialize))]
 struct WorldDefinition {
     world_id: &'static str,
     revision: &'static str,

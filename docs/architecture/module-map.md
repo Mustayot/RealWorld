@@ -75,6 +75,8 @@ new crate dependency graph or proving lower coupling.
 | File | Responsibility |
 | --- | --- |
 | `src/product/session/mod.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
+| `src/product/session/stepping.rs` | Typed host events, decision boundaries, pause signals and receipt-backed frames |
+| `src/product/session/offline.rs` | Ordered synthetic input and ordinary offline mind updates; study-specific decisions stay in the calibration policy |
 | `src/product/actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product/session/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
 | `src/product/session/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
@@ -123,6 +125,7 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/open/reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
 | `src/open/domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
 | `src/open/storage/mod.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
+| `src/open/storage/event_append.rs` | Private deterministic event construction for preview and both writers; transaction-local publication of event, projection, visibility and outbox rows |
 | `src/open/storage/action_evaluation.rs` | Private in-memory typed intent evaluation, step materialization, bounded replanning and lock evidence against the transaction-bound projection |
 | `src/open/storage/execution.rs` | Private SQLite execution ledger, recovery, completion and replay evidence owned by `OpenStore` |
 | `src/open/runtime/mod.rs` | Open-world runtime facade: commit, pause/reopen, epoch, branching, offline replay (`replay_offline`), product bridge (`product_submit_*`, `commit_provider_open_proposal`) |
