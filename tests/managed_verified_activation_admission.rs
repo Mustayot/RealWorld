@@ -1363,12 +1363,13 @@ fn run_pair_lock_uncertain_witness(case_id: &str, reverse_key_construction: bool
     let uncertain_result = fixture
         .root
         .join(format!("{case_id}-uncertain-result.json"));
+    let uncertain_operation = format!("uncertain-{case_id}");
     let mut uncertain_child = spawn_uncertain_child(
         &fixture,
         &grant,
         &uncertain_ready,
         &uncertain_result,
-        &format!("uncertain-{case_id}"),
+        &uncertain_operation,
     );
     wait_for_ready(&uncertain_ready, &mut uncertain_child);
     std::thread::sleep(Duration::from_millis(300));
@@ -1399,31 +1400,39 @@ fn run_pair_lock_uncertain_witness(case_id: &str, reverse_key_construction: bool
         admission_value["ok"], true,
         "{case_id}: admission did not win"
     );
-    let uncertain_result_after_release = if uncertain_child
-        .try_wait()
-        .expect("uncertain child post-release status")
-        .is_none()
-    {
-        uncertain_child
-            .kill()
-            .expect("kill blocked uncertain child");
-        None
-    } else {
-        Some(child_result(&uncertain_result))
-    };
+    // Once the pair locks are released the source child may be committing.
+    // Reap it normally before taking the read-only witness; a kill here can
+    // leave a hot journal, turning a lock test into an unintended crash test.
     let uncertain_output = uncertain_child
         .wait_with_output()
         .expect("uncertain child output");
+    assert!(
+        uncertain_output.status.success(),
+        "{case_id}: source child failed: {}",
+        String::from_utf8_lossy(&uncertain_output.stderr)
+    );
+    let uncertain_value = child_result(&uncertain_result);
+    assert_eq!(
+        uncertain_value,
+        json!({"ok": true, "operation_id": uncertain_operation, "phase": "TransferUncertain"}),
+        "{case_id}: source transition did not commit after lock release"
+    );
     let after = capture_independent_snapshot(&fixture, &target);
+    assert!(
+        operation_rows(&after.source_registry).iter().any(|row| {
+            row["operation_id"] == uncertain_operation && row["phase"] == "TRANSFER_UNCERTAIN"
+        }),
+        "{case_id}: read-only witness has no committed source transition"
+    );
     assert_eq!(pending_count(&fixture.destination_registry), 1);
     let source_after = fixture
         .source_registry
         .read_control()
         .expect("source after");
-    assert!(matches!(
+    assert_eq!(
         source_after.state,
-        realworld::AuthorityState::Sealed | realworld::AuthorityState::TransferUncertain
-    ));
+        realworld::AuthorityState::TransferUncertain
+    );
     assert_eq!(source_after.destination_state, DestinationState::Empty);
     assert_eq!(
         fixture
@@ -1442,14 +1451,10 @@ fn run_pair_lock_uncertain_witness(case_id: &str, reverse_key_construction: bool
             "before": snapshot_value(&before),
             "after": snapshot_value(&after),
             "admission_child": admission_value,
-            "uncertain_child_killed_while_blocked": uncertain_result_after_release.is_none(),
+            "uncertain_child_killed_while_blocked": false,
             "uncertain_child_exit_success": uncertain_output.status.success(),
-            "postcommit_transition_behavior": if uncertain_result_after_release.is_some() {
-                "COMMITTED_AFTER_LOCK_RELEASE"
-            } else {
-                "NOT_RUN_AFTER_KILL_WHILE_BLOCKED"
-            },
-            "uncertain_child_result_after_release": uncertain_result_after_release,
+            "postcommit_transition_behavior": "COMMITTED_AFTER_LOCK_RELEASE",
+            "uncertain_child_result_after_release": uncertain_value,
         }),
     );
 }
