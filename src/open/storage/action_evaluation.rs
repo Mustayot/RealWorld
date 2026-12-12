@@ -597,9 +597,10 @@ fn validate_replan_steps(steps: &[crate::ActionStep], accepted_step_ids: &[Strin
         .map_err(|_| Error::new("INVALID_REPLAN"))
 }
 
+mod grounding;
+
 /// Re-run on the exact append prefix, not merely the base of a dispatch.
-/// The only expressible free control effect is the same unqualified,
-/// pack-ID handoff accepted by the typed evaluator. Never accept attestations.
+/// Typed actions and proposals use the same custody and lock invariants.
 pub(super) fn product_effects(
     current: &OpenProjection,
     world: &ActionWorldSemantics,
@@ -613,6 +614,9 @@ pub(super) fn product_effects(
     }
     let denied = || Error::new("UNAUTHORIZED_ACTION_FACT");
     let mut state = ActionSemanticState::from_projection(current, world);
+    if !typed && let Some(principal) = actor {
+        grounding::check(current, world, &state, principal, changes)?;
+    }
     let mut handoff = false;
     for change in changes {
         match change {
@@ -622,26 +626,21 @@ pub(super) fn product_effects(
                     return Err(denied());
                 }
             }
+            OpenChange::FactAssert { predicate, .. }
+                if matches!(predicate.as_str(), "position_changed" | "lock_state")
+                    && actor.is_some()
+                    && !typed => {}
             OpenChange::FactAssert {
                 subject_ref,
                 predicate,
                 object,
-                qualifiers,
                 ..
             } if predicate == "ownership_transferred" => {
-                let actor = actor.ok_or_else(denied)?;
+                let principal = actor.ok_or_else(denied)?;
                 if typed
-                    || !qualifiers.is_empty()
-                    || object.kind != OpenObjectKind::Ref
                     || !world.owners.contains_key(subject_ref)
                     || !world.positions.contains_key(&object.value)
-                    || state.check_and_apply(
-                        actor,
-                        &Action::Transfer {
-                            item_id: subject_ref.clone(),
-                            to_actor_id: object.value.clone(),
-                        },
-                    ) != ActionCheck::Accepted
+                    || state.custody(principal, subject_ref, &object.value) != ActionCheck::Accepted
                 {
                     return Err(denied());
                 }
@@ -1031,6 +1030,91 @@ impl ActionSemanticState {
         }
     }
 
+    fn lock_basis(
+        &self,
+        actor_id: &str,
+        target_id: &str,
+    ) -> std::result::Result<(String, String), ActionCheck> {
+        let Some(lock_state) = self.lock_states.get(target_id).cloned() else {
+            return Err(ActionCheck::Rejected("LOCK_STATE_NOT_REGISTERED"));
+        };
+        if lock_state != "locked" {
+            return Err(ActionCheck::Rejected("LOCK_ALREADY_UNLOCKED"));
+        }
+        let Some(key_id) = self.lock_keys.get(target_id).cloned() else {
+            return Err(ActionCheck::Rejected("KEY_NOT_REGISTERED"));
+        };
+        if self.entities.get(&key_id).map(String::as_str) != Some("item")
+            || !self.owners.contains_key(&key_id)
+        {
+            return Err(ActionCheck::Rejected("KEY_NOT_REGISTERED"));
+        }
+        if self.owners.get(&key_id).map(String::as_str) != Some(actor_id) {
+            return Err(ActionCheck::Rejected("KEY_NOT_OWNED"));
+        }
+        Ok((key_id, lock_state))
+    }
+
+    fn custody(&self, actor_id: &str, item_id: &str, to_actor_id: &str) -> ActionCheck {
+        if self.local_audience
+            && (actor_id == to_actor_id
+                || !self.positions.contains_key(to_actor_id)
+                || !self.positions.contains_key(actor_id)
+                || !self.owners.contains_key(item_id))
+        {
+            return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
+        }
+        let canonical_item_id = self.canonical_entity_ref(item_id);
+        let canonical_to_actor_id = self.canonical_entity_ref(to_actor_id);
+        let is_registered_item = self
+            .entities
+            .get(canonical_item_id)
+            .is_some_and(|kind| kind == "item")
+            || self.owner_prefixes.iter().any(|(prefix, _)| {
+                canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
+            });
+        if !is_registered_item {
+            return ActionCheck::Rejected("INVALID_TRANSFER_ITEM");
+        }
+        if self
+            .entities
+            .get(canonical_to_actor_id)
+            .is_none_or(|kind| kind != "actor")
+        {
+            return ActionCheck::Rejected("INVALID_TRANSFER_RECIPIENT");
+        }
+        let owner = self
+            .owners
+            .get(canonical_item_id)
+            .map(String::as_str)
+            .or_else(|| {
+                self.owner_prefixes
+                    .iter()
+                    .find(|(prefix, _)| {
+                        canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
+                    })
+                    .map(|(_, owner)| owner.as_str())
+            });
+        if owner != Some(actor_id) {
+            return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
+        }
+        if self
+            .identity_authorizations
+            .iter()
+            .any(|(_, _, authorized_item)| {
+                self.canonical_entity_ref(authorized_item) == canonical_item_id
+            })
+            && !self.verified_identities.contains(&(
+                actor_id.to_string(),
+                canonical_to_actor_id.to_string(),
+                canonical_item_id.to_string(),
+            ))
+        {
+            return ActionCheck::Rejected("UNVERIFIED_IDENTITY_HANDOFF");
+        }
+        ActionCheck::Accepted
+    }
+
     fn check_and_apply(&mut self, actor_id: &str, action: &Action) -> ActionCheck {
         self.last_lock_transition = None;
         match action {
@@ -1056,67 +1140,14 @@ impl ActionSemanticState {
                 item_id,
                 to_actor_id,
             } => {
-                if self.local_audience
-                    && (actor_id == to_actor_id
-                        || !self.positions.contains_key(to_actor_id)
-                        || !self.positions.contains_key(actor_id)
-                        || !self.owners.contains_key(item_id))
-                {
-                    return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
+                let check = self.custody(actor_id, item_id, to_actor_id);
+                if check == ActionCheck::Accepted {
+                    self.owners.insert(
+                        self.canonical_entity_ref(item_id).to_owned(),
+                        self.canonical_entity_ref(to_actor_id).to_owned(),
+                    );
                 }
-                let canonical_item_id = self.canonical_entity_ref(item_id);
-                let canonical_to_actor_id = self.canonical_entity_ref(to_actor_id);
-                let is_registered_item = self
-                    .entities
-                    .get(canonical_item_id)
-                    .is_some_and(|kind| kind == "item")
-                    || self.owner_prefixes.iter().any(|(prefix, _)| {
-                        canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
-                    });
-                if !is_registered_item {
-                    return ActionCheck::Rejected("INVALID_TRANSFER_ITEM");
-                }
-                if self
-                    .entities
-                    .get(canonical_to_actor_id)
-                    .is_none_or(|kind| kind != "actor")
-                {
-                    return ActionCheck::Rejected("INVALID_TRANSFER_RECIPIENT");
-                }
-                let owner = self
-                    .owners
-                    .get(canonical_item_id)
-                    .map(String::as_str)
-                    .or_else(|| {
-                        self.owner_prefixes
-                            .iter()
-                            .find(|(prefix, _)| {
-                                canonical_item_id.starts_with(prefix) || item_id.starts_with(prefix)
-                            })
-                            .map(|(_, owner)| owner.as_str())
-                    });
-                if owner != Some(actor_id) {
-                    return ActionCheck::Rejected("UNAUTHORIZED_TRANSFER");
-                }
-                if self
-                    .identity_authorizations
-                    .iter()
-                    .any(|(_, _, authorized_item)| {
-                        self.canonical_entity_ref(authorized_item) == canonical_item_id
-                    })
-                    && !self.verified_identities.contains(&(
-                        actor_id.to_string(),
-                        canonical_to_actor_id.to_string(),
-                        canonical_item_id.to_string(),
-                    ))
-                {
-                    return ActionCheck::Rejected("UNVERIFIED_IDENTITY_HANDOFF");
-                }
-                self.owners.insert(
-                    canonical_item_id.to_string(),
-                    canonical_to_actor_id.to_string(),
-                );
-                ActionCheck::Accepted
+                check
             }
             Action::Interact {
                 target_id,
@@ -1141,23 +1172,10 @@ impl ActionSemanticState {
                             // and intentionally has no typed lock fixture.
                             return ActionCheck::Accepted;
                         }
-                        let Some(lock_state) = self.lock_states.get(target_id).cloned() else {
-                            return ActionCheck::Rejected("LOCK_STATE_NOT_REGISTERED");
+                        let (key_id, lock_state) = match self.lock_basis(actor_id, target_id) {
+                            Ok(basis) => basis,
+                            Err(reason) => return reason,
                         };
-                        if lock_state != "locked" {
-                            return ActionCheck::Rejected("LOCK_ALREADY_UNLOCKED");
-                        }
-                        let Some(key_id) = self.lock_keys.get(target_id).cloned() else {
-                            return ActionCheck::Rejected("KEY_NOT_REGISTERED");
-                        };
-                        if self.entities.get(&key_id).map(String::as_str) != Some("item")
-                            || !self.owners.contains_key(&key_id)
-                        {
-                            return ActionCheck::Rejected("KEY_NOT_REGISTERED");
-                        }
-                        if self.owners.get(&key_id).map(String::as_str) != Some(actor_id) {
-                            return ActionCheck::Rejected("KEY_NOT_OWNED");
-                        }
                         self.lock_states
                             .insert(target_id.clone(), "unlocked".into());
                         self.last_lock_transition =

@@ -291,3 +291,70 @@ fn invalid_world_allows_retry_and_preserves_unrelated_files() {
     assert_eq!(fs::read(existing.join("keep")).unwrap(), b"preserve");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn ordinary_phrases_do_not_mutate_from_a_fragment() {
+    for world in [PRODUCT_WORLD_ID, SNOWBOUND_INN_WORLD_ID] {
+        let (root, mut session) = super::tests::test_session_for_world("whole-attempt", world);
+        let initial = session.runtime.projection().unwrap();
+        for (step, text) in [
+            "我没有打开档案柜",
+            "她写下“打开柜子”",
+            "要把纸条交给林岑吗？",
+            "I was thinking about unlock cabinet, not doing it.",
+            "如果她回来才去翼廊",
+            "go beyond the second echo",
+            "查看还没有名字的影子",
+            "我们以前一起值过夜班，我把袖口翻过来接住霜花。",
+            "wait until you hear the bells",
+            "go mirror?",
+            "I take my usual seat in the noodle shop we used to visit.",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = session.dispatch(text).unwrap();
+            assert_eq!(result["player_action"], "MODEL_PROPOSED", "{world}:{text}");
+            assert!(result["event_id"].is_null(), "{result}");
+            let request = read_json::<Value>(
+                &root
+                    .join(EVIDENCE_DIR)
+                    .join(format!("step-{step:03}-player-ActorIntent.request.json")),
+            )
+            .unwrap();
+            let (fields, _) = offline::ordered_input(&request).unwrap();
+            assert_eq!(fields["actor_id"], "player");
+            assert_eq!(fields["natural_language_input"], text);
+            assert_eq!(fields["player_intent"]["original_text"], text);
+            assert_eq!(session.runtime.projection().unwrap(), initial);
+        }
+        drop(session);
+        assert_eq!(replay_session(&root).unwrap()["replayed_seq"], initial.seq);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn an_unrelated_typed_step_and_invented_words_are_not_player_choices() {
+    for reply in [
+        json!({"kind":"act","action":{"kind":"MOVE","destination_id":"loc-mirror"}}),
+        json!({"kind":"speak","text":"I agree."}),
+        json!({"kind":"speak","text":"I fan the paper dry."}),
+        json!({"kind":"act","action":{"kind":"COMMUNICATE","recipient_ids":["npc-a"],"channel":"speech","speech_text":"I agree."}}),
+    ] {
+        let (root, mut session) = test_session("no-extra-action");
+        let before = session.runtime.projection().unwrap();
+        consequence_tests::next_player(reply);
+        let result = session
+            .dispatch("If the seam is intact, I fan the paper dry.")
+            .unwrap();
+        assert_eq!(
+            result["model_failure"]["error"], "UNAUTHORIZED_ACTION_FACT",
+            "{result}"
+        );
+        assert_eq!(session.runtime.projection().unwrap(), before);
+        assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

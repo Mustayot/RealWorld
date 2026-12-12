@@ -21,25 +21,33 @@ pub(super) enum PlayerInput {
 
 pub(super) fn classify(vocabulary: PlayerVocabulary, text: &str) -> Result<PlayerInput> {
     let plan = parse_bounded_player_intent(vocabulary, text)?;
-    if plan.steps.len() > 1 || !plan.conditions.is_empty() {
-        return Ok(PlayerInput::Model(plan));
+    // An exact duration is a clock control. Vocabulary matches are only hints.
+    if let Some(rest) = wait_argument(text.trim()) {
+        if let Some(duration_ms) = parse_duration_ms(rest) {
+            return Ok(PlayerInput::Action {
+                label: "WAIT",
+                intent: player_action_intent(text.trim(), "WAIT", Action::Wait { duration_ms })?,
+            });
+        }
+        if rest
+            .trim()
+            .starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
+            && !player_clause_is_conditional(text)
+            && plan.steps.len() == 1
+            && !rest.contains(['?', '？'])
+        {
+            return Ok(PlayerInput::Clarify {
+                prompt: "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
+                    .into(),
+            });
+        }
     }
-    // Only the original utterance can take the direct path. Normalization
-    // may recognize an action inside an otherwise model-interpreted request.
-    Ok(match recognize_input(vocabulary, text) {
-        RecognizedInput::Action { label, action } => PlayerInput::Action {
-            label,
-            intent: player_action_intent(text.trim(), label, action)?,
-        },
-        RecognizedInput::Clarify { prompt } => PlayerInput::Clarify { prompt },
-        RecognizedInput::NaturalLanguage => PlayerInput::Model(plan),
-    })
+    Ok(PlayerInput::Model(plan))
 }
 
 enum RecognizedInput {
     NaturalLanguage,
     Action { label: &'static str, action: Action },
-    Clarify { prompt: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +66,8 @@ pub(super) struct PlayerIntentEnvelope {
     conditions: Vec<String>,
     steps: Vec<PlayerIntentStep>,
     action_intent: Option<ActionIntent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exact_hint: Option<ActionIntent>,
 }
 
 fn parse_bounded_player_intent(
@@ -90,7 +100,7 @@ fn parse_bounded_player_intent(
                 action.validate()?;
                 Some(action)
             }
-            RecognizedInput::NaturalLanguage | RecognizedInput::Clarify { .. } => None,
+            RecognizedInput::NaturalLanguage => None,
         };
         // Preserve every clause, including a conditional step whose action
         // cannot yet be executed.  The typed fast path is only a
@@ -137,7 +147,15 @@ fn parse_bounded_player_intent(
         )?)
     };
 
+    let full = input.trim();
+    let exact_hint = match recognize_input(vocabulary, full.strip_prefix("请").unwrap_or(full)) {
+        RecognizedInput::Action { label, action } if steps.len() == 1 && conditions.is_empty() => {
+            Some(player_action_intent(full, label, action)?)
+        }
+        _ => None,
+    };
     Ok(PlayerIntentEnvelope {
+        exact_hint,
         original_text: input.to_owned(),
         goal: bounded_player_goal(input),
         conditions,
@@ -294,19 +312,15 @@ fn bounded_player_goal(input: &str) -> Option<String> {
 fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput {
     let input = input.trim();
     if input.is_empty() {
-        return RecognizedInput::Clarify {
-            prompt: "请说明你要去哪里、等待多久、调查什么，或直接说话。".into(),
-        };
+        return RecognizedInput::NaturalLanguage;
     }
 
     if let Some(rest) =
         strip_any_prefix(input, &["去", "前往", "走到", "到", "进入", "go ", "move "])
     {
-        let target = rest.trim().trim_matches(['。', '！', '!', '？', '?']);
+        let target = rest.trim().trim_end_matches(['。', '！', '!']);
         let Some(destination_id) = vocabulary.location_id(target) else {
-            return RecognizedInput::Clarify {
-                prompt: movement_prompt(vocabulary),
-            };
+            return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {
             label: "MOVE",
@@ -318,10 +332,7 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
 
     if let Some(rest) = wait_argument(input) {
         let Some(duration_ms) = parse_duration_ms(rest) else {
-            return RecognizedInput::Clarify {
-                prompt: "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
-                    .into(),
-            };
+            return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {
             label: "WAIT",
@@ -333,9 +344,7 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
         strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
     {
         let Some((target_id, affordance_id)) = vocabulary.investigation(rest.trim()) else {
-            return RecognizedInput::Clarify {
-                prompt: "请明确要调查的目标。".into(),
-            };
+            return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {
             label: "INVESTIGATE",
@@ -360,9 +369,7 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
 
     if let Some((item, recipient)) = input.split_once("交给") {
         let Some((item_id, to_actor_id)) = vocabulary.transfer(item, recipient) else {
-            return RecognizedInput::Clarify {
-                prompt: "请明确要交接的物品和接收者。".into(),
-            };
+            return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {
             label: "TRANSFER",
@@ -380,15 +387,6 @@ fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {
     prefixes
         .iter()
         .find_map(|prefix| input.strip_prefix(prefix))
-}
-
-fn movement_prompt(vocabulary: PlayerVocabulary) -> String {
-    let names = vocabulary.location_names().collect::<Vec<_>>();
-    match names.as_slice() {
-        [] => "请指定目的地。".into(),
-        [only] => format!("请指定{only}。"),
-        [rest @ .., last] => format!("请指定{}或{last}。", rest.join("、")),
-    }
 }
 
 fn parse_duration_ms(text: &str) -> Option<u64> {
@@ -630,19 +628,9 @@ mod tests {
     #[test]
     fn location_vocabulary_is_selected_by_fixture() {
         use crate::product_world::{MOUNTAIN_INN_WORLD_ID, PRODUCT_WORLD_ID};
-        for (world, local, foreign, guidance) in [
-            (
-                PRODUCT_WORLD_ID,
-                ARCHIVE_LOCATIONS,
-                INN_LOCATIONS,
-                "请指定门厅、阅览室或档案室。",
-            ),
-            (
-                MOUNTAIN_INN_WORLD_ID,
-                INN_LOCATIONS,
-                ARCHIVE_LOCATIONS,
-                "请指定霜脊山口、回声岭旅店或风口马厩。",
-            ),
+        for (world, local, foreign) in [
+            (PRODUCT_WORLD_ID, ARCHIVE_LOCATIONS, INN_LOCATIONS),
+            (MOUNTAIN_INN_WORLD_ID, INN_LOCATIONS, ARCHIVE_LOCATIONS),
         ] {
             let fixture = ProductWorldFixture::for_world_id(world).unwrap();
             let vocabulary = fixture.player_vocabulary();
@@ -654,13 +642,10 @@ mod tests {
                 for term in terms.iter().copied().chain([id]) {
                     let input = format!("去{term}！");
                     let get_intent = || {
-                        let PlayerInput::Action { label, intent } =
-                            classify(vocabulary, &input).unwrap()
-                        else {
+                        let PlayerInput::Model(plan) = classify(vocabulary, &input).unwrap() else {
                             panic!("{world}: expected a direct move for {input}");
                         };
-                        assert_eq!(label, "MOVE");
-                        intent
+                        plan.exact_hint.unwrap()
                     };
                     let intent = get_intent();
                     assert_eq!(intent.steps.len(), 1);
@@ -685,7 +670,7 @@ mod tests {
                 assert!(
                     matches!(
                         classify(vocabulary, &input).unwrap(),
-                        PlayerInput::Clarify { prompt } if prompt == guidance
+                        PlayerInput::Model(plan) if plan.exact_hint.is_none()
                     ),
                     "{world}: {input}"
                 );
@@ -721,11 +706,11 @@ mod tests {
                 }),
             ),
         ];
-        for (input, expected_label, digest, action) in cases {
-            let PlayerInput::Action { label, intent } = classify_archive(input).unwrap() else {
+        for (input, _label, digest, action) in cases {
+            let PlayerInput::Model(plan) = classify_archive(input).unwrap() else {
                 panic!("expected a direct action for {input}");
             };
-            assert_eq!(label, expected_label);
+            let intent = plan.exact_hint.unwrap();
             assert_eq!(intent.intent_id, format!("product-player-intent-{digest}"));
             assert_eq!(
                 json!(intent.steps),
@@ -768,11 +753,11 @@ mod tests {
             ),
         ] {
             for input in inputs {
-                let PlayerInput::Action { intent, .. } = classify(archive, input).unwrap() else {
+                let PlayerInput::Model(plan) = classify(archive, input).unwrap() else {
                     panic!("expected interaction for {input}");
                 };
                 assert_eq!(
-                    intent.steps[0].action,
+                    plan.exact_hint.unwrap().steps[0].action,
                     Action::Interact {
                         target_id: target_id.into(),
                         affordance_id: affordance_id.into(),
@@ -785,11 +770,10 @@ mod tests {
             for recipient in [actor_id, name] {
                 for (item, item_id) in [("钥匙", "archive-key"), ("纸条", "note-paper")] {
                     let input = format!("把{item}交给{recipient}");
-                    let PlayerInput::Action { label, intent } = classify(archive, &input).unwrap()
-                    else {
+                    let PlayerInput::Model(plan) = classify(archive, &input).unwrap() else {
                         panic!("expected transfer for {input}");
                     };
-                    assert_eq!(label, "TRANSFER");
+                    let intent = plan.exact_hint.unwrap();
                     assert_eq!(
                         intent.steps[0].action,
                         Action::Transfer {
@@ -832,13 +816,11 @@ mod tests {
             ),
         ] {
             for input in inputs {
-                let PlayerInput::Clarify { prompt } = classify(vocabulary, input).unwrap() else {
-                    panic!("expected clarification for {input}");
+                let PlayerInput::Model(plan) = classify(vocabulary, input).unwrap() else {
+                    panic!("missing vocabulary should not prevent interpretation: {input}");
                 };
-                assert!(matches!(
-                    prompt.as_str(),
-                    "请明确要调查的目标。" | "请明确要交接的物品和接收者。"
-                ));
+                assert!(plan.exact_hint.is_none());
+                assert_eq!(plan.original_text(), *input);
             }
         }
         let PlayerInput::Model(plan) = classify(inn, "打开档案柜").unwrap() else {
@@ -875,10 +857,10 @@ mod tests {
 
     #[test]
     fn direct_input_uses_original_text_and_preserves_action_identity() {
-        let PlayerInput::Action { label, intent } = classify_archive("go mirror").unwrap() else {
+        let PlayerInput::Model(plan) = classify_archive("go mirror").unwrap() else {
             panic!("expected a direct move");
         };
-        assert_eq!(label, "MOVE");
+        let intent = plan.exact_hint.unwrap();
         assert_eq!(
             intent.intent_id,
             "product-player-intent-282324267c7f3112f3a92d2c6777d5db"
@@ -889,7 +871,7 @@ mod tests {
         );
         assert!(matches!(
             classify_archive("go nowhere").unwrap(),
-            PlayerInput::Clarify { .. }
+            PlayerInput::Model(plan) if plan.exact_hint.is_none()
         ));
 
         let PlayerInput::Model(plan) = classify_archive("请去门厅").unwrap() else {

@@ -5,12 +5,41 @@ use rusqlite::{Connection, OpenFlags};
 use std::cell::{Cell, RefCell};
 
 thread_local! {
+    static PLAYER: RefCell<Option<Value>> = const { RefCell::new(None) };
     static STARTS:Cell<u64>=const{Cell::new(0)};
     static STOP:Cell<&'static str>=const{Cell::new("")};
     static SIGNAL:RefCell<Option<PauseSignal>>=const{RefCell::new(None)};
     static IDLE_CONTROL:Cell<bool>=const{Cell::new(false)};
     static RETURN_POLICY:Cell<bool>=const{Cell::new(false)};
 }
+pub(super) fn next_player(reply: Value) {
+    PLAYER.set(Some(reply));
+}
+
+fn setup_transfer(session: &mut ProductSession) {
+    let intent = ActionIntent::with_id(
+        "setup",
+        vec![ActionStep {
+            step_id: "setup-step".into(),
+            depends_on: vec![],
+            action: Action::Transfer {
+                item_id: "note-paper".into(),
+                to_actor_id: "npc-a".into(),
+            },
+        }],
+    )
+    .unwrap();
+    let occurrence = session.runtime.allocate_product_input_occurrence().unwrap();
+    let intent =
+        player_input::bind_typed_occurrence(&session.meta.session_id, &occurrence, intent).unwrap();
+    assert_eq!(
+        session
+            .player_typed_action("把纸条交给林岑", "TRANSFER", intent)
+            .unwrap()["status"],
+        "Accepted"
+    );
+}
+
 pub(crate) fn cut(stage: &str) {
     if stage == "after-start" {
         STARTS.set(STARTS.get() + 1);
@@ -28,6 +57,10 @@ pub(crate) fn cut(stage: &str) {
 /// One policy over actual serialized fields. Never read a path, arm or
 /// producer-side projection; an utterance claiming ownership is not enough.
 pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
+    if let Some(reply) = PLAYER.take() {
+        assert_eq!(request.role, ResearchRole::ActorIntent);
+        return Ok(reply);
+    }
     if !RETURN_POLICY.get() || request.role != ResearchRole::ActorIntent {
         return Ok(normal);
     }
@@ -401,7 +434,7 @@ fn choice_survives_silence_reopen_and_sibling_forks() {
         let mut session = ProductSession::open(&path, None).unwrap();
         match arm {
             "give" => {
-                session.dispatch("把纸条交给林岑").unwrap();
+                setup_transfer(&mut session);
             }
             "claim" => {
                 session.dispatch("/say I gave you the note.").unwrap();

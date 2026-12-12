@@ -297,6 +297,19 @@ where
         return Err(Error::new("STALE_EPOCH"));
     }
     host.verify_product_open_context(&outcome, &runtime.projection()?)?;
+    if context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1" {
+        if open_proposal.as_ref().is_some_and(|proposal| {
+            proposal.changes.iter().any(|c| {
+                matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
+                if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
+            })
+        }) {
+            return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
+        }
+        if identity.actor_id == "player" {
+            check_player_response(context.product_actor_state, &decision)?;
+        }
+    }
     let authority = if let Some(proposal) = open_proposal {
         let experience = product_experience_update(
             runtime,
@@ -489,6 +502,90 @@ where
         call_state,
         authority,
     })
+}
+
+/// A typed reply may implement the first explicit step, not a different one.
+/// Verbatim speech still has to be an explicit choice in the semantic judgment.
+fn check_player_response(state: &Value, decision: &Value) -> Result<()> {
+    let plan = &state["player_intent"];
+    let input = plan["original_text"]
+        .as_str()
+        .ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+    let action = &decision["action"];
+    let quoted = |text: &Value| {
+        text.as_str().is_some_and(|s| {
+            !s.trim().is_empty()
+                && (s == input
+                    || input
+                        .split_once([':', '：'])
+                        .is_some_and(|(_, body)| body.trim() == s)
+                    || [('"', '"'), ('“', '”'), ('「', '」')]
+                        .iter()
+                        .any(|&(start, end)| {
+                            input
+                                .split_once(start)
+                                .and_then(|(_, body)| body.strip_suffix(end))
+                                == Some(s)
+                        }))
+        })
+    };
+    let allowed = match decision["kind"].as_str() {
+        Some("speak") => quoted(&decision["text"]),
+        Some("act") if action["kind"] == "COMMUNICATE" => quoted(&action["speech_text"]),
+        Some("act") => {
+            let step = &plan["steps"][0];
+            step["condition"].is_null()
+                && action == &step["action"]
+                && (plan["exact_hint"]["steps"][0]["action"] == *action
+                    || (plan["steps"]
+                        .as_array()
+                        .is_some_and(|steps| steps.len() > 1)
+                        && step["text"]
+                            .as_str()
+                            .is_some_and(|first| input.starts_with(first))))
+        }
+        Some("open_proposal")
+            if decision["proposal"]["changes"]
+                .as_array()
+                .is_some_and(|changes| {
+                    changes.iter().any(|change| {
+                        matches!(
+                            change["predicate"].as_str(),
+                            Some("position_changed" | "ownership_transferred" | "lock_state")
+                        )
+                    })
+                })
+                && decision["proposal"]["reasoning_summary"]
+                    .as_str()
+                    .and_then(|summary| summary.strip_prefix(input))
+                    .and_then(|rest| rest.strip_prefix([':', '：']))
+                    .is_none_or(|rest| rest.trim().is_empty()) =>
+        {
+            false
+        }
+        Some("open_proposal") => {
+            decision["proposal"]["changes"]
+                .as_array()
+                .is_some_and(|changes| {
+                    changes.iter().all(|change| {
+                        !matches!(
+                            change["op"].as_str(),
+                            Some(
+                                "utterance_record"
+                                    | "action_wait"
+                                    | "actor_activate"
+                                    | "local_rule_enact"
+                            )
+                        )
+                    })
+                })
+        }
+        _ => true,
+    };
+    if !allowed {
+        return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
+    }
+    Ok(())
 }
 
 fn product_actor_intent(actor_id: &str, call_id: &str, action: Action) -> Result<ActionIntent> {

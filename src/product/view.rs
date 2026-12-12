@@ -52,6 +52,8 @@ pub struct ProductAuthorizedView {
     pub deliveries: Vec<ProductDelivery>,
     pub actor_id: String,
     pub location_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub witnessed_location_label: Option<String>,
     pub location_receipt: Option<ProductReceiptRef>,
     pub reachable_location_ids: Vec<String>,
     /// Recent actions authored by this principal, derived only from its
@@ -380,6 +382,16 @@ fn select_material(
     if let Some(r) = &view.location_receipt {
         selected.insert(r.receipt_id.clone());
     }
+    for fact in projection.current_facts.values().filter(|f| {
+        !f.retired && f.predicate == "ownership_transferred" && f.object.value == view.actor_id
+    }) {
+        if let Some((r, _)) = rows
+            .iter()
+            .find(|(r, _)| projection.witnesses(&r.receipt_id, &view.actor_id, fact))
+        {
+            selected.insert(r.receipt_id.clone());
+        }
+    }
     for delivery in &view.deliveries {
         if delivery.currently_held {
             selected.insert(delivery.receipt.receipt_id.clone());
@@ -431,6 +443,39 @@ fn select_material(
     view.recent_actions
         .retain(|a| rows.iter().any(|(r, _)| a["event_id"] == r.event_id));
     Ok(())
+}
+
+/// Provide only current values joined to selected receipts. Provenance from
+/// an issuer's private record must not spill into a recipient's own view.
+pub(crate) fn witnessed_state(
+    runtime: &OpenRuntime,
+    view: &ProductAuthorizedView,
+    listeners: &[String],
+) -> Result<Value> {
+    let current = runtime.projection()?;
+    let mut facts = Vec::new();
+    for fact in current.current_facts.values().filter(|f| !f.retired) {
+        if let Some(id) = view
+            .historical_receipt_ids
+            .iter()
+            .find(|id| current.witnesses(id, &view.actor_id, fact))
+        {
+            facts.push(
+                json!({"fact_id":fact.fact_id,"subject_ref":fact.subject_ref,
+                "predicate":fact.predicate,"value":fact.object.value,"receipt_id":id}),
+            );
+        }
+    }
+    if !facts
+        .iter()
+        .any(|f| f["predicate"] == "position_changed" && f["value"] == json!(view.location_id))
+    {
+        return Err(Error::new("OPEN_BLOCKED"));
+    }
+    Ok(
+        json!({"schema":"ordinary/1", "sim_time_ms":current.sim_time_ms,
+        "facts":facts,"listeners":listeners,"location_label":view.witnessed_location_label}),
+    )
 }
 
 fn public_world_facts(view: &ProductAuthorizedView) -> Vec<Value> {
@@ -528,6 +573,7 @@ fn build_view(
         deliveries: Vec::new(),
         actor_id: actor_id.into(),
         location_id: None,
+        witnessed_location_label: None,
         location_receipt: None,
         reachable_location_ids: Vec::new(),
         recent_actions: Vec::new(),
@@ -692,6 +738,10 @@ fn build_view(
         }
         if deliveries(&mut view, projection, &receipt, &payload)?
             || witnessed_position.is_some()
+            || projection
+                .current_facts
+                .values()
+                .any(|f| projection.witnesses(&receipt.receipt_id, actor_id, f))
             || heard
         {
             scoped.push((receipt, payload));
@@ -770,6 +820,14 @@ fn build_view(
     let keep_from = recent_action_receipts.len().saturating_sub(8);
     view.recent_action_receipts = recent_action_receipts.into_iter().skip(keep_from).collect();
     if let Some(location) = &view.location_id {
+        if let Some(entity) = projection.entities.get(location)
+            && entity.semantic_kind == "location"
+            && scoped
+                .iter()
+                .any(|(r, _)| projection.witnesses_entity(&r.receipt_id, actor_id, location))
+        {
+            view.witnessed_location_label = Some(entity.label.clone());
+        }
         view.reachable_location_ids = fixture
             .routes()
             .iter()
@@ -852,6 +910,14 @@ fn recent_authorized_actions(
                     ))
                 }
                 "fact_assert" => match change.data.get("predicate").and_then(Value::as_str) {
+                    Some(predicate) if change.data["qualifiers"]["previous"].is_string() => Some((
+                        "CONSEQUENCE",
+                        json!({
+                            "subject": change.data["subject_ref"], "predicate": predicate,
+                            "object": change.data["object"], "cause": change.data["qualifiers"]["cause"],
+                            "world_event": change.data["qualifiers"]["world_event"], "reason_code":"FACT_REPLACED"
+                        }),
+                    )),
                     Some("position_changed") => Some((
                         "MOVE",
                         json!({
@@ -906,7 +972,12 @@ fn current_position_fact<'a>(
             && fact.subject_ref == actor_id
             && matches!(fact.predicate.as_str(), "position" | "position_changed")
             && fact.object.kind == OpenObjectKind::Ref
-            && fixture.location_ids().contains(&fact.object.value.as_str())
+            && (fixture.location_ids().contains(&fact.object.value.as_str())
+                || (fact.qualifiers.contains_key("previous")
+                    && projection
+                        .entities
+                        .get(&fact.object.value)
+                        .is_some_and(|e| e.semantic_kind == "location")))
     });
     let result = positions.next();
     if positions.next().is_some() {

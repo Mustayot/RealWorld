@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Send ordinary player attempts intact for scoped interpretation. Bind
+  operative changes of position, possession and keyed locks to witnessed
+  prior facts rather than a list of allowed causes. See [ADR-0004](docs/decisions/adr-0004-product-consequences.md).
+
 - Support one-decision play and recipient-only handoff notices. The first
   new product transfer upgrades that event and subsequent events to reducer
   v4; older builds cannot continue those histories. See [ADR-0004](docs/decisions/adr-0004-product-consequences.md).

@@ -710,7 +710,7 @@ impl ProductSession {
             "branch_id": self.meta.branch_id,
             "player_identity": product_player_identity(&self.meta.session_id),
             "prompt_layout": self.mode.prompt_layout(),
-            "player_input": "明确命令走快速路径；其他自然语言由当前模式的决策器解释为行动、交流、调查、物品交互或澄清，再由权威系统裁决。",
+            "player_input": "直接描述你想做的事。/say 只说话，wait 5s 只等待。离线模拟不推断陌生行为。",
             "commands": ["/look", "/step", "/wait", "/say <text>", "/pause", "/resume", "/status", "/quit", "/fork <dir>"],
             "notice": if self.mode.label() == "LIVE" { "LIVE 仅因显式有效 A3/A4 配置启用" } else { "OFFLINE_FIXTURE；没有真实 POST" },
         })
@@ -1160,6 +1160,10 @@ impl ProductSession {
             }
         })?;
         let mut product_actor_state = product_actor_state;
+        if self.meta.matched_study.is_none() {
+            product_actor_state["ordinary_play"] =
+                crate::product_view::witnessed_state(&self.runtime, &player_view, &recipients)?;
+        }
         product_actor_state["player_identity"] = json!(player_identity);
         product_actor_state["player_intent"] =
             serde_json::to_value(&bounded_intent).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
@@ -1392,13 +1396,20 @@ impl ProductSession {
                         mind_receipt_refs.push(receipt.receipt_id.clone());
                     }
                 }
-                let product_actor_state = build_product_actor_state(
+                let mut product_actor_state = build_product_actor_state(
                     &self.runtime,
                     &self.fixture,
                     actor,
                     &actor_view,
                     None,
                 )?;
+                if self.meta.matched_study.is_none() && !self.player_silent_control {
+                    product_actor_state["ordinary_play"] = crate::product_view::witnessed_state(
+                        &self.runtime,
+                        &actor_view,
+                        &communication_recipient_ids,
+                    )?;
+                }
                 let mut scoped_sources = sources.scoped_sources.clone();
                 if let Some(mind_source) =
                     actor_mind_source(&self.runtime, &AuthContext::Npc(actor.into()))?
@@ -2129,6 +2140,9 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
             Some("act") => render_action(vocabulary, &decision["action"]),
             Some("speak") => format!("说：“{}”", decision["text"].as_str().unwrap_or("")),
             Some("clarify") => format!("需要澄清：“{}”", decision["text"].as_str().unwrap_or("")),
+            Some("idle") if output["mode"] == "OFFLINE_FIXTURE" => {
+                "离线模拟未作语义判断，世界未改变。".into()
+            }
             Some("idle") => "未提出行动".into(),
             Some("open_proposal") => {
                 let changes = decision["proposal"]["changes"]
@@ -2137,7 +2151,18 @@ fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Val
                     .unwrap_or(0);
                 match output["authority"]["authority_status"].as_str() {
                     Some("accepted") => format!("开放语义提案获准（{changes} 项变化）"),
-                    Some("clarify") => "需要澄清对象或条件；没有写入变化。".into(),
+                    Some("clarify") => format!(
+                        "需要澄清：{}",
+                        decision["proposal"]["safe_question"]
+                            .as_str()
+                            .unwrap_or("尚无明确问题。")
+                    ),
+                    Some("rejected") if decision["proposal"]["disposition"] == "reject" => format!(
+                        "没有发生：{}",
+                        decision["proposal"]["reasoning_summary"]
+                            .as_str()
+                            .unwrap_or("未给出理由。")
+                    ),
                     Some("rejected") => "提案被拒绝；没有写入变化。".into(),
                     Some("rejudge") => "需要重新判断；本次未追加请求或写入变化。".into(),
                     _ => "开放语义提案尚无已确认结果。".into(),
@@ -2250,11 +2275,13 @@ fn render_round(vocabulary: PlayerVocabulary, output: &Value) -> String {
 
 fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&str>) -> String {
     let mut lines = vec![format!(
-        "[{}] 你在 {}；可去：{}",
+        "[{}] 你在 {}；已知路线：{}",
         mode.unwrap_or("PRODUCT"),
-        view["location_id"]
+        view["witnessed_location_label"]
             .as_str()
-            .map(|id| location_label(vocabulary, id))
+            .or_else(|| view["location_id"]
+                .as_str()
+                .map(|id| location_label(vocabulary, id)))
             .unwrap_or("未知位置"),
         view["reachable_location_ids"]
             .as_array()
@@ -2265,7 +2292,7 @@ fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&
                     .map(|id| location_label(vocabulary, id))
                     .collect::<Vec<_>>();
                 if labels.is_empty() {
-                    "无".into()
+                    "尚未记录".into()
                 } else {
                     labels.join("、")
                 }
@@ -2306,9 +2333,11 @@ fn render_player_view(vocabulary: PlayerVocabulary, view: &Value, mode: Option<&
 fn render_player_position(vocabulary: PlayerVocabulary, view: &Value) -> String {
     format!(
         "玩家当前：{}",
-        view["location_id"]
+        view["witnessed_location_label"]
             .as_str()
-            .map(|id| location_label(vocabulary, id))
+            .or_else(|| view["location_id"]
+                .as_str()
+                .map(|id| location_label(vocabulary, id)))
             .unwrap_or("未知位置")
     )
 }
@@ -2737,6 +2766,8 @@ fn provider_exchange_with_control(
             } else if request.role == ResearchRole::MindInterpreter {
                 let body = parse_json_persisted(&request.body)?;
                 offline::mind_update(&body, actor_id)?
+            } else if actor_id == "player" {
+                offline::player_decision(&parse_json_persisted(&request.body)?)?
             } else if let Some(destination_id) = actor_view.reachable_location_ids.first() {
                 json!({
                     "kind": "act",
@@ -3011,7 +3042,7 @@ mod tests {
             ]
         });
         let look = render_console_output(inn, "/look", &json!({"view": view}));
-        assert!(look.contains("你在 回声岭旅店；可去：风口马厩、loc-mirror"));
+        assert!(look.contains("你在 回声岭旅店；已知路线：风口马厩、loc-mirror"));
         assert!(look.contains("裴照：hello\n你：thanks"));
         assert!(!look.contains("霜脊山口"));
         let round = render_console_output(
@@ -3282,13 +3313,14 @@ mod tests {
             let (root, mut session) = test_session_for_world("world-names", world);
             let look = session.handle_line("/look");
             assert!(look.contains(start) && look.contains(destination));
-            let before = session.status().unwrap();
-            let clarification = session.dispatch(&format!("去{foreign}")).unwrap();
-            assert_eq!(clarification["player_action"], "CLARIFY");
-            let prompt = clarification["prompt"].as_str().unwrap();
-            assert!(prompt.contains(start) && !prompt.contains(foreign));
-            assert_eq!(session.status().unwrap(), before);
-            assert_eq!(session.host.reserved_provider_call_count().unwrap(), 0);
+            let before = session.runtime.projection().unwrap();
+            let request = format!("去{foreign}");
+            let interpreted = session.dispatch(&request).unwrap();
+            assert_eq!(interpreted["player_action"], "MODEL_PROPOSED");
+            assert_eq!(interpreted["intent"]["original_text"], request);
+            assert!(interpreted["event_id"].is_null());
+            assert_eq!(session.runtime.projection().unwrap(), before);
+            assert_eq!(session.host.reserved_provider_call_count().unwrap(), 1);
             // At the shared starting location, the speaker's actual committed
             // event and the player's own receipt must agree before we name them.
             let recipients = vec!["player".to_owned()];
@@ -3348,7 +3380,8 @@ mod tests {
             );
 
             let action = session.dispatch(&format!("去{destination}")).unwrap();
-            assert_eq!(action["player_action"], "MOVE");
+            assert_eq!(action["player_action"], "MODEL_PROPOSED");
+            assert_eq!(action["decision"]["action"]["kind"], "MOVE");
             assert_eq!(action["player_view"]["location_id"], destination_id);
             assert!(
                 session
@@ -3794,6 +3827,9 @@ mod tests {
     fn natural_language_keeps_original_goal_conditions_and_composite_steps() {
         let (root, mut session) = test_session("intent");
         let input = "先去阅览室，再检查档案柜；如果登记通过再申请查阅档案";
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"MOVE","destination_id":"loc-mirror"}}),
+        );
         let output = session.dispatch(input).expect("natural-language dispatch");
 
         assert_eq!(output["player_action"], "MODEL_PROPOSED");
@@ -3839,6 +3875,9 @@ mod tests {
     #[test]
     fn composite_execution_reports_completed_and_unfinished_steps() {
         let (root, mut session) = test_session("partial");
+        consequence_tests::next_player(json!({"kind":"act","action":{
+            "kind":"INTERACT","target_id":"note-paper","affordance_id":"inspect_note","arguments":{}
+        }}));
         let output = session
             .dispatch("检查随身纸条，然后去档案室")
             .expect("composite natural-language dispatch");

@@ -188,6 +188,51 @@ impl OpenProjection {
         }
     }
 
+    // Only an authorized receipt of the same event can witness a row.
+    fn witnesses_row(&self, id: &str, actor: &str, row: &str) -> bool {
+        let Some((seq, _)) = row
+            .split_once('-')
+            .and_then(|(_, rest)| rest.split_once('-'))
+        else {
+            return false;
+        };
+        self.knowledge_receipts.get(id).is_some_and(|r| {
+            r.observer_id == actor && r.source_event_ref == format!("open-event-{seq}")
+        })
+    }
+
+    pub(crate) fn witnesses_entity(&self, id: &str, actor: &str, row: &str) -> bool {
+        if !self.witnesses_row(id, actor, row) {
+            return false;
+        }
+        let Some(entity) = self.entities.get(row) else {
+            return false;
+        };
+        // A sibling handoff's observer does not witness an entity creation.
+        crate::wire::parse_json_persisted(self.knowledge_receipts[id].permitted_payload.as_bytes())
+            .ok()
+            .is_some_and(|payload| {
+                payload["claims"].as_array().is_some_and(|claims| {
+                    claims
+                        .iter()
+                        .filter_map(|claim| {
+                            serde_json::from_str::<OpenEntity>(claim.as_str()?).ok()
+                        })
+                        .any(|candidate| &candidate == entity)
+                })
+            })
+    }
+
+    pub(crate) fn witnesses(&self, id: &str, actor: &str, fact: &OpenFact) -> bool {
+        !fact.retired
+            && match fact.predicate.as_str() {
+                "position_changed" => fact.subject_ref == actor,
+                "ownership_transferred" => fact.object.value == actor,
+                _ => false,
+            }
+            && self.witnesses_row(id, actor, &fact.fact_id)
+    }
+
     pub(crate) fn local_rule_applies_to(&self, rule: &LocalRule, actor: &str) -> bool {
         let mut locations = self.current_facts.values().filter(|f| {
             !f.retired
