@@ -132,7 +132,12 @@ uses a separate session directory and loads operator JSON through
   returned by /fork. Live calls cover player, NPC, mind and bounded retry;
   quota is the smaller of profile and approval limits.
 - The interactive timer can start a single NPC decision after two seconds.
-  A visible result or error stops automatic advancement until another action.
+  A permitted message or delivery from a timer step or explicit `/step`
+  holds subsequent automatic advancement until the player replies or
+  explicitly continues. `/look` and `/status` do not continue. An explicit
+  `/wait` still runs a whole round; a visible result holds the following
+  timer step. A clarification or incomplete interpretation still needs
+  a player response. An error propagated by the timed step holds the timer.
   The terminal sees complete lines, not typing or OS focus events. Use
   `/pause` before stepping away. Use `command-stream` for no timer.
 - A failed interpretation no longer requests a repair by default. To allow

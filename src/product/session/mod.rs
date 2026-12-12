@@ -725,9 +725,20 @@ impl ProductSession {
     }
 
     fn handle_line_with_error(&mut self, line: &str) -> (String, Option<Error>) {
+        let (output, error, _) = self.handle_console_line(line);
+        (output, error)
+    }
+
+    // The interactive host needs the structured outcome, not the rendered line
+    // or a guess based only on the input verb. Other drivers ignore the effect.
+    fn handle_console_line(&mut self, line: &str) -> (String, Option<Error>, ResponseWindow) {
         let input = normalize_input_line(line);
         if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "input", input) {
-            return (format!("ERROR {}", error.code()), Some(error));
+            return (
+                format!("ERROR {}", error.code()),
+                Some(error),
+                ResponseWindow::Unchanged,
+            );
         }
         let (output, error) = match self.dispatch(input) {
             Ok(value) => (value, None),
@@ -738,8 +749,17 @@ impl ProductSession {
         if let Err(error) = append_transcript(&self.root.join(TRANSCRIPT_FILE), "output", &rendered)
             && self.command_stream
         {
-            return (format!("ERROR {}", error.code()), Some(error));
+            return (
+                format!("ERROR {}", error.code()),
+                Some(error),
+                ResponseWindow::Unchanged,
+            );
         }
+        let response_window = if error.is_none() {
+            response_window_after_line(input, &output)
+        } else {
+            ResponseWindow::Unchanged
+        };
         (
             if input.split_whitespace().next() == Some("/wait") && error.is_none() {
                 render_round(self.fixture.player_vocabulary(), &round_display(&output))
@@ -747,6 +767,7 @@ impl ProductSession {
                 render_console_output(self.fixture.player_vocabulary(), input, &output)
             },
             error,
+            response_window,
         )
     }
 
@@ -1993,8 +2014,77 @@ fn product_player_identity(session_id: &str) -> String {
     )
 }
 
+enum ResponseWindow {
+    Unchanged,
+    Await,
+    Continue,
+}
+
+impl ResponseWindow {
+    fn for_step(stop: &Value) -> Self {
+        match stop.as_str() {
+            Some("Visible") => Self::Await,
+            Some("QuietBound") => Self::Continue,
+            _ => Self::Unchanged,
+        }
+    }
+
+    fn after_step(frame: &PlayerFrame) -> Self {
+        if frame.stop == StepStop::Visible {
+            Self::Await
+        } else {
+            Self::Continue
+        }
+    }
+
+    fn apply(self, awaiting_player: &mut bool) {
+        match self {
+            Self::Unchanged => {}
+            Self::Await => *awaiting_player = true,
+            Self::Continue => *awaiting_player = false,
+        }
+    }
+}
+
+fn response_window_after_line(input: &str, outcome: &Value) -> ResponseWindow {
+    let command = input.split_whitespace().next().unwrap_or_default();
+    match command {
+        "/step" => ResponseWindow::for_step(&outcome["stop"]),
+        "/wait" => {
+            // Fixed rounds remain a coarse, explicitly requested advance. If
+            // the round displayed anything, do not start the next timer step.
+            let view = round_display(outcome);
+            if ["received_messages", "deliveries"].iter().any(|&key| {
+                view["player_view"][key]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty())
+            }) {
+                ResponseWindow::Await
+            } else {
+                ResponseWindow::Continue
+            }
+        }
+        "/resume" | "/say" => ResponseWindow::Continue,
+        "" | "/look" | "/status" | "/help" | "/pause" | "/fork" | "/quit" => {
+            ResponseWindow::Unchanged
+        }
+        _ if outcome["player_action"] == "CLARIFY"
+            || outcome["decision"]["kind"] == "clarify"
+            || outcome["decision"]["action"]["kind"] == "CLARIFY"
+            || outcome["authority"]["authority_status"] == "clarify"
+            || outcome.get("model_failure").is_some() =>
+        {
+            // A submitted line is not necessarily a settled player response.
+            // In particular, reserve no next NPC turn while the console asks
+            // what the player meant or reports an unresolved interpretation.
+            ResponseWindow::Await
+        }
+        _ => ResponseWindow::Continue,
+    }
+}
+
 fn render_console_output(vocabulary: PlayerVocabulary, input: &str, output: &Value) -> String {
-    if input == "/step"
+    if input.split_whitespace().next() == Some("/step")
         && let Some(text) = output["text"].as_str()
     {
         return text.to_owned();
@@ -2524,11 +2614,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             .split_whitespace()
                             .next()
                             .unwrap_or_default();
-                        let (output, error) = session.handle_line_with_error(&line);
-                        if error.is_none() && !matches!(command, "" | "/look" | "/status" | "/help")
-                        {
-                            awaiting_player = false;
-                        }
+                        let (output, error, window) = session.handle_console_line(&line);
+                        window.apply(&mut awaiting_player);
                         println!("\n{output}");
                         if matches!(command, "/pause" | "/resume" | "/quit") {
                             if let Some(error) = error {
@@ -2553,7 +2640,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             {
                                 let (output, evidence) = match session.advance(1) {
                                     Ok(value) => {
-                                        awaiting_player = value.stop == StepStop::Visible;
+                                        ResponseWindow::after_step(&value)
+                                            .apply(&mut awaiting_player);
                                         (
                                             value.text.clone(),
                                             serde_json::to_string_pretty(&value)
