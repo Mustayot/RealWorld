@@ -75,6 +75,7 @@ new crate dependency graph or proving lower coupling.
 | File | Responsibility |
 | --- | --- |
 | `src/product/session/mod.rs` | Player session and `realworld_demo` CLI: `init_session_for_world`, `ProductSession` (`open` / `banner` / `dispatch` / `look` / `player_action_or_speech` / `player_speech` / `wait_round` / `status` / `fork`), `replay_session`, `provider_exchange`, `run_cli` |
+| `src/product/session/pacing.rs` | Interactive deadlines, attention holds and line input; `pacing/terminal.rs` owns opt-in terminal events |
 | `src/product/view/scene.rs` | Ordered player observations, witnessed custody, attribution and visible corrections |
 | `src/product/session/presentation.rs` | Deterministic ordinary text, return context and opt-in evidence references |
 | `src/product/session/stepping.rs` | Typed host events, decision boundaries, pause signals and receipt-backed frames |

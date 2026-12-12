@@ -1,0 +1,241 @@
+//! An injected monotonic clock, real sessions and public-safe scripted decisions.
+//! The synthetic policy does not establish human playability or model quality.
+use super::super::{PlayEvent, consequence_tests, replay_session, role_tests, tests::test_session};
+use super::*;
+use serde_json::{Value, json};
+use std::fs;
+
+fn fixture(session: &mut ProductSession) -> Clock {
+    session.aside_receipts = Some(Default::default());
+    Clock::new(Instant::now(), session.scene().unwrap().pending)
+}
+
+fn step(clock: &mut Clock, session: &mut ProductSession, reply: Value) -> String {
+    let before = session.cursor.next_step;
+    consequence_tests::next_player(reply);
+    let output = clock.tick(session, clock.next).unwrap().unwrap_or_default();
+    assert_eq!(session.cursor.next_step, before + 1, "{output}");
+    clock.rearm(clock.next);
+    output
+}
+
+#[test]
+fn rate_only_changes_deadlines_and_never_accumulates_debt() {
+    let mut deltas = Vec::new();
+    for (name, millis) in [("slow", 4000), ("normal", 2000), ("fast", 500)] {
+        let (root, mut session) = test_session(name);
+        let mut clock = fixture(&mut session);
+        let start = clock.next;
+        clock.line(&mut session, &format!("/pace {name}")).unwrap();
+        clock.rearm(start);
+        assert_eq!(clock.next - start, Duration::from_millis(millis));
+        let before = session.runtime.projection().unwrap();
+        clock
+            .tick(&mut session, clock.next - Duration::from_millis(1))
+            .unwrap();
+        assert_eq!(session.cursor.next_step, 0);
+        clock.line(&mut session, "/typo").unwrap();
+        assert!(!clock.held);
+        let idle = step(&mut clock, &mut session, json!({"kind":"idle"}));
+        assert!(idle.is_empty(), "{idle}");
+        let after = session.runtime.projection().unwrap();
+        let elapsed = after.sim_time_ms - before.sim_time_ms;
+        assert!(elapsed > 0);
+        deltas.push(elapsed);
+        assert!(after.utterances.is_empty());
+
+        let later = start + Duration::from_secs(86400);
+        clock.editing = true;
+        clock.tick(&mut session, later).unwrap();
+        assert_eq!(session.cursor.next_step, 1);
+        session.handle_event(PlayEvent::FocusLost).unwrap();
+        clock.line(&mut session, "/look").unwrap();
+        clock.tick(&mut session, later).unwrap();
+        assert_eq!(session.cursor.next_step, 1);
+        clock.line(&mut session, "/resume").unwrap();
+        clock.rearm(later);
+        clock.tick(&mut session, later).unwrap();
+        assert_eq!(session.cursor.next_step, 1);
+        assert_eq!(session.runtime.projection().unwrap(), after);
+        // Delayed wake after a very long stall: one turn, then a fresh interval.
+        let wake = later + Duration::from_secs(86400);
+        clock.tick(&mut session, wake).unwrap();
+        clock.rearm(wake);
+        clock.tick(&mut session, wake).unwrap();
+        assert_eq!(session.cursor.next_step, 2);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+    assert!(deltas.iter().all(|n| n == &deltas[0]));
+}
+
+#[test]
+fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
+    for pace in ["normal", "fast"] {
+        let (root, mut session) = role_tests::life("liv");
+        let mut clock = fixture(&mut session);
+        clock.line(&mut session, &format!("/pace {pace}")).unwrap();
+        clock.rearm(Instant::now());
+        for (listener, words) in [
+            ("kit", "The quay is wet."),
+            ("noor", "So are the ropes."),
+            ("kit", "I know."),
+        ] {
+            let text = step(
+                &mut clock,
+                &mut session,
+                json!({"kind":"speak","text":words,"aside_to":listener}),
+            );
+            assert!(text.contains(words) && !text.contains("是否回应"), "{text}");
+            assert!(!clock.held && !session.scene().unwrap().pending);
+            assert!(!session.handle_line("/look").contains("是否回应"));
+            if listener == "noor" {
+                clock.line(&mut session, "/pause").unwrap();
+                clock
+                    .tick(&mut session, clock.next + Duration::from_secs(90))
+                    .unwrap();
+                assert_eq!(session.cursor.next_step, 2);
+                clock.line(&mut session, "/resume").unwrap();
+                assert!(!clock.held);
+            }
+        }
+        let question = "Liv, are you coming?";
+        let text = step(
+            &mut clock,
+            &mut session,
+            json!({"kind":"speak","text":question}),
+        );
+        assert!(
+            text.contains(question) && text.contains("是否回应"),
+            "{text}"
+        );
+        assert!(clock.held);
+        for command in [
+            "/look",
+            "/recall",
+            "/evidence",
+            "/pace fast",
+            "/pause",
+            "/resume",
+            "/status",
+        ] {
+            clock.line(&mut session, command).unwrap();
+            clock
+                .tick(&mut session, clock.next + Duration::from_secs(999))
+                .unwrap();
+            assert_eq!(session.cursor.next_step, 4, "{command}");
+        }
+        consequence_tests::next_player(
+            json!({"kind":"speak","text":"The tide changed.","aside_to":"kit"}),
+        );
+        let (silent, _) = clock.line(&mut session, "/silent").unwrap();
+        assert!(
+            silent.contains("The tide changed.") && silent.contains("是否回应"),
+            "{silent}"
+        );
+        clock.tick(&mut session, clock.next).unwrap();
+        assert_eq!(session.cursor.next_step, 5);
+        assert!(session.scene().unwrap().pending);
+        assert!(
+            session
+                .runtime
+                .projection()
+                .unwrap()
+                .utterances
+                .values()
+                .all(|u| u.speaker_ref != "player")
+        );
+        clock.line(&mut session, "/quit").unwrap();
+        drop(session);
+        let mut cold = ProductSession::open(&root, None).unwrap();
+        let mut clock = fixture(&mut cold);
+        clock.line(&mut cold, "/resume").unwrap();
+        clock.tick(&mut cold, clock.next).unwrap();
+        assert_eq!(cold.cursor.next_step, 5);
+        assert!(cold.handle_line("/look").contains(question));
+        clock.line(&mut cold, "/say Not today.").unwrap();
+        assert!(!clock.held);
+        let projection = cold.runtime.projection().unwrap();
+        assert_eq!(
+            projection
+                .utterances
+                .values()
+                .filter(|u| u.speaker_ref == "player")
+                .count(),
+            1
+        );
+        drop(cold);
+        assert_eq!(
+            replay_session(&root).unwrap()["replayed_seq"],
+            projection.seq
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn fast_delivery_clarification_and_invalid_attention_never_grant_another_tick() {
+    for reply in [
+        json!({"kind":"act","action":{"kind":"TRANSFER","item_id":"key","to_actor_id":"player"}}),
+        json!({"kind":"speak","text":"Question","aside_to":"player"}),
+        json!({"kind":"speak","text":"Question","aside_to":"stranger"}),
+        json!({"kind":"idle","aside_to":"kit"}),
+    ] {
+        let (root, mut session) = role_tests::life("noor");
+        let mut clock = fixture(&mut session);
+        clock.line(&mut session, "/pace fast").unwrap();
+        clock.rearm(Instant::now());
+        let text = step(&mut clock, &mut session, reply.clone());
+        if reply["kind"] == "act" {
+            assert!(
+                text.contains("收到 key") && session.scene().unwrap().pending,
+                "{text}"
+            );
+            assert_eq!(session.scene().unwrap().held.len(), 1);
+        } else {
+            assert!(
+                text.contains("未完成") && !text.contains("Question"),
+                "{text}"
+            );
+            assert!(session.runtime.projection().unwrap().utterances.is_empty());
+        }
+        assert!(clock.held);
+        clock.tick(&mut session, clock.next).unwrap();
+        assert_eq!(session.cursor.next_step, 1);
+        drop(session);
+        fs::remove_dir_all(root).unwrap();
+    }
+    let (root, mut session) = test_session("clarification-clock");
+    let mut clock = fixture(&mut session);
+    consequence_tests::next_player(json!({"kind":"clarify","text":"Which pier?"}));
+    let (text, _) = clock.line(&mut session, "I head over there.").unwrap();
+    assert!(text.contains("Which pier?"), "{text}");
+    for command in ["/pace fast", "/silent", "/pause", "/resume", "/look"] {
+        clock.line(&mut session, command).unwrap();
+        assert!(clock.held && session.cursor.pending_interpretation);
+        clock.tick(&mut session, clock.next).unwrap();
+    }
+    assert_eq!(session.cursor.next_step, 2);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn machine_commands_do_not_enable_pacing_or_ambient_speech() {
+    let (root, mut session) = role_tests::life("liv");
+    session.command_stream = true;
+    for command in ["/silent", "/pace fast"] {
+        assert_eq!(session.dispatch(command).unwrap_err().code(), "UNSUPPORTED");
+    }
+    assert_eq!(session.cursor.next_step, 0);
+    consequence_tests::next_player(
+        json!({"kind":"speak","text":"Not committed.","aside_to":"kit"}),
+    );
+    assert_eq!(
+        session.dispatch("/step").unwrap_err().code(),
+        "INVALID_SCHEMA"
+    );
+    assert!(session.runtime.projection().unwrap().utterances.is_empty());
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}

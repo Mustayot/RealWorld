@@ -545,6 +545,9 @@ pub struct ProductSession {
     player_silent_control: bool,
     repair_once: bool,
     pause_signal: PauseSignal,
+    // Only a running console has transient attention judgments. On cold
+    // return treat all retained speech as potentially requiring a reply.
+    aside_receipts: Option<std::collections::BTreeSet<String>>,
 }
 
 pub fn init_session(root: impl AsRef<Path>) -> Result<Value> {
@@ -741,6 +744,7 @@ impl ProductSession {
             player_silent_control: false,
             repair_once: false,
             pause_signal: PauseSignal::default(),
+            aside_receipts: None,
         };
         session.finish_lifecycle_open(recovery)?;
         Ok(session)
@@ -808,11 +812,18 @@ impl ProductSession {
                 ResponseWindow::Unchanged,
             );
         }
-        let response_window = if error.is_none() {
-            response_window_after_line(input, &output)
-        } else {
-            ResponseWindow::Unchanged
-        };
+        let response_window =
+            if matches!(input.split_whitespace().next(), Some("/step" | "/silent"))
+                && output["receipts"]
+                    .as_array()
+                    .is_some_and(|rows| self.asides_only(rows.iter().filter_map(Value::as_str)))
+            {
+                ResponseWindow::Unchanged
+            } else if error.is_none() {
+                response_window_after_line(input, &output)
+            } else {
+                ResponseWindow::Unchanged
+            };
         if !self.command_stream && error.is_none() {
             return match self.ordinary_line(input, &output) {
                 Ok(text) => (text, None, response_window),
@@ -867,15 +878,16 @@ impl ProductSession {
                 "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait" => self.wait_round(),
-                "silent" if !self.command_stream && argument.is_empty() => {
-                    self.ensure_running()?;
+                "step" | "silent"
+                    if name == "step" || (!self.command_stream && argument.is_empty()) =>
+                {
+                    if name == "silent" {
+                        self.ensure_running()?;
+                    }
                     self.advance(1).and_then(|frame| {
                         serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
                     })
                 }
-                "step" => self.advance(1).and_then(|frame| {
-                    serde_json::to_value(frame).map_err(|_| Error::new("SERIALIZE_ERROR"))
-                }),
                 "say" => self.player_speech(argument),
                 "pause" => self.pause(),
                 "resume" => {
@@ -1499,6 +1511,13 @@ impl ProductSession {
                         &actor_view,
                         &communication_recipient_ids,
                     )?;
+                    if self.aside_receipts.is_some()
+                        && one.is_some()
+                        && communication_recipient_ids.len() > 1
+                        && communication_recipient_ids.iter().any(|id| id == "player")
+                    {
+                        product_actor_state["ordinary_play"]["group_speech"] = json!(true);
+                    }
                 }
                 let mut scoped_sources = sources.scoped_sources.clone();
                 if let Some(mind_source) =
@@ -1630,6 +1649,23 @@ impl ProductSession {
                                 })
                             }
                         };
+                    // Only this committed public utterance can be ambient.
+                    // Never waive a previous receipt or an uncertain result.
+                    if effect_committed
+                        && mind_failure.is_none()
+                        && summary.decision["kind"] == "speak"
+                        && summary.decision["aside_to"].is_string()
+                        && let Some(aside_receipts) = &mut self.aside_receipts
+                        && let Some(event) = authority.and_then(|a| a.event_id.as_ref())
+                    {
+                        let projection = self.runtime.projection()?;
+                        for receipt in projection.knowledge_receipts.values() {
+                            if receipt.observer_id == "player" && &receipt.source_event_ref == event
+                            {
+                                aside_receipts.insert(receipt.receipt_id.clone());
+                            }
+                        }
+                    }
                     let actor_outcome = json!({
                         "actor_id": summary.identity.actor_id.clone(),
                         "decision": summary.decision.clone(),

@@ -103,8 +103,22 @@ impl ProductSession {
             if self.pause_signal.requested() {
                 return self.handle_event(PlayEvent::FocusLost);
             }
-            outcome?;
-            let frame = self.new_observations(before)?;
+            let result = outcome?;
+            let mut frame = self.new_observations(before)?;
+            // Recoverable actor and mind failures are values in ordinary
+            // rounds. Preserve any committed observation, but never turn a
+            // technical stop into a quiet permission to run the next actor.
+            let actor = &result["actor_outcomes"][0];
+            if actor["error"].is_string()
+                || actor["mind_update"]["error"].is_string()
+                || actor["mind_update"]["reason"] == "call_budget_exhausted"
+            {
+                frame.stop = StepStop::Visible;
+                frame
+                    .text
+                    .push_str("\n本步判断未完成，已停止自动推进，未自动重试。");
+                return Ok(frame);
+            }
             if frame.stop == StepStop::Visible || step == bound {
                 return Ok(frame);
             }

@@ -380,6 +380,40 @@ pub(crate) fn normalize_captured_actor_response(
     record_normalization(host, pending, result, normalized)
 }
 
+/// An optional attention judgment on public group speech only. This cannot
+/// select an audience, change a role output, or release a prior response.
+pub(crate) fn normalize_group_speech(
+    host: &mut ResearchHost,
+    pending: &PendingCall,
+    result: &ProviderResult,
+    listeners: &[String],
+) -> Result<Result<ModelDecisionNormalization>> {
+    let normalized = (|| {
+        let invalid = || Error::new("INVALID_SCHEMA");
+        let mut raw =
+            crate::wire::parse_json_strict(&result.content_bytes).map_err(|_| invalid())?;
+        let aside = raw.as_object_mut().ok_or_else(invalid)?.remove("aside_to");
+        let wire: ModelDecisionWireV2 = serde_json::from_value(raw).map_err(|_| invalid())?;
+        let mut normalized = wire.normalize(ResearchRole::ActorIntent, &pending.job_id)?;
+        if let Some(aside) = aside {
+            let id = aside.as_str().ok_or_else(invalid)?;
+            if normalized.semantic_kind != "speak"
+                || id == "player"
+                || !listeners.iter().any(|actor| actor == id)
+                || !listeners.iter().any(|actor| actor == "player")
+            {
+                return Err(invalid());
+            }
+            normalized.mapping_result["aside_to"] = aside;
+            normalized.mapping_result["decoder_version"] = json!(GROUP_SPEECH_DECODER);
+        }
+        Ok(normalized)
+    })();
+    record_normalization(host, pending, result, normalized)
+}
+
+const GROUP_SPEECH_DECODER: &str = "product-group-speech-v2/1";
+
 /// Only ordinary player turns carry the additional choice judgment.
 /// Decode the inner V2 decision unchanged; never rewrite captured bytes or
 /// broaden the grammar accepted by research or independent actors.
@@ -442,6 +476,8 @@ pub(crate) fn accept_normalized_actor_response(
         normalization.output.clone(),
         if normalization.mapping_result.get("player_choice").is_some() {
             PLAYER_CHOICE_DECODER
+        } else if normalization.mapping_result.get("aside_to").is_some() {
+            GROUP_SPEECH_DECODER
         } else {
             MODEL_DECISION_DECODER_VERSION_V2
         },

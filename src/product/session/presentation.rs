@@ -203,7 +203,7 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
 
 impl ProductSession {
     pub(super) fn scene(&self) -> Result<Scene> {
-        let mut scene = Scene::read(&self.runtime, &self.fixture)?;
+        let mut scene = Scene::read(&self.runtime, &self.fixture, self.aside_receipts.as_ref())?;
         scene.pending |= self.cursor.pending_interpretation;
         Ok(scene)
     }
@@ -295,7 +295,9 @@ impl ProductSession {
             }
             StepStop::QuietBound
         } else {
-            lines.push(PENDING.into());
+            if scene.pending {
+                lines.push(PENDING.into());
+            }
             StepStop::Visible
         };
         Ok(PlayerFrame {

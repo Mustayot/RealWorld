@@ -10,8 +10,20 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 mod terminal;
+#[cfg(test)]
+mod tests;
 
 pub(super) const HELP: &str = "/pace slow|normal|fast 调速（4、2、0.5 秒一步）；/pause 暂停；/resume 恢复；/silent 沉默一步，不替你回答。";
+
+impl ProductSession {
+    pub(super) fn asides_only<'a>(&self, ids: impl Iterator<Item = &'a str>) -> bool {
+        let Some(ambient) = &self.aside_receipts else {
+            return false;
+        };
+        let mut ids = ids.peekable();
+        ids.peek().is_some() && ids.all(|id| ambient.contains(id))
+    }
+}
 
 struct Clock {
     interval: Duration,
@@ -59,15 +71,22 @@ impl Clock {
         let input = normalize_input_line(line);
         let command = input.split_whitespace().next().unwrap_or_default();
         if command == "/pace" {
-            return Ok((self.set_pace(input), false));
+            let mut status = self.set_pace(input);
+            if session.cursor.paused {
+                status.push_str("已暂停。");
+            }
+            return Ok((status, false));
         }
         let (output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
             if matches!(command, "/pause" | "/resume" | "/quit") {
                 return Err(error);
             }
-            // A failed submission or uncertain observation cannot grant a turn.
-            self.held = true;
+            // A typo must not permanently stop a quiet clock. A failed
+            // attempt that may have reached a writer is different.
+            if !matches!(error.code(), "UNSUPPORTED" | "WRITER_NOT_ACTIVE") {
+                self.held = true;
+            }
         }
         window.apply(&mut self.held);
         Ok((output, command == "/quit"))
@@ -85,7 +104,9 @@ impl Clock {
         }
         let (output, evidence) = match session.advance(1) {
             Ok(frame) => {
-                ResponseWindow::after_step(&frame).apply(&mut self.held);
+                if !session.asides_only(frame.receipts.iter().map(String::as_str)) {
+                    ResponseWindow::after_step(&frame).apply(&mut self.held);
+                }
                 let display = frame.stop != StepStop::QuietBound || !frame.receipts.is_empty();
                 let evidence = serde_json::to_string_pretty(&frame)
                     .map_err(|_| Error::new("SERIALIZE_ERROR"))?;
@@ -165,6 +186,7 @@ impl Reader {
 }
 
 pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
+    session.aside_receipts = Some(Default::default());
     let banner = session.banner();
     let (opening, held) = session.opening(&banner)?;
     let mut reader = Reader::open(events).map_err(|_| Error::new("UNSUPPORTED"))?;
