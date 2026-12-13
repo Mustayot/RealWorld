@@ -838,6 +838,7 @@ fn ordered_dynamic_state(actor_state: Option<&Value>) -> Result<String> {
         "strategy",
         "personality",
         "mind_state_version",
+        "personal_context",
         "natural_language_input",
         "player_identity",
         "player_intent",

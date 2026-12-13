@@ -1,5 +1,7 @@
 //! Trusted product-host adapter for one receipt-backed NPC mind interpretation.
 
+pub(crate) mod continuity;
+
 use crate::canonical_json;
 use crate::product_wire::build_ordered_product_messages;
 use crate::research_context::ResearchSource;
@@ -90,7 +92,14 @@ pub fn mind_interpreter_request_with_contract(
             "instruction": "Interpret the actor's latest authorized experience. Preserve known facts, update only what the receipts support, and make the next goal and strategy actionable. Do not repeat an already completed action unless new evidence changes its meaning. Return exactly one JSON object with the product mind-update schema."
         }),
     );
-    let contract = product_mind_contract();
+    let contract = if actor_state["personal_context"]["schema"] == "personal-context/1" {
+        context["product_mind_task"]["instruction"] = json!(
+            "Interpret your current experience, including inaction. Use only scoped evidence. Preserve unchanged state. Return the mind update with reflection/1."
+        );
+        continuity::contract()
+    } else {
+        product_mind_contract()
+    };
     let (messages, prompt_cache_key) = build_ordered_product_messages(
         &envelope,
         model,
