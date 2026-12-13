@@ -103,12 +103,38 @@ impl ProductSession {
             if self.pause_signal.requested() {
                 return self.handle_event(PlayEvent::FocusLost);
             }
-            outcome?;
-            let frame = self.new_observations(before)?;
+            let result = outcome?;
+            let mut frame = self.new_observations(before)?;
+            frame.report_incomplete(&result);
             if frame.stop == StepStop::Visible || step == bound {
                 return Ok(frame);
             }
         }
         Err(Error::new("LIMIT_REACHED"))
+    }
+}
+
+// Ordinary rounds retain recoverable technical failures as data. A later
+// success must not hide an earlier failure (or vice versa). Do not disclose
+// the actor, diagnostics or private update to the player.
+pub(super) fn incomplete_round(round: &Value) -> bool {
+    round["actor_outcomes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|actor| {
+            actor["error"].is_string()
+                || actor["mind_update"]["error"].is_string()
+                || actor["mind_update"]["status"] == "failed"
+                || actor["mind_update"]["reason"] == "call_budget_exhausted"
+        })
+}
+
+impl PlayerFrame {
+    pub(super) fn report_incomplete(&mut self, result: &Value) {
+        if incomplete_round(result) {
+            self.stop = StepStop::Visible;
+            self.text.push_str("\n有判断未完成，已停止自动推进。");
+        }
     }
 }

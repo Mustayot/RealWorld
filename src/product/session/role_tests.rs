@@ -3,7 +3,7 @@ use super::*;
 
 const FERRY: &str = include_str!("../../../docs/examples/ferry-roles.json");
 
-fn life(role: &str) -> (PathBuf, ProductSession) {
+pub(super) fn life(role: &str) -> (PathBuf, ProductSession) {
     life_from(role, FERRY)
 }
 

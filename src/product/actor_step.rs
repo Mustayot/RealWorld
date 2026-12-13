@@ -7,7 +7,7 @@ use crate::actor_request::actor_decision_request_with_product_state;
 use crate::actor_response::{
     ModelDecisionNormalization, MultiActorProviderExchange, accept_normalized_actor_response,
     commit_actor_provider_action, normalize_captured_actor_response,
-    normalize_captured_player_response,
+    normalize_captured_player_response, normalize_group_speech,
 };
 use crate::open_wire::OpenProposalDraft;
 use crate::product_wire::{
@@ -289,10 +289,15 @@ where
     let ordinary = context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1";
     let normalization = if ordinary && identity.actor_id == "player" {
         normalize_captured_player_response(host, &pending, &result)??
+    } else if ordinary && context.product_actor_state["ordinary_play"]["group_speech"] == true {
+        normalize_group_speech(host, &pending, &result, context.communication_recipient_ids)??
     } else {
         normalize_captured_actor_response(host, &pending, &result)??
     };
-    let decision = product_decision_value(&normalization)?;
+    let mut decision = product_decision_value(&normalization)?;
+    if let Some(aside) = normalization.mapping_result.get("aside_to") {
+        decision["aside_to"] = aside.clone();
+    }
     let output_kind = normalization.semantic_kind.clone();
     let output_text = normalization.output.text.clone();
     let action_intent = normalization.action_intent.clone();

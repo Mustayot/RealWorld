@@ -58,7 +58,11 @@ fn invalid() -> Error {
 }
 
 impl Scene {
-    pub(crate) fn read(runtime: &OpenRuntime, fixture: &ProductWorldFixture) -> Result<Self> {
+    pub(crate) fn read(
+        runtime: &OpenRuntime,
+        fixture: &ProductWorldFixture,
+        aside_receipts: Option<&BTreeSet<String>>,
+    ) -> Result<Self> {
         let ((view, rows), events, projection) = player_history(runtime, fixture)?;
         let location = view.location_id.as_deref();
         let description = location.and_then(|id| {
@@ -158,7 +162,10 @@ impl Scene {
                 )?;
                 // If a fork retained the question but not the parent's own
                 // answer, yield conservatively instead of assuming consent.
-                scene.pending |= !details.is_empty();
+                scene.pending |= !details.is_empty()
+                    && !(details.iter().all(
+                        |item| matches!(item, Detail::Heard { channel, .. } if channel == "speech"),
+                    ) && aside_receipts.is_some_and(|ids| ids.contains(&receipt.receipt_id)));
             }
             if !details.is_empty() {
                 scene.observations.push(Observation {

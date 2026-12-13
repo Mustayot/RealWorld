@@ -106,6 +106,16 @@ The implementation manifest includes `Cargo.toml`, so existing implementation
 bindings must not be reused for the changed build. The Rust source-lineage
 input is unchanged. Hosted quality gates must verify the new lockfile.
 
+## Interactive terminal dependency
+
+The interactive host uses `crossterm` 0.29.0 (MIT per the published crate
+manifest) with events, Windows and bracketed paste support. It supplies
+raw mode, key and focus event decoding and a portable terminal API without
+new platform-specific unsafe code in the product. This is a direct dependency
+even for the line-mode build. The lockfile adds the terminal stack without
+updating existing pins. This does not revise historical inventories or
+constitute a new redistribution audit.
+
 ## Recalculation
 
 ```powershell

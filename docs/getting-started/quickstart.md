@@ -244,21 +244,35 @@ uses a separate session directory and loads operator JSON through
   separate approval, with top-level bound_session_id set to the session_id
   returned by /fork. Live calls cover player, NPC, mind and bounded retry;
   quota is the smaller of profile and approval limits.
-- The interactive timer can start a single NPC decision after two seconds.
-  A permitted message or delivery from a timer step or explicit `/step`
-  holds subsequent automatic advancement. Inspection, pause and `/resume`
-  do not answer. A quiet manual advance covers only that step or round;
-  an earlier protected opportunity still holds the timer afterward.
-  A cold return reconstructs the hold from authorized history. An
-  unresolved interpretation may have no event, so the cursor can also
-  carry `pending_interpretation: true`. This optional stop flag supplies
-  no dialogue or authority. Old cursors default to false; older builds
-  with strict cursor readers cannot read a new pending flag. An explicit
-  `/wait` still runs a whole round; a visible result holds the following
-  timer step. A clarification or incomplete interpretation still needs
-  a player response. An error propagated by the timed step holds the timer.
-  The terminal sees complete lines, not typing or OS focus events. Use
-  `/pause` before stepping away. Use `command-stream` for no timer.
+- In `play`, enter `/pace slow`, `/pace normal` (default) or `/pace fast`
+  for 4, 2 or 0.5 seconds between attempts. `/pace` shows the interval.
+  Speed affects only the wait before the next single NPC decision. A late
+  wake never runs a backlog. `/pause` stops both writers; `/resume` starts a
+  fresh interval without answering a question. Pace resets on cold start.
+- `/silent` makes one explicit NPC step without a player action. Like
+  `/step`, it does not waive a protected response. `/wait` still asks for
+  a whole fixed round. Inspection, speed changes, pause and reopen do not
+  answer; only a settled player action releases a pending opportunity.
+  An unresolved interpretation may have no event. The optional cursor
+  flag `pending_interpretation: true` only stops automatic progress. Old
+  cursors default to false; older strict readers cannot read a new flag.
+- Deliveries and messages hold the timer by default. A public aside to
+  another listener can appear without requiring a reply. The
+  [attention rule](../decisions/adr-0009-interactive-pacing.md)
+  applies only to eligible interactive single steps, not private channels.
+  A cold return conservatively protects retained unanswered speech, even
+  an aside. Model mistakes about urgency remain possible.
+- The default host sees complete lines only. Use `/pause` before leaving.
+  On a terminal supporting focus reports, try
+  `realworld_demo play --session <dir> --terminal xterm`. Enter submits,
+  Backspace deletes one character and Esc abandons a draft. Editing holds
+  automatic advancement. A focus-loss report pauses the writers; focus
+  gain never resumes. An unfinished line is parked in memory for an
+  explicit `/resume`, which restores it without submitting. `<` marks a
+  clipped preview; Enter sends the whole draft. Quitting discards drafts.
+  This adapter requires terminal input and output.
+  Reports depend on the emulator and are processed between steps, not
+  during an in-flight operation. Use `command-stream` for no timer.
 - A failed interpretation no longer requests a repair by default. To allow
   the former bounded follow-up explicitly, add `--mind-repair once` to
   `play` or `command-stream`. See the [exact eligibility and study

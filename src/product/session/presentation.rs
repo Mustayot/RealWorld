@@ -203,7 +203,7 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
 
 impl ProductSession {
     pub(super) fn scene(&self) -> Result<Scene> {
-        let mut scene = Scene::read(&self.runtime, &self.fixture)?;
+        let mut scene = Scene::read(&self.runtime, &self.fixture, self.aside_receipts.as_ref())?;
         scene.pending |= self.cursor.pending_interpretation;
         Ok(scene)
     }
@@ -295,7 +295,9 @@ impl ProductSession {
             }
             StepStop::QuietBound
         } else {
-            lines.push(PENDING.into());
+            if scene.pending {
+                lines.push(PENDING.into());
+            }
             StepStop::Visible
         };
         Ok(PlayerFrame {
@@ -351,17 +353,31 @@ impl ProductSession {
         let command = input.split_whitespace().next().unwrap_or_default();
         Ok(match command {
             "" => String::new(),
-            "/step" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
-            "/wait" => self.new_observations(out["before_seq"].as_u64().unwrap_or(u64::MAX))?.text,
+            "/step" | "/silent" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
+            "/wait" => {
+                let mut frame =
+                    self.new_observations(out["before_seq"].as_u64().unwrap_or(u64::MAX))?;
+                frame.report_incomplete(out);
+                frame.text
+            }
             "/look" => self.scene_frame(StepStop::Observed)?.text,
             "/recall" => render_recall(out),
             "/status" => format_status(out),
             "/evidence" => format!("观察依据：{out}"),
             "/pause" => "已暂停（paused）。".into(),
-            "/resume" => if self.scene()?.pending { format!("已恢复（running）。{PENDING}") } else { "已恢复（running）。".into() },
+            "/resume" => {
+                if self.scene()?.pending {
+                    format!("已恢复（running）。{PENDING}")
+                } else {
+                    "已恢复（running）。".into()
+                }
+            }
             "/quit" => "已保存并退出。".into(),
             "/fork" => "已从这里另存一条分支。".into(),
-            "/help" => "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；/pause 暂停；/resume 恢复；/quit 退出。诊断：/status /evidence。".into(),
+            "/help" => format!(
+                "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；/quit 退出。{} 诊断：/status /evidence。",
+                super::pacing::HELP
+            ),
             _ => self.player_result(out)?.text,
         })
     }
