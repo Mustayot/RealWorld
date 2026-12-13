@@ -61,6 +61,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Keep the giver's [handoff evidence](docs/decisions/adr-0011-receipt-recall.md#outgoing-custody-at-a-checkpoint)
+  in ordinary decisions and the player's account after a fork. A report
+  remains testimony; a later private transfer stays private.
+
 - Show the player's own receipt-backed speech across forks in the
   [scene account](docs/getting-started/quickstart.md), without changing
   who heard it or treating it as an answer to a pending question.

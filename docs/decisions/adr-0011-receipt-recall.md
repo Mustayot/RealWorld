@@ -62,6 +62,28 @@ a fork made before either existed. The separate reviewed-world
 that another observer's place with that name stays out of the player request.
 These are retrieval and admission controls, not a departure playthrough.
 
+## Outgoing custody at a checkpoint
+
+A child keeps the projection rather than its parent's event stream. The
+recipient's delivery and the current holder do not tell the giver's story.
+For ordinary decisions, make the giver's own original receipt eligible
+for the same bounded historical selection as before the fork. The player's
+opening, `/look` and `/evidence` can also show that past transfer.
+
+Require the same observer, checkpoint event and exact canonical assertion.
+Use a non-seed ownership fact from that event, not a delivery or a current
+owner lookup. Exclude listeners from this join: spoken words could quote
+even a matching assertion verbatim. Compare the original assertion with
+its issued retirement bit, never expose a later private disposition. Keep
+uncertain intra-event order marked and do not clear a response hold.
+No historical receipt grants current custody or schedules another action.
+The comparison selectors, reducer, save and replay formats are unchanged.
+
+The offline `forked_givers` control compares unaffected custody, a handoff,
+a report alone and a false report after a handoff, alongside an independent
+transfer. It checks actual scoped requests and a further unwitnessed
+disposition. This is a reader check for #131, not model or source fidelity.
+
 ## Offline comparison
 
 Run `cargo test --locked --offline --lib consequence_tests::recall -- --nocapture`.

@@ -147,14 +147,22 @@ pub fn read_product_player(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
 ) -> Result<ProductAuthorizedView> {
-    let ((view, _), _, _) = player_history(runtime, fixture, None)?;
+    let ((view, _), _, _) = player_history(runtime, fixture, History::Standard)?;
     Ok(view)
+}
+
+// Keep the existing comparison readers (including matched studies) apart
+// from ordinary decision material and the player's presentation-only history.
+enum History<'a> {
+    Standard,
+    Ordinary,
+    Scene(&'a mut Vec<scene::Observation>),
 }
 
 fn player_history(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
-    scene_speech: Option<&mut Vec<scene::Observation>>,
+    history: History<'_>,
 ) -> Result<(ViewAndReceipts, Vec<OpenAcceptedEvent>, OpenProjection)> {
     let projection = fixture.check_runtime(runtime)?;
     let observations = runtime.read_player(&AuthContext::Player)?;
@@ -169,7 +177,7 @@ fn player_history(
         "player",
         observations,
         fork_anchor.as_ref(),
-        scene_speech,
+        history,
     )?;
     Ok((scoped, events, projection))
 }
@@ -191,7 +199,7 @@ pub(crate) fn read_replayed_player(
             .branch_origin
             .as_ref()
             .map(|_| &snapshot.initial_projection),
-        None,
+        History::Standard,
     )?
     .0)
 }
@@ -201,7 +209,7 @@ pub fn read_product_actor(
     fixture: &ProductWorldFixture,
     actor_id: &str,
 ) -> Result<ProductAuthorizedView> {
-    Ok(read_npc(runtime, fixture, actor_id)?.2.0)
+    Ok(read_npc(runtime, fixture, actor_id, History::Standard)?.2.0)
 }
 
 /// Pass these two source vectors to OpenRuntime's combined guarded preparation
@@ -222,7 +230,13 @@ pub(crate) fn actor_sources(
     actor_id: &str,
     recall_from: Option<&Value>,
 ) -> Result<ProductActorSources> {
-    let (projection, _events, (mut view, mut observations)) = read_npc(runtime, fixture, actor_id)?;
+    let history = if recall_from.is_some() {
+        History::Ordinary
+    } else {
+        History::Standard
+    };
+    let (projection, _events, (mut view, mut observations)) =
+        read_npc(runtime, fixture, actor_id, history)?;
     let listeners = listeners(&projection, fixture, &view)?;
     select_material(
         &projection,
@@ -312,7 +326,12 @@ pub(crate) fn player_sources(
     fixture: &ProductWorldFixture,
     input: Option<&str>,
 ) -> Result<ProductActorSources> {
-    let ((mut view, mut observations), _, projection) = player_history(runtime, fixture, None)?;
+    let history = if input.is_some() {
+        History::Ordinary
+    } else {
+        History::Standard
+    };
+    let ((mut view, mut observations), _, projection) = player_history(runtime, fixture, history)?;
     select_material(
         &projection,
         &mut view,
@@ -559,6 +578,7 @@ fn read_npc(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
     actor_id: &str,
+    history: History<'_>,
 ) -> Result<(OpenProjection, Vec<OpenAcceptedEvent>, ViewAndReceipts)> {
     if !fixture.npc_ids().contains(&actor_id) {
         return Err(Error::new("UNAUTHORIZED"));
@@ -578,7 +598,7 @@ fn read_npc(
         actor_id,
         observations,
         fork_anchor.as_ref(),
-        None,
+        history,
     )?;
     Ok((projection, events, view))
 }
@@ -622,6 +642,43 @@ fn deliveries(
     Ok(true)
 }
 
+// Called only for an observer who was not a listener in this event. The
+// reducer gives recipients a typed delivery, not the full fact. Only the
+// issuer's receipt can then contain this exact assertion. Reconstruct it
+// as issued: later retirement may be unknown to the giver.
+fn outgoing_handoffs(
+    anchor: &OpenProjection,
+    actor: &str,
+    prefix: &str,
+    claims: &[Value],
+) -> Result<Vec<OpenFact>> {
+    let mut handoffs = Vec::new();
+    for (_, fact) in anchor
+        .current_facts
+        .range(prefix.to_owned()..)
+        .take_while(|(id, _)| id.starts_with(prefix))
+    {
+        if fact.predicate != "ownership_transferred"
+            || fact.object.kind != OpenObjectKind::Ref
+            || fact.object.value == actor
+            || fact.qualifiers.get("provenance").map(String::as_str)
+                == Some(crate::product_world::PRODUCT_SEED_MODE)
+        {
+            continue;
+        }
+        let mut issued = fact.clone();
+        issued.retired = false;
+        let encoded = crate::canonical_json(&json!(issued))?;
+        if claims
+            .iter()
+            .any(|c| c.as_str().is_some_and(|s| s.as_bytes() == encoded))
+        {
+            handoffs.push(issued);
+        }
+    }
+    Ok(handoffs)
+}
+
 fn build_view(
     projection: &OpenProjection,
     events: &[OpenAcceptedEvent],
@@ -629,7 +686,7 @@ fn build_view(
     actor_id: &str,
     observations: Vec<AuthorizedObservation>,
     fork_anchor: Option<&OpenProjection>,
-    mut scene_speech: Option<&mut Vec<scene::Observation>>,
+    mut history: History<'_>,
 ) -> Result<ViewAndReceipts> {
     if events.last().is_some_and(|event| {
         event.seq != projection.seq || event.event_digest != projection.head_digest
@@ -770,18 +827,29 @@ fn build_view(
             .range(prefix.clone()..)
             .take_while(|(key, _)| key.starts_with(&prefix))
             .map(|(_, utterance)| utterance);
-        // The player's own receipt need not contain a listener claim. Keep
-        // this join out of scoped sources, decision views and response holds.
+        let mut candidates: Vec<_> = utterances
+            .clone()
+            .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
+            .collect();
+        // Even a verbatim quotation of an assertion is only testimony.
+        let handoffs = if !matches!(history, History::Standard)
+            && candidates.is_empty()
+            && !receipt.seed_not_live
+        {
+            outgoing_handoffs(anchor, actor_id, &fact_prefix, claims)?
+        } else {
+            Vec::new()
+        };
+        let retain_handoff = matches!(history, History::Ordinary) && !handoffs.is_empty();
+        // The player's own words are presentation only. Neither the words
+        // nor a historical handoff may release a pending response hold.
         if actor_id == "player"
             && !receipt.seed_not_live
-            && let Some(rows) = scene_speech.as_deref_mut()
-            && let Some(row) = scene::inherited_speech(&receipt, source_seq, utterances.clone())
+            && let History::Scene(rows) = &mut history
+            && let Some(row) = scene::inherited_authored(&receipt, source_seq, utterances, handoffs)
         {
             rows.push(row);
         }
-        let mut candidates: Vec<_> = utterances
-            .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
-            .collect();
         let mut heard = false;
         let mut unordered_ties = BTreeSet::new();
         for claim in claims {
@@ -815,6 +883,7 @@ fn build_view(
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
         if deliveries(&mut view, projection, &receipt, &payload)?
+            || retain_handoff
             || witnessed_position.is_some()
             // A place may have been created before the current position
             // event. Verify the full entity claim, not just its event ID.

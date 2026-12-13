@@ -214,7 +214,7 @@ fn distinct_encounters_displace_linked_testimony() {
     fs::remove_dir_all(root).unwrap();
 }
 
-pub(super) fn history(body: &Value) -> impl Iterator<Item = Value> + '_ {
+pub(in crate::product_demo) fn history(body: &Value) -> impl Iterator<Item = Value> + '_ {
     body["messages"]
         .as_array()
         .unwrap()
