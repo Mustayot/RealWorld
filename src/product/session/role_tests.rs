@@ -467,3 +467,166 @@ fn a_cast_holder_gets_only_known_cutoffs_but_both_laws_apply() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn forked_speaker_keeps_only_their_own_branch_of_the_conversation() {
+    let (root, mut parent) = life("liv");
+    let sibling = root.join("sibling");
+    let corrected = root.join("corrected");
+    let nested = root.join("nested");
+    act_as(
+        &mut parent,
+        "kit",
+        Action::Communicate {
+            recipient_ids: vec!["noor".into()],
+            channel: "whisper".into(),
+            speech_text: "Hidden fare".into(),
+        },
+    );
+    let words = "We sailed on Monday.";
+    consequence_tests::next_player(json!({
+        "kind":"act", "action":{"kind":"COMMUNICATE","recipient_ids":["noor"],
+            "channel":"whisper","speech_text":words},
+        "player_choice":{"speech":words,"channel":"whisper","listeners":["noor"]}
+    }));
+    let original = parent
+        .dispatch(&format!("I whisper “{words}” to Noor."))
+        .unwrap();
+    assert_eq!(
+        original["authority"]["authority_status"], "accepted",
+        "{original}"
+    );
+    let line = format!("你对Noor低声说：「{words}」");
+    let before = parent.handle_line("/look");
+    assert!(
+        before.contains(&line) && !before.contains("Hidden fare"),
+        "{before}"
+    );
+    let original_ref = parent.scene_evidence().unwrap()["evidence"][0].clone();
+    parent
+        .dispatch(&format!("/fork {}", sibling.display()))
+        .unwrap();
+    let correction = "Correction: it was Tuesday.";
+    let other = "I am unsure.";
+    parent.dispatch(&format!("/say {correction}")).unwrap();
+    parent
+        .dispatch(&format!("/fork {}", corrected.display()))
+        .unwrap();
+    let parent_ref = parent.scene_evidence().unwrap()["evidence"][1].clone();
+    let parent_state = parent.runtime.projection().unwrap();
+    drop(parent);
+
+    let mut fork = ProductSession::open(&sibling, None).unwrap();
+    assert_eq!(fork.handle_line("/look"), before);
+    assert!(fork.opening(&fork.banner()).unwrap().0.contains(&line));
+    fork.dispatch(&format!("/say {other}")).unwrap();
+    // Separate branches reuse local numbers. Even the receipt ID can collide.
+    assert_eq!(fork.scene_evidence().unwrap()["evidence"][1], parent_ref);
+    fork.dispatch(&format!("/fork {}", nested.display()))
+        .unwrap();
+    drop(fork);
+
+    for (path, expected, absent) in [
+        (&root, correction, other),
+        (&corrected, correction, other),
+        (&sibling, other, correction),
+        (&nested, other, correction),
+    ] {
+        let replay = replay_session(path).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        let mut cold = ProductSession::open(path, None).unwrap();
+        let state = cold.runtime.projection().unwrap();
+        if path == &root {
+            assert_eq!(state, parent_state);
+        }
+        let look = cold.handle_line("/look");
+        assert_eq!(look.matches(&line).count(), 1, "{look}");
+        assert_eq!(look.matches(expected).count(), 1);
+        assert!(look.find(&line).unwrap() < look.find(expected).unwrap());
+        assert!(!look.contains(absent) && !look.contains("Hidden fare"));
+        let evidence = cold.scene_evidence().unwrap();
+        assert_eq!(evidence["evidence"], json!([original_ref, parent_ref]));
+        assert!(
+            cold.new_observations(state.seq)
+                .unwrap()
+                .receipts
+                .is_empty()
+        );
+        for actor in ["kit", "noor"] {
+            let view = read_product_actor(&cold.runtime, &cold.fixture, actor).unwrap();
+            let heard = |text| view.received_messages.iter().any(|m| m.text == text);
+            assert_eq!(heard(words), actor == "noor");
+            assert!(heard(expected) && !heard(absent));
+        }
+        assert_eq!(cold.runtime.projection().unwrap(), state);
+        assert_eq!(cold.runtime.replay_offline().unwrap(), state);
+        drop(cold);
+        assert_eq!(replay_session(path).unwrap(), replay);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn forked_speaker_does_not_invent_order_or_release_a_response_hold() {
+    let (root, mut parent) = life("liv");
+    let child = root.join("child");
+    act_as(
+        &mut parent,
+        "kit",
+        Action::Communicate {
+            recipient_ids: vec!["player".into()],
+            channel: "whisper".into(),
+            speech_text: "Will you take my shift?".into(),
+        },
+    );
+    let say = |id: &str, channel: &str, depends_on: Vec<String>| ActionStep {
+        step_id: id.into(),
+        depends_on,
+        action: Action::Communicate {
+            recipient_ids: vec!["noor".into()],
+            channel: channel.into(),
+            speech_text: "The tide is rising.".into(),
+        },
+    };
+    let pair = ActionIntent::with_id(
+        "tide",
+        vec![
+            say("first", "speech", vec![]),
+            say("second", "whisper", vec!["first".into()]),
+        ],
+    )
+    .unwrap();
+    parent
+        .runtime
+        .product_submit_actor_action(AuthContext::Player, "Tide", pair, None)
+        .unwrap()
+        .event
+        .unwrap();
+    assert!(!parent.scene().unwrap().observations[1].order_unknown);
+    parent.fork(child.to_str().unwrap()).unwrap();
+    drop(parent);
+
+    let mut fork = ProductSession::open(&child, None).unwrap();
+    let before = fork.runtime.projection().unwrap();
+    let scene = fork.scene().unwrap();
+    assert!(scene.pending);
+    assert_eq!(scene.observations.len(), 2);
+    assert!(scene.observations[1].order_unknown);
+    let look = fork.handle_line("/look");
+    assert!(look.contains("Kit低声对你说：「Will you take my shift?」"));
+    assert!(look.contains("你对Noor说：「The tide is rising.」"));
+    assert!(look.contains("你对Noor低声说：「The tide is rising.」"));
+    assert!(look.contains("先后次序无法确认") && look.contains("是否回应"));
+    let inputs = product_player_sources(&fork.runtime, &fork.fixture)
+        .unwrap()
+        .view;
+    assert!(inputs.recent_actions.is_empty());
+    assert!(
+        !inputs
+            .historical_receipt_ids
+            .contains(&scene.observations[1].receipt.receipt_id)
+    );
+    assert_eq!(fork.runtime.replay_offline().unwrap(), before);
+    drop(fork);
+    fs::remove_dir_all(root).unwrap();
+}
