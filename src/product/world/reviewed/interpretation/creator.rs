@@ -26,6 +26,15 @@ pub(crate) struct Reading {
     pub speaker: Option<usize>,
     pub scope: Audience,
     pub via: Option<String>,
+    pub dates: Option<Dates>,
+}
+
+/// Source disclosure is editorial metadata, not the witness's clock.
+pub(crate) struct Dates {
+    pub effective_ms: u64,
+    pub until_ms: Option<u64>,
+    pub revealed_ms: u64,
+    pub learned_ms: Option<u64>,
 }
 
 pub(crate) enum Audience {
@@ -201,20 +210,36 @@ impl Draft {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let id = format!("claim-{}", self.assertions.len() + 1);
-        let (scope, learned_ms) = match reading.scope {
-            Audience::Hidden => ("hidden".into(), None),
-            Audience::Public => ("public".into(), Some(self.entry.origin_ms)),
-            Audience::Person(n) => (
-                format!("private:{}", self.actor(n)?),
-                Some(self.entry.origin_ms),
-            ),
+        let scope = match reading.scope {
+            Audience::Hidden => "hidden".into(),
+            Audience::Public => "public".into(),
+            Audience::Person(n) => format!("private:{}", self.actor(n)?),
         };
+        let dates = reading.dates.unwrap_or(Dates {
+            effective_ms: self.entry.origin_ms,
+            until_ms: None,
+            revealed_ms: self.entry.origin_ms,
+            learned_ms: (scope != "hidden").then_some(self.entry.origin_ms),
+        });
+        // Check the authored observation even if every selected entry
+        // precedes it and the compiler therefore withholds its details.
+        match (scope.as_str(), dates.learned_ms, &reading.via) {
+            ("hidden", None, None) => {}
+            (_, Some(t), Some(via))
+                if scope != "hidden"
+                    && t >= dates.effective_ms
+                    && dates.until_ms.is_none_or(|end| t < end) =>
+            {
+                check_text(via)?
+            }
+            _ => return Err(invalid()),
+        }
         let statement = Statement {
             id: id.clone(),
             kind: reading.kind.into(),
             text: reading.quote,
             scope,
-            effective_ms: self.entry.origin_ms,
+            effective_ms: dates.effective_ms,
             attributed_to: reading.speaker.map(|n| self.actor(n)).transpose()?,
         };
         let (slot, decision) = match resolution {
@@ -242,63 +267,66 @@ impl Draft {
                 assertion: id,
                 slot,
                 line: passage.line,
-                revealed_ms: self.entry.origin_ms,
-                learned_ms,
+                revealed_ms: dates.revealed_ms,
+                learned_ms: dates.learned_ms,
                 via: reading.via,
             },
-            until_ms: None,
+            until_ms: dates.until_ms,
             decision,
         });
         Ok(())
     }
 
-    pub fn review(mut self) -> Result<Review> {
+    pub fn review(
+        self,
+        later: &[u64],
+        mut approve: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<Edition> {
         if self.active().next().is_none() {
             return Err(invalid());
         }
-        // A changed selection, roster or reading is a new origin even when
-        // every source byte stays the same. The full review digest still binds
-        // the final dossier and selected entry independently.
-        let bytes = serde_json::to_vec(&(&self.source, &self.entry, &self.assertions))
-            .map_err(|_| invalid())?;
-        self.entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
-        let dossier = serde_json::to_vec(&Interpretation {
+        // Preserve the single-start digest input. Each additional entry has
+        // its own identity, but every acceptance binds the whole dossier.
+        let mut entries = Vec::new();
+        for (i, &time) in std::iter::once(&self.entry.origin_ms)
+            .chain(later)
+            .enumerate()
+        {
+            let mut entry = self.entry.clone();
+            if i != 0 {
+                entry.id = format!("start-{}", i + 1);
+                entry.origin_ms = time;
+            }
+            let bytes = serde_json::to_vec(&(&self.source, &entry, &self.assertions))
+                .map_err(|_| invalid())?;
+            entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
+            entries.push(entry);
+        }
+        let input = Interpretation {
             schema_version: "realworld.source-review/2".into(),
             source: self.source,
-            entries: vec![self.entry],
+            entries,
             assertions: self.assertions,
-        })
-        .map_err(|_| invalid())?;
+        };
+        let dossier = serde_json::to_vec(&input).map_err(|_| invalid())?;
         if dossier.len() > 1_048_576 {
             return Err(Error::new("LIMIT_REACHED"));
         }
-        let preview: Value =
-            serde_json::from_str(&interpret(&dossier, "start", None)?).map_err(|_| invalid())?;
-        let token = preview["accept"]
-            .as_str()
-            .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?
-            .to_owned();
-        Ok(Review {
-            dossier,
-            preview,
-            token,
-        })
+        let mut origins = Vec::new();
+        for entry in input.entries {
+            let preview: Value = serde_json::from_str(&interpret(&dossier, &entry.id, None)?)
+                .map_err(|_| invalid())?;
+            let token = preview["accept"]
+                .as_str()
+                .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
+            approve(&preview)?;
+            origins.push(interpret(&dossier, &entry.id, Some(token))?);
+        }
+        Ok(Edition { dossier, origins })
     }
 }
 
-pub(crate) struct Review {
-    dossier: Vec<u8>,
-    preview: Value,
-    token: String,
-}
-
-impl Review {
-    pub fn preview(&self) -> &Value {
-        &self.preview
-    }
-
-    pub fn accept(self) -> Result<(Vec<u8>, String)> {
-        let origin = interpret(&self.dossier, "start", Some(&self.token))?;
-        Ok((self.dossier, origin))
-    }
+pub(crate) struct Edition {
+    pub dossier: Vec<u8>,
+    pub origins: Vec<String>,
 }

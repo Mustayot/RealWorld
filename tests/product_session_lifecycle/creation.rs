@@ -292,3 +292,169 @@ fn acquisition_rejects_malformed_or_oversized_input_and_provider_options() {
     assert!(output.stdout.is_empty());
     assert!(!f.0.join("edition").exists());
 }
+
+const CLUE: &str = "The kiln has two doors.";
+const DISCOVERY: &str = "I lifted a floor tile.";
+
+// The second passage reveals an old cause. A private witness learns it
+// on the same boundary that an earlier plan expires and a new law begins.
+fn timeline(root: &Path, starts: &str, discovery: &str, approvals: &str) -> Output {
+    fs::create_dir_all(root).unwrap();
+    let text = root.join("notes.txt");
+    let notes = format!(
+        "Jun and Liv tend the Salt Yard.\n{CLUE}\nLiv plans to leave.\n\
+         A whistle may stop the tide.\nA storm will arrive."
+    );
+    fs::write(&text, notes).unwrap();
+    let cast = CAST.strip_prefix("500\n").unwrap();
+    let answers = format!(
+        "{starts}\n{cast}2\n\n1\n2\n{DISCOVERY}\n10\n\n999\n{discovery}\n\
+         3\n\n4\n2\nI packed a bag.\n0\n500\n0\n25\n0\n\
+         4\n\n2\np\nA notice.\n500\n\n500\n500\n0\n5\n\n8\n0\n{approvals}"
+    );
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(root.join("edition"))
+        .args(["--timeline", "--source"])
+        .arg(text)
+        .output_with_input(answers.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn guided_timeline_separates_truth_disclosure_and_knowledge() {
+    let f = Fixture::empty("dated-readings");
+    let out = timeline(&f.0, "499 500", "500", "yes\nyes\n");
+    assert_success(&out);
+    let preview = String::from_utf8(out.stdout).unwrap();
+    assert!(preview.contains("开局知情：无人知晓 · \"The kiln has two doors.\""));
+    assert!(preview.contains("开局知情：Liv（2） · \"The kiln has two doors.\""));
+    let edition = f.0.join("edition");
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&fs::read(edition.join(file)).unwrap()).unwrap()
+    };
+    let earlier = read("origin.json");
+    let later = read("origin-2.json");
+    assert_eq!(earlier["source_sha256"], later["source_sha256"]);
+    assert_ne!(earlier["world_id"], later["world_id"]);
+    assert_ne!(
+        earlier["index"]["review_sha256"],
+        later["index"]["review_sha256"]
+    );
+    for (world, knows) in [(&earlier, false), (&later, true)] {
+        assert_eq!(world["material"][0]["text"], CLUE);
+        assert_eq!(world["material"][0]["effective_ms"], 10);
+        assert_eq!(world["index"]["evidence"][0]["revealed_ms"], 999);
+        assert_eq!(
+            world["material"][0]["scope"],
+            if knows { "private:person-2" } else { "hidden" }
+        );
+        assert_eq!(
+            world["index"]["evidence"][0]["learned_ms"],
+            if knows { json!(500) } else { Value::Null }
+        );
+        assert_eq!(world.to_string().contains(DISCOVERY), knows);
+        assert!(!world.to_string().contains("storm will arrive"));
+        assert_eq!(world.to_string().contains("plans to leave"), !knows);
+        assert_eq!(world.to_string().contains("stop the tide"), knows);
+    }
+    let stale = inspect(&f.0, later["index"]["review_sha256"].as_str());
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("STALE_SOURCE_REVIEW"));
+}
+
+#[test]
+fn incomplete_or_impossible_timeline_never_publishes_any_entry() {
+    for (starts, discovery, approvals) in [
+        ("", "500", "yes\n"),
+        ("500 500", "500", "yes\nyes\n"),
+        ("501 500", "500", "yes\nyes\n"),
+        ("499 500", "500", "yes\nno\n"),
+        ("499 500", "500", "yes\n"),
+        // The start predates the quoted fact. Invalid knowledge cannot
+        // escape validation just because that whole row is filtered out.
+        ("1", "9", "yes\n"),
+        ("499 500", "18446744073709551616", "yes\nyes\n"),
+    ] {
+        let work = Fixture::empty("timeline-invalid");
+        let output = timeline(&work.0, starts, discovery, approvals);
+        assert!(!output.status.success());
+        assert!(!work.0.join("edition").exists());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(CLUE));
+    }
+}
+
+fn visit_life(answers: &str) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .arg("visit")
+        .output_with_input(answers.as_bytes())
+        .unwrap();
+    assert_success(&out);
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn elapsed_time_does_not_turn_a_later_start_into_a_shared_memory() {
+    let work = Fixture::empty("dated-roles");
+    assert_success(&timeline(&work.0, "499 500", "500", "yes\nyes\n"));
+    for (file, later) in [("origin.json", false), ("origin-2.json", true)] {
+        let origin = work.0.join("edition").join(file);
+        for role in [1, 2] {
+            let life = Fixture::empty("timeline-life");
+            let child = Fixture::empty("timeline-fork");
+            let remembers = later && role == 2;
+            let text = visit_life(&format!(
+                "1\n{}\n{}\n{role}\n/recall\n/resume\nwait 12000 ms\n\
+                 Does the kiln seem familiar?\n/step\n/fork {}\n/quit\n",
+                origin.display(),
+                life.0.display(),
+                child.0.display()
+            ));
+            assert_eq!(text.contains(CLUE), remembers);
+            assert_eq!(text.contains("10 毫秒起，500 毫秒得知"), remembers);
+            assert!(!text.contains("999 毫秒"));
+            for (step, actor, knows) in [
+                (0, "player", remembers),
+                (
+                    1,
+                    if role == 2 { "person-1" } else { "person-2" },
+                    later && role == 1,
+                ),
+            ] {
+                let file = format!("step-{step:03}-{actor}-ActorIntent.request.json");
+                let wire = fs::read_to_string(life.0.join("evidence").join(file)).unwrap();
+                // Seed clock: one millisecond for the world, one per person.
+                let request: Value = serde_json::from_str(&wire).unwrap();
+                assert!(
+                    request["messages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|message| message["content"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("\"sim_time_ms\":12003")))
+                );
+                assert_eq!(
+                    wire.contains("reviewed:fact:claim-1:effective-ms:10"),
+                    knows
+                );
+                assert_eq!(wire.contains("reviewed:learned:claim-1:at-ms:500"), knows);
+                assert_eq!(wire.contains(CLUE), knows);
+                assert_eq!(wire.contains(DISCOVERY), knows);
+                assert_eq!(wire.contains("stop the tide"), later);
+                assert!(!wire.contains("storm will arrive"));
+                assert!(!wire.contains("revealed_ms"));
+            }
+            for session in [&life, &child] {
+                let returned = visit_life(&format!("2\n{}\n/recall\n/quit\n", session.0.display()));
+                assert_eq!(returned.contains(CLUE), remembers);
+                assert_eq!(returned.contains(DISCOVERY), remembers);
+                assert_eq!(returned.contains("plans to leave"), !later && role == 2);
+                let replay = session.run("replay", "");
+                assert_success(&replay);
+                let result: Value = serde_json::from_slice(&replay.stdout).unwrap();
+                assert_eq!(result["live_posts"], 0);
+            }
+        }
+    }
+}

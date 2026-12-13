@@ -137,8 +137,33 @@ output directory and a new save. Never publish the private `review.json`,
 
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
-For multiple dates, later discoveries and initial inventory, use the
-editor workflow below.
+Use the editor workflow below for initial inventory or a different cast,
+position, goal or map at each start.
+
+### Comparing starting times
+
+For one setting at different dates, add `--timeline` before the sources.
+Here is an invented fact that Liv learns before the book tells the reader:
+
+```sh
+printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$root/yard.txt"
+"$demo" create --output "$root/dated" --timeline --source "$root/yard.txt"
+```
+
+1. Enter `499 500` for two starts on the same millisecond clock. Enter the
+   same place and people as above, with both goals blank. Offer `1 2`.
+2. Choose passage `2`, blank for the whole line, `1` for fact, `2` for Liv
+   and `I lifted a floor tile.` for how she knows. Enter `10` for when the
+   fact became true, blank for no expiry, `999` for disclosure to the
+   reader and `500` for when Liv learned it. Choose `0` to finish.
+3. Inspect each private review. The first should show the fact as active
+   but hidden. Only the second should show Liv as informed. Approve each
+   with `yes`. A rejection at either prompt writes neither start.
+4. Use `visit` with `$root/dated/origin.json`, then with
+   `$root/dated/origin-2.json`, always using a fresh save. As Liv,
+   `/recall` shows the discovery only in the second life. As Jun it
+   appears in neither. Waiting in the first life cannot deliver the
+   second life's memory. Only events in that life can change what you know.
 
 ### Reviewing source evidence
 
