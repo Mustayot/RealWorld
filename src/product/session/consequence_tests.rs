@@ -1,4 +1,5 @@
 //! Offline-only fault and consequence controls. No runtime selector.
+mod recall;
 use super::*;
 use crate::research_store::ResearchStore;
 use rusqlite::{Connection, OpenFlags};
