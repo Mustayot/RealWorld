@@ -8,6 +8,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Start a reviewed life or continue an offline save or branch through
+  the guided Chinese console with `realworld_demo visit`.
+
 - [Choose a reviewed character](docs/getting-started/quickstart.md#choosing-a-role)
   at entry, recall their past on demand and keep the binding across
   reopen and fork. Existing player identities and histories are unchanged.

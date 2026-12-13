@@ -386,3 +386,118 @@ fn reviewed_role_rejects_ambiguous_and_unauthorized_origins_before_publication()
     );
     fs::remove_file(path).unwrap();
 }
+
+fn visit(input: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .arg("visit")
+        .output_with_input(input.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
+    let original = Fixture::empty("first life");
+    let alternate = Fixture::empty("second life");
+    let fork = Fixture::empty("third life");
+    let path = original.0.with_extension("json");
+    fs::write(&path, ferry().to_string()).unwrap();
+    let start = |life: &Fixture, answers: &str| {
+        visit(&format!(
+            "1\n{}\n{}\n{answers}",
+            path.display(),
+            life.0.display()
+        ))
+    };
+    for bad in ["", "0\n", "3\n", "liv\n", "1 extra\n"] {
+        assert!(!start(&original, bad).status.success());
+        assert!(!original.0.exists());
+    }
+    let first = start(
+        &original,
+        &format!(
+            "1\n/recall\n/resume\n/say I am postponing the crossing.\n/fork {}\ngo upstairs\n/quit\n",
+            fork.0.display()
+        ),
+    );
+    assert_success(&first);
+    let text = String::from_utf8(first.stdout).unwrap();
+    for visible in [
+        "dawn",
+        "Liv",
+        "Noor",
+        "你是Liv",
+        "已暂停",
+        "Noor was my apprentice",
+        "已从这里另存",
+        "Bell Loft",
+    ] {
+        assert!(text.contains(visible), "{text}");
+    }
+    for hidden in [
+        "fifth board",
+        "Willow Bank",
+        "Liv taught me",
+        "first morning here",
+        "product-demo-main",
+        "session_id",
+        "slot_id",
+    ] {
+        assert!(!text.contains(hidden), "{text}");
+    }
+    let second = start(
+        &alternate,
+        "2\n/recall\n/resume\n/say You can go without me.\n/quit\n",
+    );
+    assert_success(&second);
+    let text = String::from_utf8(second.stdout).unwrap();
+    assert!(text.contains("你是Noor") && text.contains("Liv taught me"));
+    assert!(!text.contains("Noor was my apprentice") && !text.contains("postponing"));
+    fs::remove_file(path).unwrap();
+    let again = |life: &Fixture, commands: &str| {
+        let output = visit(&format!("2\n{}\n{commands}\n/quit\n", life.0.display()));
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let returned = again(&original, "/look");
+    assert!(returned.contains("你是Liv") && returned.contains("postponing"));
+    let before = replay(&original);
+    assert_eq!(before["player_view"]["location_id"], "loft");
+    assert_eq!(replay(&fork)["player_view"]["location_id"], "pier");
+    let branch = again(&fork, "/resume\n/say I will wait here.");
+    assert!(branch.contains("你是Liv") && branch.contains("I will wait here."));
+    assert_eq!(replay(&original), before);
+    assert_eq!(replay(&alternate)["player_view"]["location_id"], "pier");
+}
+
+#[test]
+fn visit_does_not_guess_a_role_or_fall_back_to_offline() {
+    for flag in ["--config", "--role", "--session"] {
+        let output = demo(&["visit", flag, "unused"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("INVALID_SCHEMA"));
+    }
+    let life = Fixture::empty("ambiguous");
+    let file = life.0.with_extension("json");
+    let input = format!(
+        "1\n{}\n{}\n2\n/recall\n/quit\n",
+        file.display(),
+        life.0.display()
+    );
+    let mut origin = ferry();
+    fs::write(&file, include_str!("../../docs/examples/ferry-roles.json")).unwrap();
+    assert!(!visit(&input).status.success());
+    assert!(!life.0.exists());
+
+    origin["actors"][1]["name"] = origin["actors"][0]["name"].clone();
+    origin["actors"][1]["role"] = origin["actors"][0]["role"].clone();
+    fs::write(&file, origin.to_string()).unwrap();
+    let output = visit(&input);
+    assert_success(&output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("[liv]") && text.contains("[noor]"));
+    assert!(text.contains("Liv taught me") && !text.contains("Noor was my apprentice"));
+    let before = snapshot(&life.0);
+    assert!(!visit(&input).status.success());
+    assert_eq!(snapshot(&life.0), before);
+    fs::remove_file(file).unwrap();
+}

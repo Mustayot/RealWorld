@@ -1,6 +1,7 @@
 //! One boundary from logical roles to Open addresses. Nothing downstream
 //! accepts the original name or role ID as a second principal.
 use super::{Actor, Definition, ProductWorldFixture, ReviewedWorld, invalid};
+use crate::product_world::RoleOption;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -91,6 +92,22 @@ impl ReviewedWorld {
         Ok(profile.secret)
     }
 
+    fn options(&self) -> Result<Vec<RoleOption<'_>>> {
+        let cast = self.casting.as_ref().ok_or_else(invalid)?;
+        self.validate_entry()?;
+        cast.playable
+            .iter()
+            .map(|id| {
+                let actor = self.actor(id).ok_or_else(invalid)?;
+                Ok(RoleOption {
+                    id,
+                    name: &actor.name,
+                    role: &actor.role,
+                })
+            })
+            .collect()
+    }
+
     fn actor(&self, id: &str) -> Option<&Actor> {
         self.actors.iter().find(|a| a.id == id)
     }
@@ -105,17 +122,26 @@ impl ProductWorldFixture {
 
     pub(crate) fn role_options(path: &Path) -> Result<Value> {
         let world = ReviewedWorld::read(path)?;
-        let cast = world.casting.as_ref().ok_or_else(invalid)?;
-        world.validate_entry()?;
-        let options = cast
-            .playable
-            .iter()
-            .map(|id| {
-                let a = world.actor(id).ok_or_else(invalid)?;
-                Ok(json!({"id": id, "name":a.name, "role":a.role}))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(json!(options))
+        Ok(json!(world.options()?))
+    }
+
+    /// Bind the choice against the very same validated material shown to
+    /// the player. A path change while reading the menu cannot switch lives.
+    pub(crate) fn choose_entry(
+        path: &Path,
+        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
+    ) -> Result<Self> {
+        let mut world = ReviewedWorld::read(path)?;
+        let options = world.options()?;
+        let entry = &world.index.as_ref().ok_or_else(invalid)?.entry_id;
+        let index = choose(&world.world_id, entry, &options)?;
+        let id = options
+            .get(index)
+            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?
+            .id
+            .to_owned();
+        world.select(Some(&id))?;
+        Self::compile_reviewed(world)
     }
 
     pub(crate) fn player_role(&self) -> Option<Value> {
