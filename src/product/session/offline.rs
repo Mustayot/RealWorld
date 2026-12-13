@@ -73,7 +73,7 @@ pub(super) fn mind_update(body: &Value, actor: &str) -> Result<Value> {
     let list = |key: &str| state.get(key).and_then(Value::as_array).ok_or_else(invalid);
     // The normalizer still verifies schema bounds and exact receipt authority.
     // Nonempty text is required even when there is no strategy or trait to add.
-    Ok(json!({
+    let mut update = json!({
         "schema": PRODUCT_MIND_UPDATE_SCHEMA,
         "actor_id": actor,
         "interpretation": "Offline fixture: retain the actor's authorized state without inference.",
@@ -85,5 +85,18 @@ pub(super) fn mind_update(body: &Value, actor: &str) -> Result<Value> {
         "strategy": state.get("strategy").cloned().unwrap_or_else(|| json!("Offline fixture: no strategy inferred.")),
         "personality": state.get("personality").cloned().unwrap_or_else(|| json!("Offline fixture: no traits inferred.")),
         "source_receipt_refs": task["source_receipt_refs"],
-    }))
+    });
+    // An offline return to an already interpreted life must preserve these
+    // facets too. The fixture makes no new claim about a witnessed event.
+    if let Some(context) = state.get("personal_context")
+        && context["reflection_required"] == true
+    {
+        update["reflection"] = json!({
+            "schema":"reflection/1",
+            "associations":context["associations"],
+            "disclosure":context["disclosure"],
+            "basis":{}
+        });
+    }
+    Ok(update)
 }

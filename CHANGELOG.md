@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Distinguish ordinary NPCs' starting perspective from later plans,
+  beliefs, associations and disclosure choices. Check citations for
+  [private changes](docs/decisions/adr-0012-personal-continuity.md).
+
 - Recover [linked older testimony](docs/decisions/adr-0011-receipt-recall.md)
   in ordinary NPC decisions and interpretations within the existing bounds.
 

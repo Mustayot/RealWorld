@@ -92,6 +92,7 @@ new crate dependency graph or proving lower coupling.
 | `src/product/world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |
 | `src/product/view.rs` | Authorized views: `read_product_player`, `read_product_actor`, `product_actor_sources`, `validate_product_communication` |
 | `src/product/mind.rs` | NPC mind structure, `product_actor_state` injection, `actor_mind_source` |
+| `src/product/mind/continuity.rs` | Starting perspective and per-change citation checks for ordinary NPCs. See [ADR-0012](../decisions/adr-0012-personal-continuity.md). |
 | `src/product/wire.rs` | Ordered `model-context/2` message layout (`build_ordered_product_messages`) and cache stable prefix |
 
 To exercise both registered fixtures, run `cargo rw-test --lib -E 'test(product_world::tests::)'`.

@@ -1426,8 +1426,10 @@ impl ProductSession {
         let mind = self.runtime.mind_state(actor)?;
         let ordinary = self.meta.matched_study.is_none() && !self.player_silent_control;
         #[cfg(test)]
-        let ordinary = ordinary && !consequence_tests::recall::BASELINE.get();
-        let sources = if ordinary {
+        let linked = ordinary && !consequence_tests::recall::BASELINE.get();
+        #[cfg(not(test))]
+        let linked = ordinary;
+        let sources = if linked {
             crate::product_view::actor_sources(
                 &self.runtime,
                 &self.fixture,
@@ -1437,7 +1439,7 @@ impl ProductSession {
         } else {
             product_actor_sources(&self.runtime, &self.fixture, actor)?
         };
-        let state = actor_state_with_mind(
+        let mut state = actor_state_with_mind(
             &self.runtime,
             &self.fixture,
             actor,
@@ -1445,6 +1447,9 @@ impl ProductSession {
             None,
             mind,
         )?;
+        if ordinary {
+            crate::product_mind::continuity::add_context(&mut state)?;
+        }
         Ok((sources, state))
     }
 
@@ -1924,7 +1929,9 @@ impl ProductSession {
             &prepared.pending().job_id,
             actor,
             &receipt_refs,
-        ) {
+        )
+        .and_then(|output| crate::product_mind::continuity::check_update(output, &actor_state))
+        {
             Ok(output) => output,
             Err(error) => {
                 // The provider response was received and captured, but its

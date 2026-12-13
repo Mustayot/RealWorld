@@ -263,6 +263,13 @@ pub(crate) fn actor_decision_request_with_product_state(
     }
     let contract = if ordinary {
         let mut contract = ordinary_play_contract();
+        if actor_state.is_some_and(|s| s["personal_context"]["schema"] == "personal-context/1") {
+            contract["personal_choice"] = json!([
+                "Act as this person, not a narrator. Ground voice, values, habits, abilities, worries, ties and commitments in personal_context.origin and the scoped starting rules. Leave gaps uncertain. Do not pursue a future chapter or a player's preferred plot.",
+                "Weigh conflicting needs and opportunities now. Personal interpretations, beliefs and associations are fallible. A message is attributed testimony, not proof. Check current witnessed facts, custody and local laws before acting.",
+                "You may initiate unrelated plans, disagree, conceal, refuse or do nothing. Keep private material out of public explanations. What you disclose can differ from what you believe. Never decide for another person."
+            ]);
+        }
         if actor_state.is_some_and(|s| s["ordinary_play"]["opportunity"].is_object()) {
             contract["timing"] = json!(
                 "Choose what matters to you now, even without the player. For a plan or commitment use act with WAIT duration_ms (1..3600000) until your next decision. It overlaps others and new evidence may interrupt it: keep, change or abandon the plan as appropriate. For no planned follow-up use idle; you can remain inactive until new evidence or a deadline. Non-wait actions allow follow-up. All times are world milliseconds."

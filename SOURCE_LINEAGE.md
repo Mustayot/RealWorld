@@ -21,11 +21,11 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 150
+Files covered: 152
 
 ```text
         71  src/actor/mod.rs
-     27747  src/actor/request.rs
+     28662  src/actor/request.rs
      17654  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
@@ -115,15 +115,17 @@ Files covered: 150
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
      35681  src/product/actor_step.rs
-     30948  src/product/mind.rs
+     31295  src/product/mind.rs
+     12920  src/product/mind/continuity.rs
         52  src/product/mod.rs
-     38652  src/product/session/consequence_tests.rs
-     13574  src/product/session/consequence_tests/recall.rs
+     38762  src/product/session/consequence_tests.rs
+     13120  src/product/session/consequence_tests/continuity.rs
+     13585  src/product/session/consequence_tests/recall.rs
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    177196  src/product/session/mod.rs
-      3887  src/product/session/offline.rs
+    177460  src/product/session/mod.rs
+      4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
       8953  src/product/session/pacing.rs
       4979  src/product/session/pacing/terminal.rs
@@ -144,7 +146,7 @@ Files covered: 150
       7357  src/product/view/fork_observation_tests.rs
       3734  src/product/view/recall.rs
      10558  src/product/view/scene.rs
-     70627  src/product/wire.rs
+     70655  src/product/wire.rs
       8919  src/product/world/archive.rs
      32826  src/product/world/mod.rs
      24936  src/product/world/reviewed.rs
