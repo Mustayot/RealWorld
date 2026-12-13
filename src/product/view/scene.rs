@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Scene {
+    pub sim_time_ms: u64,
     pub location: Option<String>,
     pub description: Option<String>,
     pub routes: Vec<String>,
@@ -78,6 +79,7 @@ impl Scene {
         });
         let names = fixture.player_vocabulary();
         let mut scene = Self {
+            sim_time_ms: projection.sim_time_ms,
             location: view
                 .witnessed_location_label
                 .clone()

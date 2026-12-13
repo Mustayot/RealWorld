@@ -157,7 +157,8 @@ Ordinary timers, `/step` and `/silent` use
 [shared world time](../decisions/adr-0010-world-opportunities.md).
 NPC waits overlap and a new receipt may interrupt a plan. Use
 `/pace slow|normal|fast` to adjust the host interval. The coarse
-`/wait` still explicitly requests a fixed round.
+`/wait` still explicitly requests a fixed round. The scene and explicit
+advances show the committed world clock, not the host interval.
 
 For a predeclared command schedule use `command-stream --session <dir>`:
 it reads the same commands from stdin without background rounds and stops

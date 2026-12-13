@@ -130,11 +130,11 @@ Files covered: 154
       9539  src/product/session/offline_regressions.rs
       8953  src/product/session/pacing.rs
       4979  src/product/session/pacing/terminal.rs
-     12042  src/product/session/pacing/tests.rs
+     15754  src/product/session/pacing/tests.rs
      38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     15302  src/product/session/presentation.rs
+     16127  src/product/session/presentation.rs
      25422  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
@@ -146,7 +146,7 @@ Files covered: 154
      45854  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       5302  src/product/view/recall.rs
-     11486  src/product/view/scene.rs
+     11561  src/product/view/scene.rs
      70655  src/product/wire.rs
       8919  src/product/world/archive.rs
      32860  src/product/world/mod.rs

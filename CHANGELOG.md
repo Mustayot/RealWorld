@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Show the committed [world clock](docs/decisions/adr-0009-interactive-pacing.md#showing-world-time)
+  when entering, looking or stepping through ordinary play, without printing
+  unseen activity or extra quiet background frames.
+
 - [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
   in one private source review. Distinguish when a fact held, when the
   source disclosed it and when the selected character learned it.

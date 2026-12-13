@@ -330,6 +330,10 @@ uses a separate session directory and loads operator JSON through
   Speed affects only the wait before the next single NPC decision. A late
   wake never runs a backlog. `/pause` stops both writers; `/resume` starts a
   fresh interval without answering a question. Pace resets on cold start.
+- The world clock shown at opening, in `/look` and after an explicit step,
+  silence or round shows committed simulated time in whole seconds, not
+  the pace interval.
+  A quiet automatic step still does not print a new line.
 - `/silent` makes one explicit NPC step without a player action. Like
   `/step`, it does not waive a protected response. `/wait` still asks for
   a whole fixed round. Inspection, speed changes, pause and reopen do not

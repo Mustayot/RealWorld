@@ -44,6 +44,16 @@ No event format, identity, visibility, model permit or replay change.
 The host cannot verify a semantic judgment about urgency. Count unnecessary
 stops and missed opportunities separately in #133 and #142.
 
+## Showing world time
+
+The opening, scene inspection and the result of an explicit step, silence
+or round show the committed simulation clock (whole seconds) alongside
+their observations.
+It is not a date from the source work, real elapsed time or the host's
+pace interval. A background interval with no visible result still does
+not print a new frame. The clock is not a receipt or evidence of what
+anyone elsewhere did, and displaying it does not release a choice.
+
 ## Input and limits
 
 The default line reader and pipes do not receive key or focus events.

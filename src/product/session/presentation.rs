@@ -168,8 +168,20 @@ fn position(scene: &Scene) -> String {
     line
 }
 
-fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
-    let mut lines = vec![position(scene)];
+// This is the committed world counter, not the pace interval or a civil date.
+fn world_clock(ms: u64) -> String {
+    let hours = ms / 3_600_000;
+    let minutes = ms / 60_000 % 60;
+    let seconds = ms / 1_000 % 60;
+    format!("世界时钟：{hours:02}:{minutes:02}:{seconds:02}")
+}
+
+fn context(scene: &Scene, names: PlayerVocabulary, full: bool, show_clock: bool) -> String {
+    let mut lines = Vec::new();
+    if show_clock {
+        lines.push(world_clock(scene.sim_time_ms));
+    }
+    lines.push(position(scene));
     if !scene.held.is_empty() {
         let items = scene
             .held
@@ -202,6 +214,10 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
 }
 
 impl ProductSession {
+    fn show_world_clock(&self) -> bool {
+        !self.command_stream && self.meta.matched_study.is_none() && !self.player_silent_control
+    }
+
     pub(super) fn scene(&self) -> Result<Scene> {
         let mut scene = Scene::read(&self.runtime, &self.fixture, self.aside_receipts.as_ref())?;
         scene.pending |= self.cursor.pending_interpretation;
@@ -227,7 +243,12 @@ impl ProductSession {
                 lines.push(format!("旧日关系（当时的记忆）：「{}」", inline(memory)));
             }
         }
-        lines.push(context(&scene, self.fixture.player_vocabulary(), false));
+        lines.push(context(
+            &scene,
+            self.fixture.player_vocabulary(),
+            false,
+            self.show_world_clock(),
+        ));
         if self.cursor.paused {
             lines.push("已暂停。输入 /resume 恢复。".into());
         }
@@ -264,7 +285,12 @@ impl ProductSession {
 
     pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
         let scene = self.scene()?;
-        let mut text = context(&scene, self.fixture.player_vocabulary(), true);
+        let mut text = context(
+            &scene,
+            self.fixture.player_vocabulary(),
+            true,
+            self.show_world_clock(),
+        );
         if scene.pending {
             text.push_str(&format!("\n{PENDING}"));
         }
@@ -284,11 +310,14 @@ impl ProductSession {
         let names = self.fixture.player_vocabulary();
         let mut receipts = Vec::new();
         let mut lines = Vec::new();
+        if self.show_world_clock() {
+            lines.push(world_clock(scene.sim_time_ms));
+        }
         for row in scene.observations.iter().filter(|row| row.seq > after) {
             lines.push(describe(&scene, names, row));
             receipts.push(row.receipt.receipt_id.clone());
         }
-        let stop = if lines.is_empty() {
+        let stop = if receipts.is_empty() {
             lines.push(QUIET.into());
             if scene.pending {
                 lines.push(PENDING.into());
