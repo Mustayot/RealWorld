@@ -1,0 +1,304 @@
+//! Local authoring only. The existing source reviewer is the sole compiler.
+//! No text is a role, rule, route or instruction by virtue of being imported.
+use super::super::{Actor, Location, Profile, Provenance, Statement, check_text};
+use super::{Assertion, Decision, Entry, Interpretation, interpret, invalid, sha};
+use crate::{Error, Result};
+use serde_json::Value;
+
+pub(crate) struct Passage {
+    pub source: usize,
+    pub local: usize,
+    pub text: String,
+    line: usize,
+}
+
+pub(crate) struct Draft {
+    source: String,
+    pub passages: Vec<Passage>,
+    entry: Entry,
+    assertions: Vec<Assertion>,
+}
+
+pub(crate) struct Reading {
+    pub passage: usize,
+    pub quote: String,
+    pub kind: &'static str,
+    pub speaker: Option<usize>,
+    pub scope: Audience,
+    pub via: Option<String>,
+}
+
+pub(crate) enum Audience {
+    Hidden,
+    Public,
+    Person(usize),
+}
+
+pub(crate) enum Resolution {
+    Independent,
+    KeepPrior(usize),
+    Replace(usize),
+}
+
+impl Draft {
+    pub fn new(sources: &[String], origin_ms: u64) -> Result<Self> {
+        let mut source = String::new();
+        let mut passages = vec![];
+        let mut line = 0;
+        for (i, text) in sources.iter().enumerate() {
+            if text.trim().is_empty() || text.contains('\0') {
+                return Err(invalid());
+            }
+            // Record boundaries by exact byte length and revision, not an
+            // editable filename or a delimiter recognized inside the prose.
+            source.push_str(&format!(
+                "source {} {} {}\n",
+                i + 1,
+                text.len(),
+                sha(text.as_bytes())
+            ));
+            line += 1;
+            for (j, fragment) in text.split('\n').enumerate() {
+                line += 1;
+                if !fragment.trim().is_empty() {
+                    passages.push(Passage {
+                        source: i + 1,
+                        local: j + 1,
+                        line,
+                        text: fragment.trim().to_owned(),
+                    });
+                }
+            }
+            source.push_str(text);
+            source.push('\n');
+        }
+        Ok(Self {
+            source,
+            passages,
+            entry: Entry {
+                id: "start".into(),
+                world_id: String::new(),
+                origin_ms,
+                locations: vec![],
+                actors: vec![],
+                routes: vec![],
+                units: vec![],
+                playable_roles: None,
+            },
+            assertions: vec![],
+        })
+    }
+
+    fn check_name(&self, name: &str) -> Result<()> {
+        check_text(name)?;
+        if !self.passages.iter().any(|p| p.text.contains(name)) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    pub fn add_place(&mut self, name: String, description: String) -> Result<()> {
+        self.check_name(&name)?;
+        check_text(&description)?;
+        let locations = &mut self.entry.locations;
+        if locations.len() >= 28 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        locations.push(Location {
+            id: format!("place-{}", locations.len() + 1),
+            name,
+            aliases: vec![],
+            description,
+        });
+        Ok(())
+    }
+
+    pub fn places(&self) -> impl Iterator<Item = &str> {
+        self.entry.locations.iter().map(|p| p.name.as_str())
+    }
+
+    fn place(&self, n: usize) -> Result<String> {
+        Ok(self.entry.locations.get(n).ok_or_else(invalid)?.id.clone())
+    }
+
+    pub fn connect(&mut self, from: usize, to: usize) -> Result<()> {
+        if self.entry.routes.len() >= 64 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let pair = (self.place(from)?, self.place(to)?);
+        if from == to || self.entry.routes.contains(&pair) {
+            return Err(invalid());
+        }
+        self.entry.routes.push(pair);
+        Ok(())
+    }
+
+    pub fn add_person(
+        &mut self,
+        name: String,
+        role: String,
+        place: usize,
+        goal: String,
+    ) -> Result<()> {
+        self.check_name(&name)?;
+        check_text(&role)?;
+        check_text(&goal)?;
+        let location = self.place(place)?;
+        if self.entry.locations.len() + 2 * (self.entry.actors.len() + 1) > 32 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        self.entry.actors.push(Actor {
+            id: format!("person-{}", self.entry.actors.len() + 1),
+            name,
+            role,
+            location,
+            profile: Some(Profile {
+                goal,
+                knowledge: "Not specified.".into(),
+                disposition: "Not specified.".into(),
+                secret: None,
+            }),
+        });
+        Ok(())
+    }
+
+    pub fn people(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.entry
+            .actors
+            .iter()
+            .map(|a| (a.name.as_str(), a.role.as_str()))
+    }
+
+    fn actor(&self, n: usize) -> Result<String> {
+        Ok(self.entry.actors.get(n).ok_or_else(invalid)?.id.clone())
+    }
+
+    pub fn offer(&mut self, people: &[usize]) -> Result<()> {
+        self.entry.playable_roles = Some(
+            people
+                .iter()
+                .map(|&n| self.actor(n))
+                .collect::<Result<_>>()?,
+        );
+        Ok(())
+    }
+
+    pub fn active(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.assertions
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.decision == Decision::Keep && a.statement.kind != "development")
+            .map(|(i, a)| (i, a.statement.text.as_str()))
+    }
+
+    pub fn add_reading(&mut self, reading: Reading, resolution: Resolution) -> Result<()> {
+        let passage = self.passages.get(reading.passage).ok_or_else(invalid)?;
+        check_text(&reading.quote)?;
+        if !passage.text.contains(&reading.quote) {
+            return Err(invalid());
+        }
+        if self.assertions.len() >= 64 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let id = format!("claim-{}", self.assertions.len() + 1);
+        let (scope, learned_ms) = match reading.scope {
+            Audience::Hidden => ("hidden".into(), None),
+            Audience::Public => ("public".into(), Some(self.entry.origin_ms)),
+            Audience::Person(n) => (
+                format!("private:{}", self.actor(n)?),
+                Some(self.entry.origin_ms),
+            ),
+        };
+        let statement = Statement {
+            id: id.clone(),
+            kind: reading.kind.into(),
+            text: reading.quote,
+            scope,
+            effective_ms: self.entry.origin_ms,
+            attributed_to: reading.speaker.map(|n| self.actor(n)).transpose()?,
+        };
+        let (slot, decision) = match resolution {
+            Resolution::Independent => (id.clone(), Decision::Keep),
+            Resolution::KeepPrior(n) | Resolution::Replace(n) => {
+                let prior = self.assertions.get_mut(n).ok_or_else(invalid)?;
+                if prior.decision != Decision::Keep
+                    || prior.statement.kind == "development"
+                    || reading.kind == "development"
+                {
+                    return Err(invalid());
+                }
+                let decision = if matches!(resolution, Resolution::Replace(_)) {
+                    prior.decision = Decision::Exclude;
+                    Decision::Keep
+                } else {
+                    Decision::Exclude
+                };
+                (prior.evidence.slot.clone(), decision)
+            }
+        };
+        self.assertions.push(Assertion {
+            statement,
+            evidence: Provenance {
+                assertion: id,
+                slot,
+                line: passage.line,
+                revealed_ms: self.entry.origin_ms,
+                learned_ms,
+                via: reading.via,
+            },
+            until_ms: None,
+            decision,
+        });
+        Ok(())
+    }
+
+    pub fn review(mut self) -> Result<Review> {
+        if self.active().next().is_none() {
+            return Err(invalid());
+        }
+        // A changed selection, roster or reading is a new origin even when
+        // every source byte stays the same. The full review digest still binds
+        // the final dossier and selected entry independently.
+        let bytes = serde_json::to_vec(&(&self.source, &self.entry, &self.assertions))
+            .map_err(|_| invalid())?;
+        self.entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
+        let dossier = serde_json::to_vec(&Interpretation {
+            schema_version: "realworld.source-review/2".into(),
+            source: self.source,
+            entries: vec![self.entry],
+            assertions: self.assertions,
+        })
+        .map_err(|_| invalid())?;
+        if dossier.len() > 1_048_576 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        let preview: Value =
+            serde_json::from_str(&interpret(&dossier, "start", None)?).map_err(|_| invalid())?;
+        let token = preview["accept"]
+            .as_str()
+            .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?
+            .to_owned();
+        Ok(Review {
+            dossier,
+            preview,
+            token,
+        })
+    }
+}
+
+pub(crate) struct Review {
+    dossier: Vec<u8>,
+    preview: Value,
+    token: String,
+}
+
+impl Review {
+    pub fn preview(&self) -> &Value {
+        &self.preview
+    }
+
+    pub fn accept(self) -> Result<(Vec<u8>, String)> {
+        let origin = interpret(&self.dossier, "start", Some(&self.token))?;
+        Ok((self.dossier, origin))
+    }
+}

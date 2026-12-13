@@ -97,3 +97,31 @@ document retains a digest of the decoded source text and the review token.
 Both are provenance, not a signature. Direct initialization still trusts
 the creator to supply reviewed data. The save binds its own canonical bytes.
 Do not treat access to the private inspection output or save as player access.
+
+## Guided snapshot
+
+The [offline creator](../getting-started/quickstart.md#creating-from-text)
+is a prototype for #139. It prepares one version 2 entry named `start`
+for the same review, acceptance and role validation as a supplied dossier.
+It neither approves integrated publication under #131 nor changes old saves.
+
+- Read one to eight nonempty UTF-8 text files, up to 128 KiB combined.
+  For each in order append `source <ordinal> <byte-count> <sha256>`, LF,
+  the exact input and LF to the private source. Use byte lengths, not
+  markers inside the text, to locate revisions. Paths are not stored.
+  The private review cites one-based lines of this combined text.
+- Number nonblank passages. The creator names people and places from the
+  text, describes them and chooses routes, roles and readings. Only a
+  contiguous quotation of a selected line can become a statement.
+  Classification, audience, attribution, conflicts and explanations are
+  editorial judgments, not inferred facts. Missing goals, knowledge and
+  dispositions are unspecified. Mark incompatible alternatives explicitly:
+  only one in that group survives. A forecast is comparison material only.
+- This snapshot records selected assertions as effective and revealed at
+  entry and, where known, learned then. It does not reconstruct chronology.
+  At most 64 readings and 32 active statements are supported. The normal
+  reviewed-world size and seed limits still apply. No model is called.
+- Inspect the actual review before accepting its exact bytes. A revision
+  or changed decision creates a different origin. Write only into a new
+  private directory; an interrupted write may leave incomplete files.
+  Discard incomplete output, never treat it as a save.

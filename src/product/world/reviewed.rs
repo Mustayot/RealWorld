@@ -13,6 +13,7 @@ use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 mod casting;
 mod interpretation;
 use casting::Casting;
+pub(crate) use interpretation::creator;
 
 const DOCUMENT: &str = "reviewed-world.json";
 const MAX_BYTES: u64 = 65_536;

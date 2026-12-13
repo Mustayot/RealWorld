@@ -436,3 +436,6 @@ fn common_history_intervention_observation_and_replay_preflight() {
 
 #[path = "product_session_lifecycle/reviewed.rs"]
 mod reviewed;
+
+#[path = "product_session_lifecycle/creation.rs"]
+mod creation;

@@ -1,4 +1,5 @@
 //! Private authoring workspace. No save, request or reducer reads this file.
+pub(crate) mod creator;
 use super::{
     Actor, Error, IndexedOrigin, Location, Provenance, Result, ReviewedWorld, Statement, Unit,
     invalid, valid_id,
