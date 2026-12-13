@@ -121,8 +121,11 @@ It neither approves integrated publication under #131 nor changes old saves.
   entry and, where known, learned then. It does not reconstruct chronology.
   At most 64 readings and 32 active statements are supported. The normal
   reviewed-world size and seed limits still apply. No model is called.
-- Inspect the actual review before accepting its exact bytes. A revision
-  or changed decision creates a different origin. Write only into a new
+- Inspect the actual review before accepting its exact bytes. Numbered
+  alternatives in a resolved conflict can be selected again in memory,
+  without changing their source, scope or provenance. Recompute the
+  dossier and discard all previous entry approvals before a fresh review.
+  A changed decision creates a different origin. Write only into a new
   private directory; an interrupted write may leave incomplete files.
   Discard incomplete output, never treat it as a save.
 

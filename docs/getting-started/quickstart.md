@@ -126,7 +126,10 @@ Follow the Chinese prompts. One possible reading:
    judgment `1` as incompatible and keep the first with `1` or replace it
    with `2`. Enter `0` at the next passage prompt.
 4. Check the audiences, chosen law and rejected alternative. Type `yes`
-   only if correct. A mistake or cancellation requires starting over.
+   only if correct. To reconsider an existing conflict, enter `改选 2` to
+   select reading 2 from its displayed group. This repeats the review
+   without re-entering the source. Enter `no` to cancel. This step does
+   not edit quotations, audiences, dates or already written files.
 
 After success, run `echo "$root/edition/origin.json"` to see the path.
 Run `"$demo" visit`, choose `1`, supply that path and a fresh save path,
@@ -158,7 +161,9 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    reader and `500` for when Liv learned it. Choose `0` to finish.
 3. Inspect each private review. The first should show the fact as active
    but hidden. Only the second should show Liv as informed. Approve each
-   with `yes`. A rejection at either prompt writes neither start.
+   with `yes`. A conflict selection applies to the whole edition and
+   repeats every review from the first start. A rejection or unfinished
+   reapproval writes neither start.
 4. Use `visit` with `$root/dated/origin.json`, then with
    `$root/dated/origin-2.json`, always using a fresh save. As Liv,
    `/recall` shows the discovery only in the second life. As Jun it
