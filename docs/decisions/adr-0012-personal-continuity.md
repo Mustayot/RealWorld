@@ -33,3 +33,48 @@ the 4096-byte output bound and existing request cap. Preserve legacy
 snapshots with update-level citations; do not infer finer attribution for
 them. Once reflection is present, require it on subsequent ordinary
 updates. Leave matched and player-silent controls on their old contracts.
+
+## Wire and review
+
+`personal-context/1` labels the actor's starting goal, knowledge and
+disposition separately from current state. Read this alongside the
+authorized rules, including attributed reports and personal ties. The
+reviewer decides what is established at entry; the host does not extract
+a voice from a text or detect spoilers in misclassified profile prose.
+Use the existing current goal and strategy for plans, not a new timer.
+
+The ordinary contract requests `reflection/1` in the v1 response.
+It adds lists of associations and disclosure choices and a `basis`
+object. Each changed field gets a nonempty list of distinct IDs from
+that response's checked citations. No unchanged field may get a new
+citation. Compare complete fields, including order, not individual
+sentences or semantic similarity. Interpretation is a per-turn note
+covered by the response citations. A bare v1 reply is accepted only
+before the first reflection. The normal offline fixture preserves a
+reflection on return but does not invent one.
+
+Use the private sequence of versioned mind updates to trace a stable
+field to the version where it changed. Earlier IDs in memory are not
+new receipts. The original event can remain intact but absent from
+today's bounded selection. This does not diagnose missing records,
+automatically determine credible testimony, guarantee that a cited
+receipt entails an interpretation or prevent a model from saying
+something indiscreet. Do not expose the investigator's view to a player.
+
+## Offline comparison
+
+Run `cargo test --locked --offline --lib consequence_tests::continuity -- --nocapture`.
+The synthetic ferry branches start with the same handoff and the player
+upstairs. The test supplies private speech as history, not evidence that
+the described favors or breach actually happened. One scripted responder
+reads the ordinary requests, not the branch names. It starts a wait,
+interprets what was heard, then faces a new request about a ledger after
+an interruption, eighteen more messages and a cold return. The old
+messages no longer fit the selection.
+
+The comparison checks actual custody, a heard refusal or silence, a
+revised plan after transfer, stable disposition, source scope and
+zero-send replay. It is a mechanical test, not a measure of trust or a
+claim that people behave plausibly. The first and repeated personal
+sessions and independent life elsewhere remain NOT_RUN in #133, #142
+and #143. They require separate authorization and actual player feedback.
