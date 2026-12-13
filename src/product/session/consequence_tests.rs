@@ -1,5 +1,5 @@
 //! Offline-only fault and consequence controls. No runtime selector.
-mod recall;
+pub(super) mod recall;
 use super::*;
 use crate::research_store::ResearchStore;
 use rusqlite::{Connection, OpenFlags};
@@ -82,6 +82,12 @@ pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
             "Is this the ferry queue?"
         };
         return Ok(json!({"kind":"speak","text":words}));
+    }
+    if request.role == ResearchRole::MindInterpreter && recall::CITE.replace(false) {
+        return recall::cite(&parse_json_persisted(&request.body)?, normal);
+    }
+    if request.role == ResearchRole::ActorIntent && recall::ACT.replace(false) {
+        return recall::decide(&parse_json_persisted(&request.body)?);
     }
     if !RETURN_POLICY.get() || request.role != ResearchRole::ActorIntent {
         return Ok(normal);
