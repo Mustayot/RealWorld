@@ -1,8 +1,11 @@
 //! Private, offline author console. Only the compiled origin goes to visit.
 use super::presentation::inline;
-use crate::product_world::creator::{Audience, Dates, Draft, Edition, Reading, Resolution};
+use crate::product_world::creator::{
+    Audience, Dates, Draft, Edition, Reading, Resolution, ReviewChoice,
+};
 use crate::{Error, Result};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
@@ -284,7 +287,15 @@ fn show_review(preview: &Value) -> Result<()> {
             .collect::<Result<Vec<_>>>()?
             .join("、")
     );
-    for row in preview["index"].as_array().ok_or_else(invalid)? {
+    let rows = preview["index"].as_array().ok_or_else(invalid)?;
+    let mut groups = BTreeMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let slot = row["claim"]["evidence"]["slot"]
+            .as_str()
+            .ok_or_else(invalid)?;
+        groups.entry(slot).or_insert((index + 1, 0)).1 += 1;
+    }
+    for (index, row) in rows.iter().enumerate() {
         let claim = &row["claim"];
         let s = &claim["statement"];
         let e = &claim["evidence"];
@@ -306,9 +317,29 @@ fn show_review(preview: &Value) -> Result<()> {
             Some(_) => label(&s["attributed_to"])?,
             None => "无".to_owned(),
         };
+        let slot = e["slot"].as_str().ok_or_else(invalid)?;
+        let (first, size) = groups.get(slot).copied().ok_or_else(invalid)?;
+        let group = if size > 1 {
+            let choice = match claim["decision"].as_str() {
+                Some("keep") => "当前选中",
+                Some("exclude") => "未选",
+                _ => "未解决",
+            };
+            format!("（互斥组 {first}，{choice}）")
+        } else {
+            String::new()
+        };
+        let disposition = match row["disposition"].as_str() {
+            Some("active") => "此起点采用",
+            Some("outside_interval") => "此起点不在有效期",
+            Some("excluded") => "已排除",
+            Some("comparison_only") => "仅供比较",
+            Some("pending") => "未解决",
+            _ => return Err(invalid()),
+        };
         println!(
-            "{} | {} · 开局知情：{} · {} · 来源人物 {} · 原作知情依据 {} | 合订本第 {} 行：{}",
-            row["disposition"],
+            "{}{group} | {disposition} | {} · 开局知情：{} · {} · 来源人物 {} · 原作知情依据 {} | 合订本第 {} 行：{}",
+            index + 1,
             s["kind"],
             audience,
             inline(&s["text"].to_string()),
@@ -413,12 +444,12 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     readings(&mut draft, timeline)?;
     let edition = draft.review(later, |preview| {
         show_review(preview)?;
-        if ask("确认这个起点的内容、知情范围和冲突处理无误？逐个输入 yes，全部确认后才写入")?
-            != "yes"
-        {
-            return Err(Error::new("UNRESOLVED_SOURCE_REVIEW"));
+        let answer = ask("确认此起点请输入 yes；改选同组判断请输入「改选 编号」，需重新确认所有起点；取消请输入 no")?;
+        match answer.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["yes"] => Ok(ReviewChoice::Confirm),
+            ["改选", choice] => Ok(ReviewChoice::Select(number(choice)?)),
+            _ => Err(Error::new("UNRESOLVED_SOURCE_REVIEW")),
         }
-        Ok(())
     })?;
     publish(Path::new(target), &edition)?;
     println!("已生成私密 review.json 和下列开局。用 visit 打开开局文件；所有文件都不要公开。");

@@ -458,3 +458,135 @@ fn elapsed_time_does_not_turn_a_later_start_into_a_shared_memory() {
         }
     }
 }
+
+const ALTERNATIVE_BASIS: &str = "Liv listened at the gate.";
+
+fn review_conflicting_starts(root: &Path, approvals: &str) -> Output {
+    fs::create_dir_all(root).unwrap();
+    let source = root.join("premise.txt");
+    let notes = root.join("notes.txt");
+    fs::write(&source, PREMISE).unwrap();
+    fs::write(&notes, NOTES).unwrap();
+    let cast = CAST.strip_prefix("500\n").unwrap();
+    let answers = format!(
+        "499 500\n{cast}2\n\n2\np\nPosted rules.\n0\n\n0\n0\n\
+         3\n\n2\n2\n{ALTERNATIVE_BASIS}\n250\n\n880\n500\n1\n1\n\
+         5\n\n8\n0\n{approvals}"
+    );
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(root.join("edition"))
+        .args(["--timeline", "--source"])
+        .arg(source)
+        .arg("--source")
+        .arg(notes)
+        .output_with_input(answers.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn creator_can_reselect_a_conflict_and_reconfirm_every_start_without_reentry() {
+    let initial = Fixture::empty("unchanged-choice");
+    assert_success(&review_conflicting_starts(&initial.0, "yes\nyes\n"));
+    let same = Fixture::empty("same-choice");
+    assert_success(&review_conflicting_starts(&same.0, "改选 1\nyes\nyes\n"));
+    let read = |f: &Fixture, name: &str| fs::read(f.0.join("edition").join(name)).unwrap();
+    for name in ["review.json", "origin.json", "origin-2.json"] {
+        assert_eq!(read(&initial, name), read(&same, name));
+    }
+
+    let switched = Fixture::empty("revision-at-second-review");
+    let out = review_conflicting_starts(&switched.0, "yes\n改选 2\nyes\nyes\n");
+    assert_success(&out);
+    let text = String::from_utf8(out.stdout).unwrap();
+    for time in [499, 500] {
+        assert_eq!(
+            text.matches(&format!("创作者私密复核：开局 {time} 毫秒"))
+                .count(),
+            2
+        );
+    }
+
+    let before: Value = serde_json::from_slice(&read(&initial, "review.json")).unwrap();
+    let mut revised: Value = serde_json::from_slice(&read(&switched, "review.json")).unwrap();
+    assert_eq!(before["source"], revised["source"]);
+    assert_eq!(revised["assertions"][0]["decision"], "exclude");
+    assert_eq!(revised["assertions"][1]["decision"], "keep");
+    revised["assertions"][0]["decision"] = json!("keep");
+    revised["assertions"][1]["decision"] = json!("exclude");
+    for i in 0..2 {
+        // The changed selection creates a distinct origin; its source and
+        // every other editorial field are unchanged.
+        assert_ne!(
+            before["entries"][i]["world_id"],
+            revised["entries"][i]["world_id"]
+        );
+        revised["entries"][i]["world_id"] = before["entries"][i]["world_id"].clone();
+    }
+    assert_eq!(before, revised);
+
+    let earlier_old: Value = serde_json::from_slice(&read(&initial, "origin.json")).unwrap();
+    let stale = inspect(&switched.0, earlier_old["index"]["review_sha256"].as_str());
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("STALE_SOURCE_REVIEW"));
+    for (name, known) in [("origin.json", false), ("origin-2.json", true)] {
+        let origin = switched.0.join("edition").join(name);
+        let world: Value = serde_json::from_slice(&fs::read(&origin).unwrap()).unwrap();
+        let law = &world["material"][0];
+        assert_eq!(world["source_sha256"], earlier_old["source_sha256"]);
+        assert_eq!(world["material"].as_array().unwrap().len(), 1);
+        assert_eq!(law["text"], "A mirror carries no sound.");
+        assert_eq!(law["effective_ms"], 250);
+        assert_eq!(world["index"]["evidence"][0]["revealed_ms"], 880);
+        assert_eq!(
+            law["scope"],
+            if known { "private:person-2" } else { "hidden" }
+        );
+        assert_eq!(
+            world["index"]["evidence"][0]["learned_ms"],
+            if known { json!(500) } else { Value::Null }
+        );
+        let life = Fixture::empty("revised-origin");
+        let opened = visit_life(&format!(
+            "1\n{}\n{}\n2\n/recall\n/quit\n",
+            origin.display(),
+            life.0.display()
+        ));
+        let reopened = visit_life(&format!("2\n{}\n/recall\n/quit\n", life.0.display()));
+        for transcript in [opened, reopened] {
+            assert_eq!(
+                transcript.contains("A mirror carries no sound."),
+                known,
+                "{name}: {transcript}"
+            );
+            assert!(!transcript.contains("A mirror may carry a whisper"));
+        }
+        let report = life.run("replay", "");
+        assert_success(&report);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&report.stdout).unwrap()["live_posts"],
+            0
+        );
+    }
+}
+
+#[test]
+fn a_revised_conflict_requires_fresh_consent_and_real_alternative_numbers() {
+    for approvals in [
+        "yes\n改选 2\nyes\nno\n",
+        "yes\n改选 2\nyes\n",
+        "改选 3\n",
+        "改选 99\n",
+        "改选 0\n",
+    ] {
+        let f = Fixture::empty("reselection-no-publication");
+        let out = review_conflicting_starts(&f.0, approvals);
+        assert!(!out.status.success(), "{approvals}");
+        assert!(!f.0.join("edition").exists());
+        assert_eq!(
+            fs::read_to_string(f.0.join("premise.txt")).unwrap(),
+            PREMISE
+        );
+        assert_eq!(fs::read_to_string(f.0.join("notes.txt")).unwrap(), NOTES);
+    }
+}

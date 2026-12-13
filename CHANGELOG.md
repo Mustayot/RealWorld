@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Reconsider an existing conflict at [creator review](docs/getting-started/quickstart.md#creating-from-text)
+  without re-entering the source. A change requires reapproval of every
+  starting point before any files are written.
+
 - [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
   in one private source review. Distinguish when a fact held, when the
   source disclosed it and when the selected character learned it.
