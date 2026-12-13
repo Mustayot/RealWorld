@@ -43,3 +43,45 @@ an interrupted deadline, conflicting attempts and a fork. Check actual
 scoped requests and the ordinary offline console separately. A fixture
 can establish timing, isolation and ordering, not believable judgment or
 human pacing. Real-model and personal play remain NOT_RUN.
+
+## Product contract and limits
+
+The timer, `/step`, `/silent` and ordinary host advance use this policy.
+The explicit coarse `/wait`, command streams and study rounds retain fixed
+allocation and additive time. Explicit player durations and those controls
+can pass a deadline. A later grant reads the actual time and cannot backdate
+an effect. Do not mix those controls into a pacing measurement.
+
+- Reducer 5 retains reducer 4 receipt checks and adds per-actor availability.
+  Only the selected product slot can mark a scheduled action. A branch
+  without such history starts with one opportunity per member of the cast.
+  Reopen and fork preserve pending times and coalesced notices. Replay
+  consumes no calls and cannot downgrade the reducer.
+- A typed WAIT requests a follow-up after that duration. A typed MOVE
+  changes location in its atomic action and occupies the mover for one
+  minute. This models occupancy, not continuous travel or delayed arrival.
+  Other effects get a provisional one-second follow-up. Idle retains the
+  existing private 30-second wait receipt but stands down until notified
+  or due at a known deadline. A semantic abstention yields with no action.
+  A rejected proposal with no event does not consume a grant or silently
+  authorize another attempt.
+- A fresh receipt for a listener or recipient can interrupt a wait; another
+  person's thought or unseen movement cannot. One pending time per actor
+  coalesces redundant notifications. The model sees its own prior due time
+  and receipt flag, not the calendar. It can wait again or change course.
+  The exact custody cutoff wakes the holder only if the corresponding
+  reviewed law is in scope. A hidden law can still invalidate an action.
+- Order by effective due time, last service sequence and actor ID. A
+  second service at one instant defers further interrupts by at least
+  one millisecond, preventing infinite same-time exchanges. With no
+  pending work, one tick commits 30 seconds of quiet without polling.
+  Rates, delays and the single next plan are provisional. New kinds of
+  timed commitments depend on an actor expressing when to reconsider;
+  there is no promise parser or automatic fulfillment.
+
+Run `cargo test --locked --lib -- product_demo::stepping only_a_known_deadline`
+and the existing pacing, response-window and lifecycle suites. The ferry
+control now expects Kit before Liv or Noor on an initial tie. The rate
+control measures shared quiet progress after the cast stands down, not
+after just one idle. Reviewed-origin checks inspect every initial actor,
+including the porter, independently of array order.

@@ -10,6 +10,7 @@ pub(crate) mod gateway;
 pub(crate) mod jobs;
 pub(crate) mod narration;
 pub(crate) mod observation;
+pub(crate) mod opportunities;
 pub(crate) mod pack;
 pub(crate) mod research_commit;
 pub(crate) mod semantics;

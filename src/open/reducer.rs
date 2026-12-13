@@ -152,6 +152,7 @@ enum ReducerVersion {
     V2,
     ScopedMaterial,
     Transfer,
+    Opportunity,
 }
 
 impl ReducerVersion {
@@ -160,6 +161,7 @@ impl ReducerVersion {
             V1_OPEN_REDUCER_VERSION => Ok(Self::V1),
             OPEN_REDUCER_VERSION => Ok(Self::V2),
             TRANSFER_REDUCER => Ok(Self::Transfer),
+            OPPORTUNITY_REDUCER => Ok(Self::Opportunity),
             SCOPED_MATERIAL_REDUCER => Ok(Self::ScopedMaterial),
             _ => Err(Error::new("UNSUPPORTED_VERSION")),
         }
@@ -261,10 +263,10 @@ pub(crate) fn apply_event(
     if projection.seq + 1 != event.seq {
         return Err(Error::new("CORRUPT_STATE"));
     }
-    if projection.transfer_receipts && version != ReducerVersion::Transfer {
+    if projection.transfer_receipts && version < ReducerVersion::Transfer {
         return Err(Error::new("UNSUPPORTED_VERSION"));
     }
-    if version == ReducerVersion::Transfer {
+    if version >= ReducerVersion::Transfer {
         let observers = visibility_observers(event)?;
         if observers.len() != event.visibility_receipt_observers.len()
             || observers.len() != event.visibility_receipts.len()
@@ -288,7 +290,10 @@ pub(crate) fn apply_event(
         {
             return Err(Error::new("UNSUPPORTED_VERSION"));
         }
-        ReducerVersion::V2 | ReducerVersion::ScopedMaterial | ReducerVersion::Transfer
+        ReducerVersion::V2
+        | ReducerVersion::ScopedMaterial
+        | ReducerVersion::Transfer
+        | ReducerVersion::Opportunity
             if projection.bound_fact_subjects.is_none() =>
         {
             projection.bound_fact_subjects = Some(std::mem::take(v1_bindings));
@@ -337,7 +342,8 @@ pub(crate) fn apply_event(
                             }
                             ReducerVersion::V2
                             | ReducerVersion::ScopedMaterial
-                            | ReducerVersion::Transfer => {
+                            | ReducerVersion::Transfer
+                            | ReducerVersion::Opportunity => {
                                 let previous_id = projection
                                     .bound_fact_subjects
                                     .as_ref()
@@ -474,6 +480,7 @@ pub(crate) fn apply_event(
             },
         );
     }
+    crate::open::opportunities::reduce(projection, event)?;
     projection.seq = event.seq;
     projection.sim_time_ms = event.sim_time_ms;
     projection.pack_digest = event.pack_digest.clone();
@@ -482,8 +489,10 @@ pub(crate) fn apply_event(
 }
 
 fn transfer(event: &OpenAcceptedEvent, change: &OpenAcceptedChange) -> Result<Option<OpenFact>> {
-    if event.reducer_version != TRANSFER_REDUCER
-        || change.op != "fact_assert"
+    if !matches!(
+        event.reducer_version.as_str(),
+        TRANSFER_REDUCER | OPPORTUNITY_REDUCER
+    ) || change.op != "fact_assert"
         || change.data["predicate"] != "ownership_transferred"
     {
         return Ok(None);
@@ -574,8 +583,10 @@ fn observation_payload(event: &OpenAcceptedEvent, observer_id: &str) -> Result<S
 }
 
 fn observer_source_refs(event: &OpenAcceptedEvent, observer_id: &str) -> Vec<String> {
-    if event.reducer_version == TRANSFER_REDUCER
-        && event.actor_ref_or_none.as_deref() != Some(observer_id)
+    if matches!(
+        event.reducer_version.as_str(),
+        TRANSFER_REDUCER | OPPORTUNITY_REDUCER
+    ) && event.actor_ref_or_none.as_deref() != Some(observer_id)
     {
         return Vec::new();
     }

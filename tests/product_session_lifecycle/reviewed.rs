@@ -67,9 +67,22 @@ fn renamed_origins_preserve_the_scoped_law_on_the_wire() {
         world["actors"][1]["name"] = json!("Sam");
         let f = Fixture::empty("renamed");
         assert_success(&init(&f.0, &world.to_string()));
-        assert_success(&f.run("play", "/look\ngo balcony\n/step\n/quit\n"));
+        // Stable ID resolves the initial tie, independently of source order.
+        let mut ids: Vec<_> = world["actors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .filter(|id| *id != "player")
+            .collect();
+        ids.sort_unstable();
+        assert!(ids.contains(&"porter"));
+        let steps = "/step\n".repeat(ids.len());
+        assert_success(&f.run("play", &format!("/look\ngo balcony\n{steps}/quit\n")));
         assert_eq!(law_source(&request(&f, 0, "player")), law);
-        assert_eq!(law_source(&request(&f, 1, "porter")), law);
+        for (step, id) in ids.iter().enumerate() {
+            assert_eq!(law_source(&request(&f, step + 1, id)), law);
+        }
         assert_eq!(replay(&f)["player_view"]["location_id"], destination);
     }
 }

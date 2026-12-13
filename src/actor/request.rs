@@ -263,6 +263,11 @@ pub(crate) fn actor_decision_request_with_product_state(
     }
     let contract = if ordinary {
         let mut contract = ordinary_play_contract();
+        if actor_state.is_some_and(|s| s["ordinary_play"]["opportunity"].is_object()) {
+            contract["timing"] = json!(
+                "Choose what matters to you now, even without the player. For a plan or commitment use act with WAIT duration_ms (1..3600000) until your next decision. It overlaps others and new evidence may interrupt it: keep, change or abandon the plan as appropriate. For no planned follow-up use idle; you can remain inactive until new evidence or a deadline. Non-wait actions allow follow-up. All times are world milliseconds."
+            );
+        }
         if actor_state.is_some_and(|s| s["ordinary_play"]["group_speech"] == true) {
             contract["attention"] = json!(
                 "Only for kind=speak heard by the whole group: if addressing another NPC while the player is merely a bystander, add root aside_to with that listener ID. Omit this for any invitation, direct address to the player, imminent opportunity to intervene, uncertainty or risk of lost choice. This is public speech, not a private channel."

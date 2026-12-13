@@ -1417,6 +1417,10 @@ impl ProductSession {
     }
 
     fn run_decisions(&mut self, one: Option<&str>) -> Result<Value> {
+        self.run_selected(one, false)
+    }
+
+    fn run_selected(&mut self, one: Option<&str>, scheduled: bool) -> Result<Value> {
         self.ensure_running()?;
         if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
@@ -1512,6 +1516,14 @@ impl ProductSession {
                         &actor_view,
                         &communication_recipient_ids,
                     )?;
+                    if scheduled {
+                        let state = self.runtime.projection()?;
+                        let previous = state.availability.get(actor);
+                        product_actor_state["ordinary_play"]["opportunity"] = json!({
+                            "previous_due_ms": previous.and_then(|r|r.due_ms),
+                            "new_receipt":previous.is_some_and(|r|r.notice_ms.is_some())
+                        });
+                    }
                     if self.aside_receipts.is_some()
                         && one.is_some()
                         && communication_recipient_ids.len() > 1
@@ -1559,37 +1571,41 @@ impl ProductSession {
             let material_digest = self.meta.pack_digest.clone();
             let live_call_limit = self.live_reservation_limit();
             let player_silent_control = self.player_silent_control;
-            let result = run_product_actor_step_with_layout(
-                &mut self.runtime,
-                &mut self.host,
-                &identity,
-                ProductActorCallContext {
-                    material_digest: &material_digest,
-                    authoritative_public_sources: &sources.authoritative_public_sources,
-                    scoped_sources: &scoped_sources,
-                    product_actor_state: &product_actor_state,
-                    communication_recipient_ids: &communication_recipient_ids,
-                    mind_receipt_refs: &mind_receipt_refs,
-                    max_tokens: mode.max_tokens(),
-                },
-                mode.provider_wire(),
-                live_call_limit,
-                Some(&self.pause_signal.0),
-                |step, actor_id, pending, request, reservation, host| {
-                    provider_exchange_with_control(
-                        &mode,
-                        &evidence_dir,
-                        &actor_view,
-                        step,
-                        actor_id,
-                        pending,
-                        request,
-                        reservation,
-                        host,
-                        player_silent_control,
-                    )
-                },
-            );
+            let result =
+                self.runtime
+                    .with_scheduled_slot(scheduled.then(|| slot_id.clone()), |runtime| {
+                        run_product_actor_step_with_layout(
+                            runtime,
+                            &mut self.host,
+                            &identity,
+                            ProductActorCallContext {
+                                material_digest: &material_digest,
+                                authoritative_public_sources: &sources.authoritative_public_sources,
+                                scoped_sources: &scoped_sources,
+                                product_actor_state: &product_actor_state,
+                                communication_recipient_ids: &communication_recipient_ids,
+                                mind_receipt_refs: &mind_receipt_refs,
+                                max_tokens: mode.max_tokens(),
+                            },
+                            mode.provider_wire(),
+                            live_call_limit,
+                            Some(&self.pause_signal.0),
+                            |step, actor_id, pending, request, reservation, host| {
+                                provider_exchange_with_control(
+                                    &mode,
+                                    &evidence_dir,
+                                    &actor_view,
+                                    step,
+                                    actor_id,
+                                    pending,
+                                    request,
+                                    reservation,
+                                    host,
+                                    player_silent_control,
+                                )
+                            },
+                        )
+                    });
             match result {
                 Ok(summary) => {
                     let summary_digest = digest_json(&summary)?;

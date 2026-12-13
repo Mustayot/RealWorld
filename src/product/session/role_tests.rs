@@ -112,7 +112,7 @@ fn one_body_one_controller_and_no_inherited_intent() {
         let words = "I will stay ashore.";
         let speech = s.dispatch(&format!("/say {words}")).unwrap();
         assert_eq!(speech["recipients"], json!([other, "kit"]));
-        for (step, id) in [(1, other), (2, "kit")] {
+        for (step, id) in [(1, "kit"), (2, other)] {
             let actor = read_product_actor(&s.runtime, &s.fixture, id).unwrap();
             assert_eq!(
                 actor
@@ -168,7 +168,7 @@ fn identity_claims_or_an_old_habit_cannot_respond_for_the_player() {
 #[test]
 fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitted() {
     let (root, mut s) = life("liv");
-    for (speaker, words) in [("Noor", "check my tide table"), ("Kit", "ferry queue")] {
+    for (speaker, words) in [("Kit", "ferry queue"), ("Noor", "check my tide table")] {
         consequence_tests::compare_recognition();
         let frame = s.advance(1).unwrap();
         assert_eq!(frame.stop, StepStop::Visible);
@@ -185,7 +185,7 @@ fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitt
             .iter()
             .map(|m| m.speaker_id.as_str())
             .collect::<Vec<_>>(),
-        ["noor", "kit"]
+        ["kit", "noor"]
     );
     let before = s.runtime.projection().unwrap();
     consequence_tests::next_player(json!({"kind":"speak","text":"This must not arrive."}));
