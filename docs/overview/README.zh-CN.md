@@ -121,6 +121,8 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 `play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
 
+自动推进、`/step` 和 `/silent` 使用[共享世界时间](../decisions/adr-0010-world-opportunities.md)。NPC 可以同时等待，新收到的消息或物品可以打断计划。`/pace slow|normal|fast` 调整推进间隔，`/wait` 仍明确要求执行一轮固定调度。
+
 预先排好的命令可通过 `command-stream --session <目录>` 从标准输入逐条执行。它不会在等待输入时自动推进；执行出错时先停止，不再调度下一个角色。[配对预检](../../research/experiments/matched-product-causal-loop.md)列出了对照条件和真实试验仍需的授权。
 
 不加任何 feature 时同样可以构建，离线路径仍可用，但 live 会话会以 `LIVE_MODEL_UNAVAILABLE` 失败即停。离线预期输出与真实模式配置见 [docs/getting-started/quickstart.md](../getting-started/quickstart.md)。

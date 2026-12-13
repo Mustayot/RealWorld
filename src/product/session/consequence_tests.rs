@@ -901,3 +901,62 @@ fn typed_product_authority_rejects_remote_audience_wrong_owner_and_display_alias
         assert_eq!(s.runtime.replay_offline().unwrap(), after);
     }
 }
+
+#[test]
+fn interrupted_scheduled_grants_reconcile_the_exact_slot_before_progress_or_fork() {
+    for (stage, decision, blocked, next) in [
+        ("before-reserve", json!({"kind":"idle"}), false, "npc-a"),
+        ("consumed-before-idle", json!({"kind":"idle"}), true, ""),
+        (
+            "consumed-before-yield",
+            json!({"kind":"clarify","text":"Which shelf?"}),
+            true,
+            "",
+        ),
+        ("grant-before-slot", json!({"kind":"idle"}), false, "npc-b"),
+        (
+            "grant-before-slot",
+            json!({"kind":"clarify","text":"Which shelf?"}),
+            false,
+            "npc-b",
+        ),
+    ] {
+        let (root, mut s) = tests::test_session(stage);
+        next_player(decision);
+        STOP.set(stage);
+        let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.advance(1)));
+        assert!(cut.is_err() && STOP.get().is_empty());
+        PLAYER.set(None);
+        drop(s);
+        let ledger = calls(&root);
+        let child = root.join("child");
+        let mut s = ProductSession::open(&root, None).unwrap();
+        let state = s.runtime.projection().unwrap();
+        assert_eq!(state, s.runtime.replay_offline().unwrap());
+        if blocked {
+            assert!(!s.host.has_unsettled_provider_send().unwrap(), "{stage}");
+            assert_eq!(s.advance(1).unwrap_err().code(), "OPEN_BLOCKED");
+            assert_eq!(
+                s.fork(child.to_str().unwrap()).unwrap_err().code(),
+                "OPEN_BLOCKED"
+            );
+            assert!(!child.exists());
+            assert_eq!(
+                s.status().unwrap()["call_settlement"]["reconciliation_required"],
+                true
+            );
+            assert_eq!(calls(&root), ledger);
+            assert_eq!(s.runtime.projection().unwrap(), state);
+        } else {
+            s.fork(child.to_str().unwrap()).unwrap();
+            next_player(json!({"kind":"idle"}));
+            s.advance(1).unwrap();
+            assert_eq!(
+                s.runtime.projection().unwrap().availability[next].served,
+                state.seq + 1
+            );
+        }
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

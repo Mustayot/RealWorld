@@ -15,6 +15,7 @@ pub(super) enum Origin<'a> {
     Ordinary {
         action_changes: &'a [OpenChange],
         elapsed_ms: u64,
+        opportunity: Option<&'static str>,
     },
     Trusted,
 }
@@ -83,7 +84,11 @@ fn build(
         Origin::Ordinary {
             action_changes,
             elapsed_ms,
-        } => ("open_text", action_changes, elapsed_ms),
+            opportunity,
+        } => match opportunity {
+            None => ("open_text", action_changes, elapsed_ms),
+            Some(kind) => (kind, action_changes, 0),
+        },
         Origin::Trusted => ("open_text_trusted", &[][..], 0),
     };
     let seq = next_seq(current)?;
@@ -114,7 +119,7 @@ fn build(
             resolved_refs: stored_refs,
         });
     }
-    let mut event = OpenAcceptedEvent {
+    let event = OpenAcceptedEvent {
         schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
         event_id: format!("open-event-{seq}"),
         world_id: current.world_id.clone(),
@@ -134,7 +139,15 @@ fn build(
         pack_digest: binding.world_pack_digest.clone(),
         semantic_verdict_ref: format!("verdict-{}", binding.attempt_id),
         source_refs: validated.source_refs().to_vec(),
-        reducer_version: if product_play
+        reducer_version: if !current.availability.is_empty()
+            || matches!(
+                origin_kind,
+                crate::open::opportunities::TURN
+                    | crate::open::opportunities::MOVE
+                    | crate::open::opportunities::IDLE
+            ) {
+            crate::open_domain::OPPORTUNITY_REDUCER
+        } else if product_play
             && normalized
                 .iter()
                 .any(|c| c.op == "fact_assert" && c.data["predicate"] == "ownership_transferred")
@@ -153,6 +166,14 @@ fn build(
         previous_event_digest: current.head_digest.clone(),
         event_digest: String::new(),
     };
+    seal(conn, current, event)
+}
+
+fn seal(
+    conn: &Connection,
+    current: &OpenProjection,
+    mut event: OpenAcceptedEvent,
+) -> Result<(OpenAcceptedEvent, OpenProjection)> {
     let observers = visibility_observers(&event)?;
     event.visibility_receipts = observers
         .iter()
@@ -182,6 +203,15 @@ pub(super) fn append(
     fault: Option<OpenFaultPoint>,
 ) -> Result<OpenAcceptedEvent> {
     let (event, after) = build(tx, current, admitted)?;
+    persist(tx, event, after, fault)
+}
+
+fn persist(
+    tx: &Transaction<'_>,
+    event: OpenAcceptedEvent,
+    after: OpenProjection,
+    fault: Option<OpenFaultPoint>,
+) -> Result<OpenAcceptedEvent> {
     let event_json = serde_json::to_string(&event).map_err(|_| Error::new("SERIALIZE_ERROR"))?;
     tx.execute(
         "INSERT INTO open_v1_events (seq,event_id,event_digest,previous_event_digest,json) VALUES (?1,?2,?3,?4,?5)",
@@ -223,4 +253,153 @@ pub(super) fn append(
     .map_err(|_| Error::new("STORAGE_ERROR"))?;
     check_fault(fault, OpenFaultPoint::AfterOutbox)?;
     Ok(event)
+}
+
+impl super::OpenStore {
+    // The slot marker and event are published in one transaction. An idle,
+    // effect or deliberate yield is enough; a clock advance never is.
+    pub(crate) fn has_product_grant(&self, slot: &str, actor: &str) -> Result<bool> {
+        use crate::open::opportunities::{IDLE, MOVE, TURN, YIELD};
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM open_v1_meta m
+            JOIN open_v1_events e ON m.value=e.event_id
+            WHERE m.key=?1 AND json_extract(e.json,'$.actor_ref_or_none')=?2
+            AND json_extract(e.json,'$.origin_kind') IN (?3,?4,?5,?6))",
+                params![
+                    format!("research-scheduler:{slot}"),
+                    actor,
+                    IDLE,
+                    MOVE,
+                    TURN,
+                    YIELD
+                ],
+                |r| r.get(0),
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
+    pub(crate) fn advance_product_clock(&mut self, head: &OpenProjection, to: u64) -> Result<()> {
+        if head.availability.is_empty() || to <= head.sim_time_ms || self.scheduled_slot.is_some() {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        self.schedule_event(head, to, None)
+    }
+
+    // A captured no-effect decision consumes a grant without manufacturing
+    // an action. Technical failures never go through this path.
+    pub(crate) fn yield_product_turn(
+        &mut self,
+        head: &OpenProjection,
+        actor: &str,
+        slot: &str,
+    ) -> Result<()> {
+        if self.scheduled_slot.as_deref() != Some(slot) || actor == "player" {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        self.schedule_event(head, head.sim_time_ms, Some(actor))
+    }
+
+    // Host-only boundaries use the same seal, transaction and writer fence
+    // as accepted actions. There is no proposal vocabulary or network path.
+    fn schedule_event(
+        &mut self,
+        head: &OpenProjection,
+        to: u64,
+        actor: Option<&str>,
+    ) -> Result<()> {
+        if !self.action_world.product {
+            return Err(Error::new("INVALID_REFERENCE"));
+        }
+        let kind = if actor.is_some() {
+            crate::open::opportunities::YIELD
+        } else {
+            crate::open::opportunities::CLOCK
+        };
+        let fence = self.writer_fence()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        if super::parse_bool_meta(&super::meta_value_tx(&tx, "paused")?)? {
+            return Err(Error::new("WRITER_NOT_ACTIVE"));
+        }
+        if crate::parse_counter(&super::meta_value_tx(&tx, "run_epoch")?)? != self.run_epoch
+            || crate::parse_counter(&super::meta_value_tx(&tx, "writer_generation")?)?
+                != self.writer_generation
+        {
+            return Err(Error::new("STALE_EPOCH"));
+        }
+        let current = super::read_projection(&tx)?;
+        if head.head_digest != current.head_digest
+            || head.branch_id != current.branch_id
+            || head.seq != current.seq
+            || head.pack_digest != current.pack_digest
+            || head.world_id != current.world_id
+        {
+            return Err(Error::new("STALE_READ_SET"));
+        }
+        let seq = next_seq(&current)?;
+        let digest =
+            crate::research_domain::digest_bytes(&crate::canonical_json(&serde_json::json!([
+                kind,
+                actor,
+                self.scheduled_slot,
+                current.branch_id,
+                current.pack_digest,
+                current.head_digest,
+                to
+            ]))?);
+        let job = format!("product-clock:{digest}");
+        let event = OpenAcceptedEvent {
+            schema_version: crate::open_wire::OPEN_SCHEMA_VERSION.into(),
+            event_id: format!("open-event-{seq}"),
+            world_id: current.world_id.clone(),
+            branch_id: current.branch_id.clone(),
+            seq,
+            sim_time_ms: to,
+            origin_kind: kind.into(),
+            actor_ref_or_none: actor.map(str::to_owned),
+            parent_refs: vec![current.head_digest.clone()],
+            job_ref: job.clone(),
+            attempt_ref: job.clone(),
+            origin_command_digest: digest.clone(),
+            pack_digest: current.pack_digest.clone(),
+            semantic_verdict_ref: job.clone(),
+            source_refs: vec![],
+            normalized_changes: vec![],
+            resolved_refs: BTreeMap::new(),
+            visibility_receipts: vec![],
+            visibility_receipt_observers: BTreeMap::new(),
+            expected_pre_state_digest: current.semantic_digest()?,
+            post_state_digest: String::new(),
+            previous_event_digest: current.head_digest.clone(),
+            event_digest: String::new(),
+            reducer_version: crate::open_domain::OPPORTUNITY_REDUCER.into(),
+        };
+        let (event, after) = seal(&tx, &current, event)?;
+        let event = persist(&tx, event, after, self.fault)?;
+        if let Some(slot) = &self.scheduled_slot {
+            tx.execute(
+                "INSERT INTO open_v1_meta(key,value) VALUES (?1,?2)",
+                params![format!("research-scheduler:{slot}"), event.event_id],
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        }
+        let audit = serde_json::json!({"outcome_code":"ACCEPTED","job_id":job,
+            "attempt_id":job,"event_id":event.event_id,"event_digest":event.event_digest});
+        tx.execute(
+            "INSERT INTO open_v1_audit (id,json) VALUES (?1,?2)",
+            params![format!("audit-{}", event.event_id), audit.to_string()],
+        )
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        tx.execute("INSERT INTO open_v1_jobs (idempotency_key,request_digest,event_id,event_digest,seq) VALUES (?1,?2,?3,?4,?5)",
+            params![job, digest, event.event_id, event.event_digest, seq.to_string()])
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        tx.commit().map_err(|_| Error::new("STORAGE_ERROR"))?;
+        if let Some(fence) = fence {
+            fence.release()?;
+        }
+        Ok(())
+    }
 }

@@ -112,7 +112,7 @@ fn one_body_one_controller_and_no_inherited_intent() {
         let words = "I will stay ashore.";
         let speech = s.dispatch(&format!("/say {words}")).unwrap();
         assert_eq!(speech["recipients"], json!([other, "kit"]));
-        for (step, id) in [(1, other), (2, "kit")] {
+        for (step, id) in [(1, "kit"), (2, other)] {
             let actor = read_product_actor(&s.runtime, &s.fixture, id).unwrap();
             assert_eq!(
                 actor
@@ -168,7 +168,7 @@ fn identity_claims_or_an_old_habit_cannot_respond_for_the_player() {
 #[test]
 fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitted() {
     let (root, mut s) = life("liv");
-    for (speaker, words) in [("Noor", "check my tide table"), ("Kit", "ferry queue")] {
+    for (speaker, words) in [("Kit", "ferry queue"), ("Noor", "check my tide table")] {
         consequence_tests::compare_recognition();
         let frame = s.advance(1).unwrap();
         assert_eq!(frame.stop, StepStop::Visible);
@@ -185,7 +185,7 @@ fn recognition_follows_private_history_and_an_interrupted_answer_stays_uncommitt
             .iter()
             .map(|m| m.speaker_id.as_str())
             .collect::<Vec<_>>(),
-        ["noor", "kit"]
+        ["kit", "noor"]
     );
     let before = s.runtime.projection().unwrap();
     consequence_tests::next_player(json!({"kind":"speak","text":"This must not arrive."}));
@@ -424,6 +424,45 @@ fn a_bounded_quiet_advance_preserves_the_displayed_response_hold() {
                 .values()
                 .all(|u| u.speaker_ref != "player")
         );
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_cast_holder_gets_only_known_cutoffs_but_both_laws_apply() {
+    let charter = "The key may change hands only through 1100 ms inclusive.";
+    for known in [false, true] {
+        let mut input: Value = serde_json::from_str(FERRY).unwrap();
+        input["source"] = json!(format!("{}\n{charter}", input["source"].as_str().unwrap()));
+        input["entries"][0]["units"][0]["deadline"] = json!({"law":"key-limit","through_ms":1100});
+        input["assertions"].as_array_mut().unwrap().push(json!({
+            "statement":{"id":"key-limit","kind":"law","text":charter,"scope":"public","effective_ms":0},
+            "evidence":{"assertion":"key-limit","slot":"key-limit","line":12,"revealed_ms":if known{0}else{5000},"learned_ms":if known{0}else{300},"via":"Public record."},
+            "decision":"keep","until_ms":null
+        }));
+        let (root, mut s) = life_from("noor", &input.to_string());
+        let start = s.runtime.projection().unwrap().sim_time_ms;
+        consequence_tests::next_player(json!({"kind":"idle"}));
+        s.advance(1).unwrap();
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"WAIT","duration_ms":10_000}}),
+        );
+        s.advance(1).unwrap();
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"TRANSFER","item_id":"key","to_actor_id":"kit"}}),
+        );
+        s.advance(1).unwrap();
+        let end = s.runtime.projection().unwrap();
+        assert_eq!(end.sim_time_ms, start + if known { 1_000 } else { 10_000 });
+        assert!(end.current_facts.values().any(|f| !f.retired
+            && f.predicate == "ownership_transferred"
+            && f.subject_ref == "key"
+            && f.object.value == if known { "kit" } else { "liv" }));
+        let view = wire(&root, 2, "liv").to_string();
+        assert_eq!(view.contains(charter), known);
+        assert!(!view.contains("custody-through:") && !view.contains("Willow Bank"));
+        assert_eq!(s.runtime.replay_offline().unwrap(), end);
         drop(s);
         fs::remove_dir_all(root).unwrap();
     }

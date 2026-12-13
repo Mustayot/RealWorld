@@ -188,6 +188,43 @@ enum ProductOccurrence {
 }
 
 impl OpenRuntime {
+    pub(crate) fn advance_product_clock(
+        &mut self,
+        head: &crate::OpenProjection,
+        to: u64,
+    ) -> Result<()> {
+        self.store.advance_product_clock(head, to)
+    }
+
+    pub(crate) fn has_product_grant(&self, slot: &str, actor: &str) -> Result<bool> {
+        self.store.has_product_grant(slot, actor)
+    }
+
+    pub(crate) fn settle_product_abstention(
+        &mut self,
+        head: &crate::OpenProjection,
+        actor: &str,
+        slot: &str,
+    ) -> Result<()> {
+        if self.store.scheduled_slot.is_some() {
+            self.store.yield_product_turn(head, actor, slot)?;
+        }
+        Ok(())
+    }
+
+    // Only the selected actor's commit can consume this scheduling context.
+    // Clear it on every Result path, before any mind work or later command.
+    pub(crate) fn with_scheduled_slot<T>(
+        &mut self,
+        slot: Option<String>,
+        run: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        self.store.scheduled_slot = slot;
+        let result = run(self);
+        self.store.scheduled_slot = None;
+        result
+    }
+
     pub fn new_in_memory(pack: WorldPackSnapshot) -> Result<Self> {
         Self::new_in_memory_with_branch(pack, "branch-open")
     }

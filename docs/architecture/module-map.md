@@ -79,6 +79,7 @@ new crate dependency graph or proving lower coupling.
 | `src/product/view/scene.rs` | Ordered player observations, witnessed custody, attribution and visible corrections |
 | `src/product/session/presentation.rs` | Deterministic ordinary text, return context and opt-in evidence references |
 | `src/product/session/stepping.rs` | Typed host events, decision boundaries, pause signals and receipt-backed frames |
+| `src/product/session/stepping/calendar.rs` | Ordinary due times, scoped deadline checks and bounded grants. See [ADR-0010](../decisions/adr-0010-world-opportunities.md). |
 | `src/product/session/offline.rs` | Ordered synthetic input and ordinary offline mind updates; study-specific decisions stay in the calibration policy |
 | `src/product/actor_step.rs` | One actor step: identity, authorized request orchestration, product decision and authority summaries, and receipt-backed experience updates |
 | `src/product/session/session_lifecycle.rs` | Private product lifecycle owner: durable control intents, legal transition states, writer-open recovery and cursor publication |
@@ -128,6 +129,7 @@ The shared modules do not depend on the runbook or the product executor.
 | `src/open/wire.rs` | Wire format for proposals and changes (`OpenProposal`, `OpenChange`, `OpenDisposition`) |
 | `src/open/semantics.rs` | Admission validation: `OpenValidator::validate` → `AdmissionDecision` |
 | `src/open/reducer.rs` | Deterministic reduction and offline replay (`DeterministicOpenReplay`) |
+| `src/open/opportunities.rs` | Reducer 5 product availability, cooldown and receipt interrupts; no provider access |
 | `src/open/domain.rs` | Projection and domain types (`OpenProjection`, `OpenEntity`, `OpenFact`, `OpenPrecedent`) |
 | `src/open/storage/mod.rs` | `open_v1_*` storage and atomic commit (`OpenCommitter::commit`, `OpenFaultPoint`) |
 | `src/open/storage/event_append.rs` | Private deterministic event construction for preview and both writers; transaction-local publication of event, projection, visibility and outbox rows |

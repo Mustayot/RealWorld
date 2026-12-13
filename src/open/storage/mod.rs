@@ -124,6 +124,7 @@ pub struct OpenStore {
     pending_research_commit: Option<ResearchCommitRequest>,
     pending_action_intent: Option<ActionIntent>,
     pending_trusted_mock_scenario: bool,
+    pub(crate) scheduled_slot: Option<String>,
     action_world: action_evaluation::ActionWorldSemantics,
 }
 
@@ -389,6 +390,7 @@ impl OpenStore {
                 pending_research_commit: None,
                 pending_action_intent: None,
                 pending_trusted_mock_scenario: false,
+                scheduled_slot: None,
                 action_world: action_evaluation::action_world_semantics(pack),
             });
         }
@@ -454,6 +456,7 @@ impl OpenStore {
             pending_research_commit: None,
             pending_action_intent: None,
             pending_trusted_mock_scenario: false,
+            scheduled_slot: None,
             action_world: action_evaluation::action_world_semantics(pack),
         })
     }
@@ -2875,6 +2878,31 @@ impl OpenStore {
             },
             &MockActionReplanner,
         )?;
+        let opportunity = match &self.scheduled_slot {
+            None => None,
+            Some(slot) => {
+                let record = research_commit
+                    .as_ref()
+                    .ok_or_else(|| Error::new("INVALID_REFERENCE"))?;
+                if !self.action_world.product
+                    || trusted_mock_scenario
+                    || *slot != record.scheduler_key
+                    || binding.actor_id_or_none.as_ref() != Some(&record.actor_id)
+                    || record.actor_id == "player"
+                {
+                    return Err(Error::new("INVALID_REFERENCE"));
+                }
+                Some(
+                    if record.record_id.starts_with("product-actor-idle-record:") {
+                        crate::open::opportunities::IDLE
+                    } else if evaluation.action_changes.iter().any(|c|matches!(c,OpenChange::FactAssert{predicate,..} if predicate=="position_changed")) {
+                        crate::open::opportunities::MOVE
+                    } else {
+                        crate::open::opportunities::TURN
+                    },
+                )
+            }
+        };
         let event = event_append::append(
             &tx,
             &current,
@@ -2886,6 +2914,7 @@ impl OpenStore {
                 origin: event_append::Origin::Ordinary {
                     action_changes: &evaluation.action_changes,
                     elapsed_ms: evaluation.action_wait_total_ms,
+                    opportunity,
                 },
             },
             fault,

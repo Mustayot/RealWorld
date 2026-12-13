@@ -321,3 +321,46 @@ fn ordinary_npc_wait_requires_the_elapsed_time_path() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn only_a_known_deadline_interrupts_a_standing_plan_at_the_inclusive_boundary() {
+    for known in [true, false] {
+        let mut input: Value = serde_json::from_str(INPUT).unwrap();
+        if !known {
+            let evidence = &mut input["assertions"][3]["evidence"];
+            evidence["learned_ms"] = json!(900);
+            evidence["revealed_ms"] = json!(5000);
+            evidence["via"] = json!("The charter was unsealed in the hall.");
+        }
+        let root = init("calendar-law", &input.to_string());
+        let mut s = ProductSession::open(&root, None).unwrap();
+        let start = s.runtime.projection().unwrap().sim_time_ms;
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"WAIT","duration_ms":10_000}}),
+        );
+        s.advance(1).unwrap();
+        consequence_tests::next_player(json!({"kind":"idle"}));
+        s.advance(1).unwrap();
+        s.handle_event(PlayEvent::InputStarted).unwrap();
+        drop(s);
+        let mut s = ProductSession::open(&root, None).unwrap();
+        assert_eq!(s.advance(5).unwrap().stop, StepStop::Paused);
+        assert_eq!(s.runtime.projection().unwrap().sim_time_ms, start);
+        s.handle_event(PlayEvent::Resume).unwrap();
+        npc_handoff();
+        s.advance(1).unwrap();
+        let post = s.runtime.projection().unwrap();
+        assert_eq!(post.sim_time_ms, start + if known { 1_000 } else { 10_000 });
+        assert_eq!(holdings(&s)[1].1, if known { "sol" } else { "ina" });
+        assert_eq!(s.runtime.replay_offline().unwrap(), post);
+        let wire = fs::read_to_string(
+            root.join(EVIDENCE_DIR)
+                .join("step-002-ina-ActorIntent.request.json"),
+        )
+        .unwrap();
+        assert_eq!(wire.contains("through 1500"), known);
+        assert!(!wire.contains("custody-through:"));
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

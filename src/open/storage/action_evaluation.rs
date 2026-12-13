@@ -433,13 +433,7 @@ pub(super) fn action_world_semantics(pack: &crate::WorldPackSnapshot) -> ActionW
                         .insert(item_id.to_string(), owner_id.to_string());
                 }
             }
-        } else if pack.revision.starts_with("reviewed-v2-")
-            && rule.access_scope == "private:product-seed"
-            && let Some((item, through)) = rule
-                .rule_ref
-                .strip_prefix("custody-through:")
-                .and_then(|value| value.split_once(':'))
-        {
+        } else if let Some((item, through)) = pack.reviewed_custody_window(rule) {
             // The reviewed loader emits canonical unsigned milliseconds.
             // Corrupt limits never expand the handoff window.
             semantics

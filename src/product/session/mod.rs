@@ -118,6 +118,8 @@ struct CursorFile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SlotRecord {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    scheduled: bool,
     state: String,
     actor_id: String,
     job_id: String,
@@ -1219,6 +1221,7 @@ impl ProductSession {
         self.slots.slots.insert(
             slot_id.clone(),
             SlotRecord {
+                scheduled: false,
                 state: "in_flight".into(),
                 // The runtime principal is deliberately the literal player
                 // actor.  `player_identity` is a separate stable product
@@ -1417,6 +1420,10 @@ impl ProductSession {
     }
 
     fn run_decisions(&mut self, one: Option<&str>) -> Result<Value> {
+        self.run_selected(one, false)
+    }
+
+    fn run_selected(&mut self, one: Option<&str>, scheduled: bool) -> Result<Value> {
         self.ensure_running()?;
         if self.remaining_slots()? == 0 {
             return Err(Error::new("LIMIT_REACHED"));
@@ -1458,6 +1465,7 @@ impl ProductSession {
             self.slots.slots.insert(
                 slot_id.clone(),
                 SlotRecord {
+                    scheduled,
                     state: "in_flight".into(),
                     actor_id: actor.into(),
                     job_id,
@@ -1512,6 +1520,14 @@ impl ProductSession {
                         &actor_view,
                         &communication_recipient_ids,
                     )?;
+                    if scheduled {
+                        let state = self.runtime.projection()?;
+                        let previous = state.availability.get(actor);
+                        product_actor_state["ordinary_play"]["opportunity"] = json!({
+                            "previous_due_ms": previous.and_then(|r|r.due_ms),
+                            "new_receipt":previous.is_some_and(|r|r.notice_ms.is_some())
+                        });
+                    }
                     if self.aside_receipts.is_some()
                         && one.is_some()
                         && communication_recipient_ids.len() > 1
@@ -1559,39 +1575,45 @@ impl ProductSession {
             let material_digest = self.meta.pack_digest.clone();
             let live_call_limit = self.live_reservation_limit();
             let player_silent_control = self.player_silent_control;
-            let result = run_product_actor_step_with_layout(
-                &mut self.runtime,
-                &mut self.host,
-                &identity,
-                ProductActorCallContext {
-                    material_digest: &material_digest,
-                    authoritative_public_sources: &sources.authoritative_public_sources,
-                    scoped_sources: &scoped_sources,
-                    product_actor_state: &product_actor_state,
-                    communication_recipient_ids: &communication_recipient_ids,
-                    mind_receipt_refs: &mind_receipt_refs,
-                    max_tokens: mode.max_tokens(),
-                },
-                mode.provider_wire(),
-                live_call_limit,
-                Some(&self.pause_signal.0),
-                |step, actor_id, pending, request, reservation, host| {
-                    provider_exchange_with_control(
-                        &mode,
-                        &evidence_dir,
-                        &actor_view,
-                        step,
-                        actor_id,
-                        pending,
-                        request,
-                        reservation,
-                        host,
-                        player_silent_control,
-                    )
-                },
-            );
+            let result =
+                self.runtime
+                    .with_scheduled_slot(scheduled.then(|| slot_id.clone()), |runtime| {
+                        run_product_actor_step_with_layout(
+                            runtime,
+                            &mut self.host,
+                            &identity,
+                            ProductActorCallContext {
+                                material_digest: &material_digest,
+                                authoritative_public_sources: &sources.authoritative_public_sources,
+                                scoped_sources: &scoped_sources,
+                                product_actor_state: &product_actor_state,
+                                communication_recipient_ids: &communication_recipient_ids,
+                                mind_receipt_refs: &mind_receipt_refs,
+                                max_tokens: mode.max_tokens(),
+                            },
+                            mode.provider_wire(),
+                            live_call_limit,
+                            Some(&self.pause_signal.0),
+                            |step, actor_id, pending, request, reservation, host| {
+                                provider_exchange_with_control(
+                                    &mode,
+                                    &evidence_dir,
+                                    &actor_view,
+                                    step,
+                                    actor_id,
+                                    pending,
+                                    request,
+                                    reservation,
+                                    host,
+                                    player_silent_control,
+                                )
+                            },
+                        )
+                    });
             match result {
                 Ok(summary) => {
+                    #[cfg(test)]
+                    consequence_tests::cut("grant-before-slot");
                     let summary_digest = digest_json(&summary)?;
                     let authority = summary.authority.as_ref();
                     let effect_committed = authority
@@ -1667,7 +1689,7 @@ impl ProductSession {
                             }
                         }
                     }
-                    let actor_outcome = json!({
+                    let mut actor_outcome = json!({
                         "actor_id": summary.identity.actor_id.clone(),
                         "decision": summary.decision.clone(),
                         "provider_mode": summary.provider_mode.clone(),
@@ -1679,6 +1701,9 @@ impl ProductSession {
                             .mind_state(actor)?
                             .and_then(|state| state["after_version"].as_str().map(str::to_owned)),
                     });
+                    if scheduled && authority.is_some_and(|a| a.declined(&summary.decision)) {
+                        actor_outcome["scheduled_yield"] = json!(true);
+                    }
                     append_jsonl(
                         &self.root.join(TRACE_FILE),
                         &json!({"kind": "product_actor_step", "summary": summary}),
@@ -2004,7 +2029,7 @@ impl ProductSession {
                 "protocol_rejected":calls.iter().filter(|c|c.state=="response_received_protocol_invalid").count(),
                 "outcome_unknown":calls.iter().filter(|c|c.state=="outcome_unknown").count(),
                 "unsettled":self.host.has_unsettled_provider_send()?,
-                "reconciliation_required":self.host.has_pending_reconciliation()?,
+                "reconciliation_required":self.host.has_pending_reconciliation()? || self.unresolved_grant()?,
             },
             "mode": self.mode.label(),
             "model": self.mode.model_label(),
@@ -2033,8 +2058,34 @@ impl ProductSession {
         }))
     }
 
+    // After recovery, the research host may have consumed a response before
+    // Open could record the grant. Never turn that cut into a fresh send, or
+    // lose the uncertainty by forking into a fresh slot ledger.
+    fn unresolved_grant(&self) -> Result<bool> {
+        for (id, slot) in &self.slots.slots {
+            if !slot.scheduled
+                || !matches!(slot.state.as_str(), "in_flight" | "unknown")
+                || self.runtime.has_product_grant(id, &slot.actor_id)?
+            {
+                continue;
+            }
+            // Issuance alone is not a reservation. Check the exact job, not
+            // total calls (which include other actors and mind work).
+            let calls = crate::research_store::ResearchStore::product_call_index(
+                &self.root.join(RESEARCH_DB),
+            )?;
+            if calls
+                .iter()
+                .any(|c| c.job_id == slot.job_id && c.provider_request_digest.is_some())
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn ensure_running(&self) -> Result<()> {
-        if self.control_fenced {
+        if self.control_fenced || self.unresolved_grant()? {
             return Err(Error::new("OPEN_BLOCKED"));
         }
         if self.runtime.is_paused()? || self.host.is_paused() {
@@ -3753,6 +3804,7 @@ mod tests {
             .unwrap();
         let slot_id = "product-player-slot-r0-s0";
         let slot = SlotRecord {
+            scheduled: false,
             state: "in_flight".into(),
             actor_id: "player".into(),
             job_id: pending.job_id.clone(),

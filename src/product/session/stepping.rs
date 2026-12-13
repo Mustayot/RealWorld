@@ -1,4 +1,5 @@
 //! A wall-clock-free host boundary. A signal is not a second writer.
+mod calendar;
 use super::*;
 use std::sync::{Arc, atomic::AtomicBool};
 
@@ -84,22 +85,36 @@ impl ProductSession {
         self.ensure_running()?;
         let before = self.runtime.projection()?.seq;
         for step in 1..=bound {
-            // The durable allocation, not a second scheduler cursor, owns progress.
-            let actors = self.fixture.npc_ids();
-            let next = self
-                .slots
-                .slots
-                .values()
-                .filter_map(|s| {
-                    actors
-                        .iter()
-                        .position(|a| *a == s.actor_id)
-                        .map(|idx| (s.step_index, idx))
-                })
-                .max()
-                .map_or(0, |(_, idx)| (idx + 1) % actors.len());
-            let actor = actors[next].to_owned();
-            let outcome = self.run_decisions(Some(&actor));
+            let scheduled = !self.command_stream
+                && !self.player_silent_control
+                && self.meta.matched_study.is_none();
+            let actor = if scheduled {
+                let next = self.next_opportunity()?;
+                if self.pause_signal.requested() {
+                    return self.handle_event(PlayEvent::FocusLost);
+                }
+                let Some(actor) = next else {
+                    return self.new_observations(before);
+                };
+                actor
+            } else {
+                // Frozen controls retain the original durable allocation order.
+                let actors = self.fixture.npc_ids();
+                let next = self
+                    .slots
+                    .slots
+                    .values()
+                    .filter_map(|s| {
+                        actors
+                            .iter()
+                            .position(|a| *a == s.actor_id)
+                            .map(|idx| (s.step_index, idx))
+                    })
+                    .max()
+                    .map_or(0, |(_, idx)| (idx + 1) % actors.len());
+                actors[next].to_owned()
+            };
+            let outcome = self.run_selected(Some(&actor), scheduled);
             if self.pause_signal.requested() {
                 return self.handle_event(PlayEvent::FocusLost);
             }
@@ -124,6 +139,9 @@ pub(super) fn incomplete_round(round: &Value) -> bool {
         .flatten()
         .any(|actor| {
             actor["error"].is_string()
+                || (actor["authority"].is_object()
+                    && actor["authority"]["event_id"].is_null()
+                    && actor["scheduled_yield"] != true)
                 || actor["mind_update"]["error"].is_string()
                 || actor["mind_update"]["status"] == "failed"
                 || actor["mind_update"]["reason"] == "call_budget_exhausted"

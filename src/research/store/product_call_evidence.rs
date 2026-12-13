@@ -9,7 +9,7 @@ use std::path::Path;
 #[derive(Serialize)]
 pub(crate) struct ProductCallEvidence {
     pub(crate) call_id: String,
-    job_id: String,
+    pub(crate) job_id: String,
     role: String,
     pub(crate) state: String,
     request_digest: String,

@@ -39,9 +39,8 @@ fn rate_only_changes_deadlines_and_never_accumulates_debt() {
         let idle = step(&mut clock, &mut session, json!({"kind":"idle"}));
         assert!(idle.is_empty(), "{idle}");
         let after = session.runtime.projection().unwrap();
-        let elapsed = after.sim_time_ms - before.sim_time_ms;
-        assert!(elapsed > 0);
-        deltas.push(elapsed);
+        // A single actor standing down must not age the other four.
+        assert_eq!(after.sim_time_ms, before.sim_time_ms);
         assert!(after.utterances.is_empty());
 
         let later = start + Duration::from_secs(86400);
@@ -59,10 +58,23 @@ fn rate_only_changes_deadlines_and_never_accumulates_debt() {
         assert_eq!(session.runtime.projection().unwrap(), after);
         // Delayed wake after a very long stall: one turn, then a fresh interval.
         let wake = later + Duration::from_secs(86400);
+        consequence_tests::next_player(json!({"kind":"idle"}));
         clock.tick(&mut session, wake).unwrap();
         clock.rearm(wake);
         clock.tick(&mut session, wake).unwrap();
         assert_eq!(session.cursor.next_step, 2);
+        for _ in 2..5 {
+            assert!(step(&mut clock, &mut session, json!({"kind":"idle"})).is_empty());
+        }
+        assert_eq!(
+            session.runtime.projection().unwrap().sim_time_ms,
+            before.sim_time_ms
+        );
+        clock.tick(&mut session, clock.next).unwrap();
+        let elapsed = session.runtime.projection().unwrap().sim_time_ms - before.sim_time_ms;
+        assert_eq!(elapsed, 30_000);
+        assert_eq!(session.cursor.next_step, 5);
+        deltas.push(elapsed);
         drop(session);
         fs::remove_dir_all(root).unwrap();
     }
@@ -77,9 +89,9 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
         clock.line(&mut session, &format!("/pace {pace}")).unwrap();
         clock.rearm(Instant::now());
         for (listener, words) in [
-            ("kit", "The quay is wet."),
-            ("noor", "So are the ropes."),
-            ("kit", "I know."),
+            ("noor", "The quay is wet."),
+            ("kit", "So are the ropes."),
+            ("noor", "I know."),
         ] {
             let text = step(
                 &mut clock,
@@ -89,7 +101,7 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
             assert!(text.contains(words) && !text.contains("是否回应"), "{text}");
             assert!(!clock.held && !session.scene().unwrap().pending);
             assert!(!session.handle_line("/look").contains("是否回应"));
-            if listener == "noor" {
+            if listener == "kit" {
                 clock.line(&mut session, "/pause").unwrap();
                 clock
                     .tick(&mut session, clock.next + Duration::from_secs(90))
@@ -126,7 +138,7 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
             assert_eq!(session.cursor.next_step, 4, "{command}");
         }
         consequence_tests::next_player(
-            json!({"kind":"speak","text":"The tide changed.","aside_to":"kit"}),
+            json!({"kind":"speak","text":"The tide changed.","aside_to":"noor"}),
         );
         let (silent, _) = clock.line(&mut session, "/silent").unwrap();
         assert!(
@@ -185,6 +197,11 @@ fn fast_delivery_clarification_and_invalid_attention_never_grant_another_tick() 
         let mut clock = fixture(&mut session);
         clock.line(&mut session, "/pace fast").unwrap();
         clock.rearm(Instant::now());
+        // Stable actor ID now serves Kit before Liv, the key holder.
+        if reply["kind"] == "act" {
+            assert!(step(&mut clock, &mut session, json!({"kind":"idle"})).is_empty());
+        }
+        let started = session.cursor.next_step;
         let text = step(&mut clock, &mut session, reply.clone());
         if reply["kind"] == "act" {
             assert!(
@@ -201,7 +218,7 @@ fn fast_delivery_clarification_and_invalid_attention_never_grant_another_tick() 
         }
         assert!(clock.held);
         clock.tick(&mut session, clock.next).unwrap();
-        assert_eq!(session.cursor.next_step, 1);
+        assert_eq!(session.cursor.next_step, started + 1);
         drop(session);
         fs::remove_dir_all(root).unwrap();
     }

@@ -111,6 +111,25 @@ pub struct ProductActorAuthoritySummary {
     pub event_digest: Option<String>,
 }
 
+impl ProductActorAuthoritySummary {
+    // Only the actor's own validated, empty proposal and the matching
+    // terminal verdict count as a deliberate decision not to act.
+    pub(crate) fn declined(&self, decision: &Value) -> bool {
+        let draft = &decision["proposal"];
+        self.event_id.is_none()
+            && self.proposal_digest.is_some()
+            && decision["kind"] == "open_proposal"
+            && draft["changes"].as_array().is_some_and(Vec::is_empty)
+            && matches!(
+                (
+                    draft["disposition"].as_str(),
+                    self.authority_status.as_str()
+                ),
+                (Some("reject"), "rejected") | (Some("clarify"), "clarify")
+            )
+    }
+}
+
 /// Run one actor decision through a caller-supplied, already authorized transport.
 ///
 /// The session must durably claim the slot before calling and reconcile its
@@ -441,14 +460,15 @@ where
     } else if output_kind == "idle" && identity.actor_id != "player" {
         // Persist an NPC idle decision as a bounded wait. Player idle is
         // observational only: it must not force a player intervention.
-        // This both advances
-        // simulation time and gives the actor's next turn a durable experience
-        // source without pretending that idle is a world mutation of its own.
+        // Fixed rounds still charge this duration. In scheduled play the
+        // receipt is a standby decision, not a periodic request for another turn.
         host.commit_provider_semantic_observation(
             &outcome,
             serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
             json!({"context_digest": pending.context_digest}),
         )?;
+        #[cfg(test)]
+        crate::product_demo::consequence_tests::cut("consumed-before-idle");
         let intent = product_actor_intent(
             &identity.actor_id,
             &pending.call_id,
@@ -491,6 +511,13 @@ where
         )?;
         None
     };
+    // An authority rejection is not a captured abstention: it must leave
+    // the world completely untouched, including its scheduling projection.
+    if authority.as_ref().is_none_or(|a| a.declined(&decision)) {
+        #[cfg(test)]
+        crate::product_demo::consequence_tests::cut("consumed-before-yield");
+        runtime.settle_product_abstention(&projection, &identity.actor_id, &identity.slot_id)?;
+    }
     let call_state = host
         .call_state(&pending.call_id)?
         .ok_or_else(|| Error::new("CORRUPT_STATE"))?;

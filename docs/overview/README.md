@@ -153,6 +153,12 @@ Inside `play`, the available commands are `/look`, `/say <text>`, `/wait`,
 as natural language and goes through the model path. `init` also accepts
 `--world product-demo-snowbound-mountain-inn-v1`.
 
+Ordinary timers, `/step` and `/silent` use
+[shared world time](../decisions/adr-0010-world-opportunities.md).
+NPC waits overlap and a new receipt may interrupt a plan. Use
+`/pace slow|normal|fast` to adjust the host interval. The coarse
+`/wait` still explicitly requests a fixed round.
+
 For a predeclared command schedule use `command-stream --session <dir>`:
 it reads the same commands from stdin without background rounds and stops
 on an operational failure rather than advancing another actor. The matched
