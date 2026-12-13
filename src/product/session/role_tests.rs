@@ -30,7 +30,7 @@ fn life_from(role: &str, source: &str) -> (PathBuf, ProductSession) {
     (path, s)
 }
 
-fn wire(root: &Path, step: usize, id: &str) -> Value {
+pub(super) fn wire(root: &Path, step: usize, id: &str) -> Value {
     read_json(
         &root
             .join(EVIDENCE_DIR)

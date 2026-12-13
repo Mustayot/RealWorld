@@ -65,8 +65,8 @@ impl Scene {
     ) -> Result<Self> {
         let mut observations = Vec::new();
         let ((view, rows), events, projection) =
-            player_history(runtime, fixture, Some(&mut observations))?;
-        let has_inherited_speech = !observations.is_empty();
+            player_history(runtime, fixture, super::History::Scene(&mut observations))?;
+        let has_inherited_authored = !observations.is_empty();
         let location = view.location_id.as_deref();
         let description = location.and_then(|id| {
             view.public_material["locations"]
@@ -179,7 +179,7 @@ impl Scene {
                 });
             }
         }
-        if has_inherited_speech {
+        if has_inherited_authored {
             scene.observations.sort_by_key(|row| row.seq);
         }
         scene.held = held.into_values().collect();
@@ -187,14 +187,16 @@ impl Scene {
     }
 }
 
-pub(super) fn inherited_speech<'a>(
+pub(super) fn inherited_authored<'a>(
     receipt: &ProductReceiptRef,
     seq: u64,
     utterances: impl Iterator<Item = &'a OpenUtterance>,
+    handoffs: Vec<OpenFact>,
 ) -> Option<Observation> {
     let details: Vec<_> = utterances
         .filter(|u| u.speaker_ref == "player")
         .map(|u| said(u.clone()))
+        .chain(handoffs.into_iter().map(Detail::Assertion))
         .collect();
     (!details.is_empty()).then(|| Observation {
         receipt: receipt.clone(),

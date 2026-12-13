@@ -428,3 +428,272 @@ fn a_place_cue_only_changes_the_players_own_receipt_selection() {
     drop(s);
     fs::remove_dir_all(root).unwrap();
 }
+
+// The player and Ina independently give up custody. A second checkpoint
+// must not erase either giver's evidence or turn a report into a transfer.
+#[test]
+fn forked_givers_keep_their_own_handoffs_not_a_report_or_a_later_disposition() {
+    let root = init("giver", INPUT);
+    let mut origin = ProductSession::open(&root, None).unwrap();
+    let original = origin.runtime.projection().unwrap();
+    let report = "I gave the blue countersign to Sol.";
+    for (branch, give, say) in [
+        ("a", false, false),
+        ("b", true, false),
+        ("c", false, true),
+        ("d", true, true),
+    ] {
+        let path = root.join(branch);
+        origin.fork(path.to_str().unwrap()).unwrap();
+        let mut s = ProductSession::open(&path, None).unwrap();
+        if give {
+            claim(&mut s, OFFER, &["ina"]);
+        }
+        if say {
+            s.player_speech(report).unwrap();
+        }
+        npc_handoff();
+        s.dispatch("/step").unwrap();
+        let expected = s.handle_line("/look");
+        assert_eq!(expected.contains("转归Ina持有"), give, "{expected}");
+        assert_eq!(expected.contains(report), say);
+        let evidence = s.scene_evidence().unwrap();
+        let anchor = s.runtime.projection().unwrap();
+        let checkpoint = path.join("after");
+        s.fork(checkpoint.to_str().unwrap()).unwrap();
+        drop(s);
+        let mut child = ProductSession::open(&checkpoint, None).unwrap();
+        assert_eq!(child.handle_line("/look"), expected);
+        assert_eq!(child.scene_evidence().unwrap(), evidence);
+        let baseline_player = product_player_sources(&child.runtime, &child.fixture).unwrap();
+        let baseline_ina = product_actor_sources(&child.runtime, &child.fixture, "ina").unwrap();
+        let step = child.cursor.next_step;
+        child.dispatch("Which countersigns did I pass on?").unwrap();
+        for actor in ["ina", "sol"] {
+            consequence_tests::next_player(
+                json!({"kind":"act","action":{"kind":"WAIT","duration_ms":1}}),
+            );
+            child.run_decisions(Some(actor)).unwrap();
+        }
+        let player = role_tests::wire(&checkpoint, step, "player");
+        let ina = role_tests::wire(&checkpoint, step + 1, "ina");
+        let sol = role_tests::wire(&checkpoint, step + 2, "sol");
+        check_giver(
+            &player,
+            "blue",
+            "ina",
+            give,
+            &anchor,
+            &baseline_player.view.historical_receipt_ids,
+        );
+        check_giver(
+            &ina,
+            "green",
+            "sol",
+            true,
+            &anchor,
+            &baseline_ina.view.historical_receipt_ids,
+        );
+        // Sol gets only the green delivery. Neither the attempted method
+        // nor a different pair's report or handoff travels with it.
+        let (outsider, _) = offline::ordered_input(&sol).unwrap();
+        assert_eq!(outsider["deliveries"].as_array().unwrap().len(), 1);
+        assert_eq!(outsider["deliveries"][0]["item_id"], "green");
+        assert!(outsider["received_messages"].as_array().unwrap().is_empty());
+        for private in [report, SECRET, "the sign falls", PREDICTION] {
+            assert!(!sol.to_string().contains(private));
+        }
+        assert!(!player.to_string().contains(SECRET));
+        assert!(!ina.to_string().contains("the sign falls"));
+        let (fields, _) = offline::ordered_input(&ina).unwrap();
+        assert_eq!(
+            fields["received_messages"].to_string().contains(report),
+            say
+        );
+        assert_eq!(
+            fields["ordinary_play"]["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["subject_ref"] == "blue"),
+            give
+        );
+        if give {
+            // An unwitnessed onward transfer must not change the giver's
+            // account, even in a descendant whose anchor has retired it.
+            role_tests::act_as(
+                &mut child,
+                "ina",
+                Action::Transfer {
+                    item_id: "blue".into(),
+                    to_actor_id: "sol".into(),
+                },
+            );
+            assert_eq!(
+                holdings(&child),
+                [
+                    ("blue".into(), "sol".into()),
+                    ("green".into(), "sol".into())
+                ]
+            );
+            let after_question = child.handle_line("/look");
+            assert!(after_question.contains(&expected));
+            let later = path.join("later");
+            child.fork(later.to_str().unwrap()).unwrap();
+            let mut cold = ProductSession::open(&later, None).unwrap();
+            assert_eq!(cold.handle_line("/look"), after_question);
+            assert_eq!(cold.scene_evidence().unwrap(), evidence);
+            let step = cold.cursor.next_step;
+            cold.dispatch("Which countersigns did I pass on?").unwrap();
+            check_giver(
+                &role_tests::wire(&later, step, "player"),
+                "blue",
+                "ina",
+                true,
+                &anchor,
+                &baseline_player.view.historical_receipt_ids,
+            );
+            drop(cold);
+            assert_eq!(replay_session(&later).unwrap()["live_posts"], 0);
+        }
+        drop(child);
+        assert_eq!(replay_session(&checkpoint).unwrap()["live_posts"], 0);
+    }
+    assert_eq!(origin.runtime.projection().unwrap(), original);
+    drop(origin);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn check_giver(
+    wire: &Value,
+    item: &str,
+    to: &str,
+    gave: bool,
+    anchor: &crate::OpenProjection,
+    comparison: &[String],
+) {
+    let (state, _) = offline::ordered_input(wire).unwrap();
+    assert_eq!(
+        state["ordinary_play"]["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["subject_ref"] == item),
+        !gave
+    );
+    let mut receipts = vec![];
+    for source in consequence_tests::recall::history(wire) {
+        let p = &source["payload"];
+        let Some(claims) = p["permitted_payload"]["claims"].as_array() else {
+            continue;
+        };
+        for claim in claims {
+            let Some(fact) = claim
+                .as_str()
+                .and_then(|text| serde_json::from_str::<crate::OpenFact>(text).ok())
+            else {
+                continue;
+            };
+            if fact.predicate == "ownership_transferred" && fact.object.value != state["actor_id"] {
+                assert_eq!(fact.subject_ref, item);
+                assert_eq!(fact.object.value, to);
+                assert!(!fact.retired);
+                assert_eq!(p["owner"], state["actor_id"]);
+                assert_eq!(p["schema"], "g2.scoped.fork-retrieval/1");
+                let id = &p["source_receipt_refs"][0];
+                assert!(
+                    state["historical_receipt_ids"]
+                        .as_array()
+                        .unwrap()
+                        .contains(id)
+                );
+                let id = id.as_str().unwrap();
+                let original = &anchor.knowledge_receipts[id];
+                assert_eq!(original.observer_id, state["actor_id"]);
+                assert_eq!(original.source_event_ref, p["source_event_id"]);
+                assert_eq!(
+                    serde_json::from_str::<Value>(&original.permitted_payload).unwrap(),
+                    p["permitted_payload"]
+                );
+                assert!(!comparison.iter().any(|r| r == id));
+                receipts.push(id.to_owned());
+            }
+        }
+    }
+    assert_eq!(
+        receipts.len(),
+        usize::from(gave),
+        "{} missing {item} handoff history",
+        state["actor_id"]
+    );
+}
+
+#[test]
+fn quoting_the_exact_handoff_in_the_same_event_is_not_authorship() {
+    let root = init("quotation", INPUT);
+    let mut origin = ProductSession::open(&root, None).unwrap();
+    let parallel = root.join("parallel");
+    origin.fork(parallel.to_str().unwrap()).unwrap();
+    let give = Action::Transfer {
+        item_id: "green".into(),
+        to_actor_id: "sol".into(),
+    };
+    // Obtain the exact assertion bytes, including their host-assigned ID.
+    role_tests::act_as(&mut origin, "ina", give.clone());
+    let event = origin.runtime.events().unwrap().pop().unwrap();
+    let claim = crate::canonical_json(&event.normalized_changes[0].data).unwrap();
+    let words = String::from_utf8(claim).unwrap();
+    drop(origin);
+
+    let mut s = ProductSession::open(&parallel, None).unwrap();
+    let pair = ActionIntent::with_id(
+        "paired",
+        vec![
+            ActionStep {
+                step_id: "one".into(),
+                depends_on: vec![],
+                action: give,
+            },
+            ActionStep {
+                step_id: "two".into(),
+                depends_on: vec!["one".into()],
+                action: Action::Communicate {
+                    recipient_ids: vec!["player".into()],
+                    channel: "speech".into(),
+                    speech_text: words.clone(),
+                },
+            },
+        ],
+    )
+    .unwrap();
+    let accepted = s
+        .runtime
+        .product_submit_actor_action(
+            AuthContext::Npc("ina".into()),
+            "Read back the receipt",
+            pair,
+            None,
+        )
+        .unwrap()
+        .event
+        .unwrap();
+    let actual = s.runtime.events().unwrap().pop().unwrap();
+    assert_eq!(accepted.event_id, actual.event_id);
+    assert_eq!(
+        actual.normalized_changes[0].data,
+        event.normalized_changes[0].data
+    );
+    let child = root.join("heard");
+    s.fork(child.to_str().unwrap()).unwrap();
+    drop(s);
+    let mut cold = ProductSession::open(&child, None).unwrap();
+    let look = cold.handle_line("/look");
+    assert!(look.contains(&format!("Ina说：「{words}」")), "{look}");
+    assert!(!look.contains("转归Sol持有"));
+    let evidence = cold.scene_evidence().unwrap();
+    assert_eq!(evidence["evidence"].as_array().unwrap().len(), 1);
+    assert_eq!(evidence["evidence"][0]["facts"], json!([]));
+    assert!(cold.scene().unwrap().pending);
+    drop(cold);
+    fs::remove_dir_all(root).unwrap();
+}
