@@ -439,3 +439,6 @@ mod reviewed;
 
 #[path = "product_session_lifecycle/creation.rs"]
 mod creation;
+
+#[path = "product_session_lifecycle/source_comparison.rs"]
+mod source_comparison;

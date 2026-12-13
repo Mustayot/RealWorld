@@ -182,7 +182,21 @@ source_file=docs/examples/source-review.json
 "$demo" source-review --input "$source_file" --entry early
 ```
 
-Copy the non-null `accept` value from that review. A different entry (try
+For the differences between two starts in the same private dossier, use
+their one-based order in the dossier. No source IDs or approval are needed:
+
+```sh
+"$demo" source-compare --input "$source_file" --starts 1 2
+```
+
+The report keeps source order and separates applicability, the audience at
+entry, source disclosure and recorded learning. It lists changes and an
+unchanged count, plus any unresolved rows and changed starting setup.
+Comparing a start with itself yields no changes. This report is private:
+it does not compile an origin, produce an acceptance token or update a save.
+
+Copy the non-null `accept` value from the individual review, not a
+comparison. A different entry (try
 `late`) or an edited file needs its own review. Compile first; initialize only
 if compilation succeeds:
 

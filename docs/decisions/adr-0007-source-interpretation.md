@@ -149,3 +149,21 @@ shows the compiled audience for active rows. Require independent confirmation
 before writing any files. The player can recall the effective and learned
 times of a private reading when different, not the source disclosure date.
 No change to save, request, replay or digest formats.
+
+## Comparing reviewed starts
+
+The author-only comparison reads one bounded dossier and uses the same
+compiler preview for both entry numbers. It compares each original indexed
+assertion, in source order. It does not infer that two claims mean the same
+thing, count a forecast as an accomplished event, or treat a promised
+disclosure as someone's learning. Unresolved slots and pending assertions
+remain visible; no row can confer approval.
+
+The report keeps disclosure and the recorded learning date distinct from
+the compiler's applicability and candidate audience. An omitted or
+unresolved claim does not establish that a person knows nothing. An absent
+learning date, an inactive assertion or an unresolved entry has no settled
+learning status in the report. Compare the starting setup separately from
+the readings; different entry and world IDs alone are not a setup change.
+This path reads only that local file, returns no acceptance token and writes
+no origin or save.
