@@ -10,6 +10,7 @@ pub(crate) struct RoleOption<'a> {
 mod archive;
 mod reviewed;
 use reviewed::ReviewedWorld;
+pub(crate) use reviewed::creator;
 #[cfg(test)]
 mod reviewed_source;
 mod seed;

@@ -98,6 +98,48 @@ can exercise exact moves and actor scopes but cannot judge novel laws.
 See [ADR-0006](../decisions/adr-0006-reviewed-worlds.md) for field meanings,
 compatibility and bounds.
 
+### Creating from text
+
+Use a private terminal. The offline creator shows **all** source lines and
+secrets, unlike the player console. Start with these invented notes:
+
+```sh
+cargo build --locked --bin realworld_demo
+demo=target/debug/realworld_demo
+root=$(mktemp -d)
+printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'A mirror carries a whisper unless it rains.' > "$root/premise.txt"
+printf '%s\n' 'A mirror carries no sound.' > "$root/notes.txt"
+"$demo" create --output "$root/edition" --source "$root/premise.txt" --source "$root/notes.txt"
+```
+
+Follow the Chinese prompts. One possible reading:
+
+1. Start at 500 milliseconds. Enter `Salt Yard`, describe it as `Open kettles.`
+   and leave the next place blank. With several places, enter only the
+   one-way connections you want, by number.
+2. Enter `Jun`, occupation `worker`, blank goal; then `Liv`, occupation
+   `keeper`, goal `Guard the gate.`. Leave the next name blank. Offer both
+   roles with `1 2`. Only use public information in names and occupations.
+3. Pick line option `2`, blank for the entire line, `2` for law, `p` for
+   public, and `Posted rules.` for how people know it. Repeat with line
+   option `3`, blank, `2`, `p`, `Another account.`. This time, identify
+   judgment `1` as incompatible and keep the first with `1` or replace it
+   with `2`. Enter `0` at the next passage prompt.
+4. Check the audiences, chosen law and rejected alternative. Type `yes`
+   only if correct. A mistake or cancellation requires starting over.
+
+After success, run `echo "$root/edition/origin.json"` to see the path.
+Run `"$demo" visit`, choose `1`, supply that path and a fresh save path,
+then pick a character by number. Try `/recall` and `/quit`. Reopen with
+`visit` option `2` and the save path alone. For another reading use a new
+output directory and a new save. Never publish the private `review.json`,
+`origin.json`, terminal output or save.
+
+This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
+not automatic interpretation or a test of how a model applies the law.
+For multiple dates, later discoveries and initial inventory, use the
+editor workflow below.
+
 ### Reviewing source evidence
 
 The [chart house dossier](../examples/source-review.json) is an original,
