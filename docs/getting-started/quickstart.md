@@ -149,7 +149,18 @@ read -r token
   "$demo" roles --reviewed-world "$root/ferry.json"
 ```
 
-Choose an offered ID, not a display name. In play, try `/recall`, then
+For the guided offline console, run `"$demo" visit`. Choose `1`, enter the
+compiled origin path (here, the value of `$root/ferry.json`), a new save
+directory and the number beside the intended person. Each reviewed file
+represents one starting point. Confirm its world and entry before selecting
+a role. Use paths without shell quotes. The session opens paused. Inspect
+with `/look` or `/recall` and use `/resume` when ready. While running,
+`/fork <new directory>` keeps you in the original. After `/quit`, choose
+`2` in `visit` and enter either directory. The Chinese prompts guide both
+visits. This rehearsal cannot open a live-bound save or improvise replies.
+The separate operator path below still requires explicit authorization.
+
+For non-interactive setup, choose an offered ID, not a display name. In play, try `/recall`, then
 make your own choice. Liv could say `/say I am staying ashore.` or
 `go upstairs`. Neither is required. The offline fixture checks the
 mechanics and cannot improvise a natural reaction.

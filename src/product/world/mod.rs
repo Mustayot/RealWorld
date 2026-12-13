@@ -1,5 +1,12 @@
 //! Select and validate product world fixtures and derive their packs and public material.
 
+#[derive(serde::Serialize)]
+pub(crate) struct RoleOption<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) role: &'a str,
+}
+
 mod archive;
 mod reviewed;
 use reviewed::ReviewedWorld;

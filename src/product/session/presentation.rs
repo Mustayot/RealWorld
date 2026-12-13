@@ -375,7 +375,7 @@ impl ProductSession {
             "/quit" => "已保存并退出。".into(),
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
-                "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；/quit 退出。{} 诊断：/status /evidence。",
+                "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
                 super::pacing::HELP
             ),
             _ => self.player_result(out)?.text,
