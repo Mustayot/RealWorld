@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
+  in one private source review. Distinguish when a fact held, when the
+  source disclosed it and when the selected character learned it.
+
 - [Build a private starting point](docs/getting-started/quickstart.md#creating-from-text)
   from local text, choose between competing readings and enter through
   the offline role picker without writing world data by hand.

@@ -18,7 +18,7 @@ struct Interpretation {
     assertions: Vec<Assertion>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     id: String,
@@ -123,15 +123,21 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
             }
             "active"
         };
+        let withheld = p.learned_ms.is_some_and(|t| t > start.origin_ms);
         if acceptance.is_none() {
             // Index a passage once even when many claims cite the same line.
             passages.insert(p.line.to_string(), *line);
-            review.push(json!({"claim":assertion,"disposition":disposition}));
+            let scope = (disposition == "active").then_some(if withheld {
+                "hidden"
+            } else {
+                m.scope.as_str()
+            });
+            review.push(json!({"claim":assertion,"disposition":disposition,"entry_scope":scope}));
         }
         if disposition == "active" {
             let mut statement = assertion.statement;
             let mut provenance = assertion.evidence;
-            if provenance.learned_ms.is_some_and(|t| t > start.origin_ms) {
+            if withheld {
                 // A true cause need not yet have a witness. Neither the future
                 // audience nor its mechanism of discovery belongs to the save.
                 if statement.scope != "public"

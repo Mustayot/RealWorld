@@ -101,7 +101,7 @@ Do not treat access to the private inspection output or save as player access.
 ## Guided snapshot
 
 The [offline creator](../getting-started/quickstart.md#creating-from-text)
-is a prototype for #139. It prepares one version 2 entry named `start`
+is a prototype for #139. By default it prepares one version 2 entry named `start`
 for the same review, acceptance and role validation as a supplied dossier.
 It neither approves integrated publication under #131 nor changes old saves.
 
@@ -117,7 +117,7 @@ It neither approves integrated publication under #131 nor changes old saves.
   editorial judgments, not inferred facts. Missing goals, knowledge and
   dispositions are unspecified. Mark incompatible alternatives explicitly:
   only one in that group survives. A forecast is comparison material only.
-- This snapshot records selected assertions as effective and revealed at
+- The default snapshot records selected assertions as effective and revealed at
   entry and, where known, learned then. It does not reconstruct chronology.
   At most 64 readings and 32 active statements are supported. The normal
   reviewed-world size and seed limits still apply. No model is called.
@@ -125,3 +125,27 @@ It neither approves integrated publication under #131 nor changes old saves.
   or changed decision creates a different origin. Write only into a new
   private directory; an interrupted write may leave incomplete files.
   Discard incomplete output, never treat it as a save.
+
+## Dated entries from the same readings
+
+In [timeline mode](../getting-started/quickstart.md#comparing-starting-times),
+the creator supplies one or more strictly increasing starts. Each uses the
+same setting, cast, profiles, positions and offered roles. Select only
+details common to all starts. Use dated assertions for changing knowledge
+or plans. Choose between competing readings once for the whole source.
+Treat successive states as independent readings with disjoint intervals.
+
+Record an inclusive start, optional exclusive end and source disclosure
+for each reading except a comparison-only prediction. For a known audience,
+also require a learning instant inside the interval and its basis, even
+when selecting only earlier starts. For a later account of a past event,
+date the account separately. Hidden readings have no learning instant.
+These are editorial choices, not inferred dates or scheduled deliveries.
+
+The creator submits one version 2 dossier to the existing compiler. Use
+`start`, `start-2`, etc. with separate world IDs, review tokens and unbound
+origins. The private preview's `entry_scope` is null for omitted rows and
+shows the compiled audience for active rows. Require independent confirmation
+before writing any files. The player can recall the effective and learned
+times of a private reading when different, not the source disclosure date.
+No change to save, request, replay or digest formats.

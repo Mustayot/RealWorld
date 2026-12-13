@@ -88,7 +88,7 @@ new crate dependency graph or proving lower coupling.
 | `src/product/session/player_input.rs` | Classifies player input as a typed action, clarification or bounded model plan using the selected world's vocabulary. Compares requested steps with recorded execution. |
 | `src/product/world/mod.rs` | Fixture selection, shared schema, validation and pack construction. `ProductWorldFixture` exposes the selected world's vocabulary and material to the product. Built-in shortcuts stay outside their pack and seed. |
 | `src/product/world/reviewed.rs` | Validate and lower owned reviewed data, resolve a digest-bound save and preserve scoped evidence. Reviewed aliases participate in the origin digest. See [ADR-0006](../decisions/adr-0006-reviewed-worlds.md). |
-| `src/product/world/reviewed/interpretation/creator.rs` | Frame source revisions, check creator selections and prepare a single snapshot for the existing source reviewer. |
+| `src/product/world/reviewed/interpretation/creator.rs` | Frame source revisions, check creator selections and prepare a snapshot or dated entries for the existing source reviewer. |
 | `src/product/world/reviewed/interpretation.rs` | Review private source evidence and compile one selected entry to the owned resolver. See [ADR-0007](../decisions/adr-0007-source-interpretation.md). |
 | `src/product/world/archive.rs`, `src/product/world/snowbound_inn.rs` | Each private module owns one world's actors, profiles, routes, rules, seed facts and input shortcuts. Edit the selected world's file to change its content. |
 | `src/product/world/seed.rs` | Builds ordered seed batches, checks the committed prefix and publishes remaining batches through the runtime. |

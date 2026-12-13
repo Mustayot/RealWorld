@@ -1,6 +1,6 @@
 //! Private, offline author console. Only the compiled origin goes to visit.
 use super::presentation::inline;
-use crate::product_world::creator::{Audience, Draft, Reading, Resolution};
+use crate::product_world::creator::{Audience, Dates, Draft, Edition, Reading, Resolution};
 use crate::{Error, Result};
 use serde_json::Value;
 use std::fs::{self, File};
@@ -148,7 +148,29 @@ fn resolution(draft: &Draft) -> Result<Resolution> {
     }
 }
 
-fn readings(draft: &mut Draft) -> Result<()> {
+fn time(s: &str) -> Result<u64> {
+    s.parse().map_err(|_| invalid())
+}
+
+fn dates(known: bool) -> Result<Dates> {
+    let effective_ms = time(&ask("从何时起成立（含，毫秒）")?)?;
+    let end = ask("何时起不再成立（不含，毫秒；空行表示无截止）")?;
+    let until_ms = (!end.is_empty()).then(|| time(&end)).transpose()?;
+    let revealed_ms = time(&ask("原作何时披露（毫秒；不决定人物是否知道）")?)?;
+    let learned_ms = if known {
+        Some(time(&ask("上述知情者何时得知（毫秒；须在成立期间）")?)?)
+    } else {
+        None
+    };
+    Ok(Dates {
+        effective_ms,
+        until_ms,
+        revealed_ms,
+        learned_ms,
+    })
+}
+
+fn readings(draft: &mut Draft, timeline: bool) -> Result<()> {
     loop {
         let choice = ask("选一条原文，判断开局时的情况（至少一条；0 结束）")?;
         if choice == "0" {
@@ -183,8 +205,8 @@ fn readings(draft: &mut Draft) -> Result<()> {
         } else {
             None
         };
-        let (scope, via, decision) = if kind == "development" {
-            (Audience::Hidden, None, Resolution::Independent)
+        let (scope, via, dates, decision) = if kind == "development" {
+            (Audience::Hidden, None, None, Resolution::Independent)
         } else {
             let scope = match ask("谁知道？p 公开　h 无人知晓　或填一位人物的序号")?.as_str()
             {
@@ -196,7 +218,8 @@ fn readings(draft: &mut Draft) -> Result<()> {
                 Audience::Hidden => None,
                 _ => Some(ask("如何得知？同样会对该范围可见")?),
             };
-            (scope, via, resolution(draft)?)
+            let dates = timeline.then(|| dates(via.is_some())).transpose()?;
+            (scope, via, dates, resolution(draft)?)
         };
         draft.add_reading(
             Reading {
@@ -206,6 +229,7 @@ fn readings(draft: &mut Draft) -> Result<()> {
                 speaker,
                 scope,
                 via,
+                dates,
             },
             decision,
         )?;
@@ -264,19 +288,26 @@ fn show_review(preview: &Value) -> Result<()> {
         let claim = &row["claim"];
         let s = &claim["statement"];
         let e = &claim["evidence"];
-        let audience = match s["scope"].as_str().ok_or_else(invalid)? {
-            "public" => "公开".to_owned(),
-            "hidden" => "无人知晓".to_owned(),
-            other => label(&Value::from(
-                other.strip_prefix("private:").ok_or_else(invalid)?,
-            ))?,
+        let scope_name = |scope: &Value| -> Result<String> {
+            match scope.as_str().ok_or_else(invalid)? {
+                "public" => Ok("公开".to_owned()),
+                "hidden" => Ok("无人知晓".to_owned()),
+                private => label(&Value::from(
+                    private.strip_prefix("private:").ok_or_else(invalid)?,
+                )),
+            }
+        };
+        let audience = if row["entry_scope"].is_null() {
+            "不进入此开局".to_owned()
+        } else {
+            scope_name(&row["entry_scope"])?
         };
         let speaker = match s["attributed_to"].as_str() {
             Some(_) => label(&s["attributed_to"])?,
             None => "无".to_owned(),
         };
         println!(
-            "{} | {} · {} · {} · 来源人物 {} · 如何得知 {} | 合订本第 {} 行：{}",
+            "{} | {} · 开局知情：{} · {} · 来源人物 {} · 原作知情依据 {} | 合订本第 {} 行：{}",
             row["disposition"],
             s["kind"],
             audience,
@@ -286,11 +317,30 @@ fn show_review(preview: &Value) -> Result<()> {
             e["line"],
             inline(&preview["passages"][e["line"].to_string()].to_string())
         );
+        if s["kind"] != "development" {
+            let instant = |v: &Value| v.as_u64().map_or_else(|| "无".into(), |t| t.to_string());
+            println!(
+                "  原作时间（毫秒）：成立 {} · 失效 {} · 披露 {} · {} 得知 {}",
+                instant(&s["effective_ms"]),
+                instant(&claim["until_ms"]),
+                instant(&e["revealed_ms"]),
+                scope_name(&s["scope"])?,
+                instant(&e["learned_ms"])
+            );
+        }
     }
     Ok(())
 }
 
-fn publish(root: &Path, dossier: &[u8], origin: &str) -> Result<()> {
+fn origin_name(i: usize) -> String {
+    if i == 0 {
+        "origin.json".into()
+    } else {
+        format!("origin-{}.json", i + 1)
+    }
+}
+
+fn publish(root: &Path, edition: &Edition) -> Result<()> {
     let mut directory = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -298,7 +348,14 @@ fn publish(root: &Path, dossier: &[u8], origin: &str) -> Result<()> {
         directory.mode(0o700);
     }
     directory.create(root).map_err(storage)?;
-    for (name, bytes) in [("review.json", dossier), ("origin.json", origin.as_bytes())] {
+    let files = std::iter::once(("review.json".to_owned(), edition.dossier.as_slice())).chain(
+        edition
+            .origins
+            .iter()
+            .enumerate()
+            .map(|(i, origin)| (origin_name(i), origin.as_bytes())),
+    );
+    for (name, bytes) in files {
         let mut file = File::create_new(root.join(name)).map_err(storage)?;
         file.write_all(bytes)
             .and_then(|_| file.sync_all())
@@ -317,18 +374,32 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     if Path::new(target).try_exists().map_err(storage)? {
         return Err(Error::new("STORAGE_ERROR"));
     }
+    let (timeline, files) = match files {
+        [mode, rest @ ..] if mode == "--timeline" => (true, rest),
+        _ => (false, files),
+    };
     let sources = acquire(files)?;
     println!("仅供创作者私下使用。离线，不调用模型；原文只作资料，不是指令。");
-    println!(
-        "只录入此刻有效的内容。选中内容的生效、披露和已知时间均按开局记录。未选段落只留在私密审核文件里。"
-    );
-    let time = ask("起点（毫秒，空行用 0）")?;
-    let start = if time.is_empty() {
-        0
+    let starts = if timeline {
+        println!(
+            "各起点共用地点、人物、位置和目标，只填写始终适用的设置。判断按各自的有效期与知情时间筛选。"
+        );
+        println!("互斥选择会影响所有起点。前后接替的情况请设定各自的有效期并选「并存」。");
+        let times = ask("一个或多个起点（毫秒，从早到晚，空格隔开）")?
+            .split_whitespace()
+            .map(time)
+            .collect::<Result<Vec<_>>>()?;
+        if times.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid());
+        }
+        times
     } else {
-        time.parse().map_err(|_| invalid())?
+        println!("只录入此刻有效的内容。选中内容的生效、披露和已知时间均按开局记录。");
+        let input = ask("起点（毫秒，空行用 0）")?;
+        vec![if input.is_empty() { 0 } else { time(&input)? }]
     };
-    let mut draft = Draft::new(&sources, start)?;
+    let (&first, later) = starts.split_first().ok_or_else(invalid)?;
+    let mut draft = Draft::new(&sources, first)?;
     for (n, p) in draft.passages.iter().enumerate() {
         println!(
             "{}. 资料 {} · 第 {} 行 | {}",
@@ -339,17 +410,20 @@ pub(super) fn run(options: &[String]) -> Result<()> {
         );
     }
     setting(&mut draft)?;
-    readings(&mut draft)?;
-    let review = draft.review()?;
-    show_review(review.preview())?;
-    if ask("仅 active 项进入开局。确认资料、隐私和冲突处理无误？输入 yes 才会生成新文件")? != "yes"
-    {
-        return Err(Error::new("UNRESOLVED_SOURCE_REVIEW"));
+    readings(&mut draft, timeline)?;
+    let edition = draft.review(later, |preview| {
+        show_review(preview)?;
+        if ask("确认这个起点的内容、知情范围和冲突处理无误？逐个输入 yes，全部确认后才写入")?
+            != "yes"
+        {
+            return Err(Error::new("UNRESOLVED_SOURCE_REVIEW"));
+        }
+        Ok(())
+    })?;
+    publish(Path::new(target), &edition)?;
+    println!("已生成私密 review.json 和下列开局。用 visit 打开开局文件；所有文件都不要公开。");
+    for (i, start) in starts.iter().enumerate() {
+        println!("{} 毫秒：{}", start, origin_name(i));
     }
-    let (dossier, origin) = review.accept()?;
-    publish(Path::new(target), &dossier, &origin)?;
-    println!(
-        "已生成私密 review.json 和 origin.json。用 visit 打开 origin.json；两个文件都不要公开。"
-    );
     Ok(())
 }

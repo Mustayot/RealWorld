@@ -170,7 +170,8 @@ impl ProductWorldFixture {
             }
             let speaker = m.attributed_to.as_deref().and_then(|id| world.actor(id));
             history.push(json!({
-                "kind":m.kind, "text":m.text, "via":p.via, "learned_ms":p.learned_ms,
+                "kind":m.kind, "text":m.text, "via":p.via,
+                "effective_ms":m.effective_ms, "learned_ms":p.learned_ms,
                 "speaker":speaker.map(|a| &a.name), "assertion":m.id
             }));
         }

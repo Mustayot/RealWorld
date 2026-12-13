@@ -60,7 +60,7 @@ struct Provenance {
     via: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Unit {
     pub(super) id: String,
@@ -70,14 +70,14 @@ pub(super) struct Unit {
     deadline: Option<Deadline>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Deadline {
     law: String,
     through_ms: u64,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Location {
     pub(super) id: String,
@@ -86,7 +86,7 @@ pub(super) struct Location {
     pub(super) description: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Actor {
     pub(super) id: String,
@@ -96,7 +96,7 @@ pub(super) struct Actor {
     profile: Option<Profile>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
     goal: String,
