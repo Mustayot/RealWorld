@@ -228,7 +228,7 @@ pub(crate) fn actor_sources(
         &projection,
         &mut view,
         &mut observations,
-        recall_from.map(|mind| (listeners.as_slice(), mind)),
+        recall_from.map(|mind| Recall::Npc(&listeners, mind)),
     )?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
@@ -304,22 +304,21 @@ pub fn product_player_sources(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
 ) -> Result<ProductActorSources> {
-    let projection = fixture.check_runtime(runtime)?;
-    let observations = runtime.read_player(&AuthContext::Player)?;
-    let events = runtime.events()?;
-    let fork_anchor = runtime
-        .branch_origin()?
-        .map(|_| runtime.initial_projection());
-    let (mut view, mut observations) = build_view(
+    player_sources(runtime, fixture, None)
+}
+
+pub(crate) fn player_sources(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    input: Option<&str>,
+) -> Result<ProductActorSources> {
+    let ((mut view, mut observations), _, projection) = player_history(runtime, fixture, None)?;
+    select_material(
         &projection,
-        &events,
-        fixture,
-        "player",
-        observations,
-        fork_anchor.as_ref(),
-        None,
+        &mut view,
+        &mut observations,
+        input.map(Recall::Player),
     )?;
-    select_material(&projection, &mut view, &mut observations, None)?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
     }
@@ -403,13 +402,18 @@ pub(crate) fn listeners(
     Ok(ids)
 }
 
+enum Recall<'a> {
+    Npc(&'a [String], &'a Value),
+    Player(&'a str),
+}
+
 /// Rank only validated receipts. The full read APIs above are deliberately
 /// independent of the bounded decision view. Never summarize testimony as fact.
 fn select_material(
     projection: &OpenProjection,
     view: &mut ProductAuthorizedView,
     rows: &mut Vec<(ProductReceiptRef, Value)>,
-    recall: Option<(&[String], &Value)>,
+    recall: Option<Recall<'_>>,
 ) -> Result<()> {
     const WINDOW: usize = 16;
     let mut selected = BTreeSet::new();
@@ -460,30 +464,34 @@ fn select_material(
     }
     // Reserve the same eight diverse recent observations. Only the tail
     // competes with older episodes. Keep the latest action for interpretation.
-    let mut linked = Vec::new();
-    if rows.len() > WINDOW
-        && let Some((listeners, mind)) = recall
-    {
-        let scoped = if mind["world_id"] == projection.world_id
-            && mind["branch_id"] == projection.branch_id
-            && mind["actor_id"] == view.actor_id
-        {
-            mind
-        } else {
-            &Value::Null
-        };
-        linked = recall::linked(view, rows, listeners, scoped);
-    }
-    // Recency never promotes arbitrary claim text into an authority lookup.
-    // Typed deliveries and the current rule provenance are mandatory above.
     let newest = rows.iter().rev().map(|(r, _)| &r.receipt_id);
-    for id in newest
-        .clone()
-        .filter(|id| preferred.contains(id))
-        .take(8)
-        .chain(linked)
-        .chain(newest)
-    {
+    for id in newest.clone().filter(|id| preferred.contains(id)).take(8) {
+        if selected.len() == WINDOW {
+            break;
+        }
+        selected.insert(id.clone());
+    }
+    let mut linked = Vec::new();
+    if rows.len() > WINDOW && selected.len() < WINDOW {
+        match recall {
+            Some(Recall::Npc(listeners, mind)) => {
+                let scoped = if mind["world_id"] == projection.world_id
+                    && mind["branch_id"] == projection.branch_id
+                    && mind["actor_id"] == view.actor_id
+                {
+                    mind
+                } else {
+                    &Value::Null
+                };
+                linked = recall::linked(view, rows, listeners, scoped);
+            }
+            Some(Recall::Player(input)) => {
+                recall::prefer_places(projection, rows, input, &mut selected, WINDOW);
+            }
+            None => {}
+        }
+    }
+    for id in linked.into_iter().chain(newest) {
         if selected.len() == WINDOW {
             break;
         }

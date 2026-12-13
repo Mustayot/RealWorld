@@ -1,6 +1,7 @@
 //! Rank only observations already joined to this actor and branch. These
 //! are retrieval hints, never labels for a promise, belief or correction.
 use super::{ProductAuthorizedView, ProductReceiptRef};
+use crate::{OpenEntity, OpenProjection};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -102,4 +103,45 @@ pub(super) fn linked<'a>(
         }
     }
     result
+}
+
+// A place name is only a search cue. Retain the original authorized
+// observation, never a route, resolved target, or new public map entry.
+pub(super) fn prefer_places(
+    projection: &OpenProjection,
+    rows: &[(ProductReceiptRef, Value)],
+    input: &str,
+    selected: &mut BTreeSet<String>,
+    window: usize,
+) {
+    let mut candidates = selected.clone();
+    if let Some((latest, _)) = rows.last() {
+        candidates.insert(latest.receipt_id.clone());
+    }
+    for (receipt, payload) in rows {
+        if candidates.contains(&receipt.receipt_id) {
+            continue;
+        }
+        let matches = payload["claims"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok())
+            .any(|place| {
+                place.semantic_kind == "location"
+                    && !place.label.trim().is_empty()
+                    && input.contains(&place.label)
+                    && projection.entities.get(&place.entity_id) == Some(&place)
+                    && projection.witnesses_entity(&receipt.receipt_id, "player", &place.entity_id)
+            });
+        if matches {
+            candidates.insert(receipt.receipt_id.clone());
+            // Never break a tie by promoting the first matching label.
+            // On overflow leave the existing recency policy untouched.
+            if candidates.len() > window {
+                return;
+            }
+        }
+    }
+    *selected = candidates;
 }

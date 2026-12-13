@@ -364,3 +364,67 @@ fn only_a_known_deadline_interrupts_a_standing_plan_at_the_inclusive_boundary() 
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn a_place_cue_only_changes_the_players_own_receipt_selection() {
+    let root = init("places", INPUT);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    let notice = |text: &str| {
+        consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+            "disposition":"propose","reasoning_summary":"A survey found a landing.",
+            "evidence_refs":["entity:location:quay"],"unknowns":[],
+            "changes":[{"op":"entity_create","op_key":"bank","local_ref":"$bank",
+                "semantic_kind":"location","label":"Moon Bank","profile_text":text,
+                "source_refs":["entity:location:quay"]}]}}));
+    };
+    notice("Only Ina saw the brass gate.");
+    s.dispatch("/step").unwrap();
+    notice("Vale saw a clay arch.");
+    s.dispatch("I follow the shoreline.").unwrap();
+    for _ in 0..17 {
+        s.dispatch("wait 1 ms").unwrap();
+    }
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    let head = s.runtime.projection().unwrap();
+    let places: Vec<_> = head
+        .entities
+        .values()
+        .filter(|e| e.label == "Moon Bank")
+        .collect();
+    assert_eq!(places.len(), 2);
+    let original = product_player_sources(&s.runtime, &s.fixture).unwrap().view;
+    let selected = |input| {
+        crate::product_view::player_sources(&s.runtime, &s.fixture, Some(input))
+            .unwrap()
+            .view
+    };
+    let untouched = selected("I inspect the clay arch.");
+    assert_eq!(json!(untouched), json!(original));
+    let cued = selected("Where is Moon Bank?");
+    let recalled: Vec<_> = cued
+        .historical_receipt_ids
+        .iter()
+        .filter(|id| !original.historical_receipt_ids.contains(id))
+        .collect();
+    assert_eq!(recalled.len(), 1);
+    assert_eq!(cued.historical_receipt_ids.len(), 16);
+    assert_eq!(cued.reachable_location_ids, original.reachable_location_ids);
+    assert_eq!(cued.public_material, original.public_material);
+    let receipt = &head.knowledge_receipts[recalled[0]];
+    assert_eq!(receipt.observer_id, "player");
+    assert!(receipt.permitted_payload.contains("clay arch"));
+    assert!(!receipt.permitted_payload.contains("brass gate"));
+    consequence_tests::next_player(json!({"kind":"idle"}));
+    s.dispatch("Where is Moon Bank?").unwrap();
+    let wire = fs::read_to_string(
+        root.join(EVIDENCE_DIR)
+            .join("step-002-player-ActorIntent.request.json"),
+    )
+    .unwrap();
+    assert!(wire.contains("clay arch"));
+    assert!(!wire.contains("brass gate"));
+    assert_eq!(s.runtime.projection().unwrap(), head);
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}

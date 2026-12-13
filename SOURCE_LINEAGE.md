@@ -124,7 +124,7 @@ Files covered: 152
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    177460  src/product/session/mod.rs
+    177668  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
       8953  src/product/session/pacing.rs
@@ -137,14 +137,14 @@ Files covered: 152
      25411  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-     14430  src/product/session/source_tests.rs
+     17107  src/product/session/source_tests.rs
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
       2988  src/product/session/visit.rs
-     43414  src/product/view.rs
+     43621  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-      3734  src/product/view/recall.rs
+      5302  src/product/view/recall.rs
      11374  src/product/view/scene.rs
      70655  src/product/wire.rs
       8919  src/product/world/archive.rs

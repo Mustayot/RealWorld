@@ -8,6 +8,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Retrieve older [witnessed places](docs/decisions/adr-0011-receipt-recall.md#ordinary-player-place-cues)
+  by name during ordinary player interpretation without making them routes.
+
 - Distinguish ordinary NPCs' starting perspective from later plans,
   beliefs, associations and disclosure choices. Check citations for
   [private changes](docs/decisions/adr-0012-personal-continuity.md).
