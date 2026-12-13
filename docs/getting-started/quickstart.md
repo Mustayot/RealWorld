@@ -217,8 +217,11 @@ interpret an unfamiliar attempt. A proposal alone is not an observation.
 The [scene account](../../src/product/view/scene.rs) uses authorized
 receipts, not the transcript. A correction can withdraw a prior observation
 without deleting it. Identical words heard twice remain two occurrences.
-If a historical fork lacks evidence of order, the display marks uncertainty;
-it does not reconstruct missing parent actions. An inspection repeats
+On a fork, the opening and `/look` can also show what you said before the
+split, using your receipt and the matching utterance in that checkpoint.
+This does not settle a pending choice or make your statement true. The
+display marks uncertain order within an event and does not reconstruct
+missing parent actions. An inspection repeats
 history as history. The [text display](../../src/product/session/presentation.rs)
 does not add ambient witnesses or infer reactions, intentions or causes.
 There is no narrator call. Structured replay and the timer-free

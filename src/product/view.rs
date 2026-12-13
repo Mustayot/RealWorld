@@ -147,27 +147,29 @@ pub fn read_product_player(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
 ) -> Result<ProductAuthorizedView> {
-    let ((view, _), _, _) = player_history(runtime, fixture)?;
+    let ((view, _), _, _) = player_history(runtime, fixture, None)?;
     Ok(view)
 }
 
 fn player_history(
     runtime: &OpenRuntime,
     fixture: &ProductWorldFixture,
+    scene_speech: Option<&mut Vec<scene::Observation>>,
 ) -> Result<(ViewAndReceipts, Vec<OpenAcceptedEvent>, OpenProjection)> {
     let projection = fixture.check_runtime(runtime)?;
     let observations = runtime.read_player(&AuthContext::Player)?;
     let events = runtime.events()?;
-    let initial_projection = runtime.initial_projection();
-    let fork_origin = runtime.branch_origin()?;
+    let fork_anchor = runtime
+        .branch_origin()?
+        .map(|_| runtime.initial_projection());
     let scoped = build_view(
         &projection,
         &events,
         fixture,
         "player",
         observations,
-        Some(&initial_projection),
-        fork_origin.as_ref(),
+        fork_anchor.as_ref(),
+        scene_speech,
     )?;
     Ok((scoped, events, projection))
 }
@@ -185,8 +187,11 @@ pub(crate) fn read_replayed_player(
         fixture,
         "player",
         observations,
-        Some(&snapshot.initial_projection),
-        snapshot.branch_origin.as_ref(),
+        snapshot
+            .branch_origin
+            .as_ref()
+            .map(|_| &snapshot.initial_projection),
+        None,
     )?
     .0)
 }
@@ -302,16 +307,17 @@ pub fn product_player_sources(
     let projection = fixture.check_runtime(runtime)?;
     let observations = runtime.read_player(&AuthContext::Player)?;
     let events = runtime.events()?;
-    let initial_projection = runtime.initial_projection();
-    let fork_origin = runtime.branch_origin()?;
+    let fork_anchor = runtime
+        .branch_origin()?
+        .map(|_| runtime.initial_projection());
     let (mut view, mut observations) = build_view(
         &projection,
         &events,
         fixture,
         "player",
         observations,
-        Some(&initial_projection),
-        fork_origin.as_ref(),
+        fork_anchor.as_ref(),
+        None,
     )?;
     select_material(&projection, &mut view, &mut observations, None)?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
@@ -554,16 +560,17 @@ fn read_npc(
     // this same projection rather than independently loading a second head.
     let observations = AuthorizedObservation::from_projection(&projection, actor_id)?;
     let events = runtime.events()?;
-    let initial_projection = runtime.initial_projection();
-    let fork_origin = runtime.branch_origin()?;
+    let fork_anchor = runtime
+        .branch_origin()?
+        .map(|_| runtime.initial_projection());
     let view = build_view(
         &projection,
         &events,
         fixture,
         actor_id,
         observations,
-        Some(&initial_projection),
-        fork_origin.as_ref(),
+        fork_anchor.as_ref(),
+        None,
     )?;
     Ok((projection, events, view))
 }
@@ -613,8 +620,8 @@ fn build_view(
     fixture: &ProductWorldFixture,
     actor_id: &str,
     observations: Vec<AuthorizedObservation>,
-    initial_projection: Option<&OpenProjection>,
-    fork_origin: Option<&Value>,
+    fork_anchor: Option<&OpenProjection>,
+    mut scene_speech: Option<&mut Vec<scene::Observation>>,
 ) -> Result<ViewAndReceipts> {
     if events.last().is_some_and(|event| {
         event.seq != projection.seq || event.event_digest != projection.head_digest
@@ -661,12 +668,11 @@ fn build_view(
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         };
         let Some(event) = event_index.get(event_id).copied() else {
-            if fork_origin.is_none() {
+            let Some(anchor) = fork_anchor else {
                 view.blocked
                     .push("OPEN_BLOCKED: receipt source event is outside this branch");
                 continue;
-            }
-            let anchor = initial_projection.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+            };
             let source_seq = event_id
                 .strip_prefix("open-event-")
                 .and_then(|s| s.parse::<u64>().ok())
@@ -697,7 +703,7 @@ fn build_view(
     }
     inherited.sort_by_key(|(seq, _, _, _)| *seq);
     for (source_seq, receipt_id, event_id, observation) in inherited {
-        let anchor = initial_projection.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
+        let anchor = fork_anchor.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
         let Some(anchor_receipt) = anchor.knowledge_receipts.get(&receipt_id) else {
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         };
@@ -751,11 +757,21 @@ fn build_view(
         // Restrict the join to this event in the immutable fork checkpoint;
         // neither a later local repeat nor another inherited event is a match.
         let prefix = format!("utterance-{source_seq}-");
-        let mut candidates: Vec<_> = anchor
+        let utterances = anchor
             .utterances
             .range(prefix.clone()..)
             .take_while(|(key, _)| key.starts_with(&prefix))
-            .map(|(_, utterance)| utterance)
+            .map(|(_, utterance)| utterance);
+        // The player's own receipt need not contain a listener claim. Keep
+        // this join out of scoped sources, decision views and response holds.
+        if actor_id == "player"
+            && !receipt.seed_not_live
+            && let Some(rows) = scene_speech.as_deref_mut()
+            && let Some(row) = scene::inherited_speech(&receipt, source_seq, utterances.clone())
+        {
+            rows.push(row);
+        }
+        let mut candidates: Vec<_> = utterances
             .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
             .collect();
         let mut heard = false;

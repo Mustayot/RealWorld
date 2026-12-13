@@ -63,7 +63,10 @@ impl Scene {
         fixture: &ProductWorldFixture,
         aside_receipts: Option<&BTreeSet<String>>,
     ) -> Result<Self> {
-        let ((view, rows), events, projection) = player_history(runtime, fixture)?;
+        let mut observations = Vec::new();
+        let ((view, rows), events, projection) =
+            player_history(runtime, fixture, Some(&mut observations))?;
+        let has_inherited_speech = !observations.is_empty();
         let location = view.location_id.as_deref();
         let description = location.and_then(|id| {
             view.public_material["locations"]
@@ -88,7 +91,7 @@ impl Scene {
             location_receipt: view.location_receipt.clone(),
             held: Vec::new(),
             pending: false,
-            observations: Vec::new(),
+            observations,
         };
         let events: BTreeMap<_, _> = events.iter().map(|e| (e.event_id.as_str(), e)).collect();
         let mut messages = BTreeMap::<_, Vec<_>>::new();
@@ -160,8 +163,8 @@ impl Scene {
                     &mut details,
                     &mut order_unknown,
                 )?;
-                // If a fork retained the question but not the parent's own
-                // answer, yield conservatively instead of assuming consent.
+                // Inherited speech is display evidence, not proof that
+                // a pending question was answered. Keep the existing hold.
                 scene.pending |= !details.is_empty()
                     && !(details.iter().all(
                         |item| matches!(item, Detail::Heard { channel, .. } if channel == "speech"),
@@ -176,8 +179,37 @@ impl Scene {
                 });
             }
         }
+        if has_inherited_speech {
+            scene.observations.sort_by_key(|row| row.seq);
+        }
         scene.held = held.into_values().collect();
         Ok(scene)
+    }
+}
+
+pub(super) fn inherited_speech<'a>(
+    receipt: &ProductReceiptRef,
+    seq: u64,
+    utterances: impl Iterator<Item = &'a OpenUtterance>,
+) -> Option<Observation> {
+    let details: Vec<_> = utterances
+        .filter(|u| u.speaker_ref == "player")
+        .map(|u| said(u.clone()))
+        .collect();
+    (!details.is_empty()).then(|| Observation {
+        receipt: receipt.clone(),
+        seq,
+        // The checkpoint retains the occurrences, not the parent's operation order.
+        order_unknown: details.len() > 1,
+        details,
+    })
+}
+
+fn said(u: OpenUtterance) -> Detail {
+    Detail::Said {
+        audience: u.listener_refs,
+        channel: u.channel,
+        text: u.exact_text,
     }
 }
 
@@ -255,11 +287,7 @@ fn authored(
     let data = &change.data;
     if change.op == "utterance_record" {
         let u: OpenUtterance = serde_json::from_value(data.clone()).map_err(|_| invalid())?;
-        return Ok((u.speaker_ref == "player").then_some(Detail::Said {
-            audience: u.listener_refs,
-            channel: u.channel,
-            text: u.exact_text,
-        }));
+        return Ok((u.speaker_ref == "player").then(|| said(u)));
     }
     let encoded = crate::canonical_json(data)?;
     if !claims.contains(std::str::from_utf8(&encoded).map_err(|_| invalid())?) {

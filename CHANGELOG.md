@@ -50,6 +50,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Show the player's own receipt-backed speech across forks in the
+  [scene account](docs/getting-started/quickstart.md), without changing
+  who heard it or treating it as an answer to a pending question.
+
 - Keep the interactive console's response window open after a manual step
   displays an addressed message or delivery, as after a timer step. Read-only
   inspection no longer releases the window. A clarification or incomplete
