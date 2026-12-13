@@ -66,7 +66,11 @@ impl Clock {
         )
     }
 
-    fn line(&mut self, session: &mut ProductSession, line: &str) -> Result<(String, bool)> {
+    fn line(
+        &mut self,
+        session: &mut ProductSession,
+        line: &str,
+    ) -> std::result::Result<(String, bool), (String, Error)> {
         self.editing = false;
         let input = normalize_input_line(line);
         let command = input.split_whitespace().next().unwrap_or_default();
@@ -80,7 +84,7 @@ impl Clock {
         let (output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
             if matches!(command, "/pause" | "/resume" | "/quit") {
-                return Err(error);
+                return Err((output, error));
             }
             // A typo must not permanently stop a quiet clock. A failed
             // attempt that may have reached a writer is different.
@@ -213,7 +217,15 @@ pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
                 break;
             }
             Input::Line(line) => {
-                let (output, quit) = clock.line(&mut session, &line)?;
+                let (output, quit) = match clock.line(&mut session, &line) {
+                    Ok(reply) => reply,
+                    Err((output, error)) => {
+                        // Keep the command result visible before the top-level
+                        // error terminates play. A failed display cannot mask it.
+                        let _ = reader.show(&output, true);
+                        return Err(error);
+                    }
+                };
                 if normalize_input_line(&line).split_whitespace().next() == Some("/resume")
                     && let Reader::Terminal(terminal) = &mut reader
                 {

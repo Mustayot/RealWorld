@@ -123,7 +123,7 @@ Files covered: 144
     173421  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-      8483  src/product/session/pacing.rs
+      8953  src/product/session/pacing.rs
       4979  src/product/session/pacing/terminal.rs
      11197  src/product/session/pacing/tests.rs
      38089  src/product/session/player_input.rs
