@@ -137,7 +137,7 @@ Files covered: 148
      14430  src/product/session/source_tests.rs
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
-     12877  src/product/session/stepping/calendar/tests.rs
+     13851  src/product/session/stepping/calendar/tests.rs
       2988  src/product/session/visit.rs
      41658  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs

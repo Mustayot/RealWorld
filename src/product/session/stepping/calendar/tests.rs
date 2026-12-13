@@ -321,7 +321,30 @@ fn a_verified_no_change_proposal_yields_without_signaling_a_failure() {
     assert_eq!(after.current_facts, before.current_facts);
     drop(s);
     let mut s = ProductSession::open(&root, None).unwrap();
-    assert_eq!(s.runtime.replay_offline().unwrap(), after);
+    assert_eq!(head(&s), after);
+    // Offline replay also attaches the terminal proposal jobs from the
+    // audit ledger, whereas projection() returns only the event state.
+    let mut expected = after;
+    for line in fs::read_to_string(root.join(crate::product_demo::TRACE_FILE))
+        .unwrap()
+        .lines()
+    {
+        let row: Value = serde_json::from_str(line).unwrap();
+        if row["kind"] == "product_actor_step" {
+            let summary = &row["summary"];
+            let status = match summary["identity"]["actor_id"].as_str().unwrap() {
+                "npc-a" => "rejected",
+                "npc-b" => "clarified",
+                other => panic!("unexpected actor {other}"),
+            };
+            let job = summary["authority"]["open_job_id"].as_str().unwrap();
+            expected
+                .pending_jobs
+                .insert(job.to_owned(), status.to_owned());
+        }
+    }
+    assert_eq!(expected.pending_jobs.len(), 2);
+    assert_eq!(s.runtime.replay_offline().unwrap(), expected);
     assert_eq!(s.next_opportunity().unwrap().as_deref(), Some("npc-c"));
     drop(s);
     fs::remove_dir_all(root).unwrap();
