@@ -42,6 +42,10 @@ authorized rules, including attributed reports and personal ties. The
 reviewer decides what is established at entry; the host does not extract
 a voice from a text or detect spoilers in misclassified profile prose.
 Use the existing current goal and strategy for plans, not a new timer.
+The required strategy starts at `Unspecified.` so a first update can
+retain it with no invented approach or new citation. Personal guidance
+supplements the ordinary agency rules, including involuntary effects,
+open routes and the distinction between technical and fictional limits.
 
 The ordinary contract requests `reflection/1` in the v1 response.
 It adds lists of associations and disclosure choices and a `basis`
@@ -53,7 +57,9 @@ that response's checked citations. No unchanged field may get a new
 citation. Compare complete fields, including order, not individual
 sentences or semantic similarity. Interpretation is a per-turn note
 covered by the response citations. A bare v1 reply is accepted only
-before the first reflection. The normal offline fixture preserves a
+before the first reflection. On read, only a named object tagged
+`reflection/1` activates that contract. Opaque extras in old v1 records
+do not count as reflection. The normal offline fixture preserves a
 reflection on return but does not invent one.
 
 Use the private sequence of versioned mind updates to trace a stable
@@ -77,7 +83,9 @@ messages no longer fit the selection.
 
 The comparison checks actual custody, a heard refusal or silence, a
 revised plan after transfer, stable disposition, source scope and
-zero-send replay. It is a mechanical test, not a measure of trust or a
+zero-send replay. Forking occurs before the first reflection. Carrying
+private changes into a later fork is unverified in this comparison.
+This is a mechanical test, not a measure of trust or a
 claim that people behave plausibly. The first and repeated personal
 sessions and independent life elsewhere remain NOT_RUN in #133, #142
 and #143. They require separate authorization and actual player feedback.

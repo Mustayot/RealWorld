@@ -28,13 +28,34 @@ pub(super) fn respond(request: &ModelRequest, normal: Value) -> Result<Value> {
     let first = state["mind_state_version"] == "0";
     let context = &state["personal_context"];
     assert_eq!(context["schema"], "personal-context/1");
+    if first {
+        assert_eq!(state["strategy"], "Unspecified.");
+    }
+    if request.role == ResearchRole::ActorIntent {
+        let contract: Value =
+            serde_json::from_str(body["messages"][0]["content"].as_str().unwrap()).unwrap();
+        let shared = contract["agency"].to_string();
+        assert!(shared.contains("involuntary world processes"));
+        assert!(shared.contains("Known routes are not exhaustive"));
+        assert!(shared.contains("technical limit is not a fictional prohibition"));
+        assert!(
+            contract["personal_choice"]
+                .to_string()
+                .contains("initiate unrelated plans")
+        );
+    }
     if state["actor_id"] == "noor" {
         assert!(!body.to_string().contains(PRIVATE));
         return Ok(if request.role == ResearchRole::ActorIntent {
             assert_eq!(state["current_goal"], "Find the missing ledger.");
             json!({"kind":"speak","text":ASK})
         } else {
-            normal
+            // Initiating contact need not change a belief, relationship
+            // or strategy. Commit a first complete unchanged reflection.
+            let mut reply = normal;
+            reply["reflection"] =
+                json!({"schema":"reflection/1","associations":[],"disclosure":[],"basis":{}});
+            reply
         });
     }
     assert_eq!(state["actor_id"], "kit");
@@ -243,6 +264,10 @@ fn ordinary_contacts_survive_displacement_and_a_cold_return() {
         s.handle_event(PlayEvent::Resume).unwrap();
         assert_eq!(private_state(&s), first);
         step(&mut s); // Noor pursues the ledger while Liv is upstairs.
+        let mind = s.runtime.mind_state("noor").unwrap().unwrap();
+        let unchanged: Value = serde_json::from_str(mind["content"].as_str().unwrap()).unwrap();
+        assert_eq!(unchanged["strategy"], "Unspecified.");
+        assert_eq!(unchanged["reflection"]["basis"], json!({}));
         step(&mut s); // Kit receives a new opportunity.
         let kit = read_product_actor(&s.runtime, &s.fixture, "kit").unwrap();
         let noor = read_product_actor(&s.runtime, &s.fixture, "noor").unwrap();

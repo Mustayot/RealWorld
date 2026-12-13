@@ -25,7 +25,7 @@ Files covered: 152
 
 ```text
         71  src/actor/mod.rs
-     28653  src/actor/request.rs
+     28662  src/actor/request.rs
      17654  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
@@ -116,10 +116,10 @@ Files covered: 152
      18962  src/open/wire.rs
      35681  src/product/actor_step.rs
      31295  src/product/mind.rs
-     11056  src/product/mind/continuity.rs
+     12920  src/product/mind/continuity.rs
         52  src/product/mod.rs
      38762  src/product/session/consequence_tests.rs
-     11843  src/product/session/consequence_tests/continuity.rs
+     13120  src/product/session/consequence_tests/continuity.rs
      13585  src/product/session/consequence_tests/recall.rs
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs

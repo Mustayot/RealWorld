@@ -20,6 +20,26 @@ fn invalid() -> Error {
     Error::new("INVALID_SCHEMA")
 }
 
+// The serialized contract is a named object. A positional sequence
+// cannot be read back by the field-based snapshot comparison.
+fn parse_reflection(value: &Value) -> Result<Reflection> {
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    let reflection: Reflection = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+    if reflection.schema != REFLECTION
+        || !super::valid_mind_list(&reflection.associations)
+        || !super::valid_mind_list(&reflection.disclosure)
+        || reflection
+            .basis
+            .keys()
+            .any(|field| !FIELDS.contains(&field.as_str()))
+    {
+        return Err(invalid());
+    }
+    Ok(reflection)
+}
+
 // Only called with the host's roster-checked actor and its own scoped mind.
 // The original profile is a starting point, never an ongoing obligation.
 pub(crate) fn add_context(state: &mut Value) -> Result<()> {
@@ -35,16 +55,25 @@ pub(crate) fn add_context(state: &mut Value) -> Result<()> {
         }
         payload
     };
-    let reflection = &payload["reflection"];
+    // A legacy v1 snapshot could contain unrelated, opaque extensions.
+    // Only the named, tagged object participates in this contract.
+    let reflection = payload
+        .get("reflection")
+        .filter(|value| value["schema"] == REFLECTION)
+        .map(parse_reflection)
+        .transpose()?;
     let context = json!({
         "schema": "personal-context/1",
         "origin": profile,
         "last_interpretation": payload["interpretation"],
-        "associations": reflection.get("associations").cloned().unwrap_or_else(|| json!([])),
-        "disclosure": reflection.get("disclosure").cloned().unwrap_or_else(|| json!([])),
-        "reflection_required": payload.get("reflection").is_some(),
+        "associations": reflection.as_ref().map(|r| &r.associations).cloned().unwrap_or_else(|| json!([])),
+        "disclosure": reflection.as_ref().map(|r| &r.disclosure).cloned().unwrap_or_else(|| json!([])),
+        "reflection_required": reflection.is_some(),
     });
     if prior.is_null() {
+        // The v1 reply requires a nonempty strategy even before a plan
+        // exists. A neutral marker permits an unchanged first snapshot.
+        state["strategy"] = json!("Unspecified.");
         state["unresolved_questions"] = json!([]);
         state["personality"] = context["origin"]["disposition"].clone();
     }
@@ -64,7 +93,7 @@ pub(super) fn contract() -> String {
             "beliefs":"array of personal beliefs; preserve attribution and uncertainty",
             "relationships":"array of ties as you understand them, not the other's mind",
             "current_goal":"current intention or a statement of no active plan",
-            "strategy":"present approach, including waiting or abandoning a plan",
+            "strategy":"present approach, including waiting or abandoning a plan. Keep Unspecified. when no approach is established.",
             "personality":"enduring tendencies; preserve unless experience supports a change",
             "completed_items":"array of actual milestones, not intentions or rejections",
             "unresolved_questions":"array of open doubts, not general knowledge",
@@ -134,17 +163,7 @@ pub(crate) fn check_update(output: RoleOutput, state: &Value) -> Result<RoleOutp
         // Existing v1 clients only give update-level support.
         return Ok(output);
     };
-    let reflection: Reflection = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
-    if reflection.schema != REFLECTION
-        || !super::valid_mind_list(&reflection.associations)
-        || !super::valid_mind_list(&reflection.disclosure)
-        || reflection
-            .basis
-            .keys()
-            .any(|field| !FIELDS.contains(&field.as_str()))
-    {
-        return Err(invalid());
-    }
+    let reflection = parse_reflection(value)?;
     let cited = update["source_receipt_refs"]
         .as_array()
         .ok_or_else(invalid)?;
@@ -170,6 +189,26 @@ pub(crate) fn check_update(output: RoleOutput, state: &Value) -> Result<RoleOutp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opaque_legacy_notes_do_not_opt_an_actor_into_reflection() {
+        for note in [
+            json!("a memory"),
+            json!({"associations":["old note"]}),
+            json!([]),
+        ] {
+            let mut state = json!({
+                "actor_id":"keeper",
+                "last_valid_mind":{"actor_id":"keeper","content":json!({
+                    "actor_id":"keeper","reflection":note,"interpretation":"A delay."
+                }).to_string()}
+            });
+            add_context(&mut state).unwrap();
+            assert_eq!(state["personal_context"]["reflection_required"], false);
+            assert_eq!(state["personal_context"]["associations"], json!([]));
+            assert_eq!(state["personal_context"]["last_interpretation"], "A delay.");
+        }
+    }
 
     #[test]
     fn only_changed_facets_with_in_scope_citations_are_accepted() {
@@ -198,6 +237,9 @@ mod tests {
             .and_then(|out| check_update(out, &before))
         };
         check(&update).unwrap();
+        let mut positional = update.clone();
+        positional["reflection"] = json!(["reflection/1", [], [], {"beliefs":["heard"]}]);
+        assert_eq!(check(&positional).unwrap_err().code(), "INVALID_SCHEMA");
         let mut rich = update.clone();
         rich["reflection"]["associations"] = json!([
             "Relief at the bell.",

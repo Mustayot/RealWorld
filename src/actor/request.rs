@@ -264,7 +264,7 @@ pub(crate) fn actor_decision_request_with_product_state(
     let contract = if ordinary {
         let mut contract = ordinary_play_contract();
         if actor_state.is_some_and(|s| s["personal_context"]["schema"] == "personal-context/1") {
-            contract["agency"] = json!([
+            contract["personal_choice"] = json!([
                 "Act as this person, not a narrator. Ground voice, values, habits, abilities, worries, ties and commitments in personal_context.origin and the scoped starting rules. Leave gaps uncertain. Do not pursue a future chapter or a player's preferred plot.",
                 "Weigh conflicting needs and opportunities now. Personal interpretations, beliefs and associations are fallible. A message is attributed testimony, not proof. Check current witnessed facts, custody and local laws before acting.",
                 "You may initiate unrelated plans, disagree, conceal, refuse or do nothing. Keep private material out of public explanations. What you disclose can differ from what you believe. Never decide for another person."
