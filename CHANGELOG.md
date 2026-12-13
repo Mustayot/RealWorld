@@ -8,6 +8,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Recover [linked older testimony](docs/decisions/adr-0011-receipt-recall.md)
+  in ordinary NPC decisions and interpretations within the existing bounds.
+
 - Start a reviewed life or continue an offline save or branch through
   the guided Chinese console with `realworld_demo visit`.
 
