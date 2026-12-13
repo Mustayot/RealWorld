@@ -697,3 +697,205 @@ fn quoting_the_exact_handoff_in_the_same_event_is_not_authorship() {
     drop(cold);
     fs::remove_dir_all(root).unwrap();
 }
+
+const QUESTION: &str = "Should I pass the green sign to Sol?";
+
+// A single offline decision rule over the delivered wire. The responder
+// sees no branch name, test outcome or producer-side history.
+pub(super) fn answer_at_cutoff(request: &ModelRequest) -> Result<Value> {
+    let body = parse_json_persisted(&request.body)?;
+    let (fields, _) = offline::ordered_input(&body)?;
+    let state = Value::Object(fields);
+    assert_eq!(state["actor_id"], "ina");
+    let asked = state["recent_action_results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| {
+            a["kind"] == "COMMUNICATE"
+                && a["result"]["text"] == QUESTION
+                && a["result"]["listener_refs"] == json!(["player"])
+        });
+    let yes = state["received_messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["speaker_id"] == "player" && m["text"] == "Yes.");
+    eprintln!("own question={asked}, affirmative reply={yes}");
+    Ok(if asked && yes {
+        json!({"kind":"act","action":{"kind":"TRANSFER","item_id":"green","to_actor_id":"sol"}})
+    } else {
+        json!({"kind":"idle"})
+    })
+}
+
+#[test]
+fn a_pending_speakers_question_survives_a_fork_at_the_cutoff() {
+    let root = init("answer", INPUT);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    let start = s.runtime.projection().unwrap().sim_time_ms;
+    consequence_tests::next_player(json!({"kind":"speak","text":QUESTION}));
+    let first = s.advance(1).unwrap();
+    assert_eq!(first.stop, StepStop::Visible);
+    assert!(first.text.contains(QUESTION));
+    consequence_tests::next_player(json!({"kind":"idle"}));
+    s.dispatch("/silent").unwrap();
+    assert!(s.scene().unwrap().pending);
+    let due = start + 1_000;
+    assert_eq!(
+        s.runtime.projection().unwrap().availability["ina"].due_ms,
+        Some(due)
+    );
+    s.handle_event(PlayEvent::FocusLost).unwrap();
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    assert_eq!(s.advance(1).unwrap().stop, StepStop::Paused);
+    s.handle_event(PlayEvent::Resume).unwrap();
+    let anchor = s.runtime.projection().unwrap();
+    let expected = s.npc_material("ina").unwrap().0.view.recent_actions;
+    assert_eq!(expected.len(), 1);
+    let event_id = &expected[0]["event_id"];
+    let receipt = anchor
+        .knowledge_receipts
+        .values()
+        .find(|r| r.observer_id == "ina" && r.source_event_ref == *event_id)
+        .unwrap();
+    let child = root.join("child");
+    let declined = root.join("declined");
+    let silent = root.join("silent");
+    for path in [&child, &declined, &silent] {
+        s.fork(path.to_str().unwrap()).unwrap();
+    }
+    drop(s);
+    let cutoff = root.join("at-cutoff");
+    for (path, answer) in [
+        (&root, Some("Yes.")),
+        (&declined, Some("No.")),
+        (&silent, None),
+        (&child, Some("Yes.")),
+        (&cutoff, Some("Yes.")),
+    ] {
+        let mut s = ProductSession::open(path, None).unwrap();
+        assert_eq!(
+            s.runtime.projection().unwrap().sim_time_ms,
+            if path == &cutoff { due } else { start }
+        );
+        assert!(s.opening(&s.banner()).unwrap().1);
+        if path != &root {
+            let control = product_actor_sources(&s.runtime, &s.fixture, "ina").unwrap();
+            assert!(control.view.recent_actions.is_empty());
+            assert!(
+                !control
+                    .view
+                    .historical_receipt_ids
+                    .contains(&receipt.receipt_id)
+            );
+        }
+        if let Some(words) = answer {
+            if path != &cutoff {
+                s.dispatch("wait 1000 ms").unwrap();
+            }
+            if path == &child {
+                s.fork(cutoff.to_str().unwrap()).unwrap();
+            }
+            s.dispatch(&format!("/say {words}")).unwrap();
+        }
+        let step = s.cursor.next_step;
+        consequence_tests::CHECK_REPLY.set(true);
+        let result = s.dispatch("/silent").unwrap();
+        assert_eq!(result["stop"], "QuietBound", "{result:?}");
+        assert_eq!(s.scene().unwrap().pending, answer.is_none());
+        let post = s.runtime.projection().unwrap();
+        assert_eq!(post.sim_time_ms, due);
+        assert_eq!(s.cursor.next_step, step + 1);
+        let released = answer == Some("Yes.");
+        assert_eq!(holdings(&s)[1].1, if released { "sol" } else { "ina" });
+        check_question_wire(
+            &role_tests::wire(path, step, "ina"),
+            &expected,
+            &receipt.receipt_id,
+            (path != &root).then_some(post.branch_id.as_str()),
+            due,
+            answer.is_some(),
+        );
+        if released {
+            // Sol is entitled to the delivery, not the question or answer.
+            consequence_tests::next_player(json!({"kind":"idle"}));
+            s.advance(1).unwrap();
+            let outside = role_tests::wire(path, step + 1, "sol");
+            let (fields, _) = offline::ordered_input(&outside).unwrap();
+            assert_eq!(fields["deliveries"].as_array().unwrap().len(), 1);
+            assert_eq!(fields["deliveries"][0]["item_id"], "green");
+            assert!(fields["received_messages"].as_array().unwrap().is_empty());
+            assert!(!outside.to_string().contains(QUESTION));
+            assert_eq!(s.runtime.projection().unwrap().sim_time_ms, due);
+        }
+        let head = s.runtime.projection().unwrap();
+        assert_eq!(head, s.runtime.replay_offline().unwrap());
+        drop(s);
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+        let cold = ProductSession::open(path, None).unwrap();
+        assert_eq!(cold.runtime.projection().unwrap(), head);
+        assert_eq!(holdings(&cold)[1].1, if released { "sol" } else { "ina" });
+    }
+    check_quoted_question(&root, &declined);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn check_question_wire(
+    wire: &Value,
+    expected: &[Value],
+    receipt_id: &str,
+    branch: Option<&str>,
+    due: u64,
+    answered: bool,
+) {
+    let (state, _) = offline::ordered_input(wire).unwrap();
+    assert_eq!(state["recent_action_results"], json!(expected));
+    assert_eq!(
+        state["ordinary_play"]["opportunity"]["new_receipt"],
+        answered
+    );
+    assert_eq!(
+        state["ordinary_play"]["opportunity"]["previous_due_ms"],
+        due
+    );
+    assert!(consequence_tests::recall::history(wire).any(|r| {
+        let payload = &r["payload"];
+        payload["owner"] == "ina"
+            && payload["source_event_id"] == expected[0]["event_id"]
+            && payload["source_receipt_refs"] == json!([receipt_id])
+            && (branch.is_none_or(|id| payload["fork_origin"]["branch_id"] == id))
+    }));
+}
+
+fn check_quoted_question(root: &Path, declined: &Path) {
+    // After Ina's later idle grant the old question is not recoverable
+    // as the latest action. Hearing someone quote it cannot resurrect it.
+    let mut s = ProductSession::open(declined, None).unwrap();
+    s.player_speech(QUESTION).unwrap();
+    let quote = root.join("quote");
+    s.fork(quote.to_str().unwrap()).unwrap();
+    drop(s);
+    let mut other = ProductSession::open(&quote, None).unwrap();
+    other.player_speech("Yes.").unwrap();
+    let step = other.cursor.next_step;
+    consequence_tests::CHECK_REPLY.set(true);
+    other.advance(1).unwrap();
+    let (fields, _) = offline::ordered_input(&role_tests::wire(&quote, step, "ina")).unwrap();
+    assert!(
+        fields["recent_action_results"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        fields["received_messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["speaker_id"] == "player" && m["text"] == QUESTION)
+    );
+    assert_eq!(holdings(&other)[1].1, "ina");
+    drop(other);
+}

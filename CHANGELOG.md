@@ -61,6 +61,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Keep a speaker's [last scheduled question](docs/decisions/adr-0011-receipt-recall.md#pending-speech-at-a-checkpoint)
+  available after a fork. The next decision can see both the original
+  words and a reply without treating silence as an answer.
+
 - Keep the giver's [handoff evidence](docs/decisions/adr-0011-receipt-recall.md#outgoing-custody-at-a-checkpoint)
   in ordinary decisions and the player's account after a fork. A report
   remains testimony; a later private transfer stays private.
