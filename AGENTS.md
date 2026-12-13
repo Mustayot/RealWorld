@@ -95,6 +95,10 @@ scope, bilingual surfaces and evidence exceptions.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for commits, PRs, integration and
   release mechanics, and [the build matrix](docs/development/build-and-test.md)
   for change-specific validation. Never use `--all-features`.
+- Commit and push each coherent phase of authorized work to your own topic
+  branch before waiting for full validation or independent review. Follow
+  [the durable checkpoint rules](CONTRIBUTING.md#durable-topic-checkpoints)
+  for long-running work, exact-SHA review and recovery from interruptions.
 - Establish the starting HEAD, tracked tree and worktree status. Preserve
   unrelated changes. Investigate and fix in-scope problems rather than handing
   them off; report commands, exits, evidence and unresolved blockers honestly.
