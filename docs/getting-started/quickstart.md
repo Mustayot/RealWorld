@@ -230,6 +230,17 @@ with `/look` or `/recall` and use `/resume` when ready. While running,
 `/fork <new directory>` keeps you in the original. After `/quit`, choose
 `2` in `visit` and enter either directory. The Chinese prompts guide both
 visits. This rehearsal cannot open a live-bound save or improvise replies.
+
+With an output directory from `create`, choose `1` and give that
+directory instead of an individual file. Supply a new save directory, then
+choose the authored starting time and a role. The list reads only the
+compiled `origin.json`, `origin-2.json`, and subsequent numbered
+origins, never the original text or `review.json`. Dates are authored
+entry times, not the time of events in an existing life. The numbered
+origins must be consecutive with valid, compatible entries; there is
+no fallback for a missing first entry, a gap or a linked file. A retained
+complete prefix can be indistinguishable from a shorter edition.
+Selecting a direct origin file still works.
 The separate operator path below still requires explicit authorization.
 
 For non-interactive setup, choose an offered ID, not a display name. In play, try `/recall`, then

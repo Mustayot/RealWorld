@@ -5,7 +5,12 @@ use crate::product_world::RoleOption;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{ErrorKind, Read},
+    path::Path,
+};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +118,46 @@ impl ReviewedWorld {
     }
 }
 
+/// Read through the verified handle and retain the result for selection.
+fn read_edition_origin(path: &Path, listed: &fs::Metadata) -> Result<ReviewedWorld> {
+    let storage = |_: std::io::Error| Error::new("STORAGE_ERROR");
+    if path.canonicalize().map_err(storage)? != path {
+        return Err(invalid());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(storage)?;
+    let opened = file.metadata().map_err(storage)?;
+    if !opened.is_file() || path.canonicalize().map_err(storage)? != path {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened.dev(), opened.ino()) != (listed.dev(), listed.ino()) {
+            return Err(invalid());
+        }
+    }
+    #[cfg(not(unix))]
+    if opened.len() != listed.len() {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::new();
+    file.take(super::MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(storage)?;
+    if bytes.len() as u64 > super::MAX_BYTES {
+        return Err(Error::new("LIMIT_REACHED"));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
+}
+
 impl ProductWorldFixture {
     pub(crate) fn reviewed_entry(path: &Path, choice: Option<&str>) -> Result<Self> {
         let mut world = ReviewedWorld::read(path)?;
@@ -131,7 +176,80 @@ impl ProductWorldFixture {
         path: &Path,
         choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
     ) -> Result<Self> {
-        let mut world = ReviewedWorld::read(path)?;
+        Self::choose_world(ReviewedWorld::read(path)?, choose)
+    }
+
+    /// Read only the fixed filenames emitted by the private creator. The
+    /// picker shows authored start times, never material or running clocks.
+    pub(crate) fn choose_edition(
+        directory: &Path,
+        choose_start: impl FnOnce(&[u64]) -> Result<usize>,
+        choose_role: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
+    ) -> Result<Self> {
+        let storage = |_: std::io::Error| Error::new("STORAGE_ERROR");
+        if !fs::symlink_metadata(directory).map_err(storage)?.is_dir() {
+            return Err(invalid());
+        }
+        let directory = directory.canonicalize().map_err(storage)?;
+        let mut worlds: Vec<ReviewedWorld> = Vec::new();
+        let mut world_ids = BTreeSet::new();
+        let mut gap = false;
+        // The creator reads at most 1026 input bytes before the newline.
+        // Even one byte per number and one between allow at most 513 starts.
+        for ordinal in 1..=513 {
+            let first = ordinal == 1;
+            let name = if first {
+                "origin.json".to_owned()
+            } else {
+                format!("origin-{ordinal}.json")
+            };
+            let path = directory.join(name);
+            let listed = match fs::symlink_metadata(&path) {
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    gap = true;
+                    continue;
+                }
+                Err(error) => return Err(storage(error)),
+                Ok(metadata) if !gap && metadata.is_file() => metadata,
+                Ok(_) => return Err(invalid()),
+            };
+            let world = read_edition_origin(&path, &listed)?;
+            let entry = if first {
+                "start".to_owned()
+            } else {
+                format!("start-{ordinal}")
+            };
+            if world.casting.is_none()
+                || world
+                    .index
+                    .as_ref()
+                    .is_none_or(|index| index.entry_id != entry)
+                || !world_ids.insert(world.world_id.clone())
+                || worlds.last().is_some_and(|prior| {
+                    prior.origin_ms >= world.origin_ms || prior.source_sha256 != world.source_sha256
+                })
+            {
+                return Err(invalid());
+            }
+            world.validate_entry()?;
+            worlds.push(world);
+        }
+        if worlds.is_empty() {
+            return Err(invalid());
+        }
+        let starts: Vec<u64> = worlds.iter().map(|world| world.origin_ms).collect();
+        let index = choose_start(&starts)?;
+        let world = worlds
+            .into_iter()
+            .nth(index)
+            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+        Self::choose_world(world, choose_role)
+    }
+
+    fn choose_world(
+        mut world: ReviewedWorld,
+        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
+    ) -> Result<Self> {
         let options = world.options()?;
         let entry = &world.index.as_ref().ok_or_else(invalid)?.entry_id;
         let index = choose(&world.world_id, entry, &options)?;

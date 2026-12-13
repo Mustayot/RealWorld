@@ -21,28 +21,56 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer.to_owned())
 }
 
-fn new_life() -> Result<PathBuf> {
-    let file = ask("选择世界与起点：输入已审核的角色开局文件路径（不是原稿）")?;
-    let root = PathBuf::from(ask("新存档目录（请用空目录，路径不用引号）")?);
-    let fixture = ProductWorldFixture::choose_entry(Path::new(&file), |world, entry, choices| {
-        println!("{world} · {entry}　你想成为谁？");
-        let labels: Vec<_> = choices
-            .iter()
-            .map(|role| format!("{}（{}）", inline(role.name), inline(role.role)))
-            .collect();
-        for (i, (label, role)) in labels.iter().zip(choices).enumerate() {
-            if labels.iter().filter(|s| *s == label).count() > 1 {
-                println!("  {}. {label} [{}]", i + 1, role.id);
-            } else {
-                println!("  {}. {label}", i + 1);
-            }
+fn ordinal(prompt: &str) -> Result<usize> {
+    ask(prompt)?
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .ok_or_else(|| Error::new("INVALID_SCHEMA"))
+}
+
+fn choose_role(
+    world: &str,
+    entry: &str,
+    choices: &[crate::product_world::RoleOption<'_>],
+) -> Result<usize> {
+    println!("{world} · {entry}　你想成为谁？");
+    let labels: Vec<_> = choices
+        .iter()
+        .map(|role| format!("{}（{}）", inline(role.name), inline(role.role)))
+        .collect();
+    for (i, (label, role)) in labels.iter().zip(choices).enumerate() {
+        if labels.iter().filter(|s| *s == label).count() > 1 {
+            println!("  {}. {label} [{}]", i + 1, role.id);
+        } else {
+            println!("  {}. {label}", i + 1);
         }
-        ask("输入角色序号")?
-            .parse::<usize>()
-            .ok()
-            .and_then(|n| n.checked_sub(1))
-            .ok_or_else(|| Error::new("INVALID_SCHEMA"))
-    })?;
+    }
+    ordinal("输入角色序号")
+}
+
+fn new_life() -> Result<PathBuf> {
+    let file = ask("选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）")?;
+    let root = PathBuf::from(ask("新存档目录（请用空目录，路径不用引号）")?);
+    let path = Path::new(&file);
+    let fixture = if path
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
+        ProductWorldFixture::choose_edition(
+            path,
+            |starts| {
+                println!("选择开局（这里是作者设定的起始时间）：");
+                for (ordinal, authored_time) in starts.iter().enumerate() {
+                    println!("  {}. 开局 {authored_time} 毫秒", ordinal + 1);
+                }
+                ordinal("输入起点序号")
+            },
+            choose_role,
+        )?
+    } else {
+        ProductWorldFixture::choose_entry(path, choose_role)?
+    };
     init_fixture(&root, fixture)?;
     Ok(root)
 }
