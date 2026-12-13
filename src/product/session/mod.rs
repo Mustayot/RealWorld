@@ -1175,7 +1175,12 @@ impl ProductSession {
             return Err(Error::new("LIMIT_REACHED"));
         }
         let text = bounded_intent.original_text();
-        let sources = product_player_sources(&self.runtime, &self.fixture).map_err(|error| {
+        let sources = if self.meta.matched_study.is_none() && !self.player_silent_control {
+            crate::product_view::player_sources(&self.runtime, &self.fixture, Some(text))
+        } else {
+            product_player_sources(&self.runtime, &self.fixture)
+        }
+        .map_err(|error| {
             if error.code() == "STORAGE_ERROR" {
                 Error::new("PLAYER_SOURCES_STORAGE_ERROR")
             } else {

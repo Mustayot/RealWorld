@@ -541,6 +541,10 @@ fn enter_ledge(w: &Wire) -> Value {
         .claims()
         .find(|(_, c)| c["label"] == "Under the chart")
         .unwrap();
+    enter_witnessed(w, source, &entity)
+}
+
+fn enter_witnessed(w: &Wire, source: &Value, entity: &Value) -> Value {
     let mut answer = effect(
         w,
         "position_changed",
@@ -554,4 +558,131 @@ fn enter_ledge(w: &Wire) -> Value {
         .push(source["payload"]["source_receipt_refs"][0].clone());
     draft["changes"][0]["source_refs"] = draft["evidence_refs"].clone();
     answer
+}
+
+const OTHER: &str = "I unfold the second sheet.";
+const REVISIT: &str = "I return to Under the chart, the sheltered ledge.";
+const UNSURE: &str = "I am not going to Under the chart; is the way open?";
+const UNRELATED: &str = "I examine the creases.";
+
+fn retrace(w: &Wire) -> Value {
+    assert_eq!(w.actor(), "player");
+    let places: Vec<_> = w
+        .claims()
+        .filter(|(_, c)| c["label"] == "Under the chart")
+        .collect();
+    assert_eq!(w.state("current_location"), "loc-commons");
+    assert_eq!(w.sources().count(), 16);
+    if w.input() == Some(UNRELATED) {
+        assert!(places.is_empty());
+        return withhold("clarify");
+    }
+    // Both histories get the same attempted return. Only one has evidence.
+    if places.is_empty() {
+        return withhold("clarify");
+    }
+    assert_eq!(places.len(), 2);
+    assert_ne!(places[0].1["entity_id"], places[1].1["entity_id"]);
+    for (source, place) in &places {
+        assert_eq!(source["kind"], "scoped_fork_retrieval");
+        assert!(
+            !w.state("reachable_location_ids")
+                .as_array()
+                .unwrap()
+                .contains(&place["entity_id"])
+        );
+    }
+    if w.input() == Some(UNSURE) {
+        return withhold("reject");
+    }
+    assert_eq!(w.input(), Some(REVISIT));
+    let (source, place) = places
+        .iter()
+        .find(|(_, c)| c["profile_text"] == "A sheltered ledge.")
+        .unwrap();
+    enter_witnessed(w, source, place)
+}
+
+#[test]
+fn rediscover_only_witnessed_places_after_displacement_and_cold_return() {
+    let root = Workspace::new();
+    let origin = root.0.join("origin");
+    let sibling = root.0.join("before");
+    let later = root.0.join("after");
+    cli(&origin, "init", "", false);
+    cli(
+        &origin,
+        "play",
+        &format!("/fork {}\n/quit\n", sibling.display()),
+        false,
+    );
+    let server = bind(&origin, 4, |w| match w.input() {
+        Some("I enter the ledge.") => enter_ledge(w),
+        Some("I leave the ledge.") => {
+            effect(w, "position_changed", "loc-commons", "the chart closes")
+        }
+        Some(line) => {
+            let profile = match line {
+                "I unfold the chart." => "A sheltered ledge.",
+                OTHER => "An exposed quay.",
+                _ => panic!("unexpected input"),
+            };
+            proposal(
+                POSITION,
+                json!([{"op":"entity_create","op_key":"place","local_ref":"$place",
+                "semantic_kind":"location","label":"Under the chart","profile_text":profile,"source_refs":[POSITION]}]),
+            )
+        }
+        None => panic!("unexpected actor"),
+    });
+    cli(
+        &origin,
+        "play",
+        &format!(
+            "/resume\nI unfold the chart.\nI enter the ledge.\nI leave the ledge.\n{OTHER}\n/fork {}\n/quit\n",
+            later.display()
+        ),
+        true,
+    );
+    assert_eq!(server.request_count(), 4);
+    let parent = event_bytes(&origin);
+    let history = events(&parent);
+    let visit = &history[history.len() - 3]["normalized_changes"][0]["data"]["object"]["value"];
+    assert!(visit.is_string());
+    assert_eq!(
+        visit,
+        &history[history.len() - 4]["normalized_changes"][0]["data"]["entity_id"]
+    );
+    for path in [&sibling, &later] {
+        let fixture = bind(path, 3, retrace);
+        let waits = "wait 1 ms\n".repeat(18);
+        cli(path, "play", &format!("/resume\n{waits}/quit\n"), true);
+        let prefix = event_bytes(path);
+        assert_eq!(prefix.len(), 18);
+        cli(
+            path,
+            "play",
+            &format!("/resume\n{UNRELATED}\n{UNSURE}\n/quit\n"),
+            true,
+        );
+        assert_eq!(event_bytes(path), prefix);
+        let output = cli(path, "play", &format!("/resume\n{REVISIT}\n/quit\n"), true);
+        let returned = replay(path);
+        let after = event_bytes(path);
+        assert_eq!(fixture.request_count(), 3);
+        if path == &sibling {
+            assert_eq!(after, prefix);
+            assert_eq!(returned["player_view"]["location_id"], "loc-commons");
+        } else {
+            assert_eq!(after.len(), prefix.len() + 1, "{output}");
+            assert_eq!(after[..prefix.len()], prefix);
+            assert_eq!(returned["player_view"]["location_id"], *visit);
+            assert_eq!(
+                returned["player_view"]["witnessed_location_label"],
+                "Under the chart"
+            );
+            assert_eq!(returned["player_view"]["reachable_location_ids"], json!([]));
+        }
+    }
+    assert_eq!(event_bytes(&origin), parent);
 }

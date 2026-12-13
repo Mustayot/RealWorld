@@ -1,6 +1,6 @@
 # ADR-0011: Retrieve old testimony from the actor's own observations
 
-Status: proposed for ordinary NPCs in #132. This addresses the displacement
+Status: proposed for ordinary NPCs in #132 and player place recall in #136. This addresses the displacement
 in [ADR-0005](adr-0005-offline-alternatives.md), not the quality of recall
 in play. No migration, new authority, model call or research protocol.
 
@@ -17,7 +17,7 @@ eight distinct recent statements. In the remaining space prefer the latest
 own action and its handoff context, then up to four linked testimony
 receipts before ordinary recency. Return selected rows in chronological
 order. The unchanged limits are 16 receipts and 128 KiB on the final wire
-before reservation. The player, public comparison API and matched and
+before reservation. The public comparison API, matched study and
 player-silent controls keep their previous selector.
 
 - An open question can carry a focused set of at most four citations. Use
@@ -34,6 +34,33 @@ a changed relationship, a plan or a permanent trait. A correction can
 coexist with the original; the interpreter judges relevance. This can
 miss distant revisions, lose intervening detail or return unrelated
 neighbors. A miss in intact history is not intentional forgetting.
+
+## Ordinary player place cues
+
+After leaving an admitted place, its creation receipt can age out of the
+decision window. The player can still name the place, but a return proposal
+then lacks the [required evidence](adr-0004-product-consequences.md).
+For ordinary player input only, use a literal, case-sensitive occurrence of
+the complete label to rank old observations. Check the full location claim
+against its committed entity, observer and event in the current branch.
+Inherited observations must pass the existing fork join first.
+
+Keep mandatory evidence, recent distinct statements and the newest receipt
+ahead of the extra matches. Promote the matching receipts together if they
+fit. Otherwise retain ordinary recency, which can miss some or all namesakes.
+The existing byte limit still applies. A substring can retrieve irrelevant
+material; a paraphrase, changed spelling or alias can miss. The selector
+does not decide which place was meant, assert a visit, create an exit or
+authorize movement. A named location in a question or denial can surface
+as evidence without changing anything in the world.
+
+Exercise the scripted cold return with
+`cargo test --locked --offline --features research-pilot,offline-admission --test product_open_semantics rediscover_only_witnessed_places`.
+The control compares same-name locations after 18 intervening waits with
+a fork made before either existed. The separate reviewed-world
+`a_place_cue_only_changes_the_players_own_receipt_selection` test checks
+that another observer's place with that name stays out of the player request.
+These are retrieval and admission controls, not a departure playthrough.
 
 ## Offline comparison
 
