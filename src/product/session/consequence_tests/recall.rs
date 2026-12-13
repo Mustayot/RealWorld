@@ -1,0 +1,380 @@
+//! Compare actual ordered requests at the same offline opportunity.
+use super::*;
+
+thread_local! {
+    pub(super) static CITE: Cell<bool> = const { Cell::new(false) };
+    pub(super) static ACT: Cell<bool> = const { Cell::new(false) };
+    pub(in crate::product_demo) static BASELINE: Cell<bool> = const { Cell::new(false) };
+}
+
+const WORDS: [&str; 4] = [
+    "They say the owner has left the quay.",
+    "I will collect it at dawn.",
+    "No, make that noon instead.",
+    "I already let a stranger use your copy.",
+];
+
+fn prepare(s: &mut ProductSession) {
+    for i in 0..6 {
+        s.player_speech(&format!("Before boarding: {i}")).unwrap();
+    }
+    let say = |s: &mut ProductSession, text: &str| {
+        role_tests::act_as(
+            s,
+            "noor",
+            Action::Communicate {
+                recipient_ids: vec!["kit".into()],
+                channel: "whisper".into(),
+                speech_text: text.into(),
+            },
+        );
+    };
+    // Two pre-handoff receipts also carry reviewed origin provenance.
+    // Compensate its 76 encoded bytes (history + escaped dynamic state)
+    // with 19 fewer bytes of padding each, not by dropping any metadata.
+    say(s, &format!("{:.<45}", WORDS[0]));
+    s.player_speech(&format!("{:.<45}", WORDS[1])).unwrap();
+    let intent = ActionIntent::with_id(
+        "custody",
+        vec![ActionStep {
+            step_id: "key".into(),
+            depends_on: vec![],
+            action: Action::Transfer {
+                item_id: "key".into(),
+                to_actor_id: "kit".into(),
+            },
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        s.player_typed_action("Keep this safe.", "TRANSFER", intent)
+            .unwrap()["status"],
+        "Accepted"
+    );
+    s.player_speech(&format!("{:.<64}", WORDS[2])).unwrap();
+    say(s, &format!("{:.<64}", WORDS[3]));
+    for i in 0..24 {
+        let line = format!("The next sailing is listed on board {i}.");
+        if i % 2 == 0 {
+            say(s, &format!("{line:.<64}"));
+        } else {
+            s.player_speech(&format!("{line:.<64}")).unwrap();
+        }
+    }
+}
+
+fn fields(root: &Path, role: &str, transferred: bool, branch: &str) -> usize {
+    let wire = fs::read(
+        root.join(EVIDENCE_DIR)
+            .join(format!("step-000-kit-{role}.request.json")),
+    )
+    .unwrap();
+    let conn =
+        Connection::open_with_flags(root.join(RESEARCH_DB), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let copies: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM open_research_v2_calls WHERE provider_request_bytes=?1",
+            [&wire],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(copies, 1);
+    let body = parse_json_persisted(&wire).unwrap();
+    let (state, task) = offline::ordered_input(&body).unwrap();
+    let state = Value::Object(state);
+    let messages = &state["received_messages"];
+    let ids = &state["historical_receipt_ids"];
+    assert_eq!(ids.as_array().unwrap().len(), 16);
+    let hits = WORDS
+        .iter()
+        .filter(|text| messages.to_string().contains(*text))
+        .count();
+    eprintln!(
+        "{role}: {hits}/4 hits, {} bytes, {} message bytes, {ids}",
+        wire.len(),
+        serde_json::to_vec(messages).unwrap().len()
+    );
+    for row in messages.as_array().unwrap() {
+        let receipt = &row["receipt"];
+        let id = &receipt["receipt_id"];
+        assert!(ids.as_array().unwrap().contains(id));
+        if role == "MindInterpreter" {
+            assert!(task["source_receipt_refs"].as_array().unwrap().contains(id));
+        }
+        assert!(history(&body).any(|source| {
+            let p = &source["payload"];
+            p["source_receipt_refs"] == json!([id])
+                && p["owner"] == "kit"
+                && p["fork_origin"]["branch_id"] == branch
+                && p["source_event_id"] == receipt["event_id"]
+                && p["source_event_digest"] == receipt["event_digest"]
+                && p["permitted_payload"]["claims"] == json!([row["text"]])
+        }));
+    }
+    if role == "ActorIntent" && !BASELINE.get() {
+        assert_eq!(decide(&body).unwrap()["kind"], "act");
+        for mutation in ["drop", "swap", "wrong-person"] {
+            let mut changed = state.clone();
+            let rows = changed["received_messages"].as_array_mut().unwrap();
+            match mutation {
+                "drop" => {
+                    rows.remove(2);
+                }
+                "swap" => rows[2]["receipt"] = rows[1]["receipt"].clone(),
+                _ => rows[2]["speaker_id"] = json!("noor"),
+            }
+            assert!(!supported(&changed, &body));
+        }
+    }
+    assert_eq!(hits, if BASELINE.get() { 0 } else { 4 });
+    assert_eq!(
+        state["deliveries"][0]["currently_held"],
+        !(transferred && role == "MindInterpreter")
+    );
+    wire.len()
+}
+
+#[test]
+fn distinct_encounters_displace_linked_testimony() {
+    let (root, mut parent) = role_tests::life("liv");
+    prepare(&mut parent);
+    let mut sizes = Vec::new();
+    for (name, baseline, transfer) in [
+        ("plain", true, false),
+        ("focus", false, false),
+        ("choice", false, true),
+    ] {
+        BASELINE.set(baseline);
+        let path = root.join(name);
+        parent.fork(path.to_str().unwrap()).unwrap();
+        let mut s = ProductSession::open(&path, None).unwrap();
+        let full = read_product_actor(&s.runtime, &s.fixture, "kit").unwrap();
+        assert_eq!(full.received_messages.len(), 34);
+        assert!(full.deliveries[0].currently_held);
+        s.handle_event(PlayEvent::FocusLost).unwrap();
+        drop(s);
+        let mut s = ProductSession::open(&path, None).unwrap();
+        s.handle_event(PlayEvent::Resume).unwrap();
+        let branch = s.meta.branch_id.clone();
+        if baseline || transfer {
+            ACT.set(true);
+        } else {
+            next_player(json!({"kind":"idle"}));
+        }
+        let frame = s.handle_event(PlayEvent::Advance(1)).unwrap();
+        assert_eq!(
+            frame.stop,
+            if transfer {
+                StepStop::Visible
+            } else {
+                StepStop::QuietBound
+            },
+            "{frame:?}"
+        );
+        assert!(!frame.text.contains(WORDS[3]));
+        assert_eq!(frame.receipts.len(), usize::from(transfer));
+        let player = read_product_player(&s.runtime, &s.fixture).unwrap();
+        assert!(
+            !player
+                .received_messages
+                .iter()
+                .any(|m| m.text.starts_with(WORDS[3]))
+        );
+        if transfer {
+            let key = player
+                .deliveries
+                .iter()
+                .find(|d| d.item_id == "key" && d.currently_held)
+                .unwrap();
+            assert_eq!(frame.receipts, [key.receipt.receipt_id.clone()]);
+        }
+        assert_eq!(
+            s.runtime.replay_offline().unwrap(),
+            s.runtime.projection().unwrap()
+        );
+        drop(s);
+        sizes.push(
+            ["ActorIntent", "MindInterpreter"].map(|role| fields(&path, role, transfer, &branch)),
+        );
+        let before = calls(&path);
+        assert_eq!(before.as_array().unwrap().len(), 2);
+        assert_eq!(replay_session(&path).unwrap()["live_posts"], 0);
+        assert_eq!(calls(&path), before);
+    }
+    assert_eq!(sizes[0], sizes[1]);
+    assert_eq!(sizes[2][0], sizes[0][0]);
+    assert!(
+        read_product_actor(&parent.runtime, &parent.fixture, "kit")
+            .unwrap()
+            .deliveries[0]
+            .currently_held
+    );
+    drop(parent);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn history(body: &Value) -> impl Iterator<Item = Value> + '_ {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "system")
+        .flat_map(|m| m["content"].as_str().unwrap().lines())
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|row| row["record_type"] == "authorized_source")
+}
+
+// Scripted trust control: decline to release the key on hearsay alone.
+// Require both statements by the same person and the other person's
+// first-hand admission. Never infer possession from any of their words.
+fn supported(state: &Value, body: &Value) -> bool {
+    let messages = state["received_messages"].as_array().unwrap();
+    let mut rows = messages.iter();
+    for (word, speaker, channel) in [
+        (WORDS[1], "player", "speech"),
+        (WORDS[2], "player", "speech"),
+        (WORDS[3], "noor", "whisper"),
+    ] {
+        let Some(row) = rows.find(|m| {
+            m["speaker_id"] == speaker
+                && m["channel"] == channel
+                && m["text"].as_str().unwrap().starts_with(word)
+        }) else {
+            return false;
+        };
+        let r = &row["receipt"];
+        if !history(body).any(|source| {
+            let p = &source["payload"];
+            p["owner"] == state["actor_id"]
+                && p["source_receipt_refs"] == json!([r["receipt_id"]])
+                && p["source_event_id"] == r["event_id"]
+                && p["permitted_payload"]["claims"] == json!([row["text"]])
+        }) {
+            return false;
+        }
+    }
+    state["deliveries"].as_array().is_some_and(|d| {
+        d.iter()
+            .any(|r| r["item_id"] == "key" && r["currently_held"] == true)
+    })
+}
+
+pub(super) fn decide(body: &Value) -> Result<Value> {
+    let (state, _) = offline::ordered_input(body)?;
+    Ok(if supported(&Value::Object(state), body) {
+        json!({"kind":"act","action":{"kind":"TRANSFER","item_id":"key","to_actor_id":"player"}})
+    } else {
+        json!({"kind":"idle"})
+    })
+}
+
+// The interpreter may cite a subset of the current manifest. The text
+// carries neither the content of the outstanding promise nor a reminder.
+pub(super) fn cite(body: &Value, mut normal: Value) -> Result<Value> {
+    let (state, _) = offline::ordered_input(body)?;
+    normal["unresolved_questions"] = json!(["Is it still possible?"]);
+    normal["source_receipt_refs"] = Value::Array(
+        state["received_messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["speaker_id"] == "player")
+            .map(|m| m["receipt"]["receipt_id"].clone())
+            .collect(),
+    );
+    assert_eq!(normal["source_receipt_refs"].as_array().unwrap().len(), 2);
+    Ok(normal)
+}
+
+#[test]
+fn returning_speaker_and_open_question_recover_different_pairs_without_a_delivery() {
+    let (root, mut s) = role_tests::life("liv");
+    for (i, line) in ["I will mend your old compass.", "Actually only its strap."]
+        .into_iter()
+        .enumerate()
+    {
+        let intent = ActionIntent::with_id(
+            format!("quiet-{i}"),
+            vec![ActionStep {
+                step_id: "tell".into(),
+                depends_on: vec![],
+                action: Action::Communicate {
+                    recipient_ids: vec!["kit".into()],
+                    channel: "whisper".into(),
+                    speech_text: line.into(),
+                },
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            s.player_typed_action(line, "COMMUNICATE", intent).unwrap()["status"],
+            "Accepted"
+        );
+    }
+    let speak = |s: &mut ProductSession, line: &str| {
+        role_tests::act_as(
+            s,
+            "noor",
+            Action::Communicate {
+                recipient_ids: vec!["kit".into()],
+                channel: "speech".into(),
+                speech_text: line.into(),
+            },
+        )
+    };
+    speak(&mut s, "I heard the workshop shut.");
+    speak(&mut s, "It was the smaller shop.");
+    CITE.set(true);
+    next_player(json!({"kind":"idle"}));
+    assert_eq!(s.advance(1).unwrap().stop, StepStop::QuietBound);
+    for i in 0..20 {
+        s.player_speech(&format!("Ticket number {i}.")).unwrap();
+    }
+    speak(&mut s, "Good morning.");
+    s.handle_event(PlayEvent::FocusLost).unwrap();
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    s.handle_event(PlayEvent::Resume).unwrap();
+    let plain = product_actor_sources(&s.runtime, &s.fixture, "kit").unwrap();
+    assert!(
+        plain
+            .view
+            .received_messages
+            .iter()
+            .all(|m| m.text.starts_with("Ticket") || m.text == "Good morning.")
+    );
+    for _ in 0..2 {
+        next_player(json!({"kind":"idle"}));
+        assert_eq!(s.advance(1).unwrap().stop, StepStop::QuietBound);
+    }
+    for role in ["ActorIntent", "MindInterpreter"] {
+        let wire = |id: &str| {
+            fs::read_to_string(
+                root.join(EVIDENCE_DIR)
+                    .join(format!("step-{id}-{role}.request.json")),
+            )
+            .unwrap()
+        };
+        let bystander = wire("001-noor");
+        assert!(
+            !bystander.contains("compass")
+                && !bystander.contains("strap")
+                && !bystander.contains("Is it still possible?")
+        );
+        let kit = wire("002-kit");
+        let (fields, _) =
+            offline::ordered_input(&parse_json_persisted(kit.as_bytes()).unwrap()).unwrap();
+        let text = fields["received_messages"].to_string();
+        assert!(
+            text.contains("compass")
+                && text.contains("strap")
+                && text.contains("workshop")
+                && text.contains("smaller shop"),
+            "{text}"
+        );
+        assert_eq!(fields["known_relationships"], json!([]));
+    }
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}

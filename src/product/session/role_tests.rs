@@ -243,7 +243,7 @@ fn clarification_and_a_question_are_not_answers_across_a_break() {
     fs::remove_dir_all(root).unwrap();
 }
 
-fn act_as(s: &mut ProductSession, id: &str, action: Action) {
+pub(super) fn act_as(s: &mut ProductSession, id: &str, action: Action) {
     let seq = s.runtime.projection().unwrap().seq;
     let intent = ActionIntent::with_id(
         format!("turn-{seq}"),

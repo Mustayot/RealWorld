@@ -1419,6 +1419,35 @@ impl ProductSession {
         self.run_decisions(None)
     }
 
+    fn npc_material(
+        &self,
+        actor: &str,
+    ) -> Result<(crate::product_view::ProductActorSources, Value)> {
+        let mind = self.runtime.mind_state(actor)?;
+        let ordinary = self.meta.matched_study.is_none() && !self.player_silent_control;
+        #[cfg(test)]
+        let ordinary = ordinary && !consequence_tests::recall::BASELINE.get();
+        let sources = if ordinary {
+            crate::product_view::actor_sources(
+                &self.runtime,
+                &self.fixture,
+                actor,
+                Some(mind.as_ref().unwrap_or(&Value::Null)),
+            )?
+        } else {
+            product_actor_sources(&self.runtime, &self.fixture, actor)?
+        };
+        let state = actor_state_with_mind(
+            &self.runtime,
+            &self.fixture,
+            actor,
+            &sources.view,
+            None,
+            mind,
+        )?;
+        Ok((sources, state))
+    }
+
     fn run_decisions(&mut self, one: Option<&str>) -> Result<Value> {
         self.run_selected(one, false)
     }
@@ -1487,7 +1516,7 @@ impl ProductSession {
             );
             self.persist_cursor_and_slots()?;
             let prepared = (|| {
-                let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
+                let (sources, mut product_actor_state) = self.npc_material(actor)?;
                 let actor_view = sources.view.clone();
                 let communication_recipient_ids = sources.listeners.clone();
                 let mut mind_receipt_refs = Vec::new();
@@ -1507,13 +1536,6 @@ impl ProductSession {
                         mind_receipt_refs.push(receipt.receipt_id.clone());
                     }
                 }
-                let mut product_actor_state = build_product_actor_state(
-                    &self.runtime,
-                    &self.fixture,
-                    actor,
-                    &actor_view,
-                    None,
-                )?;
                 if self.meta.matched_study.is_none() && !self.player_silent_control {
                     product_actor_state["ordinary_play"] = crate::product_view::witnessed_state(
                         &self.runtime,
@@ -1809,7 +1831,7 @@ impl ProductSession {
                 json!({"status": "skipped", "reason": "call_budget_exhausted", "actor_id": actor}),
             );
         }
-        let sources = product_actor_sources(&self.runtime, &self.fixture, actor)?;
+        let (sources, mut actor_state) = self.npc_material(actor)?;
         let actor_view = sources.view.clone();
         let mut receipt_refs = Vec::new();
         let mut refs = Vec::new();
@@ -1844,8 +1866,6 @@ impl ProductSession {
                 "actor_id": actor,
             }));
         }
-        let mut actor_state =
-            build_product_actor_state(&self.runtime, &self.fixture, actor, &actor_view, None)?;
         if let Some(instruction) = retry_instruction {
             actor_state["mind_retry_instruction"] = json!(instruction);
         }
@@ -2133,7 +2153,24 @@ fn build_product_actor_state(
     view: &ProductAuthorizedView,
     natural_language_input: Option<&str>,
 ) -> Result<Value> {
-    let mind_state = runtime.mind_state(actor_id)?;
+    actor_state_with_mind(
+        runtime,
+        fixture,
+        actor_id,
+        view,
+        natural_language_input,
+        runtime.mind_state(actor_id)?,
+    )
+}
+
+fn actor_state_with_mind(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+    view: &ProductAuthorizedView,
+    natural_language_input: Option<&str>,
+    mind_state: Option<Value>,
+) -> Result<Value> {
     let mind_payload = mind_state
         .as_ref()
         .and_then(|state| state["content"].as_str())

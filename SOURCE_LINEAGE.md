@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 148
+Files covered: 150
 
 ```text
         71  src/actor/mod.rs
@@ -117,11 +117,12 @@ Files covered: 148
      35681  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
-     38304  src/product/session/consequence_tests.rs
+     38652  src/product/session/consequence_tests.rs
+     13574  src/product/session/consequence_tests/recall.rs
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    176297  src/product/session/mod.rs
+    177196  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
       8953  src/product/session/pacing.rs
@@ -131,7 +132,7 @@ Files covered: 148
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
      15302  src/product/session/presentation.rs
-     19171  src/product/session/role_tests.rs
+     19182  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
      14430  src/product/session/source_tests.rs
@@ -139,8 +140,9 @@ Files covered: 148
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
       2988  src/product/session/visit.rs
-     41658  src/product/view.rs
+     42972  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
+      3734  src/product/view/recall.rs
      10558  src/product/view/scene.rs
      70627  src/product/wire.rs
       8919  src/product/world/archive.rs

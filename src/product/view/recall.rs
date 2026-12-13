@@ -1,0 +1,105 @@
+//! Rank only observations already joined to this actor and branch. These
+//! are retrieval hints, never labels for a promise, belief or correction.
+use super::{ProductAuthorizedView, ProductReceiptRef};
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+pub(super) fn linked<'a>(
+    view: &'a ProductAuthorizedView,
+    rows: &'a [(ProductReceiptRef, Value)],
+    listeners: &[String],
+    mind: &Value,
+) -> Vec<&'a String> {
+    let messages = &view.received_messages;
+    let mut result = Vec::new();
+    let just_passed = view
+        .recent_actions
+        .last()
+        .filter(|a| a["kind"] == "TRANSFER")
+        .and_then(|a| a["result"]["item_id"].as_str());
+    if let Some(last) = view.recent_action_receipts.last() {
+        result.push(&last.receipt_id);
+    }
+    if let Some(d) = view
+        .deliveries
+        .iter()
+        .rev()
+        .find(|d| just_passed == Some(d.item_id.as_str()))
+    {
+        result.push(&d.receipt.receipt_id);
+    }
+    let limit = result.len() + 4;
+    let mut include = |id: &'a String| {
+        if result.len() < limit && !result.contains(&id) {
+            result.push(id);
+        }
+    };
+
+    // The previous interpretation can point back to a small group of
+    // sources for unfinished business. Intersect both its explicit citations
+    // and the host manifest with current, authorized testimony. Never search
+    // by summary text or let a copied receipt ID grant visibility.
+    if let Some(content) = mind["content"].as_str()
+        && let Ok(state) = crate::wire::parse_json_persisted(content.as_bytes())
+        && state["actor_id"] == view.actor_id
+        && state["unresolved_questions"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty())
+        && let Some(cited) = state["source_receipt_refs"].as_array()
+        && cited.len() <= 4
+        && let Some(allowed) = mind["source_receipt_refs"].as_array()
+    {
+        for msg in messages {
+            let id = &msg.receipt.receipt_id;
+            if cited.iter().any(|r| r == id) && allowed.iter().any(|r| r == id) {
+                include(id);
+            }
+        }
+    }
+
+    // When a speaker returns after an absence, keep their previous pair
+    // together (including possible revisions). Identities, not display
+    // names, identify the other person. Other speakers can still be heard.
+    if let Some((last, prior)) = messages.split_last()
+        && listeners.contains(&last.speaker_id)
+        && prior
+            .iter()
+            .rev()
+            .take(8)
+            .all(|m| m.speaker_id != last.speaker_id)
+    {
+        for m in prior
+            .iter()
+            .rev()
+            .filter(|m| m.speaker_id == last.speaker_id)
+            .take(2)
+        {
+            include(&m.receipt.receipt_id);
+        }
+    }
+
+    // A received item is an encounter anchor while held and on the actor's
+    // own subsequent handoff. Use distances in the actor's local observations,
+    // never global sequence gaps. Keep both sides without inferring who gave
+    // the item or whether any statement about it was true.
+    let heard: BTreeSet<_> = messages.iter().map(|m| &m.receipt.receipt_id).collect();
+    for delivery in view
+        .deliveries
+        .iter()
+        .rev()
+        .filter(|d| d.currently_held || just_passed == Some(d.item_id.as_str()))
+        .take(2)
+    {
+        if let Some(i) = rows
+            .iter()
+            .position(|(r, _)| r.receipt_id == delivery.receipt.receipt_id)
+        {
+            for (r, _) in &rows[i.saturating_sub(2)..rows.len().min(i + 3)] {
+                if heard.contains(&r.receipt_id) {
+                    include(&r.receipt_id);
+                }
+            }
+        }
+    }
+    result
+}

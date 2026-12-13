@@ -1,5 +1,6 @@
 //! Product views grounded in the requested principal's persisted receipts.
 
+mod recall;
 pub(crate) mod scene;
 
 use crate::open_storage::OpenReplaySnapshot;
@@ -205,9 +206,25 @@ pub fn product_actor_sources(
     fixture: &ProductWorldFixture,
     actor_id: &str,
 ) -> Result<ProductActorSources> {
+    actor_sources(runtime, fixture, actor_id, None)
+}
+
+/// The compatibility path above, study and player reads retain their selector.
+/// Ordinary NPCs may use their *own* previous citations as search cues only.
+pub(crate) fn actor_sources(
+    runtime: &OpenRuntime,
+    fixture: &ProductWorldFixture,
+    actor_id: &str,
+    recall_from: Option<&Value>,
+) -> Result<ProductActorSources> {
     let (projection, _events, (mut view, mut observations)) = read_npc(runtime, fixture, actor_id)?;
     let listeners = listeners(&projection, fixture, &view)?;
-    select_material(&projection, &mut view, &mut observations)?;
+    select_material(
+        &projection,
+        &mut view,
+        &mut observations,
+        recall_from.map(|mind| (listeners.as_slice(), mind)),
+    )?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
     }
@@ -296,7 +313,7 @@ pub fn product_player_sources(
         Some(&initial_projection),
         fork_origin.as_ref(),
     )?;
-    select_material(&projection, &mut view, &mut observations)?;
+    select_material(&projection, &mut view, &mut observations, None)?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
     }
@@ -386,6 +403,7 @@ fn select_material(
     projection: &OpenProjection,
     view: &mut ProductAuthorizedView,
     rows: &mut Vec<(ProductReceiptRef, Value)>,
+    recall: Option<(&[String], &Value)>,
 ) -> Result<()> {
     const WINDOW: usize = 16;
     let mut selected = BTreeSet::new();
@@ -434,19 +452,36 @@ fn select_material(
             preferred.insert(&msg.receipt.receipt_id);
         }
     }
+    // Reserve the same eight diverse recent observations. Only the tail
+    // competes with older episodes. Keep the latest action for interpretation.
+    let mut linked = Vec::new();
+    if rows.len() > WINDOW
+        && let Some((listeners, mind)) = recall
+    {
+        let scoped = if mind["world_id"] == projection.world_id
+            && mind["branch_id"] == projection.branch_id
+            && mind["actor_id"] == view.actor_id
+        {
+            mind
+        } else {
+            &Value::Null
+        };
+        linked = recall::linked(view, rows, listeners, scoped);
+    }
     // Recency never promotes arbitrary claim text into an authority lookup.
     // Typed deliveries and the current rule provenance are mandatory above.
-    for (r, _) in rows
-        .iter()
-        .rev()
-        .filter(|(r, _)| preferred.contains(&r.receipt_id))
+    let newest = rows.iter().rev().map(|(r, _)| &r.receipt_id);
+    for id in newest
+        .clone()
+        .filter(|id| preferred.contains(id))
         .take(8)
-        .chain(rows.iter().rev())
+        .chain(linked)
+        .chain(newest)
     {
         if selected.len() == WINDOW {
             break;
         }
-        selected.insert(r.receipt_id.clone());
+        selected.insert(id.clone());
     }
     let keep = |r: &ProductReceiptRef| selected.contains(&r.receipt_id);
     rows.retain(|(r, _)| keep(r));
@@ -515,7 +550,9 @@ fn read_npc(
         return Err(Error::new("UNAUTHORIZED"));
     }
     let projection = fixture.check_runtime(runtime)?;
-    let observations = runtime.read_actor(&AuthContext::Npc(actor_id.into()), actor_id)?;
+    // The roster check above binds the principal. Join observations from
+    // this same projection rather than independently loading a second head.
+    let observations = AuthorizedObservation::from_projection(&projection, actor_id)?;
     let events = runtime.events()?;
     let initial_projection = runtime.initial_projection();
     let fork_origin = runtime.branch_origin()?;
