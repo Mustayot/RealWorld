@@ -11,8 +11,8 @@ const REFLECTION: &str = "reflection/1";
 #[serde(deny_unknown_fields)]
 struct Reflection {
     schema: String,
-    associations: Vec<String>,
-    disclosure: Vec<String>,
+    associations: Value,
+    disclosure: Value,
     basis: BTreeMap<String, Vec<String>>,
 }
 
@@ -77,6 +77,7 @@ pub(super) fn contract() -> String {
             }
         },
         "rules":[
+            "Each list of beliefs, relationships, associations, disclosure choices, completed items or unresolved questions holds at most 32 nonempty strings of at most 1024 UTF-8 bytes each. The complete normalized object must still fit 4096 UTF-8 bytes.",
             "Use the reviewed origin as a starting point. Keep voice, values, habits, skills, concerns, past ties and commitments grounded in what this person knows. Do not fill gaps with a future plot or someone else's wishes.",
             "Repeated ordinary encounters may matter. A turning point may matter. Nothing has to change. Distinguish mistaken memory from deliberate concealment. Missing context alone shows neither. A report proves only that it was heard.",
             "Return a complete snapshot. Compare beliefs and relationships with known_beliefs and known_relationships, associations and disclosure with personal_context, and other fields with the same-named dynamic fields. Copy unchanged fields exactly.",
@@ -135,9 +136,8 @@ pub(crate) fn check_update(output: RoleOutput, state: &Value) -> Result<RoleOutp
     };
     let reflection: Reflection = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
     if reflection.schema != REFLECTION
-        || [&reflection.associations, &reflection.disclosure]
-            .iter()
-            .any(|list| list.len() > 8 || list.iter().any(|s| s.trim().is_empty() || s.len() > 512))
+        || !super::valid_mind_list(&reflection.associations)
+        || !super::valid_mind_list(&reflection.disclosure)
         || reflection
             .basis
             .keys()
@@ -198,6 +198,32 @@ mod tests {
             .and_then(|out| check_update(out, &before))
         };
         check(&update).unwrap();
+        let mut rich = update.clone();
+        rich["reflection"]["associations"] = json!([
+            "Relief at the bell.",
+            "Unease at the gate.",
+            "Fondness for the old quay.",
+            "Dread of rough weather.",
+            "Calm by the kettle.",
+            "Pride in my craft.",
+            "Resentment over the fare.",
+            "Regret at leaving early.",
+            "Hope on clear mornings."
+        ]);
+        rich["reflection"]["disclosure"] = json!(["a".repeat(1024)]);
+        for field in ["associations", "disclosure"] {
+            rich["reflection"]["basis"][field] = json!(["heard"]);
+        }
+        check(&rich).unwrap();
+        for over in [
+            json!(["a".repeat(1025)]),
+            json!(vec!["a"; 33]),
+            json!(false),
+        ] {
+            rich["reflection"]["disclosure"] = over;
+            assert!(check(&rich).is_err());
+        }
+
         for basis in [
             json!({}),
             json!({"beliefs":[]}),

@@ -190,17 +190,7 @@ pub fn normalize_mind_update_content(
         "beliefs",
         "relationships",
     ] {
-        let values = object
-            .get(key)
-            .and_then(Value::as_array)
-            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
-        if values.len() > 32
-            || values.iter().any(|value| {
-                value
-                    .as_str()
-                    .is_none_or(|text| text.is_empty() || text.len() > 1024)
-            })
-        {
+        if !valid_mind_list(&value[key]) {
             return Err(Error::new("INVALID_SCHEMA"));
         }
     }
@@ -214,6 +204,16 @@ pub fn normalize_mind_update_content(
     };
     output.validate(ResearchRole::MindInterpreter, job_id)?;
     Ok(output)
+}
+
+fn valid_mind_list(value: &Value) -> bool {
+    value.as_array().is_some_and(|values| {
+        values.len() <= 32
+            && values.iter().all(|v| {
+                v.as_str()
+                    .is_some_and(|text| !text.is_empty() && text.len() <= 1024)
+            })
+    })
 }
 
 fn product_mind_contract() -> String {

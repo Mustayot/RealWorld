@@ -45,7 +45,10 @@ Use the existing current goal and strategy for plans, not a new timer.
 
 The ordinary contract requests `reflection/1` in the v1 response.
 It adds lists of associations and disclosure choices and a `basis`
-object. Each changed field gets a nonempty list of distinct IDs from
+object. These lists share the existing mind collection limits: at most
+32 nonempty strings per list and at most 1024 UTF-8 bytes per string.
+The full normalized object must still fit 4096 UTF-8 bytes.
+Each changed field gets a nonempty list of distinct IDs from
 that response's checked citations. No unchanged field may get a new
 citation. Compare complete fields, including order, not individual
 sentences or semantic similarity. Interpretation is a per-turn note
