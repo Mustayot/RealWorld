@@ -84,6 +84,28 @@ a report alone and a false report after a handoff, alongside an independent
 transfer. It checks actual scoped requests and a further unwitnessed
 disposition. This is a reader check for #131, not model or source fidelity.
 
+## Pending speech at a checkpoint
+
+An ordinary NPC can hear a reply at its next [opportunity](adr-0010-world-opportunities.md)
+without being able to see what it just asked. A child has no local event
+for that question. The speaker's receipt is not a listener's text claim.
+
+Join the verified speaker receipt to that actor's last scheduled grant
+in the immutable checkpoint and to one matching utterance in that event.
+Use the grant's original time, not the reply time. Include the result and
+receipt in ordinary selection under the existing eight-action and
+16-receipt bounds. Do not choose between multiple utterances by hash order
+or infer authorship from a quotation. Older events without the matching
+grant are not reconstructed as actions. This is not a general reconstruction
+of private memory, a new grant, or a rule about what counts as agreement.
+
+In the offline `a_pending_speakers_question` control a scripted speaker
+can pass a countersign at the inclusive cutoff on both sides of a fork.
+The same policy keeps it after refusal, silence or a quoted question
+without the matching grant. Only the recipient sees the delivery in the
+garden; no answer or private conversation is broadcast. This tests the
+decision input and resulting history, not the quality of an interpretation.
+
 ## Offline comparison
 
 Run `cargo test --locked --offline --lib consequence_tests::recall -- --nocapture`.

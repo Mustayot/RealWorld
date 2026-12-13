@@ -766,6 +766,8 @@ fn build_view(
         ordered.push((event, observation));
         authorized_event_ids.insert(event.event_id.clone());
     }
+    let mut recent_action_receipts = Vec::new();
+    let mut recent_actions = Vec::new();
     inherited.sort_by_key(|(seq, _, _, _)| *seq);
     for (source_seq, receipt_id, event_id, observation) in inherited {
         let anchor = fork_anchor.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
@@ -831,6 +833,32 @@ fn build_view(
             .clone()
             .filter(|utterance| utterance.listener_refs.iter().any(|id| id == actor_id))
             .collect();
+        // A listener's text claim is not proof of authorship. The original
+        // speaker has a receipt but no such claim. Its last scheduled grant
+        // supplies the exact event and time; the checkpoint supplies the words.
+        let mut retain_speech = false;
+        if matches!(history, History::Ordinary)
+            && actor_id != "player"
+            && !receipt.seed_not_live
+            && let Some(grant) = anchor.availability.get(actor_id)
+            && grant.served == source_seq
+        {
+            let mut own = utterances.clone().filter(|u| u.speaker_ref == actor_id);
+            // A checkpoint cannot establish intra-event order. Never select
+            // a supposed final question by sorting operation hashes.
+            if let (Some(words), None) = (own.next(), own.next())
+                && words.utterance_id.starts_with(&prefix)
+            {
+                recent_actions.push(communication_action(
+                    &event_id,
+                    source_seq,
+                    grant.at_ms,
+                    &serde_json::to_value(words).map_err(|_| Error::new("CORRUPT_STATE"))?,
+                ));
+                recent_action_receipts.push(receipt.clone());
+                retain_speech = true;
+            }
+        }
         // Even a verbatim quotation of an assertion is only testimony.
         let handoffs = if !matches!(history, History::Standard)
             && candidates.is_empty()
@@ -883,6 +911,7 @@ fn build_view(
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
         if deliveries(&mut view, projection, &receipt, &payload)?
+            || retain_speech
             || retain_handoff
             || witnessed_position.is_some()
             // A place may have been created before the current position
@@ -903,7 +932,6 @@ fn build_view(
         }
     }
     ordered.sort_by_key(|(event, _)| event.seq);
-    let mut recent_action_receipts = Vec::new();
     for (event, observation) in ordered {
         let payload = crate::wire::parse_json_strict(observation.permitted_payload.as_bytes())?;
         let claims = payload["claims"]
@@ -970,8 +998,13 @@ fn build_view(
             scoped.push((receipt, payload));
         }
     }
-    view.recent_actions =
-        recent_authorized_actions(events, fixture, actor_id, &authorized_event_ids);
+    view.recent_actions = recent_authorized_actions(
+        events,
+        fixture,
+        actor_id,
+        &authorized_event_ids,
+        recent_actions,
+    );
     let keep_from = recent_action_receipts.len().saturating_sub(8);
     view.recent_action_receipts = recent_action_receipts.into_iter().skip(keep_from).collect();
     if let Some(location) = &view.location_id {
@@ -1030,13 +1063,29 @@ fn build_view(
     Ok((view, scoped))
 }
 
+fn communication_action(event_id: &str, seq: u64, time: u64, data: &Value) -> Value {
+    json!({
+        "event_id": event_id,
+        "event_seq": seq,
+        "sim_time_ms": time,
+        "kind": "COMMUNICATE",
+        "status": "executed",
+        "result": {
+            "channel": data["channel"],
+            "listener_refs": data["listener_refs"],
+            "text": data["exact_text"],
+            "reason_code": "COMMUNICATE_APPLIED",
+        },
+    })
+}
+
 fn recent_authorized_actions(
     events: &[OpenAcceptedEvent],
     fixture: &ProductWorldFixture,
     actor_id: &str,
     authorized_event_ids: &BTreeSet<String>,
+    mut actions: Vec<Value>,
 ) -> Vec<Value> {
-    let mut actions = Vec::new();
     for event in events.iter().filter(|event| {
         event.actor_ref_or_none.as_deref() == Some(actor_id)
             && authorized_event_ids.contains(&event.event_id)
@@ -1054,15 +1103,13 @@ fn recent_authorized_actions(
                 "utterance_record"
                     if change.data.get("speaker_ref").and_then(Value::as_str) == Some(actor_id) =>
                 {
-                    Some((
-                        "COMMUNICATE",
-                        json!({
-                            "channel": change.data.get("channel").cloned().unwrap_or(Value::Null),
-                            "listener_refs": change.data.get("listener_refs").cloned().unwrap_or(Value::Null),
-                            "text": change.data.get("exact_text").cloned().unwrap_or(Value::Null),
-                            "reason_code": "COMMUNICATE_APPLIED",
-                        }),
-                    ))
+                    actions.push(communication_action(
+                        &event.event_id,
+                        event.seq,
+                        event.sim_time_ms,
+                        &change.data,
+                    ));
+                    continue;
                 }
                 "fact_assert" => match change.data.get("predicate").and_then(Value::as_str) {
                     Some(predicate) if change.data["qualifiers"]["previous"].is_string() => Some((

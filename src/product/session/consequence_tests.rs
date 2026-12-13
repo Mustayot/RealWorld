@@ -7,6 +7,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::cell::{Cell, RefCell};
 
 thread_local! {
+    pub(super) static CHECK_REPLY: Cell<bool> = const { Cell::new(false) };
     static CHECK_RECOGNITION: Cell<bool> = const { Cell::new(false) };
     static PLAYER: RefCell<Option<Value>> = const { RefCell::new(None) };
     static STARTS:Cell<u64>=const{Cell::new(0)};
@@ -75,6 +76,9 @@ pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
     if let Some(reply) = PLAYER.take() {
         assert_eq!(request.role, ResearchRole::ActorIntent);
         return Ok(reply);
+    }
+    if request.role == ResearchRole::ActorIntent && CHECK_REPLY.replace(false) {
+        return source_tests::answer_at_cutoff(request);
     }
     if request.role == ResearchRole::ActorIntent && CHECK_RECOGNITION.replace(false) {
         // One offline control, driven solely by the actual scoped wire.
