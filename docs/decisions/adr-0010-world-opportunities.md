@@ -62,16 +62,26 @@ an effect. Do not mix those controls into a pacing measurement.
   minute. This models occupancy, not continuous travel or delayed arrival.
   Other effects get a provisional one-second follow-up. Idle retains the
   existing private 30-second wait receipt but stands down until notified
-  or due at a known deadline. A semantic abstention yields with no action.
-  A rejected proposal with no event does not consume a grant or silently
-  authorize another attempt.
+  or due at a known deadline. A semantic abstention yields with no action,
+  including an empty reject or clarify proposal with its matching verdict.
+  A rejected attempt to change the world instead stops progress with no
+  grant or implicit retry.
+- A scheduled slot is marked before issue. If publication of its outcome
+  is interrupted, check its exact reservation and the committed scheduler
+  key, actor and event kind. An unsent slot cannot strand the next grant.
+  An effect or yield already recorded is not repeated. A reserved unknown
+  with no matching grant blocks further work and fork, even if the response
+  was consumed. Status and offline replay remain available. Recovery does
+  not reconstruct the interrupted response or invent a completion.
 - A fresh receipt for a listener or recipient can interrupt a wait; another
   person's thought or unseen movement cannot. One pending time per actor
   coalesces redundant notifications. The model sees its own prior due time
   and receipt flag, not the calendar. It can wait again or change course.
   The exact custody cutoff wakes the holder only if the corresponding
-  reviewed law is in scope. A hidden law can still invalidate an action.
-- Order by effective due time, last service sequence and actor ID. A
+  reviewed law is in scope in indexed or role-bound worlds. A hidden law
+  can still invalidate an action.
+- Order by effective due time, last service sequence and actor ID. An
+  initial grant keeps oldest priority across explicit player waits. A
   second service at one instant defers further interrupts by at least
   one millisecond, preventing infinite same-time exchanges. With no
   pending work, one tick commits 30 seconds of quiet without polling.

@@ -139,7 +139,9 @@ pub(super) fn incomplete_round(round: &Value) -> bool {
         .flatten()
         .any(|actor| {
             actor["error"].is_string()
-                || (actor["authority"].is_object() && actor["authority"]["event_id"].is_null())
+                || (actor["authority"].is_object()
+                    && actor["authority"]["event_id"].is_null()
+                    && actor["scheduled_yield"] != true)
                 || actor["mind_update"]["error"].is_string()
                 || actor["mind_update"]["status"] == "failed"
                 || actor["mind_update"]["reason"] == "call_budget_exhausted"

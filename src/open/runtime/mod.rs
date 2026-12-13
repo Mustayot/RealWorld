@@ -196,6 +196,10 @@ impl OpenRuntime {
         self.store.advance_product_clock(head, to)
     }
 
+    pub(crate) fn has_product_grant(&self, slot: &str, actor: &str) -> Result<bool> {
+        self.store.has_product_grant(slot, actor)
+    }
+
     pub(crate) fn settle_product_abstention(
         &mut self,
         head: &crate::OpenProjection,

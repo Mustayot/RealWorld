@@ -60,6 +60,22 @@ pub struct WorldPackSnapshot {
 }
 
 impl WorldPackSnapshot {
+    // The indexed and role-bound loaders emit the same private annotation.
+    // Its presence alone never grants a person knowledge of the deadline.
+    pub(crate) fn reviewed_custody_window<'a>(
+        &self,
+        rule: &'a WorldRule,
+    ) -> Option<(&'a str, &'a str)> {
+        if !(self.revision.starts_with("reviewed-v2-") || self.revision.starts_with("reviewed-v3-"))
+            || rule.access_scope != "private:product-seed"
+        {
+            return None;
+        }
+        rule.rule_ref
+            .strip_prefix("custody-through:")?
+            .split_once(':')
+    }
+
     pub fn new(
         world_id: impl Into<String>,
         revision: impl Into<String>,

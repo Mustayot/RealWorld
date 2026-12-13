@@ -11,18 +11,8 @@ const QUIET_MS: u64 = 30_000;
 fn deadlines(s: &ProductSession, state: &OpenProjection) -> Result<BTreeMap<String, u64>> {
     let mut due = BTreeMap::new();
     let pack = s.fixture.open_pack();
-    if !pack.revision.starts_with("reviewed-v2-") {
-        return Ok(due);
-    }
     for rule in &pack.rules {
-        if rule.access_scope != "private:product-seed" {
-            continue;
-        }
-        let Some((item, through)) = rule
-            .rule_ref
-            .strip_prefix("custody-through:")
-            .and_then(|v| v.split_once(':'))
-        else {
+        let Some((item, through)) = pack.reviewed_custody_window(rule) else {
             continue;
         };
         let time = crate::parse_counter(through)?;
@@ -61,7 +51,9 @@ fn earliest<'a>(
         .into_iter()
         .filter_map(|actor| {
             let Some(availability) = state.availability.get(actor) else {
-                return Some((state.sim_time_ms, 0, actor));
+                // Zero is the oldest priority, not a clock assignment. An
+                // explicit player action must not refresh the age of a debt.
+                return Some((0, 0, actor));
             };
             let time = availability.next_time(deadlines.get(actor).copied())?;
             Some((time, availability.served, actor))

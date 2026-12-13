@@ -256,6 +256,29 @@ fn persist(
 }
 
 impl super::OpenStore {
+    // The slot marker and event are published in one transaction. An idle,
+    // effect or deliberate yield is enough; a clock advance never is.
+    pub(crate) fn has_product_grant(&self, slot: &str, actor: &str) -> Result<bool> {
+        use crate::open::opportunities::{IDLE, MOVE, TURN, YIELD};
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM open_v1_meta m
+            JOIN open_v1_events e ON m.value=e.event_id
+            WHERE m.key=?1 AND json_extract(e.json,'$.actor_ref_or_none')=?2
+            AND json_extract(e.json,'$.origin_kind') IN (?3,?4,?5,?6))",
+                params![
+                    format!("research-scheduler:{slot}"),
+                    actor,
+                    IDLE,
+                    MOVE,
+                    TURN,
+                    YIELD
+                ],
+                |r| r.get(0),
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))
+    }
+
     pub(crate) fn advance_product_clock(&mut self, head: &OpenProjection, to: u64) -> Result<()> {
         if head.availability.is_empty() || to <= head.sim_time_ms || self.scheduled_slot.is_some() {
             return Err(Error::new("INVALID_REFERENCE"));
@@ -356,6 +379,13 @@ impl super::OpenStore {
         };
         let (event, after) = seal(&tx, &current, event)?;
         let event = persist(&tx, event, after, self.fault)?;
+        if let Some(slot) = &self.scheduled_slot {
+            tx.execute(
+                "INSERT INTO open_v1_meta(key,value) VALUES (?1,?2)",
+                params![format!("research-scheduler:{slot}"), event.event_id],
+            )
+            .map_err(|_| Error::new("STORAGE_ERROR"))?;
+        }
         let audit = serde_json::json!({"outcome_code":"ACCEPTED","job_id":job,
             "attempt_id":job,"event_id":event.event_id,"event_digest":event.event_digest});
         tx.execute(

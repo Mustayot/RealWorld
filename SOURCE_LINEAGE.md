@@ -96,32 +96,32 @@ Files covered: 148
       2824  src/open/narration.rs
       2556  src/open/observation.rs
       5454  src/open/opportunities.rs
-      4867  src/open/pack.rs
+      5457  src/open/pack.rs
      37267  src/open/reducer.rs
      17355  src/open/reducer/position_identity_tests.rs
       1788  src/open/research_commit.rs
      13803  src/open/runtime/execution.rs
-    158772  src/open/runtime/mod.rs
+    158915  src/open/runtime/mod.rs
       3669  src/open/runtime/product_input_recovery.rs
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
-    114982  src/open/storage/action_evaluation.rs
+    114755  src/open/storage/action_evaluation.rs
       5102  src/open/storage/action_evaluation/grounding.rs
-     14305  src/open/storage/event_append.rs
+     15555  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
       2666  src/open/storage/genesis_recovery_tests.rs
     167393  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     34706  src/product/actor_step.rs
+     35681  src/product/actor_step.rs
      30948  src/product/mind.rs
         52  src/product/mod.rs
-     36101  src/product/session/consequence_tests.rs
+     38304  src/product/session/consequence_tests.rs
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    174700  src/product/session/mod.rs
+    176297  src/product/session/mod.rs
       3887  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
       8953  src/product/session/pacing.rs
@@ -131,13 +131,13 @@ Files covered: 148
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
      15302  src/product/session/presentation.rs
-     17072  src/product/session/role_tests.rs
+     19171  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
      14430  src/product/session/source_tests.rs
-      5309  src/product/session/stepping.rs
-      3538  src/product/session/stepping/calendar.rs
-      9897  src/product/session/stepping/calendar/tests.rs
+      5385  src/product/session/stepping.rs
+      3413  src/product/session/stepping/calendar.rs
+     12877  src/product/session/stepping/calendar/tests.rs
       2988  src/product/session/visit.rs
      41658  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
@@ -159,7 +159,7 @@ Files covered: 148
      45485  src/research/pilot.rs
      10498  src/research/scheduler.rs
     116673  src/research/store.rs
-      2295  src/research/store/product_call_evidence.rs
+      2306  src/research/store/product_call_evidence.rs
     912913  src/research/vertical_slice.rs
     103062  src/study/analysis.rs
      39688  src/study/controlled_intervention_fixture.rs

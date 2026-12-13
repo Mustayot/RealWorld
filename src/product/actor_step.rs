@@ -111,6 +111,25 @@ pub struct ProductActorAuthoritySummary {
     pub event_digest: Option<String>,
 }
 
+impl ProductActorAuthoritySummary {
+    // Only the actor's own validated, empty proposal and the matching
+    // terminal verdict count as a deliberate decision not to act.
+    pub(crate) fn declined(&self, decision: &Value) -> bool {
+        let draft = &decision["proposal"];
+        self.event_id.is_none()
+            && self.proposal_digest.is_some()
+            && decision["kind"] == "open_proposal"
+            && draft["changes"].as_array().is_some_and(Vec::is_empty)
+            && matches!(
+                (
+                    draft["disposition"].as_str(),
+                    self.authority_status.as_str()
+                ),
+                (Some("reject"), "rejected") | (Some("clarify"), "clarify")
+            )
+    }
+}
+
 /// Run one actor decision through a caller-supplied, already authorized transport.
 ///
 /// The session must durably claim the slot before calling and reconcile its
@@ -448,6 +467,8 @@ where
             serde_json::to_value(identity).map_err(|_| Error::new("SERIALIZE_ERROR"))?,
             json!({"context_digest": pending.context_digest}),
         )?;
+        #[cfg(test)]
+        crate::product_demo::consequence_tests::cut("consumed-before-idle");
         let intent = product_actor_intent(
             &identity.actor_id,
             &pending.call_id,
@@ -492,7 +513,9 @@ where
     };
     // An authority rejection is not a captured abstention: it must leave
     // the world completely untouched, including its scheduling projection.
-    if authority.is_none() {
+    if authority.as_ref().is_none_or(|a| a.declined(&decision)) {
+        #[cfg(test)]
+        crate::product_demo::consequence_tests::cut("consumed-before-yield");
         runtime.settle_product_abstention(&projection, &identity.actor_id, &identity.slot_id)?;
     }
     let call_state = host

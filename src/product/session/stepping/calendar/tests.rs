@@ -81,9 +81,16 @@ fn equal_waits_across_rooms_overlap_and_idle_cast_never_polls() {
         control.run_decisions(Some(id)).unwrap();
     }
     assert_eq!(head(&control).sim_time_ms, start + 60_000);
+    for id in ["npc-c", "npc-d", "npc-e"] {
+        consequence_tests::next_player(idle());
+        control.run_decisions(Some(id)).unwrap();
+    }
+    let fixed_cost = control.status().unwrap()["call_settlement"]["reservations"].clone();
+    assert_eq!(head(&control).sim_time_ms, start + 150_000);
+    assert_eq!((cost.as_u64(), fixed_cost.as_u64()), (Some(14), Some(10)));
     assert!(head(&control).availability.is_empty());
     eprintln!(
-        "scheduled: 5 grants + 2 due in 30000 ms, {cost} role reservations; quiet +90000 ms: 0 additional; fixed: 2 waits in 60000 ms"
+        "scheduled: 5 grants + 2 due in 30000 ms, {cost} role reservations; quiet +90000 ms: 0 additional; fixed: 2 waits in 60000 ms, 3 standbys +90000 ms, {fixed_cost} role reservations total"
     );
     drop(control);
     drop(s);
@@ -254,6 +261,68 @@ fn repeated_receipts_coalesce_and_cannot_starve_other_due_people() {
     s.advance(1).unwrap();
     assert_eq!(s.cursor.next_step, 6);
     assert_eq!(head(&s).sim_time_ms, start + 30_000);
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn explicit_player_time_cannot_keep_postponing_the_initial_grants() {
+    let (root, mut s) = test_session("initial-debt");
+    grant(&mut s, "npc-a", wait(10));
+    for id in ["npc-b", "npc-c", "npc-d", "npc-e"] {
+        // When the player takes longer than the archivist's next plan each
+        // time, the unserved actors must not keep acquiring a newer due time.
+        s.dispatch("wait 50 ms").unwrap();
+        assert_eq!(s.next_opportunity().unwrap().as_deref(), Some(id));
+        grant(&mut s, id, wait(10));
+    }
+    assert_eq!(s.next_opportunity().unwrap().as_deref(), Some("npc-a"));
+    assert_eq!(head(&s), s.runtime.replay_offline().unwrap());
+    drop(s);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_verified_no_change_proposal_yields_without_signaling_a_failure() {
+    let (root, mut s) = test_session("declined");
+    let before = head(&s);
+    for (actor, proposal) in [
+        (
+            "npc-a",
+            json!({"disposition":"reject","reason_code":"MODEL_UNCERTAIN",
+          "reasoning_summary":"Not enough information","evidence_refs":[],"unknowns":[],"changes":[]}),
+        ),
+        (
+            "npc-b",
+            json!({"disposition":"clarify","safe_question":"Which shelf?",
+          "reasoning_summary":"Missing detail","evidence_refs":[],"unknowns":[],"changes":[]}),
+        ),
+    ] {
+        grant(
+            &mut s,
+            actor,
+            json!({"kind":"open_proposal","open_proposal":proposal}),
+        );
+        assert!(head(&s).availability[actor].due_ms.is_none());
+    }
+    let after = head(&s);
+    // Each deliberate decline has one private yield and the ordinary
+    // interpreter's own private mind record. Neither creates a witness.
+    assert_eq!(after.seq, before.seq + 4);
+    assert_eq!(after.availability["npc-a"].served, before.seq + 1);
+    assert_eq!(after.availability["npc-b"].served, before.seq + 3);
+    assert_eq!(after.sim_time_ms, before.sim_time_ms);
+    assert_eq!(after.utterances, before.utterances);
+    for (id, receipt) in &after.knowledge_receipts {
+        if !before.knowledge_receipts.contains_key(id) {
+            assert!(matches!(receipt.observer_id.as_str(), "npc-a" | "npc-b"));
+        }
+    }
+    assert_eq!(after.current_facts, before.current_facts);
+    drop(s);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    assert_eq!(s.runtime.replay_offline().unwrap(), after);
+    assert_eq!(s.next_opportunity().unwrap().as_deref(), Some("npc-c"));
     drop(s);
     fs::remove_dir_all(root).unwrap();
 }

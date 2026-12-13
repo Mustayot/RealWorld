@@ -428,3 +428,42 @@ fn a_bounded_quiet_advance_preserves_the_displayed_response_hold() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn a_cast_holder_gets_only_known_cutoffs_but_both_laws_apply() {
+    let charter = "The key may change hands only through 1100 ms inclusive.";
+    for known in [false, true] {
+        let mut input: Value = serde_json::from_str(FERRY).unwrap();
+        input["source"] = json!(format!("{}\n{charter}", input["source"].as_str().unwrap()));
+        input["entries"][0]["units"][0]["deadline"] = json!({"law":"key-limit","through_ms":1100});
+        input["assertions"].as_array_mut().unwrap().push(json!({
+            "statement":{"id":"key-limit","kind":"law","text":charter,"scope":"public","effective_ms":0},
+            "evidence":{"assertion":"key-limit","slot":"key-limit","line":12,"revealed_ms":if known{0}else{5000},"learned_ms":if known{0}else{300},"via":"Public record."},
+            "decision":"keep","until_ms":null
+        }));
+        let (root, mut s) = life_from("noor", &input.to_string());
+        let start = s.runtime.projection().unwrap().sim_time_ms;
+        consequence_tests::next_player(json!({"kind":"idle"}));
+        s.advance(1).unwrap();
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"WAIT","duration_ms":10_000}}),
+        );
+        s.advance(1).unwrap();
+        consequence_tests::next_player(
+            json!({"kind":"act","action":{"kind":"TRANSFER","item_id":"key","to_actor_id":"kit"}}),
+        );
+        s.advance(1).unwrap();
+        let end = s.runtime.projection().unwrap();
+        assert_eq!(end.sim_time_ms, start + if known { 1_000 } else { 10_000 });
+        assert!(end.current_facts.values().any(|f| !f.retired
+            && f.predicate == "ownership_transferred"
+            && f.subject_ref == "key"
+            && f.object.value == if known { "kit" } else { "liv" }));
+        let view = wire(&root, 2, "liv").to_string();
+        assert_eq!(view.contains(charter), known);
+        assert!(!view.contains("custody-through:") && !view.contains("Willow Bank"));
+        assert_eq!(s.runtime.replay_offline().unwrap(), end);
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
