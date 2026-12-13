@@ -49,6 +49,11 @@ pub(crate) enum Resolution {
     Replace(usize),
 }
 
+pub(crate) enum ReviewChoice {
+    Confirm,
+    Select(usize),
+}
+
 impl Draft {
     pub fn new(sources: &[String], origin_ms: u64) -> Result<Self> {
         let mut source = String::new();
@@ -280,7 +285,7 @@ impl Draft {
     pub fn review(
         self,
         later: &[u64],
-        mut approve: impl FnMut(&Value) -> Result<()>,
+        mut approve: impl FnMut(&Value) -> Result<ReviewChoice>,
     ) -> Result<Edition> {
         if self.active().next().is_none() {
             return Err(invalid());
@@ -297,33 +302,80 @@ impl Draft {
                 entry.id = format!("start-{}", i + 1);
                 entry.origin_ms = time;
             }
-            let bytes = serde_json::to_vec(&(&self.source, &entry, &self.assertions))
-                .map_err(|_| invalid())?;
-            entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
             entries.push(entry);
         }
-        let input = Interpretation {
+        let mut input = Interpretation {
             schema_version: "realworld.source-review/2".into(),
             source: self.source,
             entries,
             assertions: self.assertions,
         };
-        let dossier = serde_json::to_vec(&input).map_err(|_| invalid())?;
-        if dossier.len() > 1_048_576 {
-            return Err(Error::new("LIMIT_REACHED"));
+        'review: loop {
+            for entry in &mut input.entries {
+                // Rebind each origin to the same unbound entry and revised
+                // judgments. A previous origin ID is never a hash input.
+                entry.world_id.clear();
+                let bytes = serde_json::to_vec(&(&input.source, &*entry, &input.assertions))
+                    .map_err(|_| invalid())?;
+                entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
+            }
+            let dossier = serde_json::to_vec(&input).map_err(|_| invalid())?;
+            if dossier.len() > 1_048_576 {
+                return Err(Error::new("LIMIT_REACHED"));
+            }
+            let mut origins = Vec::new();
+            for entry in &input.entries {
+                let preview: Value = serde_json::from_str(&interpret(&dossier, &entry.id, None)?)
+                    .map_err(|_| invalid())?;
+                let token = preview["accept"]
+                    .as_str()
+                    .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
+                match approve(&preview)? {
+                    ReviewChoice::Confirm => {
+                        origins.push(interpret(&dossier, &entry.id, Some(token))?);
+                    }
+                    ReviewChoice::Select(index) => {
+                        select_alternative(&mut input.assertions, index)?;
+                        // Discard approvals and compiled bytes for the entire
+                        // edition; no file has been published by this loop.
+                        continue 'review;
+                    }
+                }
+            }
+            return Ok(Edition { dossier, origins });
         }
-        let mut origins = Vec::new();
-        for entry in input.entries {
-            let preview: Value = serde_json::from_str(&interpret(&dossier, &entry.id, None)?)
-                .map_err(|_| invalid())?;
-            let token = preview["accept"]
-                .as_str()
-                .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
-            approve(&preview)?;
-            origins.push(interpret(&dossier, &entry.id, Some(token))?);
-        }
-        Ok(Edition { dossier, origins })
     }
+}
+
+/// Only a fully resolved, explicitly authored conflict can be reselected.
+/// Keep the old assertion and its provenance in the review.
+fn select_alternative(assertions: &mut [Assertion], index: usize) -> Result<()> {
+    let selected = assertions.get(index).ok_or_else(invalid)?;
+    if selected.statement.kind == "development" {
+        return Err(invalid());
+    }
+    let mut winner = None;
+    let mut alternatives = false;
+    for (i, assertion) in assertions.iter().enumerate() {
+        if assertion.evidence.slot != selected.evidence.slot {
+            continue;
+        }
+        if assertion.statement.kind == "development" {
+            return Err(invalid());
+        }
+        match assertion.decision {
+            Decision::Keep if winner.is_none() => winner = Some(i),
+            Decision::Exclude => alternatives = true,
+            _ => return Err(Error::new("UNRESOLVED_SOURCE_REVIEW")),
+        }
+    }
+    let winner = winner.ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
+    if !alternatives {
+        return Err(invalid());
+    }
+    assertions[winner].decision = Decision::Exclude;
+    assertions[index].decision = Decision::Keep;
+    Ok(())
 }
 
 pub(crate) struct Edition {
