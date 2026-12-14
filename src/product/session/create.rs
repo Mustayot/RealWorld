@@ -1,7 +1,7 @@
 //! Private, offline author console. Only the compiled origin goes to visit.
 use super::presentation::inline;
 use crate::product_world::creator::{
-    Audience, Dates, Draft, Edition, Reading, Resolution, ReviewChoice,
+    Audience, Dates, Draft, Edition, InitialHolding, Reading, Resolution, ReviewChoice,
 };
 use crate::{Error, Result};
 use serde_json::Value;
@@ -239,6 +239,79 @@ fn readings(draft: &mut Draft, timeline: bool) -> Result<()> {
     }
 }
 
+// Use the compiler's entry scope, not the source disclosure or authored scope.
+fn usable_custody_fact(row: &Value, owner: &str) -> bool {
+    let statement = &row["claim"]["statement"];
+    statement["kind"] == "fact"
+        && row["disposition"] == "active"
+        && row["entry_scope"]
+            .as_str()
+            .is_some_and(|scope| scope == "public" || scope.strip_prefix("private:") == Some(owner))
+}
+
+fn edit_inventory(preview: &Value) -> Result<Option<Vec<InitialHolding>>> {
+    let actors = preview["entry"]["actors"].as_array().ok_or_else(invalid)?;
+    let rows = preview["index"].as_array().ok_or_else(invalid)?;
+    let mut holdings: Vec<InitialHolding> = Vec::new();
+    println!("替换此起点的整份物品清单。每件物品要有一条独立、能证明持有的事实。");
+    for (i, actor) in actors.iter().enumerate() {
+        println!(
+            "{}. {}",
+            i + 1,
+            inline(actor["name"].as_str().ok_or_else(invalid)?)
+        );
+    }
+    loop {
+        let choice = ask("持有人序号（空行确定新清单，「返回」保留旧清单）")?;
+        match choice.as_str() {
+            "" => return Ok(Some(holdings)),
+            "返回" => return Ok(None),
+            _ => {}
+        }
+        let owner = number(&choice)?;
+        let id = actors
+            .get(owner)
+            .and_then(|actor| actor["id"].as_str())
+            .ok_or_else(invalid)?;
+        let available = |i, row: &Value| {
+            usable_custody_fact(row, id) && !holdings.iter().any(|holding| holding.basis == i)
+        };
+        let mut found = false;
+        for (i, row) in rows
+            .iter()
+            .enumerate()
+            .filter(|(i, row)| available(*i, row))
+        {
+            let quote = row["claim"]["statement"]["text"]
+                .as_str()
+                .ok_or_else(invalid)?;
+            println!("依据 {} | {}", i + 1, inline(quote));
+            found = true;
+        }
+        if !found {
+            println!("这位人物在此起点没有可用的知情事实。");
+            continue;
+        }
+        let basis = number(&ask("选择明确说明这位人物持有此物的依据序号")?)?;
+        let row = rows
+            .get(basis)
+            .filter(|row| available(basis, row))
+            .ok_or_else(invalid)?;
+        let quote = row["claim"]["statement"]["text"]
+            .as_str()
+            .ok_or_else(invalid)?;
+        let name = ask("物品名（上述依据中的连续原文）")?;
+        if name.is_empty() || !quote.contains(&name) {
+            return Err(invalid());
+        }
+        holdings.push(InitialHolding {
+            owner,
+            basis,
+            label: name,
+        });
+    }
+}
+
 fn show_review(preview: &Value) -> Result<()> {
     let entry = &preview["entry"];
     let label = |value: &Value| -> Result<String> {
@@ -288,6 +361,31 @@ fn show_review(preview: &Value) -> Result<()> {
             .join("、")
     );
     let rows = preview["index"].as_array().ok_or_else(invalid)?;
+    for holding in entry["units"].as_array().ok_or_else(invalid)? {
+        let owner = holding["owner"].as_str().ok_or_else(invalid)?;
+        let (i, row) = rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row["claim"]["statement"]["id"] == holding["basis"])
+            .ok_or_else(invalid)?;
+        let status = if usable_custody_fact(row, owner) {
+            ""
+        } else {
+            "（当前不可用）"
+        };
+        println!(
+            "开局物品：{} · 持有人 {} · 依据 {}{}",
+            inline(holding["description"].as_str().ok_or_else(invalid)?),
+            label(&holding["owner"])?,
+            i + 1,
+            status,
+        );
+    }
+    if preview["inventory_needs_review"] == true {
+        println!(
+            "开局物品的依据已不再有效，或物品超出开局容量。请更正清单或重新改选；暂不能确认。"
+        );
+    }
     let mut groups = BTreeMap::new();
     for (index, row) in rows.iter().enumerate() {
         let slot = row["claim"]["evidence"]["slot"]
@@ -442,13 +540,19 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     }
     setting(&mut draft)?;
     readings(&mut draft, timeline)?;
-    let edition = draft.review(later, |preview| {
+    let edition = draft.review(later, |preview| loop {
         show_review(preview)?;
-        let answer = ask("确认此起点请输入 yes；改选同组判断请输入「改选 编号」，需重新确认所有起点；取消请输入 no")?;
+        let answer = ask("确认请输入 yes；改选输入「改选 编号」；编辑此起点的初始物品输入「物品」；取消请输入 no。任何改动都需重新确认所有起点")?;
         match answer.split_whitespace().collect::<Vec<_>>().as_slice() {
-            ["yes"] => Ok(ReviewChoice::Confirm),
-            ["改选", choice] => Ok(ReviewChoice::Select(number(choice)?)),
-            _ => Err(Error::new("UNRESOLVED_SOURCE_REVIEW")),
+            ["yes"] if preview["inventory_needs_review"] == true => {}
+            ["yes"] => return Ok(ReviewChoice::Confirm),
+            ["改选", choice] => return Ok(ReviewChoice::Select(number(choice)?)),
+            ["物品"] => {
+                if let Some(holdings) = edit_inventory(preview)? {
+                    return Ok(ReviewChoice::ReplaceInventory(holdings));
+                }
+            }
+            _ => return Err(Error::new("UNRESOLVED_SOURCE_REVIEW")),
         }
     })?;
     publish(Path::new(target), &edition)?;
