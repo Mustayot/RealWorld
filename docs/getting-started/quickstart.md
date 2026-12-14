@@ -312,7 +312,8 @@ Available commands:
 | Command | Purpose |
 | --- | --- |
 | `/recall` | Recall scoped entry history in a selected role without acting |
-| `/look` | Inspect the current scene and earlier witnessed changes without advancing |
+| `/look` | Inspect the current scene and up to five recent witnessed observations without advancing |
+| `/look all` | Inspect all witnessed observations available to the role, in order |
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |

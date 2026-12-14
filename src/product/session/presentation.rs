@@ -186,7 +186,7 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
     if !scene.observations.is_empty() {
         lines.push(
             if skip > 0 {
-                "最近的经历（/look 可查看更早的见闻）："
+                "最近的经历（/look all 可查看更早的见闻）："
             } else {
                 "此前的见闻："
             }
@@ -262,15 +262,19 @@ impl ProductSession {
         )
     }
 
-    pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
-        let scene = self.scene()?;
-        let mut text = context(&scene, self.fixture.player_vocabulary(), true);
+    fn inspection_text(&self, scene: &Scene, full: bool) -> String {
+        let mut text = context(scene, self.fixture.player_vocabulary(), full);
         if scene.pending {
             text.push_str(&format!("\n{PENDING}"));
         }
+        text
+    }
+
+    pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
+        let scene = self.scene()?;
         Ok(PlayerFrame {
             stop,
-            text,
+            text: self.inspection_text(&scene, true),
             receipts: scene
                 .observations
                 .iter()
@@ -360,7 +364,10 @@ impl ProductSession {
                 frame.report_incomplete(out);
                 frame.text
             }
-            "/look" => self.scene_frame(StepStop::Observed)?.text,
+            "/look" => {
+                let full = input.split_whitespace().eq(["/look", "all"]);
+                self.inspection_text(&self.scene()?, full)
+            }
             "/recall" => render_recall(out),
             "/status" => format_status(out),
             "/evidence" => format!("观察依据：{out}"),
@@ -375,7 +382,7 @@ impl ProductSession {
             "/quit" => "已保存并退出。".into(),
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
-                "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
+                "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
                 super::pacing::HELP
             ),
             _ => self.player_result(out)?.text,
