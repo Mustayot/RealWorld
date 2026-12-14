@@ -76,11 +76,17 @@ fn difference(from: &Value, from_number: usize, to: &Value, to_number: usize) ->
         }
         let statement = &claim["statement"];
         let evidence = &claim["evidence"];
+        let source_line = evidence["line"].as_u64().ok_or_else(invalid)?;
+        let line_key = source_line.to_string();
+        let source_passage = from["passages"][line_key.as_str()]
+            .as_str()
+            .ok_or_else(invalid)?;
         assertions_changed.push(json!({
             "assertion_id": statement["id"],
             "kind": statement["kind"],
-            "quote": statement["text"],
-            "source_line": evidence["line"],
+            "statement_text": statement["text"],
+            "source_line": source_line,
+            "source_passage": source_passage,
             "authored_audience": statement["scope"],
             "attributed_to": statement["attributed_to"],
             "effective_ms": statement["effective_ms"],

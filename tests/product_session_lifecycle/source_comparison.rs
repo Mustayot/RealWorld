@@ -79,7 +79,9 @@ fn compare_a_single_authored_dossier_without_recreating_or_publishing_it() {
     let changed = report["assertions_changed"].as_array().unwrap();
     assert_eq!(changed.len(), 3);
     assert_eq!(changed[0]["assertion_id"], "claim-1");
-    assert_eq!(changed[0]["quote"], "The kiln has two doors.");
+    assert_eq!(changed[0]["statement_text"], "The kiln has two doors.");
+    assert_eq!(changed[0]["source_passage"], "The kiln has two doors.");
+    assert!(changed[0].get("quote").is_none());
     assert_eq!(changed[0]["source_line"], 3);
     assert_eq!(changed[0]["revealed_ms"], 900);
     assert_eq!(changed[0]["learned_ms"], 500);
@@ -121,6 +123,36 @@ fn compare_a_single_authored_dossier_without_recreating_or_publishing_it() {
         assert_eq!(forwards["to"], backwards["from"]);
     }
     assert_eq!(checked(&source, ["1", "2"]), report);
+    assert_eq!(snapshot(&f.0), before);
+}
+
+#[test]
+fn comparison_distinguishes_interpreted_statements_from_source_passages() {
+    let f = Fixture::empty("compare-source-passage");
+    let source = f.0.join("review.json");
+    fs::write(
+        &source,
+        include_bytes!("../../docs/examples/source-review.json"),
+    )
+    .unwrap();
+    let before = snapshot(&f.0);
+    let report = checked(&source, ["1", "2"]);
+    let changed = report["assertions_changed"].as_array().unwrap();
+    let charter = changed
+        .iter()
+        .find(|row| row["assertion_id"] == "old-charter")
+        .unwrap();
+    assert_eq!(
+        charter["statement_text"],
+        "Countersigns may change hands through 1500 ms inclusive."
+    );
+    assert_eq!(charter["source_line"], 3);
+    assert_eq!(
+        charter["source_passage"],
+        "Each countersign may change hands only through the 1500th millisecond, inclusive."
+    );
+    assert!(charter.get("quote").is_none());
+    assert_ne!(charter["statement_text"], charter["source_passage"]);
     assert_eq!(snapshot(&f.0), before);
 }
 

@@ -153,7 +153,7 @@ Files covered: 155
      25011  src/product/world/reviewed.rs
       6594  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
-      4772  src/product/world/reviewed/interpretation/comparison.rs
+      5066  src/product/world/reviewed/interpretation/comparison.rs
      13006  src/product/world/reviewed/interpretation/creator.rs
      11132  src/product/world/reviewed_source.rs
      16146  src/product/world/seed.rs

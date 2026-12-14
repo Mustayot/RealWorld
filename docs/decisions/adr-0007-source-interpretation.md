@@ -157,8 +157,11 @@ No change to save, request, replay or digest formats.
 
 The author-only comparison reads one bounded dossier and uses the same
 compiler preview for both entry numbers. It compares each original indexed
-assertion, in source order. It does not infer that two claims mean the same
-thing, count a forecast as an accomplished event, or treat a promised
+assertion, in source order. A changed row labels the interpreted claim as
+`statement_text` and the cited original line as `source_passage`, with
+its one-based `source_line`. The claim need not be a verbatim quotation.
+It does not infer that two claims mean the same thing, count a forecast as
+an accomplished event, or treat a promised
 disclosure as someone's learning. Unresolved slots and pending assertions
 remain visible; no row can confer approval.
 

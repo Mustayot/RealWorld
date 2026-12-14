@@ -195,7 +195,9 @@ their one-based order in the dossier. No source IDs or approval are needed:
 ```
 
 The report keeps source order and separates applicability, the audience at
-entry, source disclosure and recorded learning. It lists changes and an
+entry, source disclosure and recorded learning. Each changed assertion
+distinguishes its interpreted `statement_text` from the original
+`source_passage` at the one-based `source_line`. It lists changes and an
 unchanged count, plus any unresolved rows and changed starting setup.
 Comparing a start with itself yields no changes. This report is private:
 it does not compile an origin, produce an acceptance token or update a save.
