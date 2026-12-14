@@ -265,14 +265,17 @@ visits. This rehearsal cannot open a live-bound save or improvise replies.
 
 With an output directory from `create`, choose `1` and give that
 directory instead of an individual file. Supply a new save directory, then
-choose the authored starting time and a role. The list reads only the
-compiled `origin.json`, `origin-2.json`, and subsequent numbered
-origins, never the original text or `review.json`. Dates are authored
-entry times, not the time of events in an existing life. The numbered
-origins must be consecutive with valid, compatible entries; there is
-no fallback for a missing first entry, a gap or a linked file. A retained
-complete prefix can be indistinguishable from a shorter edition.
-Selecting a direct origin file still works.
+choose the authored starting time and a role. The picker reads the count
+in `edition.json` (when present) and the numbered compiled origins, never
+the original text or `review.json`. Dates are authored entry times, not
+the time of events in an existing life. All numbered origins must be
+consecutive, valid and compatible; gaps and linked origins are refused.
+A marked edition also requires the declared number of origins. Copy
+`edition.json` with the origins. If a copy is incomplete, restore the
+missing files or create again in a new private directory. The count is
+not authenticity evidence. In a markerless legacy directory, a retained
+complete prefix can still appear to be a shorter edition. An explicitly
+selected direct origin file still works.
 The separate operator path below still requires explicit authorization.
 
 For non-interactive setup, choose an offered ID, not a display name. In play, try `/recall`, then

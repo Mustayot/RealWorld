@@ -3,6 +3,7 @@ use super::presentation::inline;
 use crate::product_world::creator::{
     Audience, Dates, Draft, Edition, InitialHolding, Reading, Resolution, ReviewChoice,
 };
+use crate::product_world::edition::{MANIFEST_NAME, encode_origin_count};
 use crate::{Error, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -470,6 +471,7 @@ fn origin_name(i: usize) -> String {
 }
 
 fn publish(root: &Path, edition: &Edition) -> Result<()> {
+    let manifest = encode_origin_count(edition.origins.len())?;
     let mut directory = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -477,7 +479,14 @@ fn publish(root: &Path, edition: &Edition) -> Result<()> {
         directory.mode(0o700);
     }
     directory.create(root).map_err(storage)?;
-    let files = std::iter::once(("review.json".to_owned(), edition.dossier.as_slice())).chain(
+    // Write the count before any origin. A partial marked directory must
+    // never be mistaken for a shorter complete edition.
+    let files = [
+        (MANIFEST_NAME.to_owned(), manifest.as_slice()),
+        ("review.json".to_owned(), edition.dossier.as_slice()),
+    ]
+    .into_iter()
+    .chain(
         edition
             .origins
             .iter()
@@ -556,7 +565,9 @@ pub(super) fn run(options: &[String]) -> Result<()> {
         }
     })?;
     publish(Path::new(target), &edition)?;
-    println!("已生成私密 review.json 和下列开局。用 visit 打开开局文件；所有文件都不要公开。");
+    println!(
+        "已生成私密 review.json、开局份数记录 edition.json 和下列开局。用 visit 打开开局文件；所有文件都不要公开。"
+    );
     for (i, start) in starts.iter().enumerate() {
         println!("{} 毫秒：{}", start, origin_name(i));
     }

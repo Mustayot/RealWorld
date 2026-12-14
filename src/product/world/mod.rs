@@ -8,6 +8,7 @@ pub(crate) struct RoleOption<'a> {
 }
 
 mod archive;
+pub(crate) mod edition;
 mod reviewed;
 use reviewed::ReviewedWorld;
 pub(crate) use reviewed::creator;
