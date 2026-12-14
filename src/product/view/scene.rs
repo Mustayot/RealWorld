@@ -78,11 +78,11 @@ impl Scene {
                 .map(str::to_owned)
         });
         // The current position does not by itself authorize the place's
-        // profile. Join the exact entity to its own player-visible receipt.
+        // profile. Join the exact entity to its own player-visible receipt;
+        // the entity's activation flag governs actors, not locations.
         let witnessed_description = location.filter(|_| description.is_none()).and_then(|id| {
             let place = projection.entities.get(id)?;
-            (place.active
-                && place.semantic_kind == "location"
+            (place.semantic_kind == "location"
                 && !place.profile_text.trim().is_empty()
                 && rows.iter().any(|(receipt, _)| {
                     projection.witnesses_entity(&receipt.receipt_id, "player", id)

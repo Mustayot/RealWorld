@@ -146,7 +146,7 @@ Files covered: 155
      47457  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       5302  src/product/view/recall.rs
-     12219  src/product/view/scene.rs
+     12258  src/product/view/scene.rs
      70655  src/product/wire.rs
       8919  src/product/world/archive.rs
      32860  src/product/world/mod.rs
