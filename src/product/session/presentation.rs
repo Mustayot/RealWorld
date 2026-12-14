@@ -156,7 +156,11 @@ fn position(scene: &Scene) -> String {
         "你在 {}。",
         inline(scene.location.as_deref().unwrap_or("尚未辨明的地方"))
     );
-    if let Some(description) = &scene.description {
+    if let Some(description) = scene
+        .description
+        .as_ref()
+        .or(scene.witnessed_description.as_ref())
+    {
         line.push_str(&inline(description));
     }
     if !scene.routes.is_empty() {
