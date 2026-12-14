@@ -104,7 +104,9 @@ impl Terminal {
                 Event::Paste(text) => {
                     if !self.draft.paste(&text) {
                         if !text.is_empty() {
-                            self.show(&mut io::stdout(), "仅接受单行文本，未粘贴。", false)?;
+                            let mut out = io::stdout().lock();
+                            self.show(&mut out, "仅接受单行文本，未粘贴。", false)?;
+                            out.flush()?;
                         }
                         // Rejection changes neither the draft nor the host
                         // editing hold or the current read deadline.
