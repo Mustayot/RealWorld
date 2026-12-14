@@ -50,6 +50,11 @@ stops and missed opportunities separately in #133 and #142.
 
 ## Input and limits
 
+The ordinary console's `/pause`, `/resume` and `/quit` controls do not
+accept arguments. An invalid suffix does not request a transition, restore
+a parked draft or exit. The command-stream protocol retains its existing
+parsing.
+
 The default line reader and pipes do not receive key or focus events.
 The opt-in xterm adapter uses a separate single-line editor. A delivered
 character or paste holds the next tick until submission or cancellation;

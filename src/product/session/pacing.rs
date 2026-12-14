@@ -84,7 +84,12 @@ impl Clock {
         let (output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
             if matches!(command, "/pause" | "/resume" | "/quit") {
-                return Err((output, error));
+                if input == command {
+                    return Err((output, error));
+                }
+                if error.code() == "UNSUPPORTED" {
+                    return Ok((format!("{command} 不接受参数。"), false));
+                }
             }
             // A typo must not permanently stop a quiet clock. A failed
             // attempt that may have reached a writer is different.
@@ -93,7 +98,7 @@ impl Clock {
             }
         }
         window.apply(&mut self.held);
-        Ok((output, command == "/quit"))
+        Ok((output, input == "/quit"))
     }
 
     fn tick(&mut self, session: &mut ProductSession, now: Instant) -> Result<Option<String>> {
@@ -227,7 +232,7 @@ pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
                         return Err(error);
                     }
                 };
-                if normalize_input_line(&line).split_whitespace().next() == Some("/resume")
+                if normalize_input_line(&line) == "/resume"
                     && let Reader::Terminal(terminal) = &mut reader
                 {
                     clock.editing = terminal.restore_draft();

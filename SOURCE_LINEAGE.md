@@ -125,12 +125,12 @@ Files covered: 155
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    178693  src/product/session/mod.rs
+    178915  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-      9033  src/product/session/pacing.rs
+      9209  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
-     15815  src/product/session/pacing/tests.rs
+     17210  src/product/session/pacing/tests.rs
      38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
