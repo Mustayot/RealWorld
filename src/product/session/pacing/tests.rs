@@ -122,6 +122,7 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
             "{text}"
         );
         assert!(clock.held);
+        let committed = session.runtime.projection().unwrap();
         for command in [
             "/look",
             "/recall",
@@ -136,6 +137,7 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
                 .tick(&mut session, clock.next + Duration::from_secs(999))
                 .unwrap();
             assert_eq!(session.cursor.next_step, 4, "{command}");
+            assert_eq!(session.runtime.projection().unwrap(), committed);
         }
         consequence_tests::next_player(
             json!({"kind":"speak","text":"The tide changed.","aside_to":"noor"}),
@@ -252,7 +254,12 @@ fn machine_commands_do_not_enable_pacing_or_ambient_speech() {
         session.dispatch("/step").unwrap_err().code(),
         "INVALID_SCHEMA"
     );
-    assert!(session.runtime.projection().unwrap().utterances.is_empty());
+    let head = session.runtime.projection().unwrap();
+    assert!(head.utterances.is_empty());
+    assert_eq!(
+        session.new_observations(head.seq).unwrap().text,
+        "暂无新的可见消息。"
+    );
     drop(session);
     fs::remove_dir_all(root).unwrap();
 }
@@ -292,5 +299,90 @@ fn a_failed_quiet_round_displays_the_stop_and_reserves_no_automatic_turn() {
         );
     }
     drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn quiet_commands_acknowledge_only_the_requested_scope() {
+    let (root, mut session) = test_session("quiet-commands");
+    let mut clock = fixture(&mut session);
+    let start = session.runtime.projection().unwrap().sim_time_ms;
+    let check = |session: &ProductSession, seconds: u64, line: &str| {
+        let ms = start + seconds * 1000;
+        assert_eq!(session.runtime.projection().unwrap().sim_time_ms, ms);
+        assert!(!line.contains("世界时钟"), "{line}");
+        assert!(!line.contains("Meet me by the shelves."), "{line}");
+        assert!(!line.contains("npc-b"), "{line}");
+    };
+
+    // Two people in the other room can speak while the player waits.
+    // Ordinary background steps with no player receipt remain unprinted.
+    for decision in [
+        json!({"kind":"idle"}),
+        json!({"kind":"speak","text":"Meet me by the shelves."}),
+        json!({"kind":"idle"}),
+        json!({"kind":"idle"}),
+        json!({"kind":"idle"}),
+        json!({"kind":"idle"}),
+    ] {
+        assert!(step(&mut clock, &mut session, decision).is_empty());
+    }
+    assert!(
+        session
+            .runtime
+            .projection()
+            .unwrap()
+            .utterances
+            .values()
+            .any(|u| u.speaker_ref == "npc-b" && u.listener_refs == ["npc-c"])
+    );
+    let before = session.cursor.next_step;
+    let reservations = session.status().unwrap()["call_settlement"]["reservations"].clone();
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    assert_eq!(session.cursor.next_step, before);
+    let (look, _) = clock.line(&mut session, "/look").unwrap();
+    check(&session, 31, &look);
+    let (silent, _) = clock.line(&mut session, "/silent").unwrap();
+    assert_eq!(silent, "你选择了沉默。暂无新的可见消息。");
+    check(&session, 61, &silent);
+    assert!(!clock.held);
+    assert_eq!(session.cursor.next_step, before);
+    assert_eq!(
+        session.status().unwrap()["call_settlement"]["reservations"],
+        reservations
+    );
+
+    clock.line(&mut session, "/pause").unwrap();
+    let frozen = session.runtime.projection().unwrap();
+    assert!(
+        clock
+            .tick(&mut session, clock.next + Duration::from_secs(86400))
+            .unwrap()
+            .is_none()
+    );
+    let (look, _) = clock.line(&mut session, "/look").unwrap();
+    check(&session, 61, &look);
+    assert_eq!(session.runtime.projection().unwrap(), frozen);
+    drop(session);
+
+    let mut cold = ProductSession::open(&root, None).unwrap();
+    let (opening, held) = cold.opening(&cold.banner()).unwrap();
+    assert!(!held && cold.cursor.paused);
+    check(&cold, 61, &opening);
+    assert_eq!(cold.runtime.projection().unwrap(), frozen);
+    let mut clock = fixture(&mut cold);
+    clock.line(&mut cold, "/resume").unwrap();
+    let (manual, _) = clock.line(&mut cold, "/step").unwrap();
+    check(&cold, 91, &manual);
+    assert_eq!(manual, "已收到单步请求。暂无新的可见消息。");
+    let round = json!({"before_seq":cold.runtime.projection().unwrap().seq,"actor_outcomes":[]});
+    assert_eq!(
+        cold.ordinary_line("/wait", &round).unwrap(),
+        "已收到等待一轮的请求。暂无新的可见消息。"
+    );
+    let final_state = cold.runtime.projection().unwrap();
+    assert_eq!(final_state, cold.runtime.replay_offline().unwrap());
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    drop(cold);
     fs::remove_dir_all(root).unwrap();
 }

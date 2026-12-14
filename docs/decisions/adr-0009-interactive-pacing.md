@@ -16,6 +16,10 @@ committed effect does not resend the effect.
 `/silent` is a deliberate one-step absence of a player submission, not
 a recorded answer, timed waiver or new action type. An earlier hold
 survives even an uneventful step. The coarse `/wait` remains explicit.
+For a plain quiet result, ordinary play acknowledges which request the
+player entered. The acknowledgement uses the input verb, not the world
+clock or scheduled work. It is not a receipt and does not generate a
+background frame.
 
 ## Which speech yields
 

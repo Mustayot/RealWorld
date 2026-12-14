@@ -8,6 +8,10 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
+- Distinguish explicit `/silent`, `/step` and `/wait` requests in quiet
+  [ordinary play](docs/decisions/adr-0009-interactive-pacing.md) without
+  displaying an internal world clock.
+
 - Reconsider an existing conflict at [creator review](docs/getting-started/quickstart.md#creating-from-text)
   without re-entering the source. A change requires reapproval of every
   starting point before any files are written.

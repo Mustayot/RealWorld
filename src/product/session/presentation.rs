@@ -351,7 +351,7 @@ impl ProductSession {
 
     pub(super) fn ordinary_line(&self, input: &str, out: &Value) -> Result<String> {
         let command = input.split_whitespace().next().unwrap_or_default();
-        Ok(match command {
+        let text = match command {
             "" => String::new(),
             "/step" | "/silent" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
             "/wait" => {
@@ -379,7 +379,19 @@ impl ProductSession {
                 super::pacing::HELP
             ),
             _ => self.player_result(out)?.text,
-        })
+        };
+        // Acknowledge the explicit request, never a duration or a scheduled outcome.
+        // Background frames and machine output do not use this renderer.
+        if text == QUIET && self.meta.matched_study.is_none() && !self.player_silent_control {
+            let request = match command {
+                "/silent" => "你选择了沉默。",
+                "/step" => "已收到单步请求。",
+                "/wait" => "已收到等待一轮的请求。",
+                _ => return Ok(text),
+            };
+            return Ok(format!("{request}{text}"));
+        }
+        Ok(text)
     }
 }
 
