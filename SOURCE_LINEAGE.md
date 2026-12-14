@@ -46,7 +46,7 @@ Files covered: 155
        104  src/foundation/mod.rs
       4873  src/foundation/sqlite_file.rs
      13744  src/foundation/wire.rs
-     70288  src/legacy/action.rs
+     70336  src/legacy/action.rs
       4987  src/legacy/administration.rs
       1088  src/legacy/autonomy.rs
      27156  src/legacy/domain.rs
@@ -122,7 +122,7 @@ Files covered: 155
      13120  src/product/session/consequence_tests/continuity.rs
      13602  src/product/session/consequence_tests/recall.rs
      20056  src/product/session/create.rs
-     16714  src/product/session/input_regressions.rs
+     18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
     178693  src/product/session/mod.rs
@@ -131,7 +131,7 @@ Files covered: 155
       9033  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
      15815  src/product/session/pacing/tests.rs
-     38089  src/product/session/player_input.rs
+     38285  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
      15911  src/product/session/presentation.rs
