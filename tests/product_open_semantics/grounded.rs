@@ -6,6 +6,7 @@ const METHOD: &str = "我照着旧信里的折痕，把纸条折成一只会认�
 const CARRY: &str =
     "Creased paper seeks its addressee. A returning tide carries a witness to the archive.";
 const STILL: &str = "Creases retain sound but cannot propel an object.";
+const DELIVERY_REPORT: &str = "The folded note reached you.";
 
 fn effect(w: &Wire, predicate: &str, destination: &str, cause: &str) -> Value {
     let state = w.state("ordinary_play");
@@ -73,15 +74,42 @@ fn decide(w: &Wire) -> Value {
     assert_eq!(w.actor(), "npc-a");
     assert!(!w.contains(METHOD));
     assert!(!w.contains("the creases seek a recipient"));
-    let received = w.state("ordinary_play")["facts"]
+    // Both arms hear the same claim. Only a witnessed, active transfer can
+    // establish custody; a speech receipt proves what was said, not delivery.
+    let report = w
+        .state("received_messages")
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["subject_ref"] == "note-paper");
-    if !received {
+        .find(|row| row["text"] == DELIVERY_REPORT && row["speaker_id"] == "player")
+        .expect("the listener received the common testimony");
+    let report_receipt = report["receipt"]["receipt_id"].as_str().unwrap();
+    let custody = w.state("ordinary_play")["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["subject_ref"] == "note-paper"
+                && row["predicate"] == "ownership_transferred"
+                && row["value"] == "npc-a"
+        });
+    let Some(custody) = custody else {
+        // Empty delivery fields are omitted from the scoped request.
         return json!({"kind":"idle"});
-    }
-    assert_eq!(w.state("deliveries")[0]["currently_held"], true);
+    };
+    let delivery = w
+        .state("deliveries")
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["item_id"] == "note-paper");
+    let custody_receipt = custody["receipt_id"].as_str().unwrap();
+    assert_ne!(custody_receipt, report_receipt);
+    assert!(
+        w.sources()
+            .any(|source| source["payload"]["source_receipt_refs"][0] == custody_receipt)
+    );
+    assert_eq!(delivery.unwrap()["currently_held"], true);
     assert_eq!(w.state("current_location"), "loc-commons");
     assert!(
         !w.state("reachable_location_ids")
@@ -136,10 +164,30 @@ fn receipt_of_a_novel_transfer_changes_an_independent_turn_after_reopen() {
             assert!(output.contains("cannot travel"), "{output}");
         }
         assert_eq!(server.request_count(), 1);
+        cli(
+            path,
+            "play",
+            &format!("/resume\n/say {DELIVERY_REPORT}\n/quit\n"),
+            true,
+        );
+        let reported = event_bytes(path);
+        assert_eq!(reported.len(), after.len() + 1);
+        assert_eq!(&reported[..after.len()], after);
+        let message = events(&reported[after.len()..]).pop().unwrap();
+        let changes = message["normalized_changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0]["op"], "utterance_record");
+        assert_eq!(changes[0]["data"]["exact_text"], DELIVERY_REPORT);
+        assert_eq!(
+            server.request_count(),
+            1,
+            "literal speech does not call a model"
+        );
+
         cli(path, "play", "/resume\n/step\n/quit\n", true);
         let log = event_bytes(path);
-        assert_eq!(&log[..after.len()], after);
-        let suffix = events(&log[after.len()..]);
+        assert_eq!(&log[..reported.len()], reported);
+        let suffix = events(&log[reported.len()..]);
         let world: Vec<_> = suffix
             .iter()
             .filter(|e| !e["normalized_changes"].as_array().unwrap().is_empty())
