@@ -12,6 +12,10 @@ a semantic package version plus a separate research snapshot name.
   without re-entering the source. A change requires reapproval of every
   starting point before any files are written.
 
+- [Compare reviewed starts](docs/decisions/adr-0007-source-interpretation.md#comparing-reviewed-starts)
+  from the same local dossier without writing an origin. See what changes
+  in source evidence and starting setup before approving an entry.
+
 - Choose [source-backed starting possessions](docs/getting-started/quickstart.md#adding-starting-possessions)
   in the private creator review without editing a world file. Each start
   has its own list and any edit requires fresh confirmation.

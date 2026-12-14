@@ -1,4 +1,5 @@
 //! Private authoring workspace. No save, request or reducer reads this file.
+mod comparison;
 pub(crate) mod creator;
 use super::{
     Actor, Error, IndexedOrigin, Location, Provenance, Result, ReviewedWorld, Statement, Unit,
@@ -208,16 +209,20 @@ impl super::ProductWorldFixture {
         entry: &str,
         acceptance: Option<&str>,
     ) -> Result<String> {
-        const LIMIT: u64 = 1_048_576;
-        let mut input = Vec::new();
-        File::open(path)
-            .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut input))
-            .map_err(|_| Error::new("STORAGE_ERROR"))?;
-        if input.len() as u64 > LIMIT {
-            return Err(Error::new("LIMIT_REACHED"));
-        }
-        interpret(&input, entry, acceptance)
+        interpret(&read_source(path)?, entry, acceptance)
     }
+}
+
+fn read_source(path: &Path) -> Result<Vec<u8>> {
+    const LIMIT: u64 = 1_048_576;
+    let mut input = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut input))
+        .map_err(|_| Error::new("STORAGE_ERROR"))?;
+    if input.len() as u64 > LIMIT {
+        return Err(Error::new("LIMIT_REACHED"));
+    }
+    Ok(input)
 }
 
 #[cfg(test)]
