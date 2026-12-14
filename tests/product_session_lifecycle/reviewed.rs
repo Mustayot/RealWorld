@@ -514,3 +514,113 @@ fn visit_does_not_guess_a_role_or_fall_back_to_offline() {
     assert_eq!(snapshot(&life.0), before);
     fs::remove_file(file).unwrap();
 }
+
+const EDITION_FACT: &str = "The bell has a cracked rim.";
+
+fn author_timed_edition(root: &Path) -> std::path::PathBuf {
+    fs::create_dir_all(root).unwrap();
+    let notes = root.join("notes.txt");
+    fs::write(
+        &notes,
+        format!("Jun and Liv tend the Salt Yard.\n{EDITION_FACT}\n"),
+    )
+    .unwrap();
+    let edition = root.join("edition");
+    let output = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(&edition)
+        .args(["--timeline", "--source"])
+        .arg(&notes)
+        .output_with_input(
+            b"499 500\nSalt Yard\nOpen kettles.\n\nJun\nworker\n\nLiv\nkeeper\n\n\n1 2\n\
+              2\n\n1\n2\nI inspected the bell.\n10\n\n999\n500\n0\nyes\nyes\n",
+        )
+        .unwrap();
+    assert_success(&output);
+    edition
+}
+
+#[test]
+fn visit_selects_a_compiled_edition_start_and_reopens_without_author_files() {
+    let work = Fixture::empty("visit-reviewed-edition");
+    let edition = author_timed_edition(&work.0);
+    // A role picker needs neither the source nor the private editorial dossier.
+    fs::remove_file(edition.join("review.json")).unwrap();
+    fs::remove_file(work.0.join("notes.txt")).unwrap();
+    let direct = Fixture::empty("unchanged-file-entry");
+    assert_success(&visit(&format!(
+        "1\n{}\n{}\n2\n/quit\n",
+        edition.join("origin.json").display(),
+        direct.0.display()
+    )));
+
+    let mut lives = vec![];
+    for (start, file) in [(1, "origin.json"), (2, "origin-2.json")] {
+        let life = Fixture::empty("edition-life");
+        let compiled: Value =
+            serde_json::from_slice(&fs::read(edition.join(file)).unwrap()).unwrap();
+        let output = visit(&format!(
+            "1\n{}\n{}\n{start}\n2\n/recall\n/quit\n",
+            edition.display(),
+            life.0.display(),
+        ));
+        assert_success(&output);
+        let text = String::from_utf8(output.stdout).unwrap();
+        let (menu, play) = text.split_once("输入起点序号").unwrap();
+        assert!(menu.contains("1. 开局 499 毫秒") && menu.contains("2. 开局 500 毫秒"));
+        assert!(!menu.contains(EDITION_FACT) && !menu.contains("I inspected"));
+        assert_eq!(play.contains(EDITION_FACT), start == 2);
+        assert!(play.contains("你是Liv"));
+        assert_eq!(replay(&life)["world_id"], compiled["world_id"]);
+        lives.push(life);
+    }
+
+    fs::remove_file(edition.join("origin.json")).unwrap();
+    fs::remove_file(edition.join("origin-2.json")).unwrap();
+    for (i, life) in lives.iter().enumerate() {
+        let output = visit(&format!("2\n{}\n/recall\n/quit\n", life.0.display()));
+        assert_success(&output);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).contains(EDITION_FACT),
+            i == 1
+        );
+        assert_eq!(replay(life)["live_posts"], 0);
+    }
+}
+
+#[test]
+fn an_incomplete_or_aborted_edition_choice_never_creates_a_save() {
+    let work = Fixture::empty("invalid-visit-edition");
+    let edition = author_timed_edition(&work.0);
+    let life = Fixture::empty("no-edition-life");
+    let try_visit = |choices| {
+        let output = visit(&format!(
+            "1\n{}\n{}\n{choices}",
+            edition.display(),
+            life.0.display()
+        ));
+        assert!(!output.status.success(), "{choices}");
+        assert!(!life.0.exists());
+    };
+    for choice in ["", "0\n", "3\n", "2\n", "2\n0\n", "2\n3\n"] {
+        try_visit(choice);
+    }
+
+    let later = edition.join("origin-2.json");
+    let bytes = fs::read(&later).unwrap();
+    fs::write(&later, b"not a compiled origin").unwrap();
+    try_visit("1\n2\n/quit\n");
+    fs::write(&later, fs::read(edition.join("origin.json")).unwrap()).unwrap();
+    try_visit("1\n2\n/quit\n");
+    fs::remove_file(&later).unwrap();
+    fs::write(edition.join("origin-3.json"), &bytes).unwrap();
+    try_visit("1\n2\n/quit\n");
+
+    #[cfg(unix)]
+    {
+        let elsewhere = work.0.join("separate-origin.json");
+        fs::write(&elsewhere, &bytes).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &later).unwrap();
+        try_visit("1\n2\n/quit\n");
+    }
+}

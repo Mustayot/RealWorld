@@ -28,6 +28,10 @@ a semantic package version plus a separate research snapshot name.
   from local text, choose between competing readings and enter through
   the offline role picker without writing world data by hand.
 
+- Choose a compiled [starting point inside a creator edition](docs/getting-started/quickstart.md#choosing-a-role)
+  in `visit` without having to find individual files. The menu uses
+  authored times, not a saved world's clock or the private source review.
+
 - Retrieve older [witnessed places](docs/decisions/adr-0011-receipt-recall.md#ordinary-player-place-cues)
   by name during ordinary player interpretation without making them routes.
 
