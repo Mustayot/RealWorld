@@ -134,7 +134,7 @@ Files covered: 155
      38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     15911  src/product/session/presentation.rs
+     18236  src/product/session/presentation.rs
      25422  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
@@ -149,7 +149,7 @@ Files covered: 155
      11486  src/product/view/scene.rs
      70655  src/product/wire.rs
       8919  src/product/world/archive.rs
-     32860  src/product/world/mod.rs
+     33386  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
      10998  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs

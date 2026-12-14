@@ -247,6 +247,21 @@ impl<'a> PlayerVocabulary<'a> {
         }
     }
 
+    /// The occupation carried by the public cast, never the private profile.
+    pub(crate) fn public_actor_role(self, id: &str) -> Option<&'a str> {
+        match self.0 {
+            Definition::Builtin(d) => d
+                .actors
+                .iter()
+                .find_map(|&(key, _, role, _)| (key == id).then_some(role)),
+            Definition::Reviewed(w) => w
+                .actors
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.role.as_str()),
+        }
+    }
+
     pub(crate) fn location_id(self, text: &str) -> Option<&'a str> {
         let text = location_term(text);
         match self.0 {

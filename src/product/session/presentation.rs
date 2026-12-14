@@ -7,6 +7,7 @@ use super::{
 use crate::product_view::scene::{Detail, Observation, Scene};
 use crate::{OpenFact, OpenObjectKind, Result};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 const PENDING: &str = "时间停在这里，是否回应由你决定。";
 const QUIET: &str = "暂无新的可见消息。";
@@ -29,6 +30,52 @@ fn actor(names: PlayerVocabulary, id: &str) -> String {
     } else {
         inline(names.actor_name(id).unwrap_or("有人"))
     }
+}
+
+// Only people in receipt-backed speech belong in the name comparison. A
+// name elsewhere in the authored roster must not change a visible label.
+fn conversation_labels<'a>(
+    scene: &'a Scene,
+    names: PlayerVocabulary<'_>,
+) -> BTreeMap<&'a str, String> {
+    let mut seen = BTreeSet::new();
+    let mut groups: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for detail in scene.observations.iter().flat_map(|row| &row.details) {
+        let participants = match detail {
+            Detail::Heard { speaker, .. } => std::slice::from_ref(speaker),
+            Detail::Said { audience, .. } => audience.as_slice(),
+            _ => continue,
+        };
+        for id in participants.iter().map(String::as_str) {
+            if id != "player" && seen.insert(id) {
+                groups.entry(actor(names, id)).or_default().push(id);
+            }
+        }
+    }
+    let mut labels = BTreeMap::new();
+    for (name, group) in groups.into_iter().filter(|(_, group)| group.len() > 1) {
+        let roles: Vec<_> = group
+            .iter()
+            .map(|id| names.public_actor_role(id).map(inline).unwrap_or_default())
+            .collect();
+        for (index, (id, role)) in group.into_iter().zip(&roles).enumerate() {
+            let role = role.trim();
+            let qualifier = if role.is_empty() {
+                format!("第 {} 位", index + 1)
+            } else {
+                let same_role = |candidate: &&String| candidate.trim() == role;
+                if roles.iter().filter(same_role).count() > 1 {
+                    // Receipt order, not catalog order or the logical ID.
+                    let number = roles[..index].iter().filter(same_role).count() + 1;
+                    format!("{role} {number}")
+                } else {
+                    role.to_owned()
+                }
+            };
+            labels.insert(id, format!("{name}（{qualifier}）"));
+        }
+    }
+    labels
 }
 
 fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) -> String {
@@ -81,7 +128,13 @@ fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) 
     }
 }
 
-fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String {
+fn describe(
+    scene: &Scene,
+    names: PlayerVocabulary,
+    labels: &BTreeMap<&str, String>,
+    row: &Observation,
+) -> String {
+    let speech_actor = |id: &str| labels.get(id).cloned().unwrap_or_else(|| actor(names, id));
     let mut lines = Vec::new();
     if row.order_unknown {
         lines.push("这几项的先后次序无法确认。".into());
@@ -98,7 +151,7 @@ fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String
                     "speech" => "说",
                     _ => "传来消息",
                 };
-                format!("{}{how}：「{}」", actor(names, speaker), inline(text))
+                format!("{}{how}：「{}」", speech_actor(speaker), inline(text))
             }
             Detail::Said {
                 audience,
@@ -107,7 +160,7 @@ fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String
             } => {
                 let to = audience
                     .iter()
-                    .map(|id| actor(names, id))
+                    .map(|id| speech_actor(id))
                     .collect::<Vec<_>>()
                     .join("、");
                 let how = if channel == "whisper" {
@@ -192,10 +245,11 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
             }
             .into(),
         );
+        let labels = conversation_labels(scene, names);
         lines.extend(
             scene.observations[skip..]
                 .iter()
-                .map(|row| describe(scene, names, row)),
+                .map(|row| describe(scene, names, &labels, row)),
         );
     }
     lines.join("\n")
@@ -284,8 +338,9 @@ impl ProductSession {
         let names = self.fixture.player_vocabulary();
         let mut receipts = Vec::new();
         let mut lines = Vec::new();
+        let labels = conversation_labels(&scene, names);
         for row in scene.observations.iter().filter(|row| row.seq > after) {
-            lines.push(describe(&scene, names, row));
+            lines.push(describe(&scene, names, &labels, row));
             receipts.push(row.receipt.receipt_id.clone());
         }
         let stop = if lines.is_empty() {
@@ -316,13 +371,14 @@ impl ProductSession {
         if let Some(id) = output["event_id"].as_str() {
             let scene = self.scene()?;
             let names = self.fixture.player_vocabulary();
+            let labels = conversation_labels(&scene, names);
             for row in scene
                 .observations
                 .iter()
                 .filter(|o| o.receipt.event_id == id)
             {
                 receipts.push(row.receipt.receipt_id.clone());
-                lines.push(describe(&scene, names, row));
+                lines.push(describe(&scene, names, &labels, row));
                 if scene
                     .location_receipt
                     .as_ref()
