@@ -12,6 +12,10 @@ a semantic package version plus a separate research snapshot name.
   without re-entering the source. A change requires reapproval of every
   starting point before any files are written.
 
+- Choose [source-backed starting possessions](docs/getting-started/quickstart.md#adding-starting-possessions)
+  in the private creator review without editing a world file. Each start
+  has its own list and any edit requires fresh confirmation.
+
 - [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
   in one private source review. Distinguish when a fact held, when the
   source disclosed it and when the selected character learned it.
