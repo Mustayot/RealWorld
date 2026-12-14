@@ -261,7 +261,11 @@ a role. Use paths without shell quotes. The session opens paused. Inspect
 with `/look` or `/recall` and use `/resume` when ready. While running,
 `/fork <new directory>` keeps you in the original. After `/quit`, choose
 `2` in `visit` and enter either directory. The Chinese prompts guide both
-visits. This rehearsal cannot open a live-bound save or improvise replies.
+visits. With terminal input and output, an invalid start or role number
+asks again without losing the earlier selections or creating a save.
+Scripted input still stops at the first invalid number, and end of input
+stops either mode. This rehearsal cannot open a live-bound save or
+improvise replies.
 
 With an output directory from `create`, choose `1` and give that
 directory instead of an individual file. Supply a new save directory, then
