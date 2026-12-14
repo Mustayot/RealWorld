@@ -39,7 +39,8 @@ fn conversation_labels<'a>(
     names: PlayerVocabulary<'_>,
 ) -> BTreeMap<&'a str, String> {
     let mut seen = BTreeSet::new();
-    let mut groups: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    let mut name_counts = BTreeMap::new();
+    let mut witnessed = Vec::new();
     for detail in scene.observations.iter().flat_map(|row| &row.details) {
         let participants = match detail {
             Detail::Heard { speaker, .. } => std::slice::from_ref(speaker),
@@ -48,32 +49,60 @@ fn conversation_labels<'a>(
         };
         for id in participants.iter().map(String::as_str) {
             if id != "player" && seen.insert(id) {
-                groups.entry(actor(names, id)).or_default().push(id);
+                let name = actor(names, id);
+                *name_counts.entry(name.clone()).or_insert(0) += 1;
+                witnessed.push((id, name));
             }
         }
     }
-    let mut labels = BTreeMap::new();
-    for (name, group) in groups.into_iter().filter(|(_, group)| group.len() > 1) {
-        let roles: Vec<_> = group
-            .iter()
-            .map(|id| names.public_actor_role(id).map(inline).unwrap_or_default())
-            .collect();
-        for (index, (id, role)) in group.into_iter().zip(&roles).enumerate() {
-            let role = role.trim();
-            let qualifier = if role.is_empty() {
-                format!("第 {} 位", index + 1)
-            } else {
-                let same_role = |candidate: &&String| candidate.trim() == role;
-                if roles.iter().filter(same_role).count() > 1 {
-                    // Receipt order, not catalog order or the logical ID.
-                    let number = roles[..index].iter().filter(same_role).count() + 1;
-                    format!("{role} {number}")
-                } else {
-                    role.to_owned()
-                }
-            };
-            labels.insert(id, format!("{name}（{qualifier}）"));
+
+    // Reserve actual visible names and unique public occupation labels
+    // before generating any suffix. Compare complete rendered strings:
+    // an authored occupation such as "Engineer 1" is not a generated index.
+    let mut used: BTreeSet<_> = name_counts.keys().cloned().collect();
+    let mut preferred_counts = BTreeMap::new();
+    let mut namesakes = Vec::new();
+    for (id, name) in witnessed {
+        if name_counts[&name] < 2 {
+            continue;
         }
+        let occupation = names.public_actor_role(id).map(inline).unwrap_or_default();
+        let occupation = occupation.trim().to_owned();
+        let preferred = if occupation.is_empty() {
+            None
+        } else {
+            let label = format!("{name}（{occupation}）");
+            *preferred_counts.entry(label.clone()).or_insert(0) += 1;
+            Some(label)
+        };
+        namesakes.push((id, name, occupation, preferred));
+    }
+
+    let mut labels = BTreeMap::new();
+    let mut needs_number = Vec::new();
+    for (id, name, occupation, preferred) in namesakes {
+        if let Some(label) = preferred
+            && preferred_counts[&label] == 1
+            && used.insert(label.clone())
+        {
+            labels.insert(id, label);
+        } else {
+            needs_number.push((id, name, occupation));
+        }
+    }
+    // This queue is in first-witnessed order, not catalog or logical-ID order.
+    for (id, name, occupation) in needs_number {
+        let label = (1..)
+            .map(|number| {
+                if occupation.is_empty() {
+                    format!("{name}（第 {number} 位）")
+                } else {
+                    format!("{name}（{occupation} {number}）")
+                }
+            })
+            .find(|label| used.insert(label.clone()))
+            .expect("a finite set of visible labels cannot exhaust numbering");
+        labels.insert(id, label);
     }
     labels
 }
@@ -487,4 +516,126 @@ fn unsettled(out: &Value) -> String {
         return "离线模拟无法判断这次尝试，世界没有因此改变。".into();
     }
     "没有可确认的新变化。".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Action;
+    use crate::product_demo::{ProductWorldFixture, init_fixture, role_tests::act_as};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn final_namesake_labels_stay_distinct_in_heard_and_authored_speech() {
+        let root = std::env::temp_dir().join(format!(
+            "realworld-namesakes-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&root).unwrap();
+        let source = root.join("origin.json");
+        let save = root.join("life");
+        let mut origin: Value =
+            serde_json::from_str(include_str!("../../../docs/examples/messenger.json")).unwrap();
+        for actor in origin["actors"].as_array_mut().unwrap() {
+            let role = match actor["id"].as_str().unwrap() {
+                "boatman" | "porter" => "Engineer",
+                "host" => "Engineer 1",
+                _ => continue,
+            };
+            actor["name"] = json!("Ira");
+            actor["role"] = json!(role);
+            actor["location"] = json!("landing");
+        }
+        fs::write(&source, origin.to_string()).unwrap();
+        init_fixture(
+            &save,
+            ProductWorldFixture::reviewed_entry(&source, None).unwrap(),
+        )
+        .unwrap();
+        fs::remove_file(source).unwrap();
+        let mut session = ProductSession::open(&save, None).unwrap();
+        let before = session.runtime.projection().unwrap();
+        let spoken = [
+            (
+                "boatman",
+                "speech",
+                "First report.",
+                "Ira（Engineer 2）说：「First report.」",
+            ),
+            (
+                "host",
+                "whisper",
+                "Second report.",
+                "Ira（Engineer 1）低声对你说：「Second report.」",
+            ),
+            (
+                "porter",
+                "speech",
+                "Third report.",
+                "Ira（Engineer 3）说：「Third report.」",
+            ),
+        ];
+        for (actor, channel, words, _) in spoken {
+            act_as(
+                &mut session,
+                actor,
+                Action::Communicate {
+                    recipient_ids: vec!["player".into()],
+                    channel: channel.into(),
+                    speech_text: words.into(),
+                },
+            );
+        }
+        let frame = session.new_observations(before.seq).unwrap();
+        assert_eq!(frame.receipts.len(), 3);
+        let heard: Vec<_> = frame
+            .text
+            .lines()
+            .filter(|line| line.contains("report."))
+            .collect();
+        assert_eq!(
+            heard,
+            spoken.map(|(_, _, _, line)| line),
+            "{}",
+            frame.text
+        );
+
+        let player_line = session.handle_line("/say I will check the ferry.");
+        let audience = player_line
+            .strip_prefix("你对")
+            .and_then(|line| line.strip_suffix("说：「I will check the ferry.」"))
+            .unwrap();
+        let mut actual: Vec<_> = audience.split('、').collect();
+        actual.sort_unstable();
+        assert_eq!(
+            actual,
+            ["Ira（Engineer 1）", "Ira（Engineer 2）", "Ira（Engineer 3）"]
+        );
+        let after = session.runtime.projection().unwrap();
+        assert_eq!(after.current_facts, before.current_facts);
+        let utterance = after
+            .utterances
+            .values()
+            .find(|u| u.exact_text == "I will check the ferry.")
+            .unwrap();
+        assert_eq!(utterance.speaker_ref, "player");
+        let mut listeners = utterance.listener_refs.clone();
+        listeners.sort_unstable();
+        assert_eq!(listeners, ["boatman", "host", "porter"]);
+        drop(session);
+
+        let mut cold = ProductSession::open(&save, None).unwrap();
+        let look = cold.handle_line("/look");
+        for line in heard.into_iter().chain([player_line.as_str()]) {
+            assert!(look.lines().any(|row| row == line), "{look}");
+        }
+        assert_eq!(cold.runtime.replay_offline().unwrap(), after);
+        drop(cold);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
