@@ -65,6 +65,9 @@ a semantic package version plus a separate research snapshot name.
 
 ### Fixed
 
+- Esc discards the parked draft after terminal focus loss. Rejecting a
+  multiline paste with no existing draft no longer holds quiet play.
+
 - Keep a speaker's [last scheduled question](docs/decisions/adr-0011-receipt-recall.md#pending-speech-at-a-checkpoint)
   available after a fork. The next decision can see both the original
   words and a reply without treating silence as an answer.

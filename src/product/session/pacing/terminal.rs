@@ -13,8 +13,41 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct Terminal {
-    draft: String,
+    draft: Draft,
+}
+
+#[derive(Default)]
+struct Draft {
+    current: String,
     parked: Option<String>,
+}
+
+impl Draft {
+    fn park(&mut self) {
+        if self.parked.is_none() && !self.current.is_empty() {
+            self.parked = Some(std::mem::take(&mut self.current));
+        }
+    }
+
+    fn restore(&mut self) -> bool {
+        if let Some(parked) = self.parked.take() {
+            self.current = parked;
+        }
+        !self.current.is_empty()
+    }
+
+    fn discard(&mut self) {
+        self.current.clear();
+        self.parked = None;
+    }
+
+    fn paste(&mut self, text: &str) -> bool {
+        if text.is_empty() || text.chars().any(char::is_control) {
+            return false;
+        }
+        self.current.push_str(text);
+        true
+    }
 }
 
 impl Drop for Terminal {
@@ -33,10 +66,7 @@ impl Terminal {
     }
 
     pub(super) fn restore_draft(&mut self) -> bool {
-        if let Some(draft) = self.parked.take() {
-            self.draft = draft;
-        }
-        !self.draft.is_empty()
+        self.draft.restore()
     }
 
     fn prompt(&self, out: &mut impl Write) -> io::Result<()> {
@@ -45,7 +75,7 @@ impl Terminal {
             .map(|(width, _)| usize::from(width))
             .filter(|w| *w != 0)
             .unwrap_or(40);
-        write!(out, "{}", display_strip(&self.draft, columns))
+        write!(out, "{}", display_strip(&self.draft.current, columns))
     }
 
     pub(super) fn show(&self, out: &mut impl Write, text: &str, quit: bool) -> io::Result<()> {
@@ -56,21 +86,29 @@ impl Terminal {
         Ok(())
     }
 
+    fn repaint(&self) -> io::Result<()> {
+        let mut out = io::stdout().lock();
+        write!(out, "\r{}", Clear(ClearType::CurrentLine))?;
+        self.prompt(&mut out)?;
+        out.flush()
+    }
+
     pub(super) fn read(&mut self, timeout: Duration) -> io::Result<Input> {
         let deadline = Instant::now() + timeout;
         while event::poll(deadline.saturating_duration_since(Instant::now()))? {
             match event::read()? {
                 Event::FocusLost => {
-                    if self.parked.is_none() && !self.draft.is_empty() {
-                        self.parked = Some(std::mem::take(&mut self.draft));
-                    }
+                    self.draft.park();
                     return Ok(Input::FocusLost);
                 }
                 Event::Paste(text) => {
-                    if text.chars().any(char::is_control) {
-                        self.show(&mut io::stdout(), "仅接受单行文本，未粘贴。", false)?;
-                    } else {
-                        self.draft.push_str(&text);
+                    if !self.draft.paste(&text) {
+                        if !text.is_empty() {
+                            self.show(&mut io::stdout(), "仅接受单行文本，未粘贴。", false)?;
+                        }
+                        // Rejection changes neither the draft nor the host
+                        // editing hold or the current read deadline.
+                        continue;
                     }
                 }
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
@@ -81,24 +119,24 @@ impl Terminal {
                         }
                     }
                     match key.code {
-                        KeyCode::Char(c) if !c.is_control() => self.draft.push(c),
+                        KeyCode::Char(c) if !c.is_control() => self.draft.current.push(c),
                         KeyCode::Backspace => {
-                            self.draft.pop();
+                            self.draft.current.pop();
                         }
-                        KeyCode::Enter => return Ok(Input::Line(std::mem::take(&mut self.draft))),
+                        KeyCode::Enter => {
+                            return Ok(Input::Line(std::mem::take(&mut self.draft.current)));
+                        }
                         KeyCode::Esc => {
-                            self.draft.clear();
-                            return Ok(Input::Line(String::new()));
+                            self.draft.discard();
+                            self.repaint()?;
+                            return Ok(Input::DraftDiscarded);
                         }
                         _ => continue,
                     }
                 }
                 _ => continue,
             }
-            let mut out = io::stdout().lock();
-            write!(out, "\r{}", Clear(ClearType::CurrentLine))?;
-            self.prompt(&mut out)?;
-            out.flush()?;
+            self.repaint()?;
             return Ok(Input::Editing);
         }
         Ok(Input::Timeout)
@@ -133,4 +171,33 @@ fn preview_keeps_wide_text_on_one_row_without_splitting_utf8() {
     assert_eq!(display_strip(words, 6), "< 🛶");
     assert_eq!(display_strip(words, 14), "> Hello渡口🛶");
     assert_eq!(display_strip(words, 1), "");
+}
+
+#[test]
+fn discard_clears_parked_and_current_unsubmitted_input() {
+    let mut draft = Draft::default();
+    assert!(draft.paste("wait near the door"));
+    draft.park();
+    assert!(draft.current.is_empty());
+    assert!(draft.paste("unsubmitted replacement"));
+    draft.discard();
+    assert!(draft.current.is_empty());
+    assert!(!draft.restore());
+    assert!(draft.parked.is_none());
+}
+
+#[test]
+fn rejected_paste_preserves_idle_current_and_parked_input() {
+    let mut draft = Draft::default();
+    assert!(!draft.paste(""));
+    assert!(!draft.paste("two\nlines"));
+    assert!(!draft.restore());
+
+    assert!(draft.paste("ask about the garden"));
+    draft.park();
+    assert!(draft.paste("unfinished"));
+    assert!(!draft.paste("replace\nthis"));
+    assert_eq!(draft.current, "unfinished");
+    assert!(draft.restore());
+    assert_eq!(draft.current, "ask about the garden");
 }
