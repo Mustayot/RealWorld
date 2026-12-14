@@ -121,15 +121,15 @@ Files covered: 155
      38981  src/product/session/consequence_tests.rs
      13120  src/product/session/consequence_tests/continuity.rs
      13602  src/product/session/consequence_tests/recall.rs
-     16029  src/product/session/create.rs
+     20056  src/product/session/create.rs
      16714  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
     178693  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-      8953  src/product/session/pacing.rs
-      4979  src/product/session/pacing/terminal.rs
+      9033  src/product/session/pacing.rs
+      6809  src/product/session/pacing/terminal.rs
      12042  src/product/session/pacing/tests.rs
      38089  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
@@ -154,7 +154,7 @@ Files covered: 155
       6594  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
       5066  src/product/world/reviewed/interpretation/comparison.rs
-     13006  src/product/world/reviewed/interpretation/creator.rs
+     15629  src/product/world/reviewed/interpretation/creator.rs
      11132  src/product/world/reviewed_source.rs
      16146  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs

@@ -140,8 +140,8 @@ output directory and a new save. Never publish the private `review.json`,
 
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
-Use the editor workflow below for initial inventory or a different cast,
-position, goal or map at each start.
+Use the editor workflow below for timed handoff constraints or a different
+cast, position, goal or map at each start.
 
 ### Comparing starting times
 
@@ -169,6 +169,22 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    `/recall` shows the discovery only in the second life. As Jun it
    appears in neither. Waiting in the first life cannot deliver the
    second life's memory. Only events in that life can change what you know.
+
+### Adding starting possessions
+
+At a start's private review, enter `物品`. Choose the holder, an
+active fact that the holder knows, and an item name quoted from that fact.
+For example, after keeping *Liv carries the brass token*, select Liv and
+enter `brass token`. Choose the fact that actually shows who has the item.
+Rumors, rejected readings and facts unknown to that holder cannot be used.
+
+This replaces only the displayed start's list. Enter a blank holder to
+finish (or remove all items with an empty list); `返回` keeps the old
+list. The review shows each item, owner and cited fact. If a conflict
+change invalidates a citation, explicitly revise the list or restore the
+reading. The program does not silently substitute an owner or citation.
+Reconfirm every start before any files are written. In a new life,
+`/look` shows the occupied role's own possessions.
 
 ### Reviewing source evidence
 

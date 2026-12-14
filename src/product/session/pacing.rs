@@ -134,6 +134,7 @@ impl Clock {
 enum Input {
     Timeout,
     Editing,
+    DraftDiscarded,
     FocusLost,
     Line(String),
     Closed,
@@ -237,6 +238,7 @@ pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
                 }
             }
             Input::Editing => clock.editing = true,
+            Input::DraftDiscarded => clock.editing = false,
             Input::FocusLost => {
                 session.handle_event(super::PlayEvent::FocusLost)?;
                 reader

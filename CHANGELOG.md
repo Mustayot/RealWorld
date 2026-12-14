@@ -16,6 +16,10 @@ a semantic package version plus a separate research snapshot name.
   from the same local dossier without writing an origin. See what changes
   in source evidence and starting setup before approving an entry.
 
+- Choose [source-backed starting possessions](docs/getting-started/quickstart.md#adding-starting-possessions)
+  in the private creator review without editing a world file. Each start
+  has its own list and any edit requires fresh confirmation.
+
 - [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
   in one private source review. Distinguish when a fact held, when the
   source disclosed it and when the selected character learned it.
@@ -68,6 +72,9 @@ a semantic package version plus a separate research snapshot name.
   and the [preflight and claim limits](research/experiments/open-world-semantics.md).
 
 ### Fixed
+
+- Esc discards the parked draft after terminal focus loss. Rejecting a
+  multiline paste with no existing draft no longer holds quiet play.
 
 - Keep a speaker's [last scheduled question](docs/decisions/adr-0011-receipt-recall.md#pending-speech-at-a-checkpoint)
   available after a fork. The next decision can see both the original

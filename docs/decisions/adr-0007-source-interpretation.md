@@ -129,6 +129,20 @@ It neither approves integrated publication under #131 nor changes old saves.
   private directory; an interrupted write may leave incomplete files.
   Discard incomplete output, never treat it as a save.
 
+## Guided initial inventory
+
+The private creator can replace one entry's named holdings. The item label
+quotes a selected active fact, and the creator chooses its existing holder.
+The reviewed-world compiler still checks custody scope, distinct cited
+facts and the seed capacity. A fact only unknown at entry is not custody
+evidence for that holder. The console enters no deadline.
+
+Updating the list or its underlying readings invalidates confirmations
+for the entire dossier. If a changed reading leaves a holding invalid, the
+editor shows the old citation without an approval token. Its author can
+replace or remove the holding, restore the reading or cancel creation.
+The generated origins use existing save, initialization and replay paths.
+
 ## Dated entries from the same readings
 
 In [timeline mode](../getting-started/quickstart.md#comparing-starting-times),
