@@ -140,8 +140,8 @@ output directory and a new save. Never publish the private `review.json`,
 
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
-Use the editor workflow below for initial inventory or a different cast,
-position, goal or map at each start.
+Use the editor workflow below for timed handoff constraints or a different
+cast, position, goal or map at each start.
 
 ### Comparing starting times
 
@@ -170,6 +170,22 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    appears in neither. Waiting in the first life cannot deliver the
    second life's memory. Only events in that life can change what you know.
 
+### Adding starting possessions
+
+At a start's private review, enter `物品`. Choose the holder, an
+active fact that the holder knows, and an item name quoted from that fact.
+For example, after keeping *Liv carries the brass token*, select Liv and
+enter `brass token`. Choose the fact that actually shows who has the item.
+Rumors, rejected readings and facts unknown to that holder cannot be used.
+
+This replaces only the displayed start's list. Enter a blank holder to
+finish (or remove all items with an empty list); `返回` keeps the old
+list. The review shows each item, owner and cited fact. If a conflict
+change invalidates a citation, explicitly revise the list or restore the
+reading. The program does not silently substitute an owner or citation.
+Reconfirm every start before any files are written. In a new life,
+`/look` shows the occupied role's own possessions.
+
 ### Reviewing source evidence
 
 The [chart house dossier](../examples/source-review.json) is an original,
@@ -187,7 +203,23 @@ source_file=docs/examples/source-review.json
 "$demo" source-review --input "$source_file" --entry early
 ```
 
-Copy the non-null `accept` value from that review. A different entry (try
+For the differences between two starts in the same private dossier, use
+their one-based order in the dossier. No source IDs or approval are needed:
+
+```sh
+"$demo" source-compare --input "$source_file" --starts 1 2
+```
+
+The report keeps source order and separates applicability, the audience at
+entry, source disclosure and recorded learning. Each changed assertion
+distinguishes its interpreted `statement_text` from the original
+`source_passage` at the one-based `source_line`. It lists changes and an
+unchanged count, plus any unresolved rows and changed starting setup.
+Comparing a start with itself yields no changes. This report is private:
+it does not compile an origin, produce an acceptance token or update a save.
+
+Copy the non-null `accept` value from the individual review, not a
+comparison. A different entry (try
 `late`) or an edited file needs its own review. Compile first; initialize only
 if compilation succeeds:
 
