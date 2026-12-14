@@ -1,6 +1,6 @@
 //! Local authoring only. The existing source reviewer is the sole compiler.
 //! No text is a role, rule, route or instruction by virtue of being imported.
-use super::super::{Actor, Location, Profile, Provenance, Statement, check_text};
+use super::super::{Actor, Location, Profile, Provenance, Statement, Unit, check_text};
 use super::{Assertion, Decision, Entry, Interpretation, interpret, invalid, sha};
 use crate::{Error, Result};
 use serde_json::Value;
@@ -47,6 +47,18 @@ pub(crate) enum Resolution {
     Independent,
     KeepPrior(usize),
     Replace(usize),
+}
+
+pub(crate) enum ReviewChoice {
+    Confirm,
+    Select(usize),
+    ReplaceInventory(Vec<InitialHolding>),
+}
+
+pub(crate) struct InitialHolding {
+    pub owner: usize,
+    pub basis: usize,
+    pub label: String,
 }
 
 impl Draft {
@@ -280,7 +292,7 @@ impl Draft {
     pub fn review(
         self,
         later: &[u64],
-        mut approve: impl FnMut(&Value) -> Result<()>,
+        mut approve: impl FnMut(&Value) -> Result<ReviewChoice>,
     ) -> Result<Edition> {
         if self.active().next().is_none() {
             return Err(invalid());
@@ -297,33 +309,140 @@ impl Draft {
                 entry.id = format!("start-{}", i + 1);
                 entry.origin_ms = time;
             }
-            let bytes = serde_json::to_vec(&(&self.source, &entry, &self.assertions))
-                .map_err(|_| invalid())?;
-            entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
             entries.push(entry);
         }
-        let input = Interpretation {
+        let mut input = Interpretation {
             schema_version: "realworld.source-review/2".into(),
             source: self.source,
             entries,
             assertions: self.assertions,
         };
-        let dossier = serde_json::to_vec(&input).map_err(|_| invalid())?;
-        if dossier.len() > 1_048_576 {
-            return Err(Error::new("LIMIT_REACHED"));
+        'review: loop {
+            for entry in &mut input.entries {
+                // Rebind each origin to the same unbound entry and revised
+                // judgments. A previous origin ID is never a hash input.
+                entry.world_id.clear();
+                let bytes = serde_json::to_vec(&(&input.source, &*entry, &input.assertions))
+                    .map_err(|_| invalid())?;
+                entry.world_id = format!("reviewed-{}", &sha(&bytes)[..32]);
+            }
+            let dossier = serde_json::to_vec(&input).map_err(|_| invalid())?;
+            if dossier.len() > 1_048_576 {
+                return Err(Error::new("LIMIT_REACHED"));
+            }
+            let mut origins = Vec::new();
+            for (i, entry) in input.entries.iter().enumerate() {
+                let preview = review_entry(&dossier, i, entry)?;
+                match approve(&preview)? {
+                    ReviewChoice::Confirm => {
+                        let token = preview["accept"]
+                            .as_str()
+                            .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
+                        origins.push(interpret(&dossier, &entry.id, Some(token))?);
+                    }
+                    ReviewChoice::Select(index) => {
+                        select_alternative(&mut input.assertions, index)?;
+                        // Discard approvals and compiled bytes for the entire
+                        // edition; no file has been published by this loop.
+                        continue 'review;
+                    }
+                    ReviewChoice::ReplaceInventory(holdings) => {
+                        let units = inventory(entry, &input.assertions, holdings)?;
+                        input.entries[i].units = units;
+                        // Changing even one start invalidates the dossier-wide
+                        // approval; previously compiled bytes are discarded.
+                        continue 'review;
+                    }
+                }
+            }
+            return Ok(Edition { dossier, origins });
         }
-        let mut origins = Vec::new();
-        for entry in input.entries {
-            let preview: Value = serde_json::from_str(&interpret(&dossier, &entry.id, None)?)
-                .map_err(|_| invalid())?;
-            let token = preview["accept"]
-                .as_str()
-                .ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
-            approve(&preview)?;
-            origins.push(interpret(&dossier, &entry.id, Some(token))?);
-        }
-        Ok(Edition { dossier, origins })
     }
+}
+
+fn inventory(
+    entry: &Entry,
+    assertions: &[Assertion],
+    holdings: Vec<InitialHolding>,
+) -> Result<Vec<Unit>> {
+    holdings
+        .into_iter()
+        .enumerate()
+        .map(|(i, holding)| {
+            check_text(&holding.label)?;
+            let owner = entry.actors.get(holding.owner).ok_or_else(invalid)?;
+            let claim = &assertions.get(holding.basis).ok_or_else(invalid)?.statement;
+            if claim.kind != "fact" || !claim.text.contains(&holding.label) {
+                return Err(invalid());
+            }
+            Ok(Unit {
+                id: format!("unit-{}", i + 1),
+                description: holding.label,
+                owner: owner.id.clone(),
+                basis: claim.id.clone(),
+                deadline: None,
+            })
+        })
+        .collect()
+}
+
+/// A changed reading can invalidate a drafted holding. Obtain an editor
+/// preview without the units only if they caused the failure. Restore the
+/// authored list for display and never offer a token for that preview.
+fn review_entry(dossier: &[u8], index: usize, entry: &Entry) -> Result<Value> {
+    let preview = |bytes: &[u8]| {
+        serde_json::from_str::<Value>(&interpret(bytes, &entry.id, None)?).map_err(|_| invalid())
+    };
+    match preview(dossier) {
+        Err(original)
+            if !entry.units.is_empty()
+                && matches!(original.code(), "INVALID_PRODUCT_FIXTURE" | "LIMIT_REACHED") =>
+        {
+            let mut editable = serde_json::from_slice::<Value>(dossier).map_err(|_| invalid())?;
+            let units = std::mem::replace(
+                &mut editable["entries"][index]["units"],
+                serde_json::json!([]),
+            );
+            let editable = serde_json::to_vec(&editable).map_err(|_| invalid())?;
+            let mut view = preview(&editable).map_err(|_| original)?;
+            view["entry"]["units"] = units;
+            view["accept"] = Value::Null;
+            view["inventory_needs_review"] = Value::Bool(true);
+            Ok(view)
+        }
+        result => result,
+    }
+}
+
+/// Only a fully resolved, explicitly authored conflict can be reselected.
+/// Keep the old assertion and its provenance in the review.
+fn select_alternative(assertions: &mut [Assertion], index: usize) -> Result<()> {
+    let selected = assertions.get(index).ok_or_else(invalid)?;
+    if selected.statement.kind == "development" {
+        return Err(invalid());
+    }
+    let mut winner = None;
+    let mut alternatives = false;
+    for (i, assertion) in assertions.iter().enumerate() {
+        if assertion.evidence.slot != selected.evidence.slot {
+            continue;
+        }
+        if assertion.statement.kind == "development" {
+            return Err(invalid());
+        }
+        match assertion.decision {
+            Decision::Keep if winner.is_none() => winner = Some(i),
+            Decision::Exclude => alternatives = true,
+            _ => return Err(Error::new("UNRESOLVED_SOURCE_REVIEW")),
+        }
+    }
+    let winner = winner.ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"))?;
+    if !alternatives {
+        return Err(invalid());
+    }
+    assertions[winner].decision = Decision::Exclude;
+    assertions[index].decision = Decision::Keep;
+    Ok(())
 }
 
 pub(crate) struct Edition {

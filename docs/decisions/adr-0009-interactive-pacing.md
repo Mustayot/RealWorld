@@ -16,6 +16,10 @@ committed effect does not resend the effect.
 `/silent` is a deliberate one-step absence of a player submission, not
 a recorded answer, timed waiver or new action type. An earlier hold
 survives even an uneventful step. The coarse `/wait` remains explicit.
+For a plain quiet result, ordinary play acknowledges which request the
+player entered. The acknowledgement uses the input verb, not the world
+clock or scheduled work. It is not a receipt and does not generate a
+background frame.
 
 ## Which speech yields
 
@@ -44,16 +48,6 @@ No event format, identity, visibility, model permit or replay change.
 The host cannot verify a semantic judgment about urgency. Count unnecessary
 stops and missed opportunities separately in #133 and #142.
 
-## Showing world time
-
-The opening, scene inspection and the result of an explicit step, silence
-or round show the committed simulation clock (whole seconds) alongside
-their observations.
-It is not a date from the source work, real elapsed time or the host's
-pace interval. A background interval with no visible result still does
-not print a new frame. The clock is not a receipt or evidence of what
-anyone elsewhere did, and displaying it does not release a choice.
-
 ## Input and limits
 
 The default line reader and pipes do not receive key or focus events.
@@ -61,7 +55,10 @@ The opt-in xterm adapter uses a separate single-line editor. A delivered
 character or paste holds the next tick until submission or cancellation;
 it does not perform repeated durable pauses while typing. A delivered
 focus-loss event requests the existing durable pause. Refocus is not
-consent. The synchronous owner consumes queued input between steps;
+consent. An empty or rejected multiline paste does not start an editing
+hold or alter an existing draft. Esc discards the terminal's current and
+parked draft without submitting it or releasing a durable pause or a
+protected response. The synchronous owner consumes queued input between steps;
 it cannot cancel a step already running or see an unreported focus
 change, uncommitted IME composition or a missing terminal event.
 

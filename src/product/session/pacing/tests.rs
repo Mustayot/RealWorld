@@ -132,10 +132,7 @@ fn public_exchange_runs_until_a_choice_and_one_silence_never_waives_it() {
             "/resume",
             "/status",
         ] {
-            let (inspection, _) = clock.line(&mut session, command).unwrap();
-            if command == "/look" {
-                assert!(inspection.lines().next().unwrap().starts_with("世界时钟："));
-            }
+            clock.line(&mut session, command).unwrap();
             clock
                 .tick(&mut session, clock.next + Duration::from_secs(999))
                 .unwrap();
@@ -306,15 +303,14 @@ fn a_failed_quiet_round_displays_the_stop_and_reserves_no_automatic_turn() {
 }
 
 #[test]
-fn ordinary_clock_shows_elapsed_world_time_without_reporting_offstage_work() {
-    let (root, mut session) = test_session("clock-visible");
+fn quiet_commands_acknowledge_only_the_requested_scope() {
+    let (root, mut session) = test_session("quiet-commands");
     let mut clock = fixture(&mut session);
     let start = session.runtime.projection().unwrap().sim_time_ms;
     let check = |session: &ProductSession, seconds: u64, line: &str| {
         let ms = start + seconds * 1000;
         assert_eq!(session.runtime.projection().unwrap().sim_time_ms, ms);
-        let expected = format!("世界时钟：00:{:02}:{:02}", ms / 60_000, ms / 1000 % 60);
-        assert!(line.lines().any(|s| s == expected), "{line}");
+        assert!(!line.contains("世界时钟"), "{line}");
         assert!(!line.contains("Meet me by the shelves."), "{line}");
         assert!(!line.contains("npc-b"), "{line}");
     };
@@ -347,7 +343,7 @@ fn ordinary_clock_shows_elapsed_world_time_without_reporting_offstage_work() {
     let (look, _) = clock.line(&mut session, "/look").unwrap();
     check(&session, 31, &look);
     let (silent, _) = clock.line(&mut session, "/silent").unwrap();
-    assert!(silent.contains("暂无新的可见消息"));
+    assert_eq!(silent, "你选择了沉默。暂无新的可见消息。");
     check(&session, 61, &silent);
     assert!(!clock.held);
     assert_eq!(session.cursor.next_step, before);
@@ -378,6 +374,12 @@ fn ordinary_clock_shows_elapsed_world_time_without_reporting_offstage_work() {
     clock.line(&mut cold, "/resume").unwrap();
     let (manual, _) = clock.line(&mut cold, "/step").unwrap();
     check(&cold, 91, &manual);
+    assert_eq!(manual, "已收到单步请求。暂无新的可见消息。");
+    let round = json!({"before_seq":cold.runtime.projection().unwrap().seq,"actor_outcomes":[]});
+    assert_eq!(
+        cold.ordinary_line("/wait", &round).unwrap(),
+        "已收到等待一轮的请求。暂无新的可见消息。"
+    );
     let final_state = cold.runtime.projection().unwrap();
     assert_eq!(final_state, cold.runtime.replay_offline().unwrap());
     assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);

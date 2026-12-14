@@ -8,9 +8,21 @@ a semantic package version plus a separate research snapshot name.
 
 ### Added
 
-- Show the committed [world clock](docs/decisions/adr-0009-interactive-pacing.md#showing-world-time)
-  when entering, looking or stepping through ordinary play, without printing
-  unseen activity or extra quiet background frames.
+- Distinguish explicit `/silent`, `/step` and `/wait` requests in quiet
+  [ordinary play](docs/decisions/adr-0009-interactive-pacing.md) without
+  displaying an internal world clock.
+
+- Reconsider an existing conflict at [creator review](docs/getting-started/quickstart.md#creating-from-text)
+  without re-entering the source. A change requires reapproval of every
+  starting point before any files are written.
+
+- [Compare reviewed starts](docs/decisions/adr-0007-source-interpretation.md#comparing-reviewed-starts)
+  from the same local dossier without writing an origin. See what changes
+  in source evidence and starting setup before approving an entry.
+
+- Choose [source-backed starting possessions](docs/getting-started/quickstart.md#adding-starting-possessions)
+  in the private creator review without editing a world file. Each start
+  has its own list and any edit requires fresh confirmation.
 
 - [Compare starting times](docs/getting-started/quickstart.md#comparing-starting-times)
   in one private source review. Distinguish when a fact held, when the
@@ -19,6 +31,10 @@ a semantic package version plus a separate research snapshot name.
 - [Build a private starting point](docs/getting-started/quickstart.md#creating-from-text)
   from local text, choose between competing readings and enter through
   the offline role picker without writing world data by hand.
+
+- Choose a compiled [starting point inside a creator edition](docs/getting-started/quickstart.md#choosing-a-role)
+  in `visit` without having to find individual files. The menu uses
+  authored times, not a saved world's clock or the private source review.
 
 - Retrieve older [witnessed places](docs/decisions/adr-0011-receipt-recall.md#ordinary-player-place-cues)
   by name during ordinary player interpretation without making them routes.
@@ -64,6 +80,13 @@ a semantic package version plus a separate research snapshot name.
   and the [preflight and claim limits](research/experiments/open-world-semantics.md).
 
 ### Fixed
+
+- Esc discards the parked draft after terminal focus loss. Rejecting a
+  multiline paste with no existing draft no longer holds quiet play.
+
+- Keep a speaker's [last scheduled question](docs/decisions/adr-0011-receipt-recall.md#pending-speech-at-a-checkpoint)
+  available after a fork. The next decision can see both the original
+  words and a reply without treating silence as an answer.
 
 - Keep the giver's [handoff evidence](docs/decisions/adr-0011-receipt-recall.md#outgoing-custody-at-a-checkpoint)
   in ordinary decisions and the player's account after a fork. A report

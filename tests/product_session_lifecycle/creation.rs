@@ -458,3 +458,263 @@ fn elapsed_time_does_not_turn_a_later_start_into_a_shared_memory() {
         }
     }
 }
+
+const ALTERNATIVE_BASIS: &str = "Liv listened at the gate.";
+
+fn review_conflicting_starts(root: &Path, approvals: &str) -> Output {
+    fs::create_dir_all(root).unwrap();
+    let source = root.join("premise.txt");
+    let notes = root.join("notes.txt");
+    fs::write(&source, PREMISE).unwrap();
+    fs::write(&notes, NOTES).unwrap();
+    let cast = CAST.strip_prefix("500\n").unwrap();
+    let answers = format!(
+        "499 500\n{cast}2\n\n2\np\nPosted rules.\n0\n\n0\n0\n\
+         3\n\n2\n2\n{ALTERNATIVE_BASIS}\n250\n\n880\n500\n1\n1\n\
+         5\n\n8\n0\n{approvals}"
+    );
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(root.join("edition"))
+        .args(["--timeline", "--source"])
+        .arg(source)
+        .arg("--source")
+        .arg(notes)
+        .output_with_input(answers.as_bytes())
+        .unwrap()
+}
+
+#[test]
+fn creator_can_reselect_a_conflict_and_reconfirm_every_start_without_reentry() {
+    let initial = Fixture::empty("unchanged-choice");
+    assert_success(&review_conflicting_starts(&initial.0, "yes\nyes\n"));
+    let same = Fixture::empty("same-choice");
+    assert_success(&review_conflicting_starts(&same.0, "改选 1\nyes\nyes\n"));
+    let read = |f: &Fixture, name: &str| fs::read(f.0.join("edition").join(name)).unwrap();
+    for name in ["review.json", "origin.json", "origin-2.json"] {
+        assert_eq!(read(&initial, name), read(&same, name));
+    }
+
+    let switched = Fixture::empty("revision-at-second-review");
+    let out = review_conflicting_starts(&switched.0, "yes\n改选 2\nyes\nyes\n");
+    assert_success(&out);
+    let text = String::from_utf8(out.stdout).unwrap();
+    for time in [499, 500] {
+        assert_eq!(
+            text.matches(&format!("创作者私密复核：开局 {time} 毫秒"))
+                .count(),
+            2
+        );
+    }
+
+    let before: Value = serde_json::from_slice(&read(&initial, "review.json")).unwrap();
+    let mut revised: Value = serde_json::from_slice(&read(&switched, "review.json")).unwrap();
+    assert_eq!(before["source"], revised["source"]);
+    assert_eq!(revised["assertions"][0]["decision"], "exclude");
+    assert_eq!(revised["assertions"][1]["decision"], "keep");
+    revised["assertions"][0]["decision"] = json!("keep");
+    revised["assertions"][1]["decision"] = json!("exclude");
+    for i in 0..2 {
+        // The changed selection creates a distinct origin; its source and
+        // every other editorial field are unchanged.
+        assert_ne!(
+            before["entries"][i]["world_id"],
+            revised["entries"][i]["world_id"]
+        );
+        revised["entries"][i]["world_id"] = before["entries"][i]["world_id"].clone();
+    }
+    assert_eq!(before, revised);
+
+    let earlier_old: Value = serde_json::from_slice(&read(&initial, "origin.json")).unwrap();
+    let stale = inspect(&switched.0, earlier_old["index"]["review_sha256"].as_str());
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("STALE_SOURCE_REVIEW"));
+    for (name, known) in [("origin.json", false), ("origin-2.json", true)] {
+        let origin = switched.0.join("edition").join(name);
+        let world: Value = serde_json::from_slice(&fs::read(&origin).unwrap()).unwrap();
+        let law = &world["material"][0];
+        assert_eq!(world["source_sha256"], earlier_old["source_sha256"]);
+        assert_eq!(world["material"].as_array().unwrap().len(), 1);
+        assert_eq!(law["text"], "A mirror carries no sound.");
+        assert_eq!(law["effective_ms"], 250);
+        assert_eq!(world["index"]["evidence"][0]["revealed_ms"], 880);
+        assert_eq!(
+            law["scope"],
+            if known { "private:person-2" } else { "hidden" }
+        );
+        assert_eq!(
+            world["index"]["evidence"][0]["learned_ms"],
+            if known { json!(500) } else { Value::Null }
+        );
+        let life = Fixture::empty("revised-origin");
+        let opened = visit_life(&format!(
+            "1\n{}\n{}\n2\n/recall\n/quit\n",
+            origin.display(),
+            life.0.display()
+        ));
+        let reopened = visit_life(&format!("2\n{}\n/recall\n/quit\n", life.0.display()));
+        for transcript in [opened, reopened] {
+            assert_eq!(
+                transcript.contains("A mirror carries no sound."),
+                known,
+                "{name}: {transcript}"
+            );
+            assert!(!transcript.contains("A mirror may carry a whisper"));
+        }
+        let report = life.run("replay", "");
+        assert_success(&report);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&report.stdout).unwrap()["live_posts"],
+            0
+        );
+    }
+}
+
+#[test]
+fn a_revised_conflict_requires_fresh_consent_and_real_alternative_numbers() {
+    for approvals in [
+        "yes\n改选 2\nyes\nno\n",
+        "yes\n改选 2\nyes\n",
+        "改选 3\n",
+        "改选 99\n",
+        "改选 0\n",
+    ] {
+        let f = Fixture::empty("reselection-no-publication");
+        let out = review_conflicting_starts(&f.0, approvals);
+        assert!(!out.status.success(), "{approvals}");
+        assert!(!f.0.join("edition").exists());
+        assert_eq!(
+            fs::read_to_string(f.0.join("premise.txt")).unwrap(),
+            PREMISE
+        );
+        assert_eq!(fs::read_to_string(f.0.join("notes.txt")).unwrap(), NOTES);
+    }
+}
+
+// A narrated finding and an alternative use identical item labels but have
+// different holders and source evidence. The fact becomes known at 500 ms.
+fn inventory_review(root: &Path, approvals: &str) -> Output {
+    fs::create_dir_all(root).unwrap();
+    let source = root.join("notes.txt");
+    fs::write(
+        &source,
+        "Jun and Liv tend the Salt Yard.\nLiv carries the brass token.\nJun carries the brass token.\n",
+    )
+    .unwrap();
+    let cast = CAST.strip_prefix("500\n").unwrap();
+    let answers = format!(
+        "499 500\n{cast}2\n\n1\n2\nIn her pocket.\n10\n\n700\n500\n\
+         3\n\n1\n1\nIn his pocket.\n10\n\n700\n500\n1\n1\n0\n{approvals}"
+    );
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(root.join("edition"))
+        .args(["--timeline", "--source"])
+        .arg(source)
+        .output_with_input(answers.as_bytes())
+        .unwrap()
+}
+
+const ADD_HOLDING: &str = "yes\n物品\n2\n1\nbrass token\n\nyes\n";
+
+fn edition_file(root: &Fixture, name: &str) -> Vec<u8> {
+    fs::read(root.0.join("edition").join(name)).unwrap()
+}
+
+fn entry_units(root: &Fixture, name: &str) -> Value {
+    let world: Value = serde_json::from_slice(&edition_file(root, name)).unwrap();
+    world["index"]["units"].clone()
+}
+
+#[test]
+fn authored_inventory_uses_entry_evidence_and_is_available_on_reopen() {
+    let plain = Fixture::empty("plain-review");
+    assert_success(&inventory_review(&plain.0, "yes\nyes\n"));
+    let draft = Fixture::empty("source-custody");
+    let out = inventory_review(&draft.0, &format!("{ADD_HOLDING}yes\n"));
+    assert_success(&out);
+    let review = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(review.matches("创作者私密复核：开局 499 毫秒").count(), 2);
+    assert!(review.contains("开局物品：brass token · 持有人 Liv（2） · 依据 1"));
+    assert_eq!(entry_units(&draft, "origin.json"), json!([]));
+    assert_eq!(
+        entry_units(&draft, "origin-2.json"),
+        json!([{"id":"unit-1","description":"brass token","owner":"person-2",
+                "basis":"claim-1","deadline":null}])
+    );
+
+    let old: Value = serde_json::from_slice(&edition_file(&plain, "origin.json")).unwrap();
+    let early: Value = serde_json::from_slice(&edition_file(&draft, "origin.json")).unwrap();
+    assert_eq!(old["world_id"], early["world_id"]);
+    let stale = inspect(&draft.0, old["index"]["review_sha256"].as_str());
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("STALE_SOURCE_REVIEW"));
+
+    let life = Fixture::empty("starting-possession");
+    let opened = visit_life(&format!(
+        "1\n{}\n{}\n2\n/look\n/quit\n",
+        draft.0.join("edition/origin-2.json").display(),
+        life.0.display()
+    ));
+    let reopened = visit_life(&format!("2\n{}\n/look\n/quit\n", life.0.display()));
+    assert!(opened.contains("你手里有brass token。") && reopened.contains("你手里有brass token。"));
+    let replay = life.run("replay", "");
+    assert_success(&replay);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&replay.stdout).unwrap()["live_posts"],
+        0
+    );
+}
+
+#[test]
+fn an_invalidated_holding_needs_explicit_revision_and_new_confirmations() {
+    let pending = format!("{ADD_HOLDING}改选 2\nyes\n");
+    for append in ["yes\n", "no\n", "物品\n1\n2\nbrass token\n\nyes\n"] {
+        let draft = Fixture::empty("inventory-no-approval");
+        let answer = format!("{pending}{append}");
+        assert!(
+            !inventory_review(&draft.0, &answer).status.success(),
+            "{answer}"
+        );
+        assert!(!draft.0.join("edition").exists());
+    }
+    for bad in [
+        "yes\n物品\n1\n1\nbrass token\n\nyes\nyes\n",
+        "物品\n2\n1\nbrass token\n\nyes\nyes\n",
+        "yes\n物品\n2\n1\ninvented item\n\nyes\nyes\n",
+        "yes\n物品\n9\n1\nbrass token\n\nyes\nyes\n",
+        "yes\n物品\n2\n1\nbrass token\n2\n1\nbrass token\n\nyes\nyes\n",
+    ] {
+        let draft = Fixture::empty("inventory-invalid-input");
+        assert!(!inventory_review(&draft.0, bad).status.success(), "{bad}");
+        assert!(!draft.0.join("edition").exists());
+    }
+    for (input, expected) in [
+        ("\n", json!([])),
+        (
+            "1\n2\nbrass token\n\n",
+            json!([{"id":"unit-1","description":"brass token",
+            "owner":"person-1","basis":"claim-2","deadline":null}]),
+        ),
+    ] {
+        let draft = Fixture::empty("inventory-changed");
+        let out = inventory_review(&draft.0, &format!("{pending}yes\n物品\n{input}yes\nyes\n"));
+        assert_success(&out);
+        let review = String::from_utf8(out.stdout).unwrap();
+        assert!(review.contains("持有人 Liv（2） · 依据 1（当前不可用）"));
+        assert_eq!(review.matches("创作者私密复核：开局 499 毫秒").count(), 4);
+        assert_eq!(entry_units(&draft, "origin-2.json"), expected);
+    }
+    let plain = Fixture::empty("inventory-none");
+    assert_success(&inventory_review(&plain.0, "yes\nyes\n"));
+    for input in [
+        "yes\n物品\n\nyes\nyes\n",
+        "yes\n物品\n2\n1\nbrass token\n返回\nyes\n",
+    ] {
+        let draft = Fixture::empty("unchanged-inventory");
+        assert_success(&inventory_review(&draft.0, input));
+        for name in ["review.json", "origin.json", "origin-2.json"] {
+            assert_eq!(edition_file(&draft, name), edition_file(&plain, name));
+        }
+    }
+}

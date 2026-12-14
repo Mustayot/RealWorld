@@ -126,7 +126,10 @@ Follow the Chinese prompts. One possible reading:
    judgment `1` as incompatible and keep the first with `1` or replace it
    with `2`. Enter `0` at the next passage prompt.
 4. Check the audiences, chosen law and rejected alternative. Type `yes`
-   only if correct. A mistake or cancellation requires starting over.
+   only if correct. To reconsider an existing conflict, enter `改选 2` to
+   select reading 2 from its displayed group. This repeats the review
+   without re-entering the source. Enter `no` to cancel. This step does
+   not edit quotations, audiences, dates or already written files.
 
 After success, run `echo "$root/edition/origin.json"` to see the path.
 Run `"$demo" visit`, choose `1`, supply that path and a fresh save path,
@@ -137,8 +140,8 @@ output directory and a new save. Never publish the private `review.json`,
 
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
-Use the editor workflow below for initial inventory or a different cast,
-position, goal or map at each start.
+Use the editor workflow below for timed handoff constraints or a different
+cast, position, goal or map at each start.
 
 ### Comparing starting times
 
@@ -158,12 +161,30 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    reader and `500` for when Liv learned it. Choose `0` to finish.
 3. Inspect each private review. The first should show the fact as active
    but hidden. Only the second should show Liv as informed. Approve each
-   with `yes`. A rejection at either prompt writes neither start.
+   with `yes`. A conflict selection applies to the whole edition and
+   repeats every review from the first start. A rejection or unfinished
+   reapproval writes neither start.
 4. Use `visit` with `$root/dated/origin.json`, then with
    `$root/dated/origin-2.json`, always using a fresh save. As Liv,
    `/recall` shows the discovery only in the second life. As Jun it
    appears in neither. Waiting in the first life cannot deliver the
    second life's memory. Only events in that life can change what you know.
+
+### Adding starting possessions
+
+At a start's private review, enter `物品`. Choose the holder, an
+active fact that the holder knows, and an item name quoted from that fact.
+For example, after keeping *Liv carries the brass token*, select Liv and
+enter `brass token`. Choose the fact that actually shows who has the item.
+Rumors, rejected readings and facts unknown to that holder cannot be used.
+
+This replaces only the displayed start's list. Enter a blank holder to
+finish (or remove all items with an empty list); `返回` keeps the old
+list. The review shows each item, owner and cited fact. If a conflict
+change invalidates a citation, explicitly revise the list or restore the
+reading. The program does not silently substitute an owner or citation.
+Reconfirm every start before any files are written. In a new life,
+`/look` shows the occupied role's own possessions.
 
 ### Reviewing source evidence
 
@@ -182,7 +203,23 @@ source_file=docs/examples/source-review.json
 "$demo" source-review --input "$source_file" --entry early
 ```
 
-Copy the non-null `accept` value from that review. A different entry (try
+For the differences between two starts in the same private dossier, use
+their one-based order in the dossier. No source IDs or approval are needed:
+
+```sh
+"$demo" source-compare --input "$source_file" --starts 1 2
+```
+
+The report keeps source order and separates applicability, the audience at
+entry, source disclosure and recorded learning. Each changed assertion
+distinguishes its interpreted `statement_text` from the original
+`source_passage` at the one-based `source_line`. It lists changes and an
+unchanged count, plus any unresolved rows and changed starting setup.
+Comparing a start with itself yields no changes. This report is private:
+it does not compile an origin, produce an acceptance token or update a save.
+
+Copy the non-null `accept` value from the individual review, not a
+comparison. A different entry (try
 `late`) or an edited file needs its own review. Compile first; initialize only
 if compilation succeeds:
 
@@ -225,6 +262,17 @@ with `/look` or `/recall` and use `/resume` when ready. While running,
 `/fork <new directory>` keeps you in the original. After `/quit`, choose
 `2` in `visit` and enter either directory. The Chinese prompts guide both
 visits. This rehearsal cannot open a live-bound save or improvise replies.
+
+With an output directory from `create`, choose `1` and give that
+directory instead of an individual file. Supply a new save directory, then
+choose the authored starting time and a role. The list reads only the
+compiled `origin.json`, `origin-2.json`, and subsequent numbered
+origins, never the original text or `review.json`. Dates are authored
+entry times, not the time of events in an existing life. The numbered
+origins must be consecutive with valid, compatible entries; there is
+no fallback for a missing first entry, a gap or a linked file. A retained
+complete prefix can be indistinguishable from a shorter edition.
+Selecting a direct origin file still works.
 The separate operator path below still requires explicit authorization.
 
 For non-interactive setup, choose an offered ID, not a display name. In play, try `/recall`, then
@@ -330,13 +378,11 @@ uses a separate session directory and loads operator JSON through
   Speed affects only the wait before the next single NPC decision. A late
   wake never runs a backlog. `/pause` stops both writers; `/resume` starts a
   fresh interval without answering a question. Pace resets on cold start.
-- The world clock shown at opening, in `/look` and after an explicit step,
-  silence or round shows committed simulated time in whole seconds, not
-  the pace interval.
-  A quiet automatic step still does not print a new line.
 - `/silent` makes one explicit NPC step without a player action. Like
   `/step`, it does not waive a protected response. `/wait` still asks for
-  a whole fixed round. Inspection, speed changes, pause and reopen do not
+  a whole fixed round. When the only result is a quiet notice, the console
+  names the request you made. This is not a clock or confirmation that
+  time advanced. Inspection, speed changes, pause and reopen do not
   answer; only a settled player action releases a pending opportunity.
   An unresolved interpretation may have no event. The optional cursor
   flag `pending_interpretation: true` only stops automatic progress. Old
