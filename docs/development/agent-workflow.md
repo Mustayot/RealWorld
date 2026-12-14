@@ -6,11 +6,12 @@ remain authoritative. Reuse GitHub, Git, Cargo, nextest and existing CI.
 
 ## Start and choose a route
 
-Read the issue and comments, dependencies and existing PRs. Locally run
-`git status --short --branch`, `git rev-parse HEAD`, and
-`git diff --stat`; inspect relevant changes before creating or resuming
-a branch. Do not overwrite unrelated edits or duplicate implementation.
-For remote-only work, pin the remote revision and inspect the PR/branch.
+Read the issue and comments, dependencies and existing PRs. When resuming,
+follow the [remote recovery rule](../../CONTRIBUTING.md#durable-topic-checkpoints)
+before trusting a local checkout. Locally run `git status --short --branch`,
+`git rev-parse HEAD` and `git diff --stat`; inspect relevant changes before
+creating or resuming a branch. Do not overwrite unrelated edits or duplicate
+implementation.
 
 | Situation | Action |
 | --- | --- |
@@ -68,17 +69,17 @@ Correct PR metadata directly rather than rewriting published commits.
 Use one branch or isolated `git worktree` per independent write task
 where supported; keep caches local and do not share runtime databases or
 writable output directories. A single writer owns overlapping paths.
-Review-only agents receive the fixed base, head, issue, changed-file
-summary, relevant standards and validation links; they do not edit,
-merge or delegate writes unless asked. A fresh context is useful for
-review, but not mandatory for each small edit.
+Use the [durable topic checkpoint rules](../../CONTRIBUTING.md#durable-topic-checkpoints)
+throughout implementation, not just at handoff. Give independent reviewers
+the GitHub checkpoint, exact base and published head SHA, issue, changed
+paths, relevant standards and validation links. They start from that exact
+published revision and do not edit, merge or delegate writes unless asked.
 
-For interrupted work, commit only coherent changes; keep incomplete work
-on its branch or draft PR. Record a compact checkpoint in that PR (or
-the existing issue when no branch exists):
+Record a compact checkpoint in the draft PR, or record the blocker in the
+existing issue when there is no published branch:
 
 ```text
-Issue / base SHA / branch / head SHA
+Issue / base SHA / GitHub topic branch / published head SHA (or not pushed)
 Outcome and explicit exclusions
 Changed paths and decisions (links, not duplicated text)
 Validation: command, scope, exit/result, evidence location
@@ -86,8 +87,8 @@ Remaining work or blocker: precise question/prerequisite and owner
 Next safe action
 ```
 
-Resume from this checkpoint and inspect actual status and diff. Reuse
-results only for the matching candidate and environment. Do not replay
+After recovering the remote branch, inspect the actual status and diff.
+Reuse results only for the matching candidate and environment. Do not replay
 completed side effects, repeat setup or wait indefinitely for unavailable
 maintainers. Keep sensitive logs and operator material out of public
 issues. Review the issue/spec and engineering standards separately.
@@ -107,7 +108,7 @@ For a bounded delegation, send the existing issue/PR, immutable base and
 branch, owned paths, outcome, relevant invariants, permitted tools and
 acceptance checks. Give the executor authority to inspect and implement
 within that boundary. The existing PR checkpoint above is also the return
-contract: require a concrete commit/diff or an explicit blocker, actual
+contract: require the published head SHA or an explicit blocker, actual
 test results and remaining work. Do not demand a duplicated implementation
 narrative. Use the available host delegation mechanism; do not add another
 scheduler or spawn recursive reviewers by default.

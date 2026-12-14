@@ -9,9 +9,9 @@ Start from the current `main` on a short-lived branch such as
 `docs/evidence-index`, `fix/cli-resume` or `maintenance/ci`. Record the base
 commit and check the worktree; preserve unrelated edits. Keep changes scoped.
 Resolve conflicts deliberately rather than accepting a whole side; rerun
-affected checks after integration. Open a draft PR while verification is
-incomplete. Before merging, review the actual diff, CI and any recorded
-limitations. Do not merge or publish without the maintainer's authorization.
+affected checks after integration. Before merging, review the actual diff,
+CI and any recorded limitations. Do not merge or publish without the
+maintainer's authorization.
 
 Use the [agent workflow](docs/development/agent-workflow.md) for task readiness,
 decision dependencies, interrupted sessions and handoffs. For new work,
@@ -22,6 +22,37 @@ files, interfaces and generated outputs. The integrator reviews the combined
 diff and verifies the applicable checks on the combined tree. A matching
 CI run can supply those results. Recheck affected behavior if integration
 changes the tree after validation.
+
+## Durable topic checkpoints
+
+For authorized work, promptly commit and push each coherent implementation
+phase to the topic branch you own. Inspect the outgoing diff and run the
+applicable [publication checks](docs/development/provider-qualification.md#publication-check)
+before pushing. Do not wait for the full test suite, CI or independent
+review once a phase is safe to publish. For long work, push coherent WIP
+checkpoints regularly and before planned pauses or handoffs. Open a draft
+PR for work that needs review while implementation or verification is
+incomplete. Record the published head SHA, what is unfinished and which
+checks passed, failed, are pending or did not run.
+
+An independent reviewer starts from the exact head SHA published on
+GitHub, not from a local patch, backup or unpublished commit. Verify the
+GitHub head and record that SHA and the comparison base with the findings.
+Recheck the affected changes and evidence if the head changes. A checkpoint,
+review or CI result for a different revision does not verify the new one.
+
+After an interruption, executor reset or reconnect, inspect the GitHub
+topic branch or PR first. Fetch the branch and recover from its verified
+head before resuming writes. Compare any surviving unpushed work against
+that head and preserve it privately if safe. If the remote or publishable
+work is unavailable, state what could not be recovered or pushed; do not
+treat a local copy as a published checkpoint or overwrite unfamiliar work.
+
+Never push credentials, private configuration, private research records or
+other sensitive material, including on draft branches. Checkpointing does
+not authorize publication or release, change lineage or research rules, or
+relax final review and CI gates. Never merge WIP, unreviewed or unverified
+work into `main`.
 
 ## Commits
 
@@ -57,10 +88,11 @@ uses `!` and/or a `BREAKING CHANGE:` footer per the specification.
 | revert | Revert a prior change |
 
 Each commit should be independently reviewable. Inspect the staged diff,
-check whitespace and run applicable checks. The repository checker validates
-new non-merge subjects and accepts Git-generated revert messages. Fold local
-fixup/squash commits before marking the PR ready. Preserve published history
-when correcting style.
+check whitespace and report scoped verification. Do not delay a safe
+[topic checkpoint](#durable-topic-checkpoints) for final validation.
+The repository checker validates new non-merge subjects and accepts
+Git-generated revert messages. Fold local fixup/squash commits before
+marking the PR ready. Preserve published history when correcting style.
 
 Examples:
 
