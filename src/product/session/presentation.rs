@@ -598,12 +598,7 @@ mod tests {
             .lines()
             .filter(|line| line.contains("report."))
             .collect();
-        assert_eq!(
-            heard,
-            spoken.map(|(_, _, _, line)| line),
-            "{}",
-            frame.text
-        );
+        assert_eq!(heard, spoken.map(|(_, _, _, line)| line), "{}", frame.text);
 
         let player_line = session.handle_line("/say I will check the ferry.");
         let audience = player_line
@@ -614,7 +609,11 @@ mod tests {
         actual.sort_unstable();
         assert_eq!(
             actual,
-            ["Ira（Engineer 1）", "Ira（Engineer 2）", "Ira（Engineer 3）"]
+            [
+                "Ira（Engineer 1）",
+                "Ira（Engineer 2）",
+                "Ira（Engineer 3）"
+            ]
         );
         let after = session.runtime.projection().unwrap();
         assert_eq!(after.current_facts, before.current_facts);
