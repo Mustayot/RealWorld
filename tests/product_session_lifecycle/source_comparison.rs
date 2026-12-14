@@ -129,6 +129,7 @@ fn compare_a_single_authored_dossier_without_recreating_or_publishing_it() {
 #[test]
 fn comparison_distinguishes_interpreted_statements_from_source_passages() {
     let f = Fixture::empty("compare-source-passage");
+    fs::create_dir_all(&f.0).unwrap();
     let source = f.0.join("review.json");
     fs::write(
         &source,
