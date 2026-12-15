@@ -331,9 +331,9 @@ have an entry-time relationship memory. This is not a claim that the
 relationship is unchanged. A quoted report is what the speaker said,
 not proof of its contents. Quiet automatic steps do not print repeated
 prompts. The structured banner remains available in the local transcript.
-On an ordinary offline return, a pending host-authored wait-duration
-hint can be shown again. This does not replay the original input, submit
-a response, or recover an interpreter's prior wording.
+On an ordinary offline return, if an input was left unconfirmed, the
+console suggests checking confirmed observations and describing the next
+action. It does not restore the question or submit an answer.
 
 Available commands:
 

@@ -52,46 +52,46 @@ fn clock_controls_reject_arguments_without_settling_a_transition() {
 }
 
 #[test]
-fn an_offline_return_restores_only_its_own_fixed_host_clarification() {
+fn a_cold_return_explains_an_unsettled_input_without_recovering_its_words() {
     let (root, mut parent) = role_tests::life("liv");
     let earlier = root.join("before clarification");
     let reminded = root.join("with clarification");
     parent.fork(earlier.to_str().unwrap()).unwrap();
     let world = parent.runtime.projection().unwrap();
     let mut clock = fixture(&mut parent);
-    let hint = super::super::player_input::HostClarification::WaitDuration.text();
     let input = "wait 98765 hours";
     let (shown, _) = clock.line(&mut parent, input).unwrap();
-    assert!(shown.contains(hint) && clock.held, "{shown}");
+    assert!(shown.contains("请给出有效的等待时长") && clock.held);
     assert_eq!(parent.runtime.projection().unwrap(), world);
     parent.fork(reminded.to_str().unwrap()).unwrap();
     let cursor = fs::read_to_string(reminded.join("cursor.json")).unwrap();
-    assert!(cursor.contains("wait_duration") && !cursor.contains(input));
-    assert!(!cursor.contains(hint));
+    assert!(cursor.contains("pending_interpretation") && !cursor.contains("98765"));
     parent.quit().unwrap();
     drop(parent);
 
-    let mut untouched = ProductSession::open(&earlier, None).unwrap();
+    let help = "先看已确认的见闻，再描述你接下来想做什么";
+    let first_life = ProductSession::open(&earlier, None).unwrap();
     assert!(
-        !untouched
-            .return_opening(&untouched.banner())
+        !first_life
+            .return_opening(&first_life.banner())
             .unwrap()
             .0
-            .contains(hint)
+            .contains(help)
     );
-    assert!(!untouched.handle_line("/look").contains(hint));
-    drop(untouched);
+    drop(first_life);
 
     let mut cold = ProductSession::open(&reminded, None).unwrap();
     let before = cold.runtime.projection().unwrap();
     let (opening, held) = cold.return_opening(&cold.banner()).unwrap();
-    assert!(opening.contains(hint) && held, "{opening}");
-    assert!(cold.handle_line("/look").contains(hint));
+    assert!(opening.contains(help) && held, "{opening}");
+    assert!(!opening.contains("请给出有效的等待时长"));
+    let look = cold.handle_line("/look");
+    assert!(look.contains(help) && !look.contains(input), "{look}");
     assert_eq!(cold.runtime.projection().unwrap(), before);
     cold.resume().unwrap();
     cold.handle_line("wait 1 ms");
     assert!(!cold.cursor.pending_interpretation);
-    assert!(!cold.handle_line("/look").contains(hint));
+    assert!(!cold.handle_line("/look").contains(help));
     assert_eq!(cold.runtime.projection().unwrap().seq, before.seq + 1);
     cold.quit().unwrap();
     drop(cold);
@@ -102,44 +102,12 @@ fn an_offline_return_restores_only_its_own_fixed_host_clarification() {
             .return_opening(&cold.banner())
             .unwrap()
             .0
-            .contains(hint)
+            .contains(help)
     );
     drop(cold);
     for path in [&root, &earlier, &reminded] {
         assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
     }
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn model_clarification_never_becomes_a_saved_host_hint() {
-    let (root, mut session) = role_tests::life("liv");
-    let hint = super::super::player_input::HostClarification::WaitDuration.text();
-    assert!(session.handle_line("wait 999 hours").contains(hint));
-    assert!(session.cursor.host_clarification.is_some());
-
-    // Arbitrary model phrasing can be shown in the moment but is not
-    // selected for durable orientation, even while the same hold persists.
-    let text = "Which shelf do you mean?";
-    consequence_tests::next_player(json!({"kind":"clarify","text":text}));
-    let out = session.handle_line("I put it back over there.");
-    assert!(out.contains(text), "{out}");
-    assert!(session.cursor.pending_interpretation);
-    assert!(session.cursor.host_clarification.is_none());
-    let cursor = fs::read_to_string(root.join("cursor.json")).unwrap();
-    assert!(!cursor.contains(text) && !cursor.contains("host_clarification"));
-    session.quit().unwrap();
-    drop(session);
-
-    let cold = ProductSession::open(&root, None).unwrap();
-    let (opening, held) = cold.return_opening(&cold.banner()).unwrap();
-    assert!(held && opening.contains("先查看已确认的见闻"), "{opening}");
-    assert!(
-        !opening.contains(text) && !opening.contains(hint),
-        "{opening}"
-    );
-    drop(cold);
-    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
     fs::remove_dir_all(root).unwrap();
 }
 

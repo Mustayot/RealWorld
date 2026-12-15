@@ -3,7 +3,7 @@
 
 use crate::product_world::PlayerVocabulary;
 use crate::{Action, ActionIntent, ActionStep, Error, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -13,26 +13,10 @@ pub(super) enum PlayerInput {
         label: &'static str,
         intent: ActionIntent,
     },
-    Clarify(HostClarification),
+    Clarify {
+        prompt: String,
+    },
     Model(PlayerIntentEnvelope),
-}
-
-/// A fixed player-facing hint issued by the host, not arbitrary input or
-/// interpreter text. Only the variant can be retained in the local cursor.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum HostClarification {
-    WaitDuration,
-}
-
-impl HostClarification {
-    pub(super) fn text(self) -> &'static str {
-        match self {
-            Self::WaitDuration => {
-                "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
-            }
-        }
-    }
 }
 
 pub(super) fn classify(vocabulary: PlayerVocabulary, text: &str) -> Result<PlayerInput> {
@@ -46,7 +30,10 @@ pub(super) fn classify(vocabulary: PlayerVocabulary, text: &str) -> Result<Playe
             });
         }
         if rest.split(" then ").all(duration_shaped) && plan.steps.len() == 1 {
-            return Ok(PlayerInput::Clarify(HostClarification::WaitDuration));
+            return Ok(PlayerInput::Clarify {
+                prompt: "请给出有效的等待时长（整数，可用毫秒、秒、分钟或小时，最多一小时）。"
+                    .into(),
+            });
         }
     }
     Ok(PlayerInput::Model(plan))
