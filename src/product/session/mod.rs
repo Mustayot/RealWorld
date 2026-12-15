@@ -1816,6 +1816,9 @@ impl ProductSession {
     ) -> Result<Value> {
         match self.run_mind_interpretation_once(actor, step_index, 0, None) {
             Ok(value) => Ok(value),
+            // The experimental contract stops at its first settled rejection
+            // even when the legacy one-time repair flag was supplied.
+            Err(error) if self.receipted_mind_changes() => Err(error),
             Err(error)
                 if error.code() == "INVALID_SCHEMA"
                     || (!self.command_stream
@@ -1838,15 +1841,9 @@ impl ProductSession {
                         "recoverable_without_resend": true,
                     }),
                 )?;
-                let retry_instruction = if self.receipted_mind_changes() {
-                    format!(
-                        "The first reply failed {retry_reason}. Follow the receipted changes schema; omit any unchanged or unsupported facet."
-                    )
-                } else {
-                    format!(
-                        "上一份心智输出未通过 {retry_reason} 校验。只根据本次上下文重新生成完整 JSON；必须逐字使用 context.product_mind_task.source_receipt_refs 中的 receipt ID，补齐 schema、actor_id、interpretation、beliefs、relationships、current_goal、completed_items、unresolved_questions、strategy、personality、source_receipt_refs，不能添加新事实。"
-                    )
-                };
+                let retry_instruction = format!(
+                    "上一份心智输出未通过 {retry_reason} 校验。只根据本次上下文重新生成完整 JSON；必须逐字使用 context.product_mind_task.source_receipt_refs 中的 receipt ID，补齐 schema、actor_id、interpretation、beliefs、relationships、current_goal、completed_items、unresolved_questions、strategy、personality、source_receipt_refs，不能添加新事实。"
+                );
                 let mut value = self.run_mind_interpretation_once(
                     actor,
                     step_index,

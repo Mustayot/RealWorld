@@ -343,8 +343,10 @@ The host binds the response to the requested baseline version, copies only
 omitted facets from that already-authorized snapshot, and reconstructs the
 durable v1 snapshot and reflection from the explicit pairs. The source list
 is the deterministic union of citations for the interpretation and changes.
-Invalid or unchanged entries reject the whole response; no old-wire fallback,
-partial application or inferred evidence is allowed. Role permissions, raw
+Invalid or unchanged entries reject the whole response. This format stops
+at the first rejection even when the legacy one-time repair flag is enabled.
+No old-wire fallback, partial application or inferred evidence is allowed.
+Role permissions, raw
 capture, derived output digest, settlement and the mind commit fence are
 unchanged. Existing profiles, offline fixtures, and study paths keep their
 previous wire.

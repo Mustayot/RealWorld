@@ -1999,3 +1999,94 @@ fn receipted_mind_changes_are_atomic_and_bound_to_the_profile_and_baseline() {
         assert_eq!(server.request_count(), 2, "{case}: no resend");
     }
 }
+
+#[test]
+fn receipted_mind_changes_stop_at_first_rejection_even_with_legacy_repair_enabled() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let root = CausalRoot::new("receipted-mind-first-rejection");
+    let before = replay_session(&root.0).unwrap();
+    let server = FakeHttpServer::start_with_responder(|body| {
+        let wire: Value = serde_json::from_slice(body).unwrap();
+        let task = &causal_section(&wire, "current_task")["task"];
+        if task["schema"] != "realworld-demo.mind-changes/1" {
+            return causal_response(&json!({"kind":"speak","text":"The lamp remains lit."}));
+        }
+        let receipt = &task["source_receipt_refs"][0];
+        causal_response(&json!({
+            "schema": task["schema"], "actor_id": task["actor_id"], "before_version": task["before_version"],
+            "interpretation": "A lamp remains lit.", "interpretation_receipt_ids": [receipt],
+            "changes": {
+                "beliefs": {"value":["A lamp remains lit."], "receipt_ids":[receipt]},
+                "associations": {"value":["Warmth."]}
+            }
+        }))
+    });
+    // Leave room for both a Mind repair and a later actor turn. Neither may run.
+    causal_loopback_config(&root.0, &server, 4);
+    let config = root.0.join("provider.json");
+    let mut input: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    input["profile"]["capabilities"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("product_mind_receipted_changes_v1"));
+    let profile: ProviderProfile = serde_json::from_value(input["profile"].clone()).unwrap();
+    input["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+    fs::write(&config, to_vec(&input).unwrap()).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["command-stream", "--session"])
+        .arg(&root.0)
+        .arg("--config")
+        .arg(&config)
+        .args(["--mind-repair", "once"])
+        .output_with_input(b"/wait\n")
+        .unwrap();
+    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(
+        server.request_count(),
+        2,
+        "one ActorIntent, one Mind attempt"
+    );
+    let trace = fs::read_to_string(root.0.join("trace.jsonl")).unwrap();
+    let rows: Vec<Value> = trace
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(!rows.iter().any(|row| matches!(
+        row["kind"].as_str(),
+        Some("product_mind_schema_retry" | "product_mind_step")
+    )));
+    let failures: Vec<_> = rows
+        .iter()
+        .filter(|row| row["kind"] == "product_mind_step_error")
+        .collect();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0]["error"], "INVALID_SCHEMA");
+    assert_eq!(failures[0]["world_action_already_committed"], true);
+
+    let after = replay_session(&root.0).unwrap();
+    assert_eq!(after["live_posts"], 0);
+    assert_eq!(
+        after["replayed_seq"],
+        before["replayed_seq"].as_u64().unwrap() + 1
+    );
+    assert!(
+        after["player_view"]["received_messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["speaker_id"] == "npc-a" && row["text"] == "The lamp remains lit.")
+    );
+    let mut cold = ProductSession::open(&root.0, Some(&config)).unwrap();
+    let status = causal_command(&mut cold, &root.0, "/status");
+    assert_eq!(status["open_seq"], after["replayed_seq"]);
+    assert_eq!(status["live_reserved_calls"], 2);
+    assert_eq!(status["remaining_slots"], 2);
+    let settlement = &status["call_settlement"];
+    assert_eq!(settlement["captured"], 2);
+    assert_eq!(settlement["protocol_rejected"], 1);
+    assert_eq!(settlement["outcome_unknown"], 0);
+    assert_eq!(settlement["unsettled"], false);
+    assert_eq!(server.request_count(), 2, "no sends on replay or reopen");
+}
