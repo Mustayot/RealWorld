@@ -145,13 +145,14 @@ cargo build --locked --bin realworld_demo
 
 On Linux or macOS, run `./target/debug/realworld_demo visit` instead.
 
-1. Choose `1` (New life), then enter a reviewed opening file with playable roles,
-   or a completed creation-output directory, and a new save directory. Enter
-   paths without quotes. For a public synthetic example, follow the
-   [ferry setup](../getting-started/quickstart.md#choosing-a-role) once to
-   prepare the opening; a player given a prepared opening can skip setup.
+1. Choose `1` (New life). For a ready-to-play public example, enter
+   `docs/examples/ferry-dawn.json`, then a new save directory. There is no
+   preparation step. For your own world, use a reviewed opening with
+   playable roles or a completed creation-output directory. Enter paths
+   without quotes.
 2. If prompted, choose a starting point, then choose a person by number.
-   You arrive paused. Use `/look`, then `/resume` when you are ready.
+   At the ferry, choose `1` for Liv or `2` for Noor. You arrive paused.
+   Use `/look`, then `/resume` when you are ready.
 3. Use `/fork <new directory>` while running to keep a separate branch.
    You are still playing the original. Use `/quit` to save and leave, then
    run `visit` again and choose `2` (Continue) with the original or branch
