@@ -256,7 +256,10 @@ fn route_hint(scene: &Scene) -> Option<String> {
     if scene.routes.is_empty() {
         return None;
     }
-    Some(format!("从这里可通往 {}。", inline(&scene.routes.join("、"))))
+    Some(format!(
+        "从这里可通往 {}。",
+        inline(&scene.routes.join("、"))
+    ))
 }
 
 fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
@@ -435,7 +438,10 @@ impl ProductSession {
                     lines.push(inline(desc));
                 }
             }
-            if arrived && !receipts.is_empty() && let Some(hint) = route_hint(&scene) {
+            if arrived
+                && !receipts.is_empty()
+                && let Some(hint) = route_hint(&scene)
+            {
                 lines.push(hint);
             }
             if output["execution"]["status"] == "partial_replanned" {

@@ -236,9 +236,17 @@ fn ferry_arrivals_show_known_onward_choices_without_an_extra_look() {
     let (_, onward) = text.split_once("你到了 Bell Loft。").unwrap();
     let (loft, after_fork) = onward.split_once("已从这里另存一条分支。").unwrap();
     let (_, pier) = after_fork.split_once("你到了 South Pier。").unwrap();
-    assert_eq!(loft.matches("从这里可通往 South Pier。").count(), 1, "{text}");
+    assert_eq!(
+        loft.matches("从这里可通往 South Pier。").count(),
+        1,
+        "{text}"
+    );
     assert!(!loft.contains("从这里可通往 Bell Loft。"), "{text}");
-    assert_eq!(pier.matches("从这里可通往 Bell Loft。").count(), 1, "{text}");
+    assert_eq!(
+        pier.matches("从这里可通往 Bell Loft。").count(),
+        1,
+        "{text}"
+    );
     assert!(!pier.contains("从这里可通往 South Pier。"), "{text}");
 
     let returned = branch.run("play", "/look\n/quit\n");
