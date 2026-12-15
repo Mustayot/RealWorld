@@ -174,6 +174,49 @@ fn assert_same_history(before: &Value, after: &Value) {
 }
 
 #[test]
+fn paused_ferry_console_explains_how_to_resume_after_a_refused_action() {
+    let life = Fixture::empty("paused-ferry");
+    let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let visit = |input: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+            .arg("visit")
+            .output_with_input(input.as_bytes())
+            .unwrap();
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let before_resume = "This must not be said before resuming.";
+    let after_pause = "This must not be said after pausing.";
+    let accepted = "You can go without me.";
+    let hint = "错误：WRITER_NOT_ACTIVE\n会话已暂停；输入 /resume 恢复后，再试一次。";
+    let started = visit(&format!(
+        "1\n{}\n{}\n2\n/say {before_resume}\n/resume\n/say {accepted}\n/pause\n/say {after_pause}\n/quit\n",
+        opening.display(),
+        life.0.display(),
+    ));
+    assert_eq!(started.matches(hint).count(), 2, "{started}");
+    assert!(started.contains(accepted), "{started}");
+    assert!(!started.contains(before_resume), "{started}");
+    assert!(!started.contains(after_pause), "{started}");
+
+    let replay = || {
+        let output = life.run("replay", "");
+        assert_success(&output);
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let before = replay();
+    let returned = visit(&format!(
+        "2\n{}\n/say {before_resume}\n/look\n/quit\n",
+        life.0.display(),
+    ));
+    assert_eq!(returned.matches(hint).count(), 1, "{returned}");
+    assert!(returned.contains(accepted), "{returned}");
+    assert!(!returned.contains(before_resume), "{returned}");
+    assert_eq!(replay(), before);
+    assert_eq!(before["live_posts"], 0);
+}
+
+#[test]
 fn cli_quit_failure_recovers_closed_without_repeating_durable_effects() {
     let fixture = Fixture::new("quit");
     let before = snapshot(&fixture.0);
