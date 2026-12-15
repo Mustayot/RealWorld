@@ -202,6 +202,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn terminal_can_correct_a_missing_save_without_consuming_play_input() {
