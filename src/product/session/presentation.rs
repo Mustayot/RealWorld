@@ -13,6 +13,7 @@ const PENDING: &str = "时间停在这里，是否回应由你决定。";
 const INPUT_ORIENTATION: &str =
     "上次输入的结果尚待确认。先看已确认的见闻，再描述你接下来想做什么。";
 const QUIET: &str = "暂无新的可见消息。";
+const RECENT_OBSERVATIONS: usize = 5;
 
 // Keep each attribution on one line, including for multi-line testimony.
 pub(super) fn inline(text: &str) -> String {
@@ -295,7 +296,7 @@ fn context(scene: &Scene, names: PlayerVocabulary, history: HistoryDisplay<'_>) 
         ));
     }
     let skip = match history {
-        HistoryDisplay::Recent => scene.observations.len().saturating_sub(5),
+        HistoryDisplay::Recent => scene.observations.len().saturating_sub(RECENT_OBSERVATIONS),
         _ => 0,
     };
     // Format with the same full set of witnessed names as /look all.
@@ -382,6 +383,12 @@ impl ProductSession {
             self.fixture.player_vocabulary(),
             HistoryDisplay::Recent,
         ));
+        if !show_inherited_cue
+            && let Some(cue) =
+                super::pacing::cold_return_speech_cue(self, &scene, RECENT_OBSERVATIONS)
+        {
+            lines.push(cue);
+        }
         if self.cursor.paused {
             lines.push("已暂停。输入 /resume 恢复。".into());
         }
