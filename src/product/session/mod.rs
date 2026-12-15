@@ -563,9 +563,22 @@ pub fn init_session_for_world(root: impl AsRef<Path>, world_id: &str) -> Result<
 }
 
 fn init_fixture(root: &Path, fixture: ProductWorldFixture) -> Result<Value> {
+    init_fixture_with_config(root, fixture, None)
+}
+
+fn init_fixture_with_config(
+    root: &Path,
+    fixture: ProductWorldFixture,
+    config: Option<&Path>,
+) -> Result<Value> {
+    let session_id = make_session_id(root)?;
+    if config.is_some() {
+        // Check the selected material and new session ID before creating a
+        // save. Opening still runs the ordinary checks against stored state.
+        ProductRunMode::from_config(config, &fixture.open_pack().digest, &session_id, false)?;
+    }
     ensure_empty_directory(root)?;
     fs::create_dir_all(root.join(EVIDENCE_DIR)).map_err(|_| Error::new("STORAGE_ERROR"))?;
-    let session_id = make_session_id(root)?;
     let meta = SessionMeta {
         schema_version: PRODUCT_SESSION_SCHEMA.into(),
         session_id: session_id.clone(),
@@ -3253,7 +3266,7 @@ fn optional_string_arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn print_help() {
-    println!("realworld_demo visit [--terminal xterm]    离线试玩：开始新生活或继续存档");
+    println!("realworld_demo visit [--terminal xterm] [--config <file>]    开始新生活或继续存档");
     println!(
         "realworld_demo create --output <new-dir> [--timeline] --source <text> [--source <text> ...]\nrealworld_demo source-review --input <json> --entry <id>\nrealworld_demo source-compare --input <json> --starts <from-number> <to-number>\nrealworld_demo source-compile --input <json> --entry <id> --accept <digest>\nrealworld_demo study-prepare --study <new-dir> --plan <json>\nrealworld_demo study-bind --study <dir> --configs <dir>\nrealworld_demo study-step --study <dir> --phase <name> [--configs <dir>]\nrealworld_demo study-report --study <dir>\nrealworld_demo profile-digest --profile <json>\nrealworld_demo models --profile <json> [--models-url <url>] [--cursor <cursor>]\nrealworld_demo roles --reviewed-world <json>\nrealworld_demo init --session <dir> [--world product-demo-archive-v1|product-demo-snowbound-mountain-inn-v1 | --reviewed-world <json> [--role <id>]]\nrealworld_demo play --session <dir> [--config <live.json>] [--mind-repair once] [--terminal xterm]\nrealworld_demo command-stream --session <dir> [--config <live.json>] [--mind-repair once]\nrealworld_demo replay --session <dir>\n\n裸输入：明确行动快速路径；其他自然语言由当前模式的决策器解释。命令：/look /step /wait /say <text> /pause /resume /status /quit /fork <dir>"
     );

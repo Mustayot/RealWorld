@@ -264,8 +264,8 @@ with `/look` or `/recall` and use `/resume` when ready. While running,
 visits. With terminal input and output, an invalid start or role number
 asks again without losing the earlier selections or creating a save.
 Scripted input still stops at the first invalid number, and end of input
-stops either mode. This rehearsal cannot open a live-bound save or
-improvise replies.
+stops either mode. Without an operator configuration this rehearsal
+cannot open a live-bound save or improvise replies.
 
 With an output directory from `create`, choose `1` and give that
 directory instead of an individual file. Supply a new save directory, then
@@ -356,12 +356,25 @@ One measured `/wait` produced one event for each of five NPCs
 ## 4. Authorize a real model
 
 Double-click the release entry point to start an offline session. Live mode
-uses a separate session directory and loads operator JSON through
-`play --config`.
+uses a separate session directory and loads private operator JSON through
+`visit --config <file>` or the direct `play --session <dir> --config <file>`
+route. Both use the same authorization checks and do not fall back to the
+offline fixture.
+
+For the guided route, the operator runs `realworld_demo visit --config
+<private config file>` in a binary built with `live-model`. The player
+chooses `1 新生活` (reviewed start and role) or `2 继续存档或分支` (a
+compatible save or branch). It opens paused: use `/look` before `/resume`,
+and `/quit` to save and leave. Pass the applicable configuration again
+when returning, including a separate session-bound approval for a live
+fork. For a new life, a missing or mismatched approval is rejected before
+the selected save directory is created. There is no need to enter model,
+approval or storage IDs in the player menu.
 
 - `profile`, `approval` and `review_catalog` serve the existing A3/A4 gate.
-  Approval should cover the world material digest returned by `init` and the
-  ActorIntent and MindInterpreter roles.
+  Approval should cover the selected world's material digest (`pack_digest`
+  in `session.json` from a private offline setup for the same origin and
+  role) and the ActorIntent and MindInterpreter roles.
 - In the profile, specify the complete Chat Completions URL and model. Limits
   must include max_request_bytes, max_response_bytes, max_completion_tokens
   and max_calls. Remote endpoints use HTTPS; local loopback may use HTTP.

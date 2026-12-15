@@ -46,8 +46,10 @@ a semantic package version plus a separate research snapshot name.
 - Recover [linked older testimony](docs/decisions/adr-0011-receipt-recall.md)
   in ordinary NPC decisions and interpretations within the existing bounds.
 
-- Start a reviewed life or continue an offline save or branch through
-  the guided Chinese console with `realworld_demo visit`.
+- Start a reviewed life or continue a save or branch through the guided
+  Chinese console with `realworld_demo visit`. Use the same menu with an
+  [authorized operator configuration](docs/getting-started/quickstart.md#4-authorize-a-real-model)
+  without switching to a separate player entry point.
 
 - [Choose a reviewed character](docs/getting-started/quickstart.md#choosing-a-role)
   at entry, recall their past on demand and keep the binding across

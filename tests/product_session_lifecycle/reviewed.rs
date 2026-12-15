@@ -597,10 +597,28 @@ fn cold_reviewed_forks_keep_exactly_one_player_controller() {
 
 #[test]
 fn visit_does_not_guess_a_role_or_fall_back_to_offline() {
-    for flag in ["--config", "--role", "--session"] {
+    for flag in ["--role", "--session"] {
         let output = demo(&["visit", flag, "unused"]);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("INVALID_SCHEMA"));
+    }
+    #[cfg(not(feature = "live-model"))]
+    {
+        let output = demo(&["visit", "--config", "unused"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("LIVE_MODEL_UNAVAILABLE"));
+        assert!(output.stdout.is_empty());
+    }
+    for options in [
+        &["visit", "--config"][..],
+        &["visit", "--config", "--terminal"][..],
+        &["visit", "--config", "a", "--config", "b"][..],
+        &["visit", "--terminal", "xterm", "--terminal", "xterm"][..],
+    ] {
+        let output = demo(options);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("INVALID_SCHEMA"));
+        assert!(output.stdout.is_empty());
     }
     let life = Fixture::empty("ambiguous");
     let file = life.0.with_extension("json");
