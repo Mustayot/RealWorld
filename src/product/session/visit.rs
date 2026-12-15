@@ -1,11 +1,11 @@
 //! Player setup only. Review and acceptance stay with the author. Start
 //! paused so the player can read the opening before the first clock tick.
 use super::{
-    ProductSession, ProductWorldFixture, init_fixture_with_config, normalize_input_line, pacing,
-    presentation::inline,
+    META_FILE, ProductSession, ProductWorldFixture, init_fixture_with_config, normalize_input_line,
+    pacing, presentation::inline,
 };
 use crate::{Error, Result};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 fn read_answer(prompt: &str) -> Result<String> {
@@ -107,6 +107,48 @@ fn new_life(config: Option<&Path>) -> Result<PathBuf> {
     Ok(root)
 }
 
+fn select_saved_path(
+    mut read: impl FnMut(bool) -> Result<String>,
+    mut check_save_entry: impl FnMut(&Path) -> io::Result<()>,
+) -> Result<PathBuf> {
+    let mut repeated = false;
+    loop {
+        let path = PathBuf::from(read(repeated)?);
+        if !path.as_os_str().is_empty() {
+            match check_save_entry(&path) {
+                Ok(()) => return Ok(path),
+                Err(error) => match error.kind() {
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => {}
+                    _ => return Err(Error::new("STORAGE_ERROR")),
+                },
+            }
+        }
+        repeated = true;
+    }
+}
+
+fn check_save_entry(path: &Path) -> io::Result<()> {
+    // An existing entry belongs to the original opener, even when it
+    // is not a regular file or a link target cannot be read.
+    path.join(META_FILE).symlink_metadata().map(|_| ())
+}
+
+fn saved_life(config: Option<&Path>) -> Result<PathBuf> {
+    let prompt = "已有存档或分支的目录";
+    if config.is_some() || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return ask(prompt).map(PathBuf::from);
+    }
+    select_saved_path(
+        |repeated| {
+            if repeated {
+                println!("未找到存档。请改填存档或分支目录，不要填创作输出目录。");
+            }
+            read_answer(prompt)
+        },
+        check_save_entry,
+    )
+}
+
 fn options(args: &[String]) -> Result<(bool, Option<&Path>)> {
     let mut pairs = args.chunks_exact(2);
     if !pairs.remainder().is_empty() {
@@ -137,7 +179,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     }
     let (root, returning) = match ask("1 新生活　2 继续存档或分支")?.as_str() {
         "1" => (new_life(config)?, false),
-        "2" => (PathBuf::from(ask("已有存档或分支的目录")?), true),
+        "2" => (saved_life(config)?, true),
         _ => return Err(Error::new("INVALID_SCHEMA")),
     };
     let mut session = ProductSession::open(root, config)?;
@@ -160,6 +202,85 @@ pub(super) fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[test]
+    fn terminal_can_correct_a_missing_save_without_consuming_play_input() {
+        let mut inputs = ["", "missing", "edition", "my save", "/look"].into_iter();
+        let mut prompts = Vec::new();
+        let save = select_saved_path(
+            |repeated| {
+                prompts.push(repeated);
+                Ok(inputs.next().unwrap().into())
+            },
+            |path| match path.to_str().unwrap() {
+                "missing" | "edition" => Err(ErrorKind::NotFound.into()),
+                "my save" => Ok(()),
+                answer => panic!("unexpected path: {answer}"),
+            },
+        )
+        .unwrap();
+        assert_eq!(save, PathBuf::from("my save"));
+        assert_eq!(prompts, [false, true, true, true]);
+        assert_eq!(inputs.next(), Some("/look"));
+    }
+
+    #[test]
+    fn a_malformed_existing_save_entry_reaches_the_opener_once() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "realworld-visit-entry-{}-{stamp}",
+            std::process::id()
+        ));
+        let edition = root.join("edition");
+        let source = root.join("origin.json");
+        let malformed = root.join("malformed");
+        fs::create_dir_all(&edition).unwrap();
+        fs::write(&source, b"{}").unwrap();
+        fs::create_dir_all(malformed.join(META_FILE)).unwrap();
+
+        let mut answers = [source, edition, malformed.clone()].into_iter();
+        let mut prompts = Vec::new();
+        let selected = select_saved_path(
+            |repeated| {
+                prompts.push(repeated);
+                Ok(answers.next().unwrap().to_string_lossy().into_owned())
+            },
+            check_save_entry,
+        )
+        .unwrap();
+        assert_eq!(prompts, [false, true, true]);
+        assert_eq!(selected, malformed);
+        let error = ProductSession::open(selected, None).err().unwrap();
+        assert_eq!(error.code(), "STORAGE_ERROR");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_selection_stops_on_unreadable_paths_or_eof() {
+        let err = select_saved_path(
+            |repeated| {
+                assert!(!repeated);
+                Ok("unreadable".into())
+            },
+            |_| Err(io::ErrorKind::PermissionDenied.into()),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "STORAGE_ERROR");
+
+        let eof = Err(Error::new("INVALID_SCHEMA"));
+        let mut answers = [Ok("missing".into()), eof].into_iter();
+        let err = select_saved_path(
+            |_| answers.next().unwrap(),
+            |_| Err(io::ErrorKind::NotFound.into()),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_SCHEMA");
+    }
 
     #[test]
     fn terminal_can_retry_invalid_choices_without_consuming_the_next_menu() {
