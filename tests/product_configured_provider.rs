@@ -1577,3 +1577,91 @@ fn ordinary_player_wire_examples_keep_proposal_fields_nested() {
         assert_eq!(server.request_count(), 1);
     }
 }
+
+#[test]
+fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let speech = json!({
+        "kind": "speak", "text": "My registration is unconfirmed.",
+        "player_choice": {
+            "speech": "My registration is unconfirmed.", "channel": "speech", "listeners": ["npc-a"]
+        }
+    });
+    let proposal = json!({
+        "kind": "open_proposal",
+        "open_proposal": {
+            "disposition": "clarify", "reasoning_summary": "Missing choice.",
+            "evidence_refs": [], "unknowns": [], "changes": [], "safe_question": "Which?"
+        }
+    });
+    let split = format!(
+        r#"{proposal},"player_choice":{}}}"#,
+        speech["player_choice"]
+    );
+    for (content, accepted) in [(speech.to_string(), true), (split, false)] {
+        let fixture = CausalRoot::new("single-root");
+        let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+            "id": "causal-loopback-response", "model": "custom-demo-model",
+            "choices": [{"finish_reason":"stop","message":{"role":"assistant","content":content}}]
+        })));
+        causal_loopback_config(&fixture.0, &server, 1);
+        let config = fixture.0.join("provider.json");
+        let mut operator: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let mut profile: ProviderProfile =
+            serde_json::from_value(operator["profile"].clone()).unwrap();
+        profile.capabilities.push("product_user_messages".into());
+        profile
+            .capabilities
+            .push("product_actor_json_object".into());
+        operator["profile"] = json!(profile);
+        operator["prompt_layout"] = json!("user_messages");
+        fs::write(&config, to_vec(&operator).unwrap()).unwrap();
+        assert!(ProductSession::open(&fixture.0, Some(&config)).is_err());
+        assert_eq!(server.request_count(), 0);
+        operator["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+        fs::write(&config, to_vec(&operator).unwrap()).unwrap();
+
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let before = causal_command(&mut session, &fixture.0, "/status");
+        let outcome = causal_command(
+            &mut session,
+            &fixture.0,
+            "Please tell the archivist: My registration is unconfirmed.",
+        );
+        let after = causal_command(&mut session, &fixture.0, "/status");
+        assert_eq!(server.request_count(), 1);
+        let request: Value = serde_json::from_slice(
+            &fs::read(
+                fixture
+                    .0
+                    .join("evidence/step-000-player-ActorIntent.request.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let messages = request["messages"].as_array().unwrap();
+        assert!(messages.iter().all(|m| m["role"] == "user"));
+        let contract: Value =
+            serde_json::from_str(messages[0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            contract["response_shape"]["choice_siblings"],
+            json!(["kind", "open_proposal", "player_choice"])
+        );
+        assert_eq!(request["response_format"], json!({"type":"json_object"}));
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        if accepted {
+            assert_eq!(outcome["model_decision"], speech);
+            assert_eq!(outcome["authority"]["authority_status"], "accepted");
+            assert_ne!(after["open_head_digest"], before["open_head_digest"]);
+        } else {
+            assert_eq!(outcome["model_failure"]["error"], "INVALID_SCHEMA");
+            assert_eq!(after["call_settlement"]["protocol_rejected"], 1);
+            assert_eq!(after["open_seq"], before["open_seq"]);
+            assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        }
+        drop(session);
+        assert_eq!(replay_session(&fixture.0).unwrap()["live_posts"], 0);
+        assert_eq!(server.request_count(), 1);
+    }
+}

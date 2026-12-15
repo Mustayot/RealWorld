@@ -176,6 +176,13 @@ roles to user roles without changing message order or content. Ordered roles
 remain the default. Extensions and alternate labels require the approved
 [private profile capabilities](../development/provider-qualification.md#private-profile-configuration).
 
+An opt-in Chat Completions profile can require JSON object mode for
+ActorIntent. The permit checks the exact format against the bound capability
+and role; an unsolicited format, missing required format or extra format
+field is invalid. This is a request constraint, not a response repair.
+When a player choice accompanies a proposal, both belong inside the same
+decision object. Trailing content cannot be discarded to salvage a prefix.
+
 The loopback and live transports share one response interpretation boundary.
 For Chat Completions, the following envelope rules apply.
 A complete response is captured before interpretation. A successful envelope

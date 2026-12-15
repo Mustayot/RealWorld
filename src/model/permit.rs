@@ -106,6 +106,12 @@ impl ProviderProfile {
         }
     }
 
+    pub(crate) fn product_actor_json_object(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == "product_actor_json_object")
+    }
+
     pub(crate) fn product_chat_extensions(&self) -> bool {
         self.capabilities
             .iter()
@@ -210,6 +216,10 @@ impl ProviderProfile {
                     "chat_max_completion_tokens" | "chat_omit_temperature"
                 ) || self.protocol() != ProviderProtocol::ChatCompletions)
         }) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.product_actor_json_object() && self.protocol() != ProviderProtocol::ChatCompletions
+        {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         if self.product_chat_extensions()
@@ -501,6 +511,8 @@ impl ProviderPermit {
                     &request.body,
                     &request.model,
                     context.profile.chat_parameters(),
+                    context.profile.product_actor_json_object()
+                        && matches!(request.role, ResearchRole::ActorIntent),
                     self.limits
                         .max_completion_tokens
                         .min(context.profile.limits.max_completion_tokens),
@@ -843,10 +855,20 @@ fn validate_profile_chat_body(
     bytes: &[u8],
     expected_model: &str,
     policy: ChatParameterPolicy,
+    require_json_object: bool,
     max_tokens: u64,
 ) -> Result<()> {
     let invalid = || Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID");
     let mut value = crate::wire::parse_json_persisted(bytes).map_err(|_| invalid())?;
+    // Inspect the parsed copy only. The permit remains bound to the exact wire bytes.
+    if require_json_object {
+        let object = value.as_object_mut().ok_or_else(invalid)?;
+        if object.remove("response_format") != Some(serde_json::json!({"type":"json_object"}))
+            || (!object.contains_key("max_tokens") && !policy.max_completion_tokens)
+        {
+            return Err(invalid());
+        }
+    }
     if policy == ChatParameterPolicy::default() {
         return validate_chat_value(&value, expected_model, max_tokens);
     }
@@ -1365,6 +1387,36 @@ mod cache_request_tests {
     }
 
     #[test]
+    fn actor_json_object_requires_exact_bound_format() {
+        let mut body = serde_json::json!({
+            "model": "model", "messages":[{"role":"user","content":"JSON"}],
+            "stream": false, "max_tokens": 16
+        });
+        let check = |body: &Value, enabled, limit| {
+            validate_profile_chat_body(
+                &crate::canonical_json(body).unwrap(),
+                "model",
+                ChatParameterPolicy::default(),
+                enabled,
+                limit,
+            )
+        };
+        assert!(check(&body, true, 16).is_err());
+        body["response_format"] = serde_json::json!({"type":"json_object"});
+        assert!(check(&body, true, 16).is_ok());
+        assert!(check(&body, false, 16).is_err());
+        assert!(check(&body, true, 15).is_err());
+        for invalid in [
+            serde_json::json!({"type":"json_schema"}),
+            serde_json::json!({"type":"json_object","extra":true}),
+            Value::Null,
+        ] {
+            body["response_format"] = invalid;
+            assert!(check(&body, true, 16).is_err());
+        }
+    }
+
+    #[test]
     fn default_chat_parameters_enforce_explicit_approved_budget() {
         let body = serde_json::json!({
             "model": "model",
@@ -1374,13 +1426,13 @@ mod cache_request_tests {
         });
         let policy = ChatParameterPolicy::default();
         let bytes = crate::canonical_json(&body).unwrap();
-        assert!(validate_profile_chat_body(&bytes, "model", policy, 16).is_ok());
-        let error = validate_profile_chat_body(&bytes, "model", policy, 15).unwrap_err();
+        assert!(validate_profile_chat_body(&bytes, "model", policy, false, 16).is_ok());
+        let error = validate_profile_chat_body(&bytes, "model", policy, false, 15).unwrap_err();
         assert_eq!(error.code(), "PROVIDER_REQUEST_PROTOCOL_INVALID");
         let mut legacy = body;
         legacy.as_object_mut().unwrap().remove("max_tokens");
         let bytes = crate::canonical_json(&legacy).unwrap();
-        assert!(validate_profile_chat_body(&bytes, "model", policy, 15).is_ok());
+        assert!(validate_profile_chat_body(&bytes, "model", policy, false, 15).is_ok());
     }
 
     #[test]
@@ -1396,13 +1448,15 @@ mod cache_request_tests {
             "max_completion_tokens": 16
         });
         let encode = |value: &Value| crate::canonical_json(value).unwrap();
-        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 16).is_ok());
-        assert!(validate_profile_chat_body(&encode(&body), "model", policy, 15).is_err());
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, false, 16).is_ok());
+        assert!(validate_profile_chat_body(&encode(&body), "model", policy, false, 15).is_err());
         assert!(validate_chat_completions_body(&encode(&body), "model").is_err());
         for key in ["max_tokens", "temperature"] {
             let mut invalid = body.clone();
             invalid[key] = serde_json::json!(16);
-            assert!(validate_profile_chat_body(&encode(&invalid), "model", policy, 16).is_err());
+            assert!(
+                validate_profile_chat_body(&encode(&invalid), "model", policy, false, 16).is_err()
+            );
         }
     }
 
