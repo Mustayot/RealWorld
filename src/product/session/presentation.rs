@@ -264,6 +264,12 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
             .collect::<Vec<_>>();
         lines.push(format!("你手里有{}。", items.join("、")));
     }
+    if !scene.remembered_places.is_empty() {
+        lines.push(format!(
+            "你记得这些地名（不代表有路可达）：{}。",
+            inline(&scene.remembered_places.join("、"))
+        ));
+    }
     let skip = if full {
         0
     } else {

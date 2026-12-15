@@ -982,3 +982,70 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
+    let root = init("remembered-places", INPUT);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    let earlier_fork = root.join("before-discovery");
+    s.fork(earlier_fork.to_str().unwrap()).unwrap();
+
+    let public = "Willow Landing";
+    let other = "Unseen Inlet";
+    let description = "A stone bell stands by the water.";
+    let notice = |label: &str, profile: &str| {
+        consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+            "disposition":"propose","reasoning_summary":"A survey found a landing.",
+            "evidence_refs":["entity:location:quay"],"unknowns":[],
+            "changes":[{"op":"entity_create","op_key":"landing","local_ref":"$landing",
+                "semantic_kind":"location","label":label,"profile_text":profile,
+                "source_refs":["entity:location:quay"]}]}}));
+    };
+    notice(other, "Ina notices a sheet of slate.");
+    s.dispatch("/step").unwrap();
+    notice(public, description);
+    let discovery = s.handle_line("I look down the shoreline for a landing.");
+    assert!(discovery.contains(description), "{discovery}");
+    for _ in 0..6 {
+        s.dispatch("wait 1 ms").unwrap();
+    }
+    assert!(
+        s.runtime
+            .projection()
+            .unwrap()
+            .entities
+            .values()
+            .any(|e| e.label == other)
+    );
+
+    let later_fork = root.join("after-discovery");
+    s.fork(later_fork.to_str().unwrap()).unwrap();
+    drop(s);
+
+    let line = format!("你记得这些地名（不代表有路可达）：{public}。");
+    for (path, saw_landing) in [(&root, true), (&later_fork, true), (&earlier_fork, false)] {
+        let mut cold = ProductSession::open(path, None).unwrap();
+        let before = cold.runtime.projection().unwrap();
+        let opening = cold.opening(&cold.banner()).unwrap().0;
+        let look = cold.handle_line("/look");
+        for text in [opening, look] {
+            assert_eq!(text.lines().any(|row| row == line), saw_landing, "{text}");
+            assert!(
+                !text.contains(other) && !text.contains(description),
+                "{text}"
+            );
+            assert!(
+                !text
+                    .lines()
+                    .any(|row| row.starts_with("从这里可通往") && row.contains(public)),
+                "{text}"
+            );
+        }
+        assert_eq!(cold.runtime.projection().unwrap(), before);
+        drop(cold);
+        let replay = replay_session(path).unwrap();
+        assert_eq!(replay["replayed_seq"], before.seq);
+        assert_eq!(replay["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
