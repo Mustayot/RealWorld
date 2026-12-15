@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 157
+Files covered: 158
 
 ```text
         71  src/actor/mod.rs
@@ -126,16 +126,17 @@ Files covered: 157
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    180703  src/product/session/mod.rs
+    182357  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
      10628  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
-     17210  src/product/session/pacing/tests.rs
+     20306  src/product/session/pacing/tests.rs
      38285  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     29431  src/product/session/presentation.rs
+     30418  src/product/session/presentation.rs
+      3624  src/product/session/received_handoff_tests.rs
      33156  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
@@ -143,7 +144,7 @@ Files covered: 157
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
-     11373  src/product/session/visit.rs
+     14510  src/product/session/visit.rs
      49056  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       5553  src/product/view/recall.rs
@@ -151,9 +152,9 @@ Files covered: 157
      71205  src/product/wire.rs
       8919  src/product/world/archive.rs
       2069  src/product/world/edition.rs
-     35209  src/product/world/mod.rs
+     36068  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
-     11252  src/product/world/reviewed/casting.rs
+     12227  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
       5066  src/product/world/reviewed/interpretation/comparison.rs
      15629  src/product/world/reviewed/interpretation/creator.rs

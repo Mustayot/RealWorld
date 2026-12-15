@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 const PENDING: &str = "时间停在这里，是否回应由你决定。";
+const INPUT_ORIENTATION: &str =
+    "上次输入的结果尚待确认。先看已确认的见闻，再描述你接下来想做什么。";
 const QUIET: &str = "暂无新的可见消息。";
 
 // Keep each attribution on one line, including for multi-line testimony.
@@ -343,6 +345,17 @@ impl ProductSession {
         self.opening_text(banner, false)
     }
 
+    fn pending_input_orientation(&self) -> Option<&'static str> {
+        // The cursor records a hold, not the previous question or answer.
+        // Do not reconstruct either from a transcript or an interpreter.
+        (self.cursor.pending_interpretation
+            && !self.command_stream
+            && !self.player_silent_control
+            && self.meta.matched_study.is_none()
+            && matches!(self.mode, ProductRunMode::OfflineFixture))
+        .then_some(INPUT_ORIENTATION)
+    }
+
     fn opening_text(&self, banner: &Value, show_inherited_cue: bool) -> Result<(String, bool)> {
         let scene = self.scene()?;
         let mut lines = vec![match &self.mode {
@@ -374,6 +387,7 @@ impl ProductSession {
         }
         if scene.pending {
             lines.push(PENDING.into());
+            lines.extend(self.pending_input_orientation().map(str::to_owned));
         }
         lines.push("直接描述你的行动或话语。输入 /help 查看控制命令。".into());
         Ok((lines.join("\n"), scene.pending))
@@ -512,7 +526,15 @@ impl ProductSession {
                 frame.report_incomplete(out);
                 frame.text
             }
-            "/look" => self.inspection_text(&self.scene()?, HistoryDisplay::for_look(input)),
+            "/look" => {
+                let mut text =
+                    self.inspection_text(&self.scene()?, HistoryDisplay::for_look(input));
+                if let Some(orientation) = self.pending_input_orientation() {
+                    text.push('\n');
+                    text.push_str(orientation);
+                }
+                text
+            }
             "/recall" => render_recall(out),
             "/status" => format_status(out),
             "/evidence" => format!("观察依据：{out}"),

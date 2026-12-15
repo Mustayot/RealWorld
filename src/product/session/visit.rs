@@ -4,6 +4,7 @@ use super::{
     META_FILE, ProductSession, ProductWorldFixture, init_fixture_with_config, normalize_input_line,
     pacing, presentation::inline,
 };
+use crate::product_world::{EditionChoice, RoleOption};
 use crate::{Error, Result};
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,14 @@ fn ask(prompt: &str) -> Result<String> {
     Ok(answer)
 }
 
+fn parse_ordinal(answer: &str, choices: usize) -> Option<usize> {
+    answer
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .filter(|index| *index < choices)
+}
+
 fn select_ordinal(
     choices: usize,
     interactive: bool,
@@ -35,12 +44,7 @@ fn select_ordinal(
     let mut repeated = false;
     loop {
         let answer = read(repeated)?;
-        if let Some(index) = answer
-            .parse::<usize>()
-            .ok()
-            .and_then(|n| n.checked_sub(1))
-            .filter(|index| *index < choices)
-        {
+        if let Some(index) = parse_ordinal(&answer, choices) {
             return Ok(index);
         }
         if !interactive {
@@ -61,11 +65,7 @@ fn ordinal(prompt: &str, choices: usize) -> Result<usize> {
     })
 }
 
-fn choose_role(
-    world: &str,
-    entry: &str,
-    choices: &[crate::product_world::RoleOption<'_>],
-) -> Result<usize> {
+fn show_roles(world: &str, entry: &str, choices: &[RoleOption<'_>]) {
     println!("{world} · {entry}　你想成为谁？");
     let labels: Vec<_> = choices
         .iter()
@@ -78,10 +78,58 @@ fn choose_role(
             println!("  {}. {label}", i + 1);
         }
     }
+}
+
+fn choose_role(world: &str, entry: &str, choices: &[RoleOption<'_>]) -> Result<usize> {
+    show_roles(world, entry, choices);
     ordinal("输入角色序号", choices.len())
 }
 
-fn new_life(config: Option<&Path>) -> Result<PathBuf> {
+fn select_edition_choice(
+    choices: usize,
+    allow_back: bool,
+    mut read: impl FnMut(bool) -> Result<String>,
+) -> Result<EditionChoice> {
+    let mut repeated = false;
+    loop {
+        let answer = read(repeated)?;
+        match answer.as_str() {
+            "b" if allow_back => return Ok(EditionChoice::Back),
+            "q" => return Ok(EditionChoice::Cancel),
+            _ => {
+                if let Some(index) = parse_ordinal(&answer, choices) {
+                    return Ok(EditionChoice::Select(index));
+                }
+            }
+        }
+        repeated = true;
+    }
+}
+
+fn edition_choice(
+    prompt: &str,
+    choices: usize,
+    navigable: bool,
+    allow_back: bool,
+) -> Result<EditionChoice> {
+    if !navigable {
+        return ordinal(prompt, choices).map(EditionChoice::Select);
+    }
+    let controls = if allow_back {
+        "b 返回起点，q 取消"
+    } else {
+        "q 取消"
+    };
+    let prompt = format!("{prompt}（{controls}）");
+    select_edition_choice(choices, allow_back, |repeated| {
+        if repeated {
+            println!("请输入 1 到 {choices} 之间的序号，或选 {controls}。");
+        }
+        read_answer(&prompt)
+    })
+}
+
+fn new_life(config: Option<&Path>) -> Result<Option<PathBuf>> {
     let file = ask("选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）")?;
     let root = PathBuf::from(ask("新存档目录（请用空目录，路径不用引号）")?);
     let path = Path::new(&file);
@@ -89,6 +137,7 @@ fn new_life(config: Option<&Path>) -> Result<PathBuf> {
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
     {
+        let navigable = config.is_none() && io::stdin().is_terminal() && io::stdout().is_terminal();
         ProductWorldFixture::choose_edition(
             path,
             |starts| {
@@ -96,15 +145,21 @@ fn new_life(config: Option<&Path>) -> Result<PathBuf> {
                 for (ordinal, authored_time) in starts.iter().enumerate() {
                     println!("  {}. 开局 {authored_time} 毫秒", ordinal + 1);
                 }
-                ordinal("输入起点序号", starts.len())
+                edition_choice("输入起点序号", starts.len(), navigable, false)
             },
-            choose_role,
+            |world, entry, roles| {
+                show_roles(world, entry, roles);
+                edition_choice("输入角色序号", roles.len(), navigable, true)
+            },
         )?
     } else {
-        ProductWorldFixture::choose_entry(path, choose_role)?
+        Some(ProductWorldFixture::choose_entry(path, choose_role)?)
+    };
+    let Some(fixture) = fixture else {
+        return Ok(None);
     };
     init_fixture_with_config(&root, fixture, config)?;
-    Ok(root)
+    Ok(Some(root))
 }
 
 fn select_saved_path(
@@ -178,7 +233,13 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         return Err(Error::new("UNSUPPORTED"));
     }
     let (root, returning) = match ask("1 新生活　2 继续存档或分支")?.as_str() {
-        "1" => (new_life(config)?, false),
+        "1" => match new_life(config)? {
+            Some(root) => (root, false),
+            None => {
+                println!("已取消，未创建存档。");
+                return Ok(());
+            }
+        },
         "2" => (saved_life(config)?, true),
         _ => return Err(Error::new("INVALID_SCHEMA")),
     };
@@ -280,6 +341,40 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_SCHEMA");
+    }
+
+    #[test]
+    fn edition_role_picker_can_back_out_without_consuming_the_start_choice() {
+        let mut inputs = ["3", "b", "2"].into_iter();
+        let choice = select_edition_choice(2, true, |repeated| {
+            let value = inputs.next().unwrap();
+            assert_eq!(repeated, value == "b");
+            Ok(value.to_owned())
+        })
+        .unwrap();
+        assert_eq!(choice, EditionChoice::Back);
+        assert_eq!(inputs.next(), Some("2"));
+    }
+
+    #[test]
+    fn edition_picker_cancels_and_stops_on_eof_instead_of_selecting() {
+        for allow_back in [false, true] {
+            assert_eq!(
+                select_edition_choice(2, allow_back, |repeated| {
+                    assert!(!repeated);
+                    Ok("q".to_owned())
+                })
+                .unwrap(),
+                EditionChoice::Cancel
+            );
+        }
+        let mut inputs = [Ok("b".to_owned()), Err(Error::new("INVALID_SCHEMA"))].into_iter();
+        assert_eq!(
+            select_edition_choice(2, false, |_| inputs.next().unwrap())
+                .unwrap_err()
+                .code(),
+            "INVALID_SCHEMA"
+        );
     }
 
     #[test]

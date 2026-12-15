@@ -52,6 +52,88 @@ fn clock_controls_reject_arguments_without_settling_a_transition() {
 }
 
 #[test]
+fn a_cold_return_explains_an_unsettled_input_without_recovering_its_words() {
+    let (root, mut parent) = role_tests::life("liv");
+    let earlier = root.join("before clarification");
+    let reminded = root.join("with clarification");
+    parent.fork(earlier.to_str().unwrap()).unwrap();
+    let world = parent.runtime.projection().unwrap();
+    let mut clock = fixture(&mut parent);
+    let input = "wait 98765 hours";
+    let (shown, _) = clock.line(&mut parent, input).unwrap();
+    assert!(shown.contains("请给出有效的等待时长") && clock.held);
+    assert_eq!(parent.runtime.projection().unwrap(), world);
+    parent.fork(reminded.to_str().unwrap()).unwrap();
+    parent.quit().unwrap();
+    drop(parent);
+
+    let help = "先看已确认的见闻，再描述你接下来想做什么";
+    let first_life = ProductSession::open(&earlier, None).unwrap();
+    assert!(
+        !first_life
+            .return_opening(&first_life.banner())
+            .unwrap()
+            .0
+            .contains(help)
+    );
+    drop(first_life);
+
+    let mut cold = ProductSession::open(&reminded, None).unwrap();
+    let before = cold.runtime.projection().unwrap();
+    let (opening, held) = cold.return_opening(&cold.banner()).unwrap();
+    assert!(opening.contains(help) && held, "{opening}");
+    assert!(!opening.contains("请给出有效的等待时长"));
+    let look = cold.handle_line("/look");
+    assert!(look.contains(help) && !look.contains(input), "{look}");
+
+    // The same hold's generic scene frame is not an ordinary /look.
+    let paused = cold.handle_event(PlayEvent::FocusLost).unwrap();
+    let observed = cold.handle_event(PlayEvent::Observe).unwrap();
+    for frame in [paused, observed] {
+        assert!(
+            frame.text.contains("是否回应") && !frame.text.contains(help),
+            "{}",
+            frame.text
+        );
+    }
+    let step = cold.dispatch("/step").unwrap();
+    assert_eq!(step["stop"], "Paused");
+    let step_text = step["text"].as_str().unwrap();
+    assert!(
+        step_text.contains("是否回应") && !step_text.contains(help),
+        "{step_text}"
+    );
+    assert!(!cold.handle_line("/step").contains(help));
+    assert!(cold.handle_line("/look").contains(help));
+    cold.command_stream = true;
+    assert!(!cold.handle_line("/look").contains(help));
+    cold.command_stream = false;
+
+    assert_eq!(cold.runtime.projection().unwrap(), before);
+    cold.resume().unwrap();
+    cold.handle_line("wait 1 ms");
+    assert!(!cold.cursor.pending_interpretation);
+    assert!(!cold.handle_line("/look").contains(help));
+    assert_eq!(cold.runtime.projection().unwrap().seq, before.seq + 1);
+    cold.quit().unwrap();
+    drop(cold);
+
+    let cold = ProductSession::open(&reminded, None).unwrap();
+    assert!(
+        !cold
+            .return_opening(&cold.banner())
+            .unwrap()
+            .0
+            .contains(help)
+    );
+    drop(cold);
+    for path in [&root, &earlier, &reminded] {
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn rate_only_changes_deadlines_and_never_accumulates_debt() {
     let mut deltas = Vec::new();
     for (name, millis) in [("slow", 4000), ("normal", 2000), ("fast", 500)] {
