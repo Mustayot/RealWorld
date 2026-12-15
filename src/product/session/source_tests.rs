@@ -918,6 +918,26 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
             "semantic_kind":"location","label":label,"profile_text":private,
             "source_refs":[source]}]}}));
     s.run_decisions(Some("ina")).unwrap();
+    role_tests::act_as(
+        &mut s,
+        "ina",
+        Action::Move {
+            destination_id: "garden".into(),
+        },
+    );
+    assert!(
+        s.runtime
+            .projection()
+            .unwrap()
+            .current_facts
+            .values()
+            .any(|fact| {
+                !fact.retired
+                    && fact.subject_ref == "ina"
+                    && fact.predicate == "position_changed"
+                    && fact.object.value == "garden"
+            })
+    );
 
     let view = product_player_sources(&s.runtime, &s.fixture).unwrap().view;
     let state = crate::product_view::witnessed_state(&s.runtime, &view, &[]).unwrap();
@@ -956,6 +976,31 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     );
     let child = root.join("after-discovery");
     s.fork(child.to_str().unwrap()).unwrap();
+
+    // Depart the newly discovered location, with the same ordinary guarded
+    // proposal path and a different output from the synthetic responder.
+    let view = product_player_sources(&s.runtime, &s.fixture).unwrap().view;
+    let state = crate::product_view::witnessed_state(&s.runtime, &view, &[]).unwrap();
+    let position = state["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|fact| fact["predicate"] == "position_changed" && fact["subject_ref"] == "player")
+        .unwrap();
+    let receipt = &position["receipt_id"];
+    let attempt = "I retrace my steps back to the quay.";
+    let cause = "I turn back beside the stone bench.";
+    consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+        "disposition":"propose","reasoning_summary":format!("{attempt}: {cause}"),
+        "evidence_refs":[receipt],"unknowns":[],
+        "changes":[{"op":"fact_assert","op_key":"return","subject_ref":"player",
+            "predicate":"position_changed","object":{"kind":"ref","value":"quay"},
+            "source_refs":[receipt],"qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
+        "player_choice":{"attempt":attempt,"consequences":["return"]}}));
+    s.handle_line(attempt);
+    assert_eq!(s.scene().unwrap().location.as_deref(), Some("Chart House"));
+    let returned = root.join("after-departure");
+    s.fork(returned.to_str().unwrap()).unwrap();
     drop(s);
 
     let s = ProductSession::open(&start, None).unwrap();
@@ -966,8 +1011,8 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     );
     drop(s);
     let expected = format!("你在 {label}。{description}");
-    for path in [&root, &child] {
-        let mut s = ProductSession::open(path, None).unwrap();
+    {
+        let mut s = ProductSession::open(&child, None).unwrap();
         let head = s.runtime.projection().unwrap();
         let opening = s.opening(&s.banner()).unwrap().0;
         let look = s.handle_line("/look");
@@ -977,9 +1022,29 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
         }
         assert_eq!(s.runtime.projection().unwrap(), head);
         drop(s);
-        let replay = replay_session(path).unwrap();
+        let replay = replay_session(&child).unwrap();
         assert_eq!(replay["replayed_seq"], head.seq);
         assert_eq!(replay["live_posts"], 0);
+    }
+    for path in [&root, &returned] {
+        let mut cold = ProductSession::open(path, None).unwrap();
+        let head = cold.runtime.projection().unwrap();
+        let look = cold.handle_line("/look find 你到了 Moon Bank。");
+        assert!(look.contains("你到了 Moon Bank。"), "{look}");
+        assert!(
+            !look.contains(private) && !look.starts_with(&expected),
+            "{look}"
+        );
+        assert!(
+            !look
+                .lines()
+                .any(|line| line.starts_with("从这里可通往") && line.contains(label))
+        );
+        let unseen = cold.handle_line("/look find 你到了 Salt Garden。");
+        assert!(unseen.contains("没有匹配的见闻。"), "{unseen}");
+        assert_eq!(cold.runtime.replay_offline().unwrap(), head);
+        drop(cold);
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
     }
     fs::remove_dir_all(root).unwrap();
 }

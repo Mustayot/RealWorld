@@ -496,6 +496,64 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
 }
 
 #[test]
+fn cold_visit_retains_only_the_roles_travels_before_the_fork() {
+    let parent = Fixture::empty("travelling player");
+    let early = Fixture::empty("before travel");
+    let late = Fixture::empty("after travel");
+    let grandchild = Fixture::empty("nested traveller");
+    let path = parent.0.with_extension("json");
+    fs::write(&path, include_bytes!("../../docs/examples/ferry-dawn.json")).unwrap();
+    let created = visit(&format!(
+        "1\n{}\n{}\n1\n/resume\n/fork {}\ngo Bell Loft\ngo South Pier\n/fork {}\ngo Bell Loft\n/quit\n",
+        path.display(),
+        parent.0.display(),
+        early.0.display(),
+        late.0.display(),
+    ));
+    fs::remove_file(path).unwrap();
+    assert_success(&created);
+    let forked = visit(&format!(
+        "2\n{}\n/resume\n/fork {}\n/quit\n",
+        late.0.display(),
+        grandchild.0.display(),
+    ));
+    assert_success(&forked);
+
+    for (save, position, arrivals) in [
+        (
+            &parent,
+            "loft",
+            vec!["Bell Loft", "South Pier", "Bell Loft"],
+        ),
+        (&early, "pier", vec![]),
+        (&late, "pier", vec!["Bell Loft", "South Pier"]),
+        (&grandchild, "pier", vec!["Bell Loft", "South Pier"]),
+    ] {
+        let before = replay(save);
+        let out = visit(&format!(
+            "2\n{}\n/look find 你到了\n/quit\n",
+            save.0.display()
+        ));
+        assert_success(&out);
+        let text = String::from_utf8(out.stdout).unwrap();
+        let query = text
+            .split_once("匹配的过往见闻（不代表现状）：")
+            .map(|(_, rest)| rest.split("> ").next().unwrap());
+        let found: Vec<_> = query
+            .into_iter()
+            .flat_map(str::lines)
+            .filter_map(|line| line.strip_prefix("你到了 "))
+            .map(|line| line.strip_suffix('。').unwrap())
+            .collect();
+        assert_eq!(found, arrivals, "{text}");
+        assert_eq!(text.contains("没有匹配的见闻。"), arrivals.is_empty());
+        assert!(!text.contains("open-event-"));
+        assert_eq!(before["player_view"]["location_id"], position);
+        assert_eq!(replay(save), before);
+    }
+}
+
+#[test]
 fn ferry_can_handoff_the_held_key_locally_after_a_cold_return() {
     let life = Fixture::empty("ferry-handoff");
     let sibling = Fixture::empty("ferry-before-handoff");

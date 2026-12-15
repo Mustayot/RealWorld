@@ -216,11 +216,7 @@ fn describe(
                 format!("{}：{}", inline(label), inline(description))
             }
             Detail::Assertion(fact) => {
-                let place = scene
-                    .location_receipt
-                    .as_ref()
-                    .filter(|r| r.receipt_id == row.receipt.receipt_id)
-                    .and(scene.location.as_deref());
+                let place = scene.historical_place(&fact.object.value, row.seq);
                 describe_fact(names, fact, place)
             }
             Detail::Retraction { previous, .. } => match previous {

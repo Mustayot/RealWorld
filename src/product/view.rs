@@ -666,17 +666,46 @@ fn outgoing_handoffs(
         {
             continue;
         }
-        let mut issued = fact.clone();
-        issued.retired = false;
-        let encoded = crate::canonical_json(&json!(issued))?;
-        if claims
-            .iter()
-            .any(|c| c.as_str().is_some_and(|s| s.as_bytes() == encoded))
-        {
+        if let Some(issued) = matched_issued_fact(fact, claims)? {
             handoffs.push(issued);
         }
     }
     Ok(handoffs)
+}
+
+fn matched_issued_fact(fact: &OpenFact, claims: &[Value]) -> Result<Option<OpenFact>> {
+    // Retirement is a later state change. The assertion must match the
+    // exact original bytes, not the current retirement flag.
+    let mut issued = fact.clone();
+    issued.retired = false;
+    let encoded = crate::canonical_json(&json!(issued))?;
+    Ok(claims
+        .iter()
+        .any(|c| c.as_str().is_some_and(|s| s.as_bytes() == encoded))
+        .then_some(issued))
+}
+
+// Only this player's own arrivals. The immutable anchor, not the present
+// position or a quotation, must contain both the accepted fact and its
+// matched source-event receipt. Do not reconstruct a route or departure.
+fn own_arrivals(anchor: &OpenProjection, prefix: &str, claims: &[Value]) -> Result<Vec<OpenFact>> {
+    let mut arrivals = Vec::new();
+    for (_, fact) in anchor
+        .current_facts
+        .range(prefix.to_owned()..)
+        .take_while(|(id, _)| id.starts_with(prefix))
+    {
+        if fact.subject_ref == "player"
+            && fact.predicate == "position_changed"
+            && fact.object.kind == OpenObjectKind::Ref
+            && fact.qualifiers.get("provenance").map(String::as_str)
+                != Some(crate::product_world::PRODUCT_SEED_MODE)
+            && let Some(issued) = matched_issued_fact(fact, claims)?
+        {
+            arrivals.push(issued);
+        }
+    }
+    Ok(arrivals)
 }
 
 fn build_view(
@@ -874,9 +903,21 @@ fn build_view(
         if actor_id == "player"
             && !receipt.seed_not_live
             && let History::Scene(rows) = &mut history
-            && let Some(row) = scene::inherited_authored(&receipt, source_seq, utterances, handoffs)
         {
-            rows.push(row);
+            // Listener claims are utterances, not authored position facts.
+            let arrivals = if candidates.is_empty() {
+                own_arrivals(anchor, &fact_prefix, claims)?
+            } else {
+                Vec::new()
+            };
+            if let Some(row) = scene::inherited_authored(
+                &receipt,
+                source_seq,
+                utterances,
+                handoffs.into_iter().chain(arrivals),
+            ) {
+                rows.push(row);
+            }
         }
         let mut heard = false;
         let mut unordered_ties = BTreeSet::new();
