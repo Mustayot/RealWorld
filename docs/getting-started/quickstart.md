@@ -263,8 +263,14 @@ improvise replies.
 For a supported offline handoff in this opening, play as Liv and wait
 until Noor is in the same room. If `/look` still lists the Iron key among
 your possessions, `把Iron key交给Noor` is the exact handoff phrase. The
-world still checks location and custody. This does not teach the offline
-fixture to interpret other requests.
+world still checks custody and any applicable handoff constraint. This
+does not teach the offline fixture to interpret other requests.
+If the role later receives an item, its exact label in the current
+`/look` inventory can also be used in this handoff form. For example,
+Noor can use `把key交给Kit` while `key` is held and Kit is in range.
+This does not expose the original owner's private description. An old
+receipt is not current custody, and a name that matches more than one
+item or person does not select either.
 
 To reproduce the shipped opening, review the original public synthetic
 [ferry dossier](../examples/ferry-roles.json) as the author. Copy the

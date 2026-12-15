@@ -198,6 +198,7 @@ fn location_term(text: &str) -> &str {
 pub(crate) struct PlayerVocabulary<'a> {
     definition: &'a Definition,
     offline_reviewed_transfer: bool,
+    witnessed_received_item: Option<&'a str>,
 }
 
 impl<'a> PlayerVocabulary<'a> {
@@ -306,16 +307,27 @@ impl<'a> PlayerVocabulary<'a> {
         find_interaction(self.shortcuts()?.interactions, text)
     }
 
-    pub(crate) fn reviewed_transfer_item(self, input: &str) -> Option<&'a str> {
+    pub(crate) fn reviewed_transfer_match(self, input: &str) -> Option<(&'a str, &'a str)> {
         let input = input.trim();
         let input = input.strip_prefix("请").unwrap_or(input);
         let (item, recipient) = input.split_once("交给")?;
         self.reviewed_transfer(item, recipient)
-            .map(|(item, _)| item)
     }
 
-    pub(crate) fn with_offline_reviewed_transfer(mut self) -> Self {
+    pub(crate) fn reviewed_transfer_label(self, input: &str) -> Option<&str> {
+        let Definition::Reviewed(_) = self.definition else {
+            return None;
+        };
+        let input = input.trim();
+        let input = input.strip_prefix("请").unwrap_or(input);
+        let (item, target) = input.split_once("交给")?;
+        let label = item.trim().strip_prefix('把')?.trim();
+        (!label.is_empty() && !target.trim().is_empty()).then_some(label)
+    }
+
+    pub(crate) fn with_offline_reviewed_transfer(mut self, received: Option<&'a str>) -> Self {
         self.offline_reviewed_transfer = true;
+        self.witnessed_received_item = received;
         self
     }
 
@@ -324,13 +336,15 @@ impl<'a> PlayerVocabulary<'a> {
             return None;
         };
         let item = item.trim().strip_prefix('把')?.trim();
-        // Only original labels available to the occupied role, never the
-        // rest of the edition's inventory. Current custody is checked by
-        // the ordinary session before enabling this vocabulary.
+        // Only original labels available to the occupied role, plus the exact
+        // identifier it already sees on a witnessed item in its own custody.
+        // Receipt-based input never reads another role's original unit label.
         let mut items = world
             .units()
             .iter()
-            .filter(|unit| unit.owner == "player" && unit.description == item);
+            .filter(|unit| unit.owner == "player" && unit.description == item)
+            .map(|unit| unit.id.as_str())
+            .chain(self.witnessed_received_item.filter(|id| *id == item));
         let unit = items.next()?;
         if items.next().is_some() {
             return None;
@@ -341,7 +355,7 @@ impl<'a> PlayerVocabulary<'a> {
         if person.id == "player" || people.next().is_some() {
             return None;
         }
-        Some((&unit.id, &person.id))
+        Some((unit, &person.id))
     }
 
     pub(crate) fn transfer(self, item: &str, recipient: &str) -> Option<(&'a str, &'a str)> {
@@ -438,6 +452,7 @@ impl ProductWorldFixture {
         PlayerVocabulary {
             definition: &self.definition,
             offline_reviewed_transfer: false,
+            witnessed_received_item: None,
         }
     }
 

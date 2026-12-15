@@ -20,6 +20,8 @@ mod pacing;
 mod player_input;
 mod presentation;
 #[cfg(test)]
+mod received_handoff_tests;
+#[cfg(test)]
 mod role_tests;
 mod semantic_display;
 mod session_lifecycle;
@@ -1084,14 +1086,47 @@ impl ProductSession {
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
         let mut vocabulary = self.fixture.player_vocabulary();
+        let scene;
         if matches!(&self.mode, ProductRunMode::OfflineFixture)
             && !self.command_stream
             && self.meta.matched_study.is_none()
             && !self.player_silent_control
-            && let Some(item) = vocabulary.reviewed_transfer_item(text)
-            && self.scene()?.held.iter().any(|(id, _)| id.as_str() == item)
+            && let Some(label) = vocabulary.reviewed_transfer_label(text)
         {
-            vocabulary = vocabulary.with_offline_reviewed_transfer();
+            scene = self.scene()?;
+            // Scene inventory is joined to this actor's current custody and
+            // its own receipts. An originally held unit keeps its scoped
+            // authored name; a delivered item without that name already
+            // appears as its exact identifier. Do not resolve unknown IDs.
+            let mut received = scene.held.iter().filter_map(|(id, _)| {
+                (id == label && vocabulary.item_name(id).is_none()).then_some(id.as_str())
+            });
+            let first = received.next();
+            if received.next().is_none() {
+                let scoped = vocabulary.with_offline_reviewed_transfer(first);
+                if let Some((item, recipient)) = scoped.reviewed_transfer_match(text)
+                    && scene.held.iter().any(|(id, _)| id == item)
+                {
+                    // Receiving an item does not invent a remote delivery.
+                    // Require the same current local audience used by the
+                    // ordinary console before offering this new exact hint.
+                    let in_range = if first == Some(item) {
+                        let view = read_product_player(&self.runtime, &self.fixture)?;
+                        crate::product_view::listeners(
+                            &self.runtime.projection()?,
+                            &self.fixture,
+                            &view,
+                        )?
+                        .iter()
+                        .any(|id| id == recipient)
+                    } else {
+                        true
+                    };
+                    if in_range {
+                        vocabulary = scoped;
+                    }
+                }
+            }
         }
         match player_input::classify(vocabulary, text)? {
             PlayerInput::Action { label, intent } => {
