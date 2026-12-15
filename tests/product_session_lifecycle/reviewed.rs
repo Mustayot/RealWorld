@@ -496,6 +496,58 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
 }
 
 #[test]
+fn ferry_can_handoff_the_held_key_locally_after_a_cold_return() {
+    let life = Fixture::empty("ferry-handoff");
+    let sibling = Fixture::empty("ferry-before-handoff");
+    let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let started = visit(&format!(
+        "1\n{}\n{}\n1\n/resume\ngo upstairs\n/wait\n/fork {}\n/quit\n",
+        opening.display(),
+        life.0.display(),
+        sibling.0.display(),
+    ));
+    assert_success(&started);
+    let again = |save: &Fixture, commands: &str| {
+        let out = visit(&format!("2\n{}\n{commands}\n/quit\n", save.0.display()));
+        assert_success(&out);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let owned = "你手里有Iron key。";
+    let transferred = "Iron key 转归Noor持有。";
+    let choice = "把Iron key交给Noor";
+    let witness = "Would you hold this while I stay upstairs?";
+    let before = replay(&sibling);
+    let played = again(&life, &format!("/resume\n/say {witness}\n{choice}\n/look"));
+    let (entry, result) = played.split_once(transferred).unwrap();
+    assert!(entry.contains("你在 Bell Loft。"), "{played}");
+    assert!(entry.contains(owned), "{played}");
+    assert!(
+        entry
+            .lines()
+            .any(|line| line.contains("Noor") && line.contains(witness)),
+        "{played}"
+    );
+    assert!(!result.contains(owned), "{played}");
+
+    let after = replay(&life);
+    let returned = again(&life, &format!("/look\n/resume\n{choice}"));
+    assert!(returned.contains("你在 Bell Loft。"), "{returned}");
+    assert!(returned.contains(transferred), "{returned}");
+    assert!(!returned.contains(owned), "{returned}");
+    assert!(returned.contains("离线模拟无法判断这次尝试"), "{returned}");
+    assert_eq!(replay(&life), after);
+    let different = again(&sibling, "/look");
+    assert!(different.contains(owned), "{different}");
+    assert!(!different.contains(transferred), "{different}");
+    assert_eq!(replay(&sibling), before);
+    for save in [&life, &sibling] {
+        let history = replay(save);
+        assert_eq!(history["player_view"]["location_id"], "loft");
+        assert_eq!(history["live_posts"], 0);
+    }
+}
+
+#[test]
 fn cold_reviewed_forks_keep_exactly_one_player_controller() {
     let origin = ferry();
     let words = "I will stay on the pier.";

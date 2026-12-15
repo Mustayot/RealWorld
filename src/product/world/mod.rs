@@ -195,12 +195,15 @@ fn location_term(text: &str) -> &str {
 
 /// Read-only names and supported input shortcuts for one selected product world.
 #[derive(Clone, Copy)]
-pub(crate) struct PlayerVocabulary<'a>(&'a Definition);
+pub(crate) struct PlayerVocabulary<'a> {
+    definition: &'a Definition,
+    offline_reviewed_transfer: bool,
+}
 
 impl<'a> PlayerVocabulary<'a> {
     #[cfg(test)]
     pub(crate) fn location_names(self) -> impl Iterator<Item = &'a str> {
-        let names: Vec<_> = match self.0 {
+        let names: Vec<_> = match self.definition {
             Definition::Builtin(d) => d.locations.iter().map(|&(_, name, _)| name).collect(),
             Definition::Reviewed(w) => w.locations.iter().map(|l| l.name.as_str()).collect(),
         };
@@ -208,7 +211,7 @@ impl<'a> PlayerVocabulary<'a> {
     }
 
     pub(crate) fn location_name(self, id: &str) -> Option<&'a str> {
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => d
                 .locations
                 .iter()
@@ -224,7 +227,7 @@ impl<'a> PlayerVocabulary<'a> {
     /// Only public names and the occupied role's own original unit labels.
     /// A later delivery does not reveal another role's private description.
     pub(crate) fn item_name(self, id: &str) -> Option<&'a str> {
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => d.objects.iter().find(|o| o.id == id).map(|o| o.name),
             Definition::Reviewed(w) => w
                 .units()
@@ -235,7 +238,7 @@ impl<'a> PlayerVocabulary<'a> {
     }
 
     pub(crate) fn actor_name(self, id: &str) -> Option<&'a str> {
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => d
                 .actors
                 .iter()
@@ -250,7 +253,7 @@ impl<'a> PlayerVocabulary<'a> {
 
     /// The occupation carried by the public cast, never the private profile.
     pub(crate) fn public_actor_role(self, id: &str) -> Option<&'a str> {
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => d
                 .actors
                 .iter()
@@ -265,7 +268,7 @@ impl<'a> PlayerVocabulary<'a> {
 
     pub(crate) fn location_id(self, text: &str) -> Option<&'a str> {
         let text = location_term(text);
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => d
                 .locations
                 .iter()
@@ -289,7 +292,7 @@ impl<'a> PlayerVocabulary<'a> {
     }
 
     fn shortcuts(self) -> Option<&'static PlayerVocabularySpec> {
-        match self.0 {
+        match self.definition {
             Definition::Builtin(d) => Some(&d.player_vocabulary),
             Definition::Reviewed(_) => None,
         }
@@ -303,11 +306,47 @@ impl<'a> PlayerVocabulary<'a> {
         find_interaction(self.shortcuts()?.interactions, text)
     }
 
-    pub(crate) fn transfer(
-        self,
-        item: &str,
-        recipient: &str,
-    ) -> Option<(&'static str, &'static str)> {
+    pub(crate) fn reviewed_transfer_item(self, input: &str) -> Option<&'a str> {
+        let input = input.trim();
+        let input = input.strip_prefix("请").unwrap_or(input);
+        let (item, recipient) = input.split_once("交给")?;
+        self.reviewed_transfer(item, recipient).map(|(item, _)| item)
+    }
+
+    pub(crate) fn with_offline_reviewed_transfer(mut self) -> Self {
+        self.offline_reviewed_transfer = true;
+        self
+    }
+
+    fn reviewed_transfer(self, item: &str, recipient: &str) -> Option<(&'a str, &'a str)> {
+        let Definition::Reviewed(world) = self.definition else {
+            return None;
+        };
+        let item = item.trim().strip_prefix('把')?.trim();
+        // Only original labels available to the occupied role, never the
+        // rest of the edition's inventory. Current custody is checked by
+        // the ordinary session before enabling this vocabulary.
+        let mut items = world
+            .units()
+            .iter()
+            .filter(|unit| unit.owner == "player" && unit.description == item);
+        let unit = items.next()?;
+        if items.next().is_some() {
+            return None;
+        }
+        // Display names only; a namesake is not an identity or a target.
+        let mut people = world.actors.iter().filter(|a| a.name == recipient.trim());
+        let person = people.next()?;
+        if person.id == "player" || people.next().is_some() {
+            return None;
+        }
+        Some((&unit.id, &person.id))
+    }
+
+    pub(crate) fn transfer(self, item: &str, recipient: &str) -> Option<(&'a str, &'a str)> {
+        if self.offline_reviewed_transfer {
+            return self.reviewed_transfer(item, recipient);
+        }
         let item = item.trim();
         let item = item.strip_prefix('把').unwrap_or(item);
         let item = self
@@ -395,7 +434,10 @@ impl ProductWorldFixture {
     }
 
     pub(crate) fn player_vocabulary(&self) -> PlayerVocabulary<'_> {
-        PlayerVocabulary(&self.definition)
+        PlayerVocabulary {
+            definition: &self.definition,
+            offline_reviewed_transfer: false,
+        }
     }
 
     pub fn npc_ids(&self) -> Vec<&str> {
