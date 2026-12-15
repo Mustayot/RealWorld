@@ -389,6 +389,7 @@ impl ProductRunMode {
             layout: self.prompt_layout(),
             actor_json_object: matches!(self, Self::Live(config) if config.profile.product_actor_json_object()),
             player_cause_only_v2: matches!(self, Self::Live(config) if config.profile.product_player_cause_only_v2()),
+            player_bound_action_v3: matches!(self, Self::Live(config) if config.profile.product_player_bound_action_v3()),
             chat_extensions,
             protocol: match self {
                 Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,
@@ -3380,7 +3381,7 @@ mod tests {
             wire.model,
             &pending.request_bytes,
             Some(&state),
-            false,
+            crate::actor_request::PlayerChoiceContract::Literal,
         )
         .unwrap();
         let request = finalize_product_provider_request(request, mode.max_tokens(), wire).unwrap();

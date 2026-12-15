@@ -207,8 +207,15 @@ pub fn actor_decision_request_with_contract(
         model,
         research_body,
         None,
-        false,
+        PlayerChoiceContract::Literal,
     )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PlayerChoiceContract<'a> {
+    Literal,
+    CauseOnly,
+    Bound(&'a str),
 }
 
 pub(crate) fn actor_decision_request_with_product_state(
@@ -218,7 +225,7 @@ pub(crate) fn actor_decision_request_with_product_state(
     model: &str,
     research_body: &[u8],
     actor_state: Option<&Value>,
-    player_cause_only_v2: bool,
+    player_choice: PlayerChoiceContract<'_>,
 ) -> Result<ModelRequest> {
     let base =
         ModelRequest::from_research_envelope(request_id, job_id, role, model, research_body)?;
@@ -272,7 +279,29 @@ pub(crate) fn actor_decision_request_with_product_state(
     }
     let contract = if ordinary {
         let mut contract = ordinary_play_contract();
-        if player_cause_only_v2 {
+        if matches!(player_choice, PlayerChoiceContract::Bound(_)) {
+            contract["player_choice_contract"] =
+                json!(crate::actor_response::PLAYER_BOUND_ACTION_V3);
+            contract["player_choice"][1] = json!(
+                "For one chosen change of position, possession or lock state, add root player_choice={attempt_ref:copy player_intent.attempt_ref, consequences:[the sole op_key]}. This reference identifies the entire original input; it is not consent. Only propose what the player actually chose, subject to current conditions. Never add an attempt string. Otherwise omit player_choice except for chosen speech."
+            );
+            contract["judgment"] = json!(
+                "For open_proposal, put a concise explanation of the outcome in reasoning_summary. This is the only cause: never copy the original input or add qualifiers.cause. evidence_refs and unknowns are string arrays. Propose a supported change; reject with reason_code and no changes; clarify with safe_question and no changes."
+            );
+            contract["consequences"][1] = json!(
+                "Only one operative fact_assert can be submitted in this experimental format. Do not invent a different action or fictional restriction to fit it."
+            );
+            contract["consequences"][2] = json!(
+                "For a single operative change use fact_assert, a current witnessed subject and predicate and the intended recipient or destination as a ref. Set qualifiers to {previous:fact_id} only. Cite the previous row's receipt_id in both source_refs and evidence_refs and cite applicable authorized rules. For a keyed lock, assert lock_state text unlocked with previous set to the witnessed key custody fact. No sibling effects, verification claims, permissions or world events."
+            );
+            let example = &mut contract["response_shape"]["custody_example"];
+            example["player_choice"] =
+                json!({"attempt_ref":"example-reference","consequences":["handoff"]});
+            example["open_proposal"]["reasoning_summary"] =
+                json!("The token enters Mira's custody.");
+            example["open_proposal"]["changes"][0]["qualifiers"] =
+                json!({"previous":"visible-custody-fact"});
+        } else if matches!(player_choice, PlayerChoiceContract::CauseOnly) {
             contract["player_choice_contract"] = json!(crate::actor_response::PLAYER_CAUSE_ONLY_V2);
             contract["player_choice"][1] = json!(
                 "For position, possession or lock state, copy the exact original text once into player_choice.attempt, without punctuation or typographic changes. List all op_keys in order in player_choice.consequences. Omit player_choice for other decisions except chosen speech."
@@ -303,6 +332,19 @@ pub(crate) fn actor_decision_request_with_product_state(
         contract.to_string()
     } else {
         model_decision_wire_v2_contract(job_id)
+    };
+    let mut bound_state;
+    let actor_state = if let PlayerChoiceContract::Bound(reference) = player_choice {
+        bound_state = actor_state
+            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?
+            .clone();
+        let intent = bound_state["player_intent"]
+            .as_object_mut()
+            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+        intent.insert("attempt_ref".into(), json!(reference));
+        Some(&bound_state)
+    } else {
+        actor_state
     };
     let (messages, prompt_cache_key) =
         build_ordered_product_messages(&envelope, model, role, &contract, actor_state)?;

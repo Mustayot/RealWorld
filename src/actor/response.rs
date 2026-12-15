@@ -419,6 +419,7 @@ const GROUP_SPEECH_DECODER: &str = "product-group-speech-v2/1";
 /// broaden the grammar accepted by research or independent actors.
 pub(crate) fn normalize_captured_player_response(
     host: &mut ResearchHost,
+    bound: bool,
     pending: &PendingCall,
     result: &ProviderResult,
 ) -> Result<Result<ModelDecisionNormalization>> {
@@ -430,8 +431,16 @@ pub(crate) fn normalize_captured_player_response(
             .as_object_mut()
             .ok_or_else(invalid)?
             .remove("player_choice");
+        // The general change enum may discard unknown fields. Never let a
+        // second instruction disappear inside an otherwise bound effect.
+        let supplied = bound.then(|| raw["open_proposal"]["changes"].clone());
         let wire: ModelDecisionWireV2 = serde_json::from_value(raw).map_err(|_| invalid())?;
         let mut normalized = wire.normalize(ResearchRole::ActorIntent, &pending.job_id)?;
+        if supplied
+            .is_some_and(|changes| changes != normalized.mapping_result["open_proposal"]["changes"])
+        {
+            return Err(invalid());
+        }
         if let Some(choice) = choice {
             if !choice.is_object() {
                 return Err(invalid());
@@ -446,6 +455,7 @@ pub(crate) fn normalize_captured_player_response(
 
 const PLAYER_CHOICE_DECODER: &str = "product-player-choice-v2/1";
 pub(crate) const PLAYER_CAUSE_ONLY_V2: &str = "product-player-choice-v2/2";
+pub(crate) const PLAYER_BOUND_ACTION_V3: &str = "product-player-choice-v2/3";
 
 /// Derive the audit prefix only after the exact host input and the model's
 /// complete ordered effects have passed the ordinary player checks. The
@@ -455,11 +465,24 @@ pub(crate) fn derive_player_audit_summary(
     current: &mut ModelDecisionNormalization,
     job_id: &str,
     summary: String,
+    bound: bool,
 ) -> Result<()> {
     let mut draft = current
         .open_proposal
         .clone()
         .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+    if bound {
+        let [crate::OpenChange::FactAssert { qualifiers, .. }] = draft.changes.as_mut_slice()
+        else {
+            return Err(Error::new("INVALID_SCHEMA"));
+        };
+        if qualifiers
+            .insert("cause".into(), draft.reasoning_summary.clone())
+            .is_some()
+        {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+    }
     draft.reasoning_summary = summary;
     let mut derived = ModelDecisionWireV2 {
         kind: "open_proposal".into(),
@@ -469,12 +492,20 @@ pub(crate) fn derive_player_audit_summary(
     }
     .normalize(ResearchRole::ActorIntent, job_id)?;
     derived.mapping_result["player_choice"] = current.mapping_result["player_choice"].clone();
-    derived.mapping_result["decoder_version"] = json!(PLAYER_CAUSE_ONLY_V2);
+    derived.mapping_result["decoder_version"] = json!(if bound {
+        PLAYER_BOUND_ACTION_V3
+    } else {
+        PLAYER_CAUSE_ONLY_V2
+    });
     derived.mapping_result["host_derivation"] = json!({
         "field": "open_proposal.reasoning_summary",
         "prefix": "bound_player_input",
         "cause": "validated_provider_summary"
     });
+    if bound {
+        derived.mapping_result["host_derivation"]["additional_field"] =
+            json!("open_proposal.changes[0].qualifiers.cause");
+    }
     *current = derived;
     Ok(())
 }
@@ -507,7 +538,9 @@ pub(crate) fn accept_normalized_actor_response(
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        if normalization
+        if normalization.mapping_result["decoder_version"] == PLAYER_BOUND_ACTION_V3 {
+            PLAYER_BOUND_ACTION_V3
+        } else if normalization
             .mapping_result
             .get("host_derivation")
             .is_some()

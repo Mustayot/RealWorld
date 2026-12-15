@@ -63,6 +63,36 @@ Do not introduce decorative parallel facts for position or possession.
 No historical rewrite, live authorization or new research verdict follows.
 The checks bind evidence and state, not general semantic entailment.
 
+## Prospective single-effect player binding (#133)
+
+The opt-in `product-player-choice-v2/3` experiment changes the player
+interpretation contract, not the authority of a proposal. Repeating the
+attempt and cause allowed punctuation or a second phrasing to break an
+otherwise well-formed response. Do not compare approximate language or
+repair earlier decisions. Bind the original input once, before sending.
+
+The host supplies `player_intent.attempt_ref`, a digest of the version,
+session/branch/actor/job/slot identity, writer epoch, current head, pending
+call and request digest, material digest and complete host actor state.
+The scoped request still carries the full original text. The actual
+provider request is separately reserved and captured through the same permit.
+
+For this experiment a proposed player write requires the exact reference
+and every effect key, one witnessed operative assertion and no sibling
+writes. The model must judge intent and conditions, specify the subject,
+outcome and sources, and supply one nonblank cause as reasoning_summary.
+The host checks the previous fact and receipt against the scoped snapshot,
+derives the matching cause qualifier and prefixes the audit summary with
+the exact input. Normalize again before acceptance. Preserve raw bytes,
+record the derivation and bind the resulting digests. Open still verifies
+every write; a reference proves neither consent nor semantic entailment.
+An on-task but mistaken interpretation remains possible.
+
+Multi-effect and descriptive proposals are unsupported in this experimental
+mode, not forbidden by world law. This is not the default play contract.
+Speech, explicit actions, independent actors, studies, older profiles and
+historical replay remain separate. No prior response acquires authority.
+
 ## Prior authority
 
 In a pack with product profiles (private product-goal rules), only the

@@ -207,6 +207,14 @@ and output digests. The raw provider response is unchanged and the derivation
 is recorded in the normalization receipt. Existing profiles keep the
 verbatim summary check.
 
+The separate profile capability `product_player_bound_action_v3` selects
+[the single-effect player experiment](../decisions/adr-0004-product-consequences.md#prospective-single-effect-player-binding-133).
+Combining it with `product_player_cause_only_v2` is invalid. An ordinary
+player proposal uses `player_choice={attempt_ref, consequences}` instead of
+a provider-written attempt. Only the host derives the cause qualifier from
+the provider summary. The unchanged raw capture and normalized receipt
+identify what was sent and what was derived. No decoder fallback or retry.
+
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
 proof of the upstream model. Frozen campaigns keep their approved pairs.
