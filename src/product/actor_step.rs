@@ -322,34 +322,35 @@ where
     let output_text = normalization.output.text.clone();
     let action_intent = normalization.action_intent.clone();
     let open_proposal = normalization.open_proposal.clone();
-    let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
     // Semantic speech/idle also use the prepared snapshot, rather than
     // silently applying a response to a newer Open head.
     if runtime.run_epoch() != open_epoch || runtime.is_paused()? {
         return Err(Error::new("STALE_EPOCH"));
     }
-    host.verify_product_open_context(&outcome, &runtime.projection()?)?;
     if ordinary {
-        if open_proposal.as_ref().is_some_and(|proposal| {
-            proposal.changes.iter().any(|c| {
-                // Only a typed wait contributes elapsed time to event append.
-                // A raw wait in an ordinary draft cannot stand in for that clock.
-                matches!(c, crate::OpenChange::ActionWait { .. })
-                    || matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
-                        if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
-            })
-        }) {
-            return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
-        }
-        if identity.actor_id == "player" {
-            check_player_response(
-                context.product_actor_state,
-                context.communication_recipient_ids,
-                &decision,
-                &normalization.mapping_result["player_choice"],
-            )?;
+        let judgment = check_ordinary_decision(
+            identity,
+            &context,
+            &decision,
+            &normalization.mapping_result["player_choice"],
+            open_proposal.as_ref(),
+        );
+        if let Err(error) = judgment {
+            // These checks concern only the captured decision and its already
+            // bound input. They do not grant authority or repair the response.
+            if error.code() == "UNAUTHORIZED_ACTION_FACT" {
+                host.record_protocol_invalid_response(
+                    &pending.call_id,
+                    &pending.request_digest,
+                    &result,
+                    error.code(),
+                )?;
+            }
+            return Err(error);
         }
     }
+    let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
+    host.verify_product_open_context(&outcome, &runtime.projection()?)?;
     let authority = if let Some(proposal) = open_proposal {
         let experience = product_experience_update(
             runtime,
@@ -555,6 +556,35 @@ where
 /// A typed reply may implement the first explicit step, not a different one.
 /// A choice judgment is not a grant: verify the quoted text, host audience
 /// and complete set of effects independently of the model's explanation.
+fn check_ordinary_decision(
+    identity: &ProductActorCallIdentity,
+    context: &ProductActorCallContext<'_>,
+    decision: &Value,
+    choice: &Value,
+    proposal: Option<&OpenProposalDraft>,
+) -> Result<()> {
+    if proposal.is_some_and(|proposal| {
+        proposal.changes.iter().any(|change| {
+            // A raw wait cannot advance the ordinary clock; a custody
+            // replacement must name the current fact.
+            matches!(change, crate::OpenChange::ActionWait { .. })
+                || matches!(change, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
+                    if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
+        })
+    }) {
+        return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
+    }
+    if identity.actor_id == "player" {
+        check_player_response(
+            context.product_actor_state,
+            context.communication_recipient_ids,
+            decision,
+            choice,
+        )?;
+    }
+    Ok(())
+}
+
 fn check_player_response(
     state: &Value,
     listeners: &[String],

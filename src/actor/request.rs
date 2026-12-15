@@ -310,6 +310,19 @@ fn ordinary_play_contract() -> Value {
                 "kind":"speak", "text":"I can wait.",
                 "player_choice":{"speech":"I can wait.","listeners":["example-listener"],"channel":"speech"}
             },
+            "custody_example":{
+                "kind":"open_proposal",
+                "open_proposal":{
+                    "disposition":"propose",
+                    "reasoning_summary":"I open my hand over Mira's palm: The token enters Mira's custody.",
+                    "evidence_refs":["visible-custody-receipt"],"unknowns":[],
+                    "changes":[{"op":"fact_assert","op_key":"handoff",
+                        "source_refs":["visible-custody-receipt"],"subject_ref":"visible-item",
+                        "predicate":"ownership_transferred","object":{"kind":"ref","value":"visible-recipient"},
+                        "qualifiers":{"previous":"visible-custody-fact","cause":"The token enters Mira's custody."}}]
+                },
+                "player_choice":{"attempt":"I open my hand over Mira's palm","consequences":["handoff"]}
+            },
             "syntax_example":{
                 "kind":"open_proposal",
                 "open_proposal":{
@@ -330,7 +343,7 @@ fn ordinary_play_contract() -> Value {
         ],
         "player_choice":[
             "For explicitly chosen player speech use speak or act/COMMUNICATE, never open_proposal. Add a root player_choice={speech:verbatim words,listeners:array of intended listener IDs,channel:speech or whisper}. A quotation, consideration or denial alone is not consent. Use speak only for all current listeners; for a chosen subset use act with action={kind:COMMUNICATE,recipient_ids,channel,speech_text}. Clarify a missing choice instead of guessing.",
-            "For player changes of position, possession or lock state add a root player_choice={attempt:exact original input,consequences:array of every op_key in order}. Include only effects of this one attempt. The concise judgment after the colon must equal the shared cause. Omit player_choice for other decisions."
+            "For player changes of position, possession or lock state add a root player_choice={attempt:exact original input,consequences:array of every op_key in order}. Include only effects of this one attempt. Copy the player's original text exactly into both attempt and the start of reasoning_summary, including curly quotes, apostrophes and final punctuation. Do not retype or normalize it. The concise judgment after the colon must equal the shared cause. Omit player_choice for other decisions."
         ],
         "judgment":"For an open consequence only, use kind=open_proposal with open_proposal={disposition,reasoning_summary,evidence_refs,unknowns,changes}. For a player consequence start reasoning_summary with the exact attempt, a colon, then a concise judgment. evidence_refs and unknowns are string arrays. Use propose only with at least one supported change; for an in-world refusal use reject with reason_code and no changes; for a missing choice use clarify with safe_question and no changes.",
         "consequences":[

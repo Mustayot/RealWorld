@@ -192,6 +192,10 @@ Tool calls, function calls, refusals and duplicate JSON object keys (including
 escaped aliases of the same key) are rejected. HTTP media type must be JSON.
 Cancellation after capture is a rejection, not permission to resend.
 The semantic validator remains separate from the provider envelope.
+When already captured ordinary decision data violates the bound player
+choice or ordinary action contract, record a known rejection before accepting
+the role outcome. This does not admit an effect or make an unknown transport
+outcome safe to resend.
 
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent

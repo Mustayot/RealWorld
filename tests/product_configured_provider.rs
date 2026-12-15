@@ -1687,3 +1687,76 @@ fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
         assert_eq!(server.request_count(), 1);
     }
 }
+
+#[test]
+fn captured_player_choice_violation_is_not_an_uncertain_send() {
+    use realworld::product_demo::{ProductSession, replay_session};
+    use realworld::provider_fake::HttpFault;
+
+    let original = "I let the counter-sign slip into the keeper\u{2019}s hand.";
+    let changed = original.replace('\u{2019}', "'");
+    let proposal = json!({
+        "kind":"open_proposal",
+        "open_proposal":{
+            "disposition":"propose",
+            "reasoning_summary": format!("{changed}: custody changes."),
+            "evidence_refs":["context-receipt"],
+            "unknowns":[],
+            "changes":[{
+                "op":"fact_assert", "op_key":"handoff", "source_refs":["context-receipt"],
+                "subject_ref":"counter-sign", "predicate":"ownership_transferred",
+                "object":{"kind":"ref","value":"npc-a"},
+                "qualifiers":{"previous":"context-fact","cause":"custody changes."}
+            }]
+        },
+        "player_choice":{"attempt":changed,"consequences":["handoff"]}
+    });
+    for captured in [true, false] {
+        let fixture = CausalRoot::new("ordinary-choice-settlement");
+        let server = if captured {
+            FakeHttpServer::start(causal_response(&proposal))
+        } else {
+            FakeHttpServer::start_with_fault(HttpFault::Disconnect)
+        };
+        causal_loopback_config(&fixture.0, &server, 2);
+        let config = fixture.0.join("provider.json");
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let before_view = replay_session(&fixture.0).unwrap();
+        let before = causal_command(&mut session, &fixture.0, "/status");
+        let outcome = causal_command(&mut session, &fixture.0, original);
+        let after = causal_command(&mut session, &fixture.0, "/status");
+        assert!(outcome["model_failure"].is_object());
+        assert_eq!(server.request_count(), 1);
+        assert_eq!(after["open_seq"], before["open_seq"]);
+        assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        assert_eq!(after["call_settlement"]["reservations"], 1);
+        assert_eq!(after["call_settlement"]["captured"], u8::from(captured));
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u8::from(captured)
+        );
+        assert_eq!(after["call_settlement"]["unsettled"], !captured);
+        if captured {
+            assert_eq!(
+                outcome["model_failure"]["error"],
+                "UNAUTHORIZED_ACTION_FACT"
+            );
+            assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        } else {
+            assert_eq!(outcome["model_failure"]["failure_class"], "outcome_unknown");
+        }
+        drop(session);
+        assert_eq!(replay_session(&fixture.0).unwrap(), before_view);
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let cold = causal_command(&mut session, &fixture.0, "/status");
+        if captured {
+            assert_eq!(cold["call_settlement"], after["call_settlement"]);
+        } else {
+            assert_eq!(cold["call_settlement"]["outcome_unknown"], 1);
+            assert_eq!(cold["call_settlement"]["unsettled"], true);
+            assert_eq!(cold["call_settlement"]["captured"], 0);
+            assert_eq!(cold["call_settlement"]["protocol_rejected"], 0);
+        }
+        assert_eq!(server.request_count(), 1);
+    }
+}
