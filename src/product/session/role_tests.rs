@@ -40,6 +40,28 @@ pub(super) fn wire(root: &Path, step: usize, id: &str) -> Value {
 }
 
 #[test]
+fn ordinary_reviewed_handoff_does_not_guess_names_or_unheld_items() {
+    let mut namesakes: Value = serde_json::from_str(FERRY).unwrap();
+    namesakes["entries"][0]["actors"][2]["name"] = json!("Noor");
+    let namesakes = namesakes.to_string();
+    for (role, input, attempt) in [
+        ("liv", FERRY, "把Iron key交给noor"),
+        ("liv", FERRY, "把Iron key交给Noor以后"),
+        ("noor", FERRY, "把Iron key交给Kit"),
+        ("liv", FERRY, "如果可以，把Iron key交给Noor"),
+        ("liv", namesakes.as_str(), "把Iron key交给Noor"),
+    ] {
+        let (root, mut s) = life_from(role, input);
+        let before = s.runtime.projection().unwrap();
+        let out = s.dispatch(attempt).unwrap();
+        assert_eq!(out["decision"]["kind"], "idle", "{attempt}: {out}");
+        assert_eq!(s.runtime.projection().unwrap(), before, "{attempt}");
+        drop(s);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
 fn one_body_one_controller_and_no_inherited_intent() {
     for (role, other, keeper) in [("liv", "noor", "player"), ("noor", "liv", "liv")] {
         let (root, mut s) = life(role);

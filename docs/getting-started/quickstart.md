@@ -260,6 +260,12 @@ first invalid number, and end of input stops either mode. Without an
 operator configuration this rehearsal cannot open a live-bound save or
 improvise replies.
 
+For a supported offline handoff in this opening, play as Liv and wait
+until Noor is in the same room. If `/look` still lists the Iron key among
+your possessions, `把Iron key交给Noor` is the exact handoff phrase. The
+world still checks location and custody. This does not teach the offline
+fixture to interpret other requests.
+
 To reproduce the shipped opening, review the original public synthetic
 [ferry dossier](../examples/ferry-roles.json) as the author. Copy the
 non-null acceptance value when the dawn entry is correct. Other material

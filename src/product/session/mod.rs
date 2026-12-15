@@ -1083,7 +1083,17 @@ impl ProductSession {
 
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
-        match player_input::classify(self.fixture.player_vocabulary(), text)? {
+        let mut vocabulary = self.fixture.player_vocabulary();
+        if matches!(&self.mode, ProductRunMode::OfflineFixture)
+            && !self.command_stream
+            && self.meta.matched_study.is_none()
+            && !self.player_silent_control
+            && let Some(item) = vocabulary.reviewed_transfer_item(text)
+            && self.scene()?.held.iter().any(|(id, _)| id.as_str() == item)
+        {
+            vocabulary = vocabulary.with_offline_reviewed_transfer();
+        }
+        match player_input::classify(vocabulary, text)? {
             PlayerInput::Action { label, intent } => {
                 // Allocate only for a new intentional submission. An internal retry
                 // must retain this occurrence, never silently allocate a new one.
