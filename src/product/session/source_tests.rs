@@ -899,3 +899,86 @@ fn check_quoted_question(root: &Path, declined: &Path) {
     assert_eq!(holdings(&other)[1].1, "ina");
     drop(other);
 }
+
+#[test]
+fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
+    let root = init("scene-description", INPUT);
+    let mut s = ProductSession::open(&root, None).unwrap();
+    let start = root.join("before-discovery");
+    s.fork(start.to_str().unwrap()).unwrap();
+
+    let source = "entity:location:quay";
+    let label = "Moon Bank";
+    let private = "Ina saw a hidden brass gate.";
+    let description = "Wet steps lead to a stone bench.";
+    consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+        "disposition":"propose","reasoning_summary":"A survey found a landing.",
+        "evidence_refs":[source],"unknowns":[],
+        "changes":[{"op":"entity_create","op_key":"bank","local_ref":"$bank",
+            "semantic_kind":"location","label":label,"profile_text":private,
+            "source_refs":[source]}]}}));
+    s.run_decisions(Some("ina")).unwrap();
+
+    let view = product_player_sources(&s.runtime, &s.fixture).unwrap().view;
+    let state = crate::product_view::witnessed_state(&s.runtime, &view, &[]).unwrap();
+    let position = state["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|fact| fact["predicate"] == "position_changed" && fact["subject_ref"] == "player")
+        .unwrap();
+    let receipt = &position["receipt_id"];
+    let attempt = "I walk out to the newly discovered Moon Bank.";
+    let cause = "The bank lies just beyond the quay.";
+    consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+        "disposition":"propose","reasoning_summary":format!("{attempt}: {cause}"),
+        "evidence_refs":[receipt],"unknowns":[],
+        "changes":[{"op":"entity_create","op_key":"discover","local_ref":"$bank",
+            "semantic_kind":"location","label":label,"profile_text":description,
+            "source_refs":[receipt]},
+            {"op":"fact_assert","op_key":"arrive","subject_ref":"player","predicate":"position_changed",
+            "object":{"kind":"ref","value":"$bank"},"source_refs":[receipt],
+            "qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
+            "player_choice":{"attempt":attempt,"consequences":["discover","arrive"]}}));
+    let arrival = s.handle_line(attempt);
+    assert!(arrival.contains(description), "{arrival}");
+    assert!(!arrival.contains(private), "{arrival}");
+    assert_eq!(
+        s.runtime
+            .projection()
+            .unwrap()
+            .entities
+            .values()
+            .filter(|e| e.label == label)
+            .count(),
+        2
+    );
+    let child = root.join("after-discovery");
+    s.fork(child.to_str().unwrap()).unwrap();
+    drop(s);
+
+    let s = ProductSession::open(&start, None).unwrap();
+    let before = s.opening(&s.banner()).unwrap().0;
+    assert!(
+        !before.contains(label) && !before.contains(description),
+        "{before}"
+    );
+    drop(s);
+    let expected = format!("你在 {label}。{description}");
+    for path in [&root, &child] {
+        let mut s = ProductSession::open(path, None).unwrap();
+        let head = s.runtime.projection().unwrap();
+        let opening = s.opening(&s.banner()).unwrap().0;
+        let look = s.handle_line("/look");
+        for text in [opening, look] {
+            assert!(text.lines().any(|line| line == expected), "{text}");
+            assert!(!text.contains(private), "{text}");
+        }
+        assert_eq!(s.runtime.projection().unwrap(), head);
+        drop(s);
+        let replay = replay_session(path).unwrap();
+        assert_eq!(replay["replayed_seq"], head.seq);
+        assert_eq!(replay["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

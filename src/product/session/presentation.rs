@@ -7,6 +7,7 @@ use super::{
 use crate::product_view::scene::{Detail, Observation, Scene};
 use crate::{OpenFact, OpenObjectKind, Result};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 const PENDING: &str = "时间停在这里，是否回应由你决定。";
 const QUIET: &str = "暂无新的可见消息。";
@@ -29,6 +30,81 @@ fn actor(names: PlayerVocabulary, id: &str) -> String {
     } else {
         inline(names.actor_name(id).unwrap_or("有人"))
     }
+}
+
+// Only people in receipt-backed speech belong in the name comparison. A
+// name elsewhere in the authored roster must not change a visible label.
+fn conversation_labels<'a>(
+    scene: &'a Scene,
+    names: PlayerVocabulary<'_>,
+) -> BTreeMap<&'a str, String> {
+    let mut seen = BTreeSet::new();
+    let mut name_counts = BTreeMap::new();
+    let mut witnessed = Vec::new();
+    for detail in scene.observations.iter().flat_map(|row| &row.details) {
+        let participants = match detail {
+            Detail::Heard { speaker, .. } => std::slice::from_ref(speaker),
+            Detail::Said { audience, .. } => audience.as_slice(),
+            _ => continue,
+        };
+        for id in participants.iter().map(String::as_str) {
+            if id != "player" && seen.insert(id) {
+                let name = actor(names, id);
+                *name_counts.entry(name.clone()).or_insert(0) += 1;
+                witnessed.push((id, name));
+            }
+        }
+    }
+
+    // Reserve actual visible names and unique public occupation labels
+    // before generating any suffix. Compare complete rendered strings:
+    // an authored occupation such as "Engineer 1" is not a generated index.
+    let mut used: BTreeSet<_> = name_counts.keys().cloned().collect();
+    let mut preferred_counts = BTreeMap::new();
+    let mut namesakes = Vec::new();
+    for (id, name) in witnessed {
+        if name_counts[&name] < 2 {
+            continue;
+        }
+        let occupation = names.public_actor_role(id).map(inline).unwrap_or_default();
+        let occupation = occupation.trim().to_owned();
+        let preferred = if occupation.is_empty() {
+            None
+        } else {
+            let label = format!("{name}（{occupation}）");
+            *preferred_counts.entry(label.clone()).or_insert(0) += 1;
+            Some(label)
+        };
+        namesakes.push((id, name, occupation, preferred));
+    }
+
+    let mut labels = BTreeMap::new();
+    let mut needs_number = Vec::new();
+    for (id, name, occupation, preferred) in namesakes {
+        if let Some(label) = preferred
+            && preferred_counts[&label] == 1
+            && used.insert(label.clone())
+        {
+            labels.insert(id, label);
+        } else {
+            needs_number.push((id, name, occupation));
+        }
+    }
+    // This queue is in first-witnessed order, not catalog or logical-ID order.
+    for (id, name, occupation) in needs_number {
+        let label = (1..)
+            .map(|number| {
+                if occupation.is_empty() {
+                    format!("{name}（第 {number} 位）")
+                } else {
+                    format!("{name}（{occupation} {number}）")
+                }
+            })
+            .find(|label| used.insert(label.clone()))
+            .expect("a finite set of visible labels cannot exhaust numbering");
+        labels.insert(id, label);
+    }
+    labels
 }
 
 fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) -> String {
@@ -81,7 +157,13 @@ fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) 
     }
 }
 
-fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String {
+fn describe(
+    scene: &Scene,
+    names: PlayerVocabulary,
+    labels: &BTreeMap<&str, String>,
+    row: &Observation,
+) -> String {
+    let speech_actor = |id: &str| labels.get(id).cloned().unwrap_or_else(|| actor(names, id));
     let mut lines = Vec::new();
     if row.order_unknown {
         lines.push("这几项的先后次序无法确认。".into());
@@ -98,7 +180,7 @@ fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String
                     "speech" => "说",
                     _ => "传来消息",
                 };
-                format!("{}{how}：「{}」", actor(names, speaker), inline(text))
+                format!("{}{how}：「{}」", speech_actor(speaker), inline(text))
             }
             Detail::Said {
                 audience,
@@ -107,7 +189,7 @@ fn describe(scene: &Scene, names: PlayerVocabulary, row: &Observation) -> String
             } => {
                 let to = audience
                     .iter()
-                    .map(|id| actor(names, id))
+                    .map(|id| speech_actor(id))
                     .collect::<Vec<_>>()
                     .join("、");
                 let how = if channel == "whisper" {
@@ -156,7 +238,11 @@ fn position(scene: &Scene) -> String {
         "你在 {}。",
         inline(scene.location.as_deref().unwrap_or("尚未辨明的地方"))
     );
-    if let Some(description) = &scene.description {
+    if let Some(description) = scene
+        .description
+        .as_ref()
+        .or(scene.witnessed_description.as_ref())
+    {
         line.push_str(&inline(description));
     }
     if !scene.routes.is_empty() {
@@ -186,16 +272,17 @@ fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
     if !scene.observations.is_empty() {
         lines.push(
             if skip > 0 {
-                "最近的经历（/look 可查看更早的见闻）："
+                "最近的经历（/look all 可查看更早的见闻）："
             } else {
                 "此前的见闻："
             }
             .into(),
         );
+        let labels = conversation_labels(scene, names);
         lines.extend(
             scene.observations[skip..]
                 .iter()
-                .map(|row| describe(scene, names, row)),
+                .map(|row| describe(scene, names, &labels, row)),
         );
     }
     lines.join("\n")
@@ -262,15 +349,19 @@ impl ProductSession {
         )
     }
 
-    pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
-        let scene = self.scene()?;
-        let mut text = context(&scene, self.fixture.player_vocabulary(), true);
+    fn inspection_text(&self, scene: &Scene, full: bool) -> String {
+        let mut text = context(scene, self.fixture.player_vocabulary(), full);
         if scene.pending {
             text.push_str(&format!("\n{PENDING}"));
         }
+        text
+    }
+
+    pub(super) fn scene_frame(&self, stop: StepStop) -> Result<PlayerFrame> {
+        let scene = self.scene()?;
         Ok(PlayerFrame {
             stop,
-            text,
+            text: self.inspection_text(&scene, true),
             receipts: scene
                 .observations
                 .iter()
@@ -284,8 +375,9 @@ impl ProductSession {
         let names = self.fixture.player_vocabulary();
         let mut receipts = Vec::new();
         let mut lines = Vec::new();
+        let labels = conversation_labels(&scene, names);
         for row in scene.observations.iter().filter(|row| row.seq > after) {
-            lines.push(describe(&scene, names, row));
+            lines.push(describe(&scene, names, &labels, row));
             receipts.push(row.receipt.receipt_id.clone());
         }
         let stop = if lines.is_empty() {
@@ -316,13 +408,14 @@ impl ProductSession {
         if let Some(id) = output["event_id"].as_str() {
             let scene = self.scene()?;
             let names = self.fixture.player_vocabulary();
+            let labels = conversation_labels(&scene, names);
             for row in scene
                 .observations
                 .iter()
                 .filter(|o| o.receipt.event_id == id)
             {
                 receipts.push(row.receipt.receipt_id.clone());
-                lines.push(describe(&scene, names, row));
+                lines.push(describe(&scene, names, &labels, row));
                 if scene
                     .location_receipt
                     .as_ref()
@@ -360,7 +453,10 @@ impl ProductSession {
                 frame.report_incomplete(out);
                 frame.text
             }
-            "/look" => self.scene_frame(StepStop::Observed)?.text,
+            "/look" => {
+                let full = input.split_whitespace().eq(["/look", "all"]);
+                self.inspection_text(&self.scene()?, full)
+            }
             "/recall" => render_recall(out),
             "/status" => format_status(out),
             "/evidence" => format!("观察依据：{out}"),
@@ -375,7 +471,7 @@ impl ProductSession {
             "/quit" => "已保存并退出。".into(),
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
-                "用自己的话描述行动。/say 只说话；/look 查看见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
+                "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
                 super::pacing::HELP
             ),
             _ => self.player_result(out)?.text,
@@ -431,4 +527,125 @@ fn unsettled(out: &Value) -> String {
         return "离线模拟无法判断这次尝试，世界没有因此改变。".into();
     }
     "没有可确认的新变化。".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Action;
+    use crate::product_demo::{ProductWorldFixture, init_fixture, role_tests::act_as};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn final_namesake_labels_stay_distinct_in_heard_and_authored_speech() {
+        let root = std::env::temp_dir().join(format!(
+            "realworld-namesakes-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&root).unwrap();
+        let source = root.join("origin.json");
+        let save = root.join("life");
+        let mut origin: Value =
+            serde_json::from_str(include_str!("../../../docs/examples/messenger.json")).unwrap();
+        for actor in origin["actors"].as_array_mut().unwrap() {
+            let role = match actor["id"].as_str().unwrap() {
+                "boatman" | "porter" => "Engineer",
+                "host" => "Engineer 1",
+                _ => continue,
+            };
+            actor["name"] = json!("Ira");
+            actor["role"] = json!(role);
+            actor["location"] = json!("landing");
+        }
+        fs::write(&source, origin.to_string()).unwrap();
+        init_fixture(
+            &save,
+            ProductWorldFixture::reviewed_entry(&source, None).unwrap(),
+        )
+        .unwrap();
+        fs::remove_file(source).unwrap();
+        let mut session = ProductSession::open(&save, None).unwrap();
+        let before = session.runtime.projection().unwrap();
+        let spoken = [
+            (
+                "boatman",
+                "speech",
+                "First report.",
+                "Ira（Engineer 2）说：「First report.」",
+            ),
+            (
+                "host",
+                "whisper",
+                "Second report.",
+                "Ira（Engineer 1）低声对你说：「Second report.」",
+            ),
+            (
+                "porter",
+                "speech",
+                "Third report.",
+                "Ira（Engineer 3）说：「Third report.」",
+            ),
+        ];
+        for (actor, channel, words, _) in spoken {
+            act_as(
+                &mut session,
+                actor,
+                Action::Communicate {
+                    recipient_ids: vec!["player".into()],
+                    channel: channel.into(),
+                    speech_text: words.into(),
+                },
+            );
+        }
+        let frame = session.new_observations(before.seq).unwrap();
+        assert_eq!(frame.receipts.len(), 3);
+        let heard: Vec<_> = frame
+            .text
+            .lines()
+            .filter(|line| line.contains("report."))
+            .collect();
+        assert_eq!(heard, spoken.map(|(_, _, _, line)| line), "{}", frame.text);
+
+        let player_line = session.handle_line("/say I will check the ferry.");
+        let audience = player_line
+            .strip_prefix("你对")
+            .and_then(|line| line.strip_suffix("说：「I will check the ferry.」"))
+            .unwrap();
+        let mut actual: Vec<_> = audience.split('、').collect();
+        actual.sort_unstable();
+        assert_eq!(
+            actual,
+            [
+                "Ira（Engineer 1）",
+                "Ira（Engineer 2）",
+                "Ira（Engineer 3）"
+            ]
+        );
+        let after = session.runtime.projection().unwrap();
+        assert_eq!(after.current_facts, before.current_facts);
+        let utterance = after
+            .utterances
+            .values()
+            .find(|u| u.exact_text == "I will check the ferry.")
+            .unwrap();
+        assert_eq!(utterance.speaker_ref, "player");
+        let mut listeners = utterance.listener_refs.clone();
+        listeners.sort_unstable();
+        assert_eq!(listeners, ["boatman", "host", "porter"]);
+        drop(session);
+
+        let mut cold = ProductSession::open(&save, None).unwrap();
+        let look = cold.handle_line("/look");
+        for line in heard.into_iter().chain([player_line.as_str()]) {
+            assert!(look.lines().any(|row| row == line), "{look}");
+        }
+        assert_eq!(cold.runtime.replay_offline().unwrap(), after);
+        drop(cold);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

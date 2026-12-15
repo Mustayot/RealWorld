@@ -483,6 +483,119 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
 }
 
 #[test]
+fn cold_reviewed_forks_keep_exactly_one_player_controller() {
+    let origin = ferry();
+    let words = "I will stay on the pier.";
+    for (selected, other, holder) in [("liv", "noor", "player"), ("noor", "liv", "liv")] {
+        let parent = Fixture::empty("reviewed-controller");
+        let child = Fixture::empty("reviewed-controller-child");
+        let source = parent.0.with_extension("json");
+        fs::write(&source, origin.to_string()).unwrap();
+        assert_success(&demo(&[
+            "init",
+            "--session",
+            parent.0.to_str().unwrap(),
+            "--reviewed-world",
+            source.to_str().unwrap(),
+            "--role",
+            selected,
+        ]));
+        fs::remove_file(source).unwrap();
+        assert_success(&parent.run(
+            "command-stream",
+            &format!("/fork {}\n/quit\n", child.0.display()),
+        ));
+        let parent_at_fork = snapshot(&parent.0);
+
+        // Fresh player-facing process. Literal speech exercises the controller;
+        // the following round must schedule only the unoccupied cast.
+        let output = visit(&format!(
+            "2\n{}\n/resume\n/say {words}\n/wait\n/quit\n",
+            child.0.display()
+        ));
+        assert_success(&output);
+        let child_state = snapshot(&child.0);
+        let projected: realworld::OpenProjection =
+            serde_json::from_str(child_state["world_projection"].as_str().unwrap()).unwrap();
+        let mut cast = vec!["kit", other, "player"];
+        cast.sort_unstable();
+        let mut bodies: Vec<_> = projected
+            .entities
+            .values()
+            .filter(|e| e.active && e.semantic_kind == "actor")
+            .map(|e| e.label.as_str())
+            .collect();
+        bodies.sort_unstable();
+        assert_eq!(bodies, cast);
+        let mut positions: Vec<_> = projected
+            .current_facts
+            .values()
+            .filter(|f| !f.retired && f.predicate == "position_changed")
+            .map(|f| f.subject_ref.as_str())
+            .collect();
+        positions.sort_unstable();
+        assert_eq!(positions, cast);
+        let owners: Vec<_> = projected
+            .current_facts
+            .values()
+            .filter(|f| {
+                !f.retired && f.predicate == "ownership_transferred" && f.subject_ref == "key"
+            })
+            .map(|f| f.object.value.as_str())
+            .collect();
+        assert_eq!(owners, [holder]);
+        let spoken: Vec<_> = projected
+            .utterances
+            .values()
+            .filter(|u| u.exact_text == words)
+            .collect();
+        assert_eq!(spoken.len(), 1);
+        assert_eq!(spoken[0].speaker_ref, "player");
+        let mut listeners = spoken[0].listener_refs.clone();
+        listeners.sort_unstable();
+        assert_eq!(listeners, ["kit", other]);
+
+        let mut scheduled = Vec::new();
+        for entry in fs::read_dir(child.0.join("evidence")).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            let name = name.to_str().unwrap();
+            let Some(kind) = ["ActorIntent", "MindInterpreter"]
+                .into_iter()
+                .find(|kind| name.ends_with(&format!("-{kind}.request.json")))
+            else {
+                continue;
+            };
+            let wire: Value = serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
+            let task: Value = serde_json::from_str(
+                wire["messages"].as_array().unwrap().last().unwrap()["content"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(task["section"], "current_task");
+            let actor = task["task"]["actor_id"].as_str().unwrap();
+            assert!(name.ends_with(&format!("-{actor}-{kind}.request.json")));
+            scheduled.push((actor.to_owned(), kind));
+        }
+        scheduled.sort_unstable();
+        let mut expected = ["kit", other]
+            .into_iter()
+            .flat_map(|actor| {
+                [
+                    (actor.to_owned(), "ActorIntent"),
+                    (actor.to_owned(), "MindInterpreter"),
+                ]
+            })
+            .collect::<Vec<_>>();
+        expected.sort_unstable();
+        assert_eq!(scheduled, expected);
+        assert_eq!(replay(&child)["replayed_seq"], projected.seq);
+        assert_eq!(snapshot(&parent.0), parent_at_fork);
+    }
+}
+
+#[test]
 fn visit_does_not_guess_a_role_or_fall_back_to_offline() {
     for flag in ["--config", "--role", "--session"] {
         let output = demo(&["visit", flag, "unused"]);

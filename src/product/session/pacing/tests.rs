@@ -20,6 +20,38 @@ fn step(clock: &mut Clock, session: &mut ProductSession, reply: Value) -> String
 }
 
 #[test]
+fn clock_controls_reject_arguments_without_settling_a_transition() {
+    let (root, mut session) = test_session("clock-control-arguments");
+    let mut clock = fixture(&mut session);
+    let running = session.status().unwrap();
+    let (output, quit) = clock.line(&mut session, "/pause later").unwrap();
+    assert_eq!(output, "/pause 不接受参数。");
+    assert!(!quit);
+    assert_eq!(session.status().unwrap(), running);
+
+    clock.line(&mut session, "/pause").unwrap();
+    let paused = session.status().unwrap();
+    assert!(session.cursor.paused);
+    clock.held = true;
+    for command in ["/resume tomorrow", "/quit later"] {
+        let (output, quit) = clock.line(&mut session, command).unwrap();
+        assert!(output.contains("不接受参数"), "{output}");
+        assert!(!quit && clock.held && !session.control_fenced);
+        assert_eq!(session.status().unwrap(), paused);
+    }
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    assert_eq!(session.status().unwrap(), paused);
+
+    clock.line(&mut session, "\u{feff} /resume  \r\n").unwrap();
+    assert!(!session.cursor.paused);
+    assert_eq!(session.status().unwrap()["open_seq"], paused["open_seq"]);
+    assert!(clock.line(&mut session, "/quit").unwrap().1);
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn rate_only_changes_deadlines_and_never_accumulates_debt() {
     let mut deltas = Vec::new();
     for (name, millis) in [("slow", 4000), ("normal", 2000), ("fast", 500)] {

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Scene {
     pub location: Option<String>,
     pub description: Option<String>,
+    pub witnessed_description: Option<String>,
     pub routes: Vec<String>,
     pub held: Vec<(String, String)>,
     pub pending: bool,
@@ -76,6 +77,18 @@ impl Scene {
                 .as_str()
                 .map(str::to_owned)
         });
+        // The current position does not by itself authorize the place's
+        // profile. Join the exact entity to its own player-visible receipt;
+        // the entity's activation flag governs actors, not locations.
+        let witnessed_description = location.filter(|_| description.is_none()).and_then(|id| {
+            let place = projection.entities.get(id)?;
+            (place.semantic_kind == "location"
+                && !place.profile_text.trim().is_empty()
+                && rows.iter().any(|(receipt, _)| {
+                    projection.witnesses_entity(&receipt.receipt_id, "player", id)
+                }))
+            .then(|| place.profile_text.clone())
+        });
         let names = fixture.player_vocabulary();
         let mut scene = Self {
             location: view
@@ -83,6 +96,7 @@ impl Scene {
                 .clone()
                 .or_else(|| names.location_name(location?).map(str::to_owned)),
             description,
+            witnessed_description,
             routes: view
                 .reachable_location_ids
                 .iter()

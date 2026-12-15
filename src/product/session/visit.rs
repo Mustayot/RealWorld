@@ -8,25 +8,57 @@ use crate::{Error, Result};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-fn ask(prompt: &str) -> Result<String> {
+fn read_answer(prompt: &str) -> Result<String> {
     let storage = |_: io::Error| Error::new("STORAGE_ERROR");
     let mut line = String::new();
     print!("{prompt} > ");
     io::stdout().flush().map_err(storage)?;
-    io::stdin().read_line(&mut line).map_err(storage)?;
-    let answer = normalize_input_line(&line);
+    if io::stdin().read_line(&mut line).map_err(storage)? == 0 {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
+    Ok(normalize_input_line(&line).to_owned())
+}
+
+fn ask(prompt: &str) -> Result<String> {
+    let answer = read_answer(prompt)?;
     if answer.is_empty() {
         return Err(Error::new("INVALID_SCHEMA"));
     }
-    Ok(answer.to_owned())
+    Ok(answer)
 }
 
-fn ordinal(prompt: &str) -> Result<usize> {
-    ask(prompt)?
-        .parse::<usize>()
-        .ok()
-        .and_then(|n| n.checked_sub(1))
-        .ok_or_else(|| Error::new("INVALID_SCHEMA"))
+fn select_ordinal(
+    choices: usize,
+    interactive: bool,
+    mut read: impl FnMut(bool) -> Result<String>,
+) -> Result<usize> {
+    let mut repeated = false;
+    loop {
+        let answer = read(repeated)?;
+        if let Some(index) = answer
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .filter(|index| *index < choices)
+        {
+            return Ok(index);
+        }
+        if !interactive {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        repeated = true;
+    }
+}
+
+fn ordinal(prompt: &str, choices: usize) -> Result<usize> {
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+    select_ordinal(choices, interactive, |repeated| {
+        if repeated {
+            println!("请输入 1 到 {choices} 之间的序号。");
+        }
+        // EOF and I/O errors propagate instead of refreshing the menu.
+        read_answer(prompt)
+    })
 }
 
 fn choose_role(
@@ -46,7 +78,7 @@ fn choose_role(
             println!("  {}. {label}", i + 1);
         }
     }
-    ordinal("输入角色序号")
+    ordinal("输入角色序号", choices.len())
 }
 
 fn new_life() -> Result<PathBuf> {
@@ -64,7 +96,7 @@ fn new_life() -> Result<PathBuf> {
                 for (ordinal, authored_time) in starts.iter().enumerate() {
                     println!("  {}. 开局 {authored_time} 毫秒", ordinal + 1);
                 }
-                ordinal("输入起点序号")
+                ordinal("输入起点序号", starts.len())
             },
             choose_role,
         )?
@@ -97,4 +129,53 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     println!("先用 /look 看看周围。/resume 开始，/pause 暂停，/quit 保存退出。");
     println!("运行时用 /fork 新目录 另存分支，你仍在原存档。下次选 2 打开分支。");
     pacing::play(session, terminal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_can_retry_invalid_choices_without_consuming_the_next_menu() {
+        let mut inputs = ["0", "3", "nonnumeric", "", "2", "/look"].into_iter();
+        let mut prompts = Vec::new();
+        let selection = select_ordinal(2, true, |repeated| {
+            prompts.push(repeated);
+            Ok(inputs.next().unwrap().into())
+        })
+        .unwrap();
+        assert_eq!(selection, 1);
+        assert_eq!(prompts, [false, true, true, true, true]);
+        assert_eq!(inputs.next(), Some("/look"));
+    }
+
+    #[test]
+    fn scripts_reject_an_invalid_ordinal_after_one_read() {
+        for text in ["0", "3", "2 1", "", "999999999999999999999999999999"] {
+            let err = select_ordinal(2, false, |repeated| {
+                assert!(!repeated);
+                Ok(text.into())
+            })
+            .unwrap_err();
+            assert_eq!(err.code(), "INVALID_SCHEMA", "{text}");
+        }
+    }
+
+    #[test]
+    fn retry_stops_on_read_error_instead_of_guessing_a_choice() {
+        for code in ["INVALID_SCHEMA", "STORAGE_ERROR"] {
+            let mut reads = 0;
+            let err = select_ordinal(2, true, |repeated| {
+                reads += 1;
+                if repeated {
+                    Err(Error::new(code))
+                } else {
+                    Ok("3".into())
+                }
+            })
+            .unwrap_err();
+            assert_eq!(err.code(), code);
+            assert_eq!(reads, 2);
+        }
+    }
 }

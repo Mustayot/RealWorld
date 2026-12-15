@@ -21,7 +21,7 @@ SHA-256 over:
 
 ## Inventory
 
-Files covered: 155
+Files covered: 156
 
 ```text
         71  src/actor/mod.rs
@@ -46,7 +46,7 @@ Files covered: 155
        104  src/foundation/mod.rs
       4873  src/foundation/sqlite_file.rs
      13744  src/foundation/wire.rs
-     70288  src/legacy/action.rs
+     70336  src/legacy/action.rs
       4987  src/legacy/administration.rs
       1088  src/legacy/autonomy.rs
      27156  src/legacy/domain.rs
@@ -120,38 +120,39 @@ Files covered: 155
         52  src/product/mod.rs
      38981  src/product/session/consequence_tests.rs
      13120  src/product/session/consequence_tests/continuity.rs
-     13602  src/product/session/consequence_tests/recall.rs
-     20056  src/product/session/create.rs
-     16714  src/product/session/input_regressions.rs
+     15237  src/product/session/consequence_tests/recall.rs
+     20451  src/product/session/create.rs
+     18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    178693  src/product/session/mod.rs
+    178915  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-      9033  src/product/session/pacing.rs
+      9209  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
-     15815  src/product/session/pacing/tests.rs
-     38089  src/product/session/player_input.rs
+     17210  src/product/session/pacing/tests.rs
+     38285  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     15911  src/product/session/presentation.rs
-     25422  src/product/session/role_tests.rs
+     23925  src/product/session/presentation.rs
+     27367  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-     35188  src/product/session/source_tests.rs
+     38851  src/product/session/source_tests.rs
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
-      3692  src/product/session/visit.rs
+      6156  src/product/session/visit.rs
      47457  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-      5302  src/product/view/recall.rs
-     11486  src/product/view/scene.rs
+      5553  src/product/view/recall.rs
+     12258  src/product/view/scene.rs
      70655  src/product/wire.rs
       8919  src/product/world/archive.rs
-     32860  src/product/world/mod.rs
+      2069  src/product/world/edition.rs
+     33410  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
-     10998  src/product/world/reviewed/casting.rs
+     11252  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
       5066  src/product/world/reviewed/interpretation/comparison.rs
      15629  src/product/world/reviewed/interpretation/creator.rs

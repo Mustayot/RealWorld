@@ -718,3 +718,50 @@ fn an_invalidated_holding_needs_explicit_revision_and_new_confirmations() {
         }
     }
 }
+
+#[test]
+fn a_marked_edition_refuses_a_lost_final_start_before_initializing() {
+    let work = Fixture::empty("partial-edition");
+    assert_success(&timeline(&work.0, "499 500", "500", "yes\nyes\n"));
+    let original = work.0.join("edition");
+    let copied = work.0.join("copied");
+    fs::create_dir(&copied).unwrap();
+    fs::copy(original.join("edition.json"), copied.join("edition.json")).unwrap();
+    let marker: Value =
+        serde_json::from_slice(&fs::read(copied.join("edition.json")).unwrap()).unwrap();
+    assert_eq!(marker["origin_count"], 2);
+    let save = Fixture::empty("copied-edition-life");
+    let open = |selection: usize| {
+        let answers = format!(
+            "1\n{}\n{}\n{selection}\n2\n/recall\n/quit\n",
+            copied.display(),
+            save.0.display()
+        );
+        Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+            .arg("visit")
+            .output_with_input(answers.as_bytes())
+            .unwrap()
+    };
+    for first_origin_copied in [false, true] {
+        if first_origin_copied {
+            fs::copy(original.join("origin.json"), copied.join("origin.json")).unwrap();
+        }
+        let output = open(1);
+        assert!(!output.status.success() && !save.0.exists());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("INCOMPLETE_EDITION"));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("输入起点序号"));
+    }
+    // Restore only the missing origin; the reader never needs the dossier.
+    fs::copy(original.join("origin-2.json"), copied.join("origin-2.json")).unwrap();
+    let output = open(2);
+    assert_success(&output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("1. 开局 499 毫秒") && text.contains("2. 开局 500 毫秒"));
+    assert!(text.contains(CLUE) && !copied.join("review.json").exists());
+    let replay = save.run("replay", "");
+    assert_success(&replay);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&replay.stdout).unwrap()["live_posts"],
+        0
+    );
+}
