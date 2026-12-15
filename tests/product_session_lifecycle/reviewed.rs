@@ -412,8 +412,11 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
     let original = Fixture::empty("first life");
     let alternate = Fixture::empty("second life");
     let fork = Fixture::empty("third life");
+    let shipped = include_bytes!("../../docs/examples/ferry-dawn.json");
+    let opening: Value = serde_json::from_slice(shipped).unwrap();
+    assert_eq!(opening, ferry(), "shipped ferry opening changed");
     let path = original.0.with_extension("json");
-    fs::write(&path, ferry().to_string()).unwrap();
+    fs::write(&path, shipped).unwrap();
     let start = |life: &Fixture, answers: &str| {
         visit(&format!(
             "1\n{}\n{}\n{answers}",
