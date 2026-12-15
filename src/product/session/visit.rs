@@ -135,9 +135,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     if terminal && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return Err(Error::new("UNSUPPORTED"));
     }
-    let root = match ask("1 新生活　2 继续存档或分支")?.as_str() {
-        "1" => new_life(config)?,
-        "2" => PathBuf::from(ask("已有存档或分支的目录")?),
+    let (root, returning) = match ask("1 新生活　2 继续存档或分支")?.as_str() {
+        "1" => (new_life(config)?, false),
+        "2" => (PathBuf::from(ask("已有存档或分支的目录")?), true),
         _ => return Err(Error::new("INVALID_SCHEMA")),
     };
     let mut session = ProductSession::open(root, config)?;
@@ -147,9 +147,14 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     if !session.cursor.paused {
         session.pause()?;
     }
-    println!("先用 /look 看看周围。/resume 开始，/pause 暂停，/quit 保存退出。");
+    let next = if returning { "继续" } else { "开始" };
+    println!("先用 /look 看看周围。/resume {next}，/pause 暂停，/quit 保存退出。");
     println!("运行时用 /fork 新目录 另存分支，你仍在原存档。下次选 2 打开分支。");
-    pacing::play(session, terminal)
+    if returning {
+        pacing::return_visit(session, terminal)
+    } else {
+        pacing::play(session, terminal)
+    }
 }
 
 #[cfg(test)]

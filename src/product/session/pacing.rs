@@ -198,10 +198,22 @@ impl Reader {
     }
 }
 
-pub(super) fn play(mut session: ProductSession, events: bool) -> Result<()> {
+pub(super) fn play(session: ProductSession, events: bool) -> Result<()> {
+    play_console(session, events, false)
+}
+
+pub(super) fn return_visit(session: ProductSession, events: bool) -> Result<()> {
+    play_console(session, events, true)
+}
+
+fn play_console(mut session: ProductSession, events: bool, returning: bool) -> Result<()> {
     session.aside_receipts = Some(Default::default());
     let banner = session.banner();
-    let (opening, held) = session.opening(&banner)?;
+    let (opening, held) = if returning {
+        session.return_opening(&banner)?
+    } else {
+        session.opening(&banner)?
+    };
     let mut reader = Reader::open(events).map_err(|_| Error::new("UNSUPPORTED"))?;
     let mode = if events {
         "按键时停止自动推进，Esc 放弃草稿。收到失焦信号后须 /resume。"

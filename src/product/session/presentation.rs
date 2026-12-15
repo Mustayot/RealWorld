@@ -310,6 +310,14 @@ impl ProductSession {
     }
 
     pub(super) fn opening(&self, banner: &Value) -> Result<(String, bool)> {
+        self.opening_text(banner, true)
+    }
+
+    pub(super) fn return_opening(&self, banner: &Value) -> Result<(String, bool)> {
+        self.opening_text(banner, false)
+    }
+
+    fn opening_text(&self, banner: &Value, show_inherited_cue: bool) -> Result<(String, bool)> {
         let scene = self.scene()?;
         let mut lines = vec![match &self.mode {
             ProductRunMode::OfflineFixture => "离线模拟，不会联系外部模型。".into(),
@@ -319,6 +327,8 @@ impl ProductSession {
         }];
         if let Some(entry) = banner["entry"].as_str() {
             lines.push(inline(entry));
+        }
+        if show_inherited_cue && banner["entry"].is_string() {
             let recall = self.fixture.recall()?;
             if let Some(memory) = recall["history"]
                 .as_array()

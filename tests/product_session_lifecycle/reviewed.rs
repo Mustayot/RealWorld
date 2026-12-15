@@ -443,7 +443,8 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
         "Noor",
         "你是Liv",
         "已暂停",
-        "Noor was my apprentice",
+        "旧日关系（当时的记忆）：「Noor was my apprentice",
+        "/resume 开始",
         "已从这里另存",
         "Bell Loft",
     ] {
@@ -474,13 +475,22 @@ fn visit_selects_the_reviewed_person_then_resumes_each_life_independently() {
         assert_success(&output);
         String::from_utf8(output.stdout).unwrap()
     };
-    let returned = again(&original, "/look");
-    assert!(returned.contains("你是Liv") && returned.contains("postponing"));
     let before = replay(&original);
+    let returned = again(&original, "/look\n/recall");
+    let (scene, recall) = returned.split_once("Liv的过往").unwrap();
+    for visible in ["你是Liv", "Bell Loft", "postponing", "/resume 继续"] {
+        assert!(scene.contains(visible), "{returned}");
+    }
+    assert!(!scene.contains("Noor was my apprentice"), "{returned}");
+    assert!(!scene.contains("/resume 开始"), "{returned}");
+    assert!(recall.contains("Noor was my apprentice"), "{returned}");
+    assert_eq!(replay(&original), before);
     assert_eq!(before["player_view"]["location_id"], "loft");
     assert_eq!(replay(&fork)["player_view"]["location_id"], "pier");
     let branch = again(&fork, "/resume\n/say I will wait here.");
     assert!(branch.contains("你是Liv") && branch.contains("I will wait here."));
+    assert!(branch.contains("South Pier"), "{branch}");
+    assert!(!branch.contains("旧日关系（当时的记忆）"), "{branch}");
     assert_eq!(replay(&original), before);
     assert_eq!(replay(&alternate)["player_view"]["location_id"], "pier");
 }
