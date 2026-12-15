@@ -630,3 +630,58 @@ fn forked_speaker_does_not_invent_order_or_release_a_response_hold() {
     drop(fork);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn focused_look_keeps_the_current_scene_and_full_history_is_explicit() {
+    let (root, mut s) = life("liv");
+    for i in 1..=8 {
+        s.player_speech(&format!("Log entry {i:02}.")).unwrap();
+    }
+    let question = "Will you take the crossing?";
+    act_as(
+        &mut s,
+        "noor",
+        Action::Communicate {
+            recipient_ids: vec!["player".into()],
+            channel: "whisper".into(),
+            speech_text: question.into(),
+        },
+    );
+    let branch = root.join("inspection");
+    s.fork(branch.to_str().unwrap()).unwrap();
+    drop(s);
+
+    let mut child = ProductSession::open(&branch, None).unwrap();
+    let before = child.status().unwrap();
+    let head = child.runtime.projection().unwrap();
+    let focused = child.handle_line("/look");
+    let full = child.handle_line("/look all");
+    for scene in [&focused, &full] {
+        assert!(scene.contains("你在 South Pier。"), "{scene}");
+        assert!(scene.contains("Iron key"), "{scene}");
+        assert!(
+            scene.contains(question) && scene.contains("是否回应"),
+            "{scene}"
+        );
+    }
+    assert!(focused.contains("/look all"), "{focused}");
+    for i in 1..=8 {
+        let entry = format!("Log entry {i:02}.");
+        assert_eq!(focused.contains(&entry), i >= 5, "{focused}");
+        assert_eq!(full.matches(&entry).count(), 1, "{full}");
+    }
+    let api = child.handle_event(PlayEvent::Observe).unwrap();
+    assert_eq!(api.text, full);
+    assert_eq!(api.receipts.len(), 9);
+    assert_eq!(
+        child.dispatch("/look").unwrap(),
+        child.dispatch("/look all").unwrap()
+    );
+    assert_eq!(child.status().unwrap(), before);
+    assert_eq!(child.runtime.projection().unwrap(), head);
+    drop(child);
+    let replay = replay_session(&branch).unwrap();
+    assert_eq!(replay["replayed_seq"], head.seq);
+    assert_eq!(replay["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}

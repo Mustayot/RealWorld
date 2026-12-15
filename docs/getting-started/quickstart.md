@@ -261,18 +261,25 @@ a role. Use paths without shell quotes. The session opens paused. Inspect
 with `/look` or `/recall` and use `/resume` when ready. While running,
 `/fork <new directory>` keeps you in the original. After `/quit`, choose
 `2` in `visit` and enter either directory. The Chinese prompts guide both
-visits. This rehearsal cannot open a live-bound save or improvise replies.
+visits. With terminal input and output, an invalid start or role number
+asks again without losing the earlier selections or creating a save.
+Scripted input still stops at the first invalid number, and end of input
+stops either mode. This rehearsal cannot open a live-bound save or
+improvise replies.
 
 With an output directory from `create`, choose `1` and give that
 directory instead of an individual file. Supply a new save directory, then
-choose the authored starting time and a role. The list reads only the
-compiled `origin.json`, `origin-2.json`, and subsequent numbered
-origins, never the original text or `review.json`. Dates are authored
-entry times, not the time of events in an existing life. The numbered
-origins must be consecutive with valid, compatible entries; there is
-no fallback for a missing first entry, a gap or a linked file. A retained
-complete prefix can be indistinguishable from a shorter edition.
-Selecting a direct origin file still works.
+choose the authored starting time and a role. The picker reads the count
+in `edition.json` (when present) and the numbered compiled origins, never
+the original text or `review.json`. Dates are authored entry times, not
+the time of events in an existing life. All numbered origins must be
+consecutive, valid and compatible; gaps and linked origins are refused.
+A marked edition also requires the declared number of origins. Copy
+`edition.json` with the origins. If a copy is incomplete, restore the
+missing files or create again in a new private directory. The count is
+not authenticity evidence. In a markerless legacy directory, a retained
+complete prefix can still appear to be a shorter edition. An explicitly
+selected direct origin file still works.
 The separate operator path below still requires explicit authorization.
 
 For non-interactive setup, choose an offered ID, not a display name. In play, try `/recall`, then
@@ -312,7 +319,8 @@ Available commands:
 | Command | Purpose |
 | --- | --- |
 | `/recall` | Recall scoped entry history in a selected role without acting |
-| `/look` | Inspect the current scene and earlier witnessed changes without advancing |
+| `/look` | Inspect the current scene and up to five recent witnessed observations without advancing |
+| `/look all` | Inspect all witnessed observations available to the role, in order |
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |

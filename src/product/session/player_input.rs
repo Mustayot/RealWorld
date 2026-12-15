@@ -132,7 +132,9 @@ fn parse_bounded_player_intent(
             action: action.clone(),
         });
     }
-    let action_intent = if action_steps.is_empty() {
+    // The aggregate is optional. An oversized prefix must neither reject
+    // the original attempt nor masquerade as a complete, truncated hint.
+    let action_intent = if action_steps.is_empty() || action_steps.len() > ActionIntent::MAX_STEPS {
         None
     } else {
         Some(ActionIntent::with_id(

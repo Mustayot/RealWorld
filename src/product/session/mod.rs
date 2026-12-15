@@ -877,6 +877,12 @@ impl ProductSession {
             let mut parts = command.splitn(2, char::is_whitespace);
             let name = parts.next().unwrap_or_default();
             let argument = parts.next().unwrap_or_default().trim();
+            if !self.command_stream
+                && matches!(name, "pause" | "resume" | "quit")
+                && !argument.is_empty()
+            {
+                return Err(Error::new("UNSUPPORTED"));
+            }
             let result = match name {
                 "look" => self.look(),
                 "evidence" if argument.is_empty() => self.scene_evidence(),

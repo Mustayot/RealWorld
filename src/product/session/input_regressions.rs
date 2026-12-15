@@ -412,3 +412,41 @@ fn a_directed_quote_can_precede_the_audience_in_the_sentence() {
     assert_eq!(last["result"]["listener_refs"], json!(["npc-a"]));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_full_typed_hint_cannot_discard_the_players_longer_attempt() {
+    let (root, mut session) = test_session("optional-hint");
+    let initial = session.runtime.projection().unwrap();
+    for (step, count) in [64, 65].into_iter().enumerate() {
+        let condition = "如果门还开着才进去";
+        let text = format!("{}{condition}", "等1秒，".repeat(count));
+        let result = session.dispatch(&text).unwrap();
+        assert_eq!(result["player_action"], "MODEL_PROPOSED");
+        assert_eq!(result["decision"]["kind"], "idle");
+        assert!(result["event_id"].is_null());
+        let request = read_json::<Value>(
+            &root
+                .join(EVIDENCE_DIR)
+                .join(format!("step-{step:03}-player-ActorIntent.request.json")),
+        )
+        .unwrap();
+        let (fields, _) = offline::ordered_input(&request).unwrap();
+        let plan = &fields["player_intent"];
+        assert_eq!(fields["natural_language_input"], text);
+        assert_eq!(plan["original_text"], text);
+        assert_eq!(plan["steps"].as_array().unwrap().len(), count + 1);
+        assert_eq!(plan["steps"][count]["condition"], condition);
+        assert_eq!(plan["conditions"], json!([condition]));
+        if count == 64 {
+            assert_eq!(plan["action_intent"]["steps"].as_array().unwrap().len(), 64);
+        } else {
+            assert!(plan["action_intent"].is_null());
+        }
+        assert_eq!(session.runtime.projection().unwrap(), initial);
+    }
+    drop(session);
+    let replay = replay_session(&root).unwrap();
+    assert_eq!(replay["replayed_seq"], initial.seq);
+    assert_eq!(replay["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}

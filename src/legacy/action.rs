@@ -17,10 +17,6 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-// A typed ActionIntent may carry a bounded neutral-opportunity window for the
-// Mock study runner (D2 uses 36 opportunities).  Workflow plans remain
-// separately bounded by their own four-step contract.
-const MAX_STEPS: usize = 64;
 const MAX_ID_LEN: usize = 128;
 const MAX_TEXT_LEN: usize = 1024;
 
@@ -200,6 +196,11 @@ pub struct ActionIntent {
 }
 
 impl ActionIntent {
+    // A typed ActionIntent may carry a bounded neutral-opportunity window for the
+    // Mock study runner (D2 uses 36 opportunities).  Workflow plans remain
+    // separately bounded by their own four-step contract.
+    pub(crate) const MAX_STEPS: usize = 64;
+
     pub fn new(steps: Vec<ActionStep>) -> Result<Self> {
         let body = serde_json::to_vec(&steps).map_err(|_| Error::new("INVALID_SCHEMA"))?;
         let digest = Sha256::digest(&body);
@@ -217,14 +218,15 @@ impl ActionIntent {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if !valid_id(&self.intent_id) || self.steps.is_empty() || self.steps.len() > MAX_STEPS {
+        if !valid_id(&self.intent_id) || self.steps.is_empty() || self.steps.len() > Self::MAX_STEPS
+        {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         let mut ids = BTreeSet::new();
         for step in &self.steps {
             if !valid_id(&step.step_id)
                 || !ids.insert(step.step_id.as_str())
-                || step.depends_on.len() > MAX_STEPS
+                || step.depends_on.len() > Self::MAX_STEPS
                 || !unique_valid_ids(&step.depends_on)
             {
                 return Err(Error::new("INVALID_SCHEMA"));

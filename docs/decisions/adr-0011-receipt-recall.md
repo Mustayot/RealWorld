@@ -24,7 +24,12 @@ player-silent controls keep their previous selector.
   the intersection of the actor's own interpretation, its host manifest
   and authorized messages. Question text cannot create evidence.
 - When a present speaker returns after at least eight other messages,
-  consider their previous two statements by stable identity, not name.
+  consider their two most recent distinct prior statements by stable
+  identity, not name. Match exact channel and text, retaining the latest
+  receipt of each pair. Repeating a revision need not displace the first
+  account; a whisper and public speech remain distinct even with identical
+  wording. This is a ranking cue only. All occurrences remain in history
+  and other cues can still select a repetition.
 - For up to two recent deliveries still held or just passed on, consider
   messages within two local observations on either side. Adjacency is a
   cue, **not** proof of sender, shared intent, correction or obligation.

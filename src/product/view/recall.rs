@@ -69,10 +69,14 @@ pub(super) fn linked<'a>(
             .take(8)
             .all(|m| m.speaker_id != last.speaker_id)
     {
+        // Prefer the newest occurrence of each (channel, text) pair.
+        // Repeating a revision must not crowd out the original account.
+        let mut distinct = BTreeSet::new();
         for m in prior
             .iter()
             .rev()
             .filter(|m| m.speaker_id == last.speaker_id)
+            .filter(|m| distinct.insert((&m.channel, &m.text)))
             .take(2)
         {
             include(&m.receipt.receipt_id);

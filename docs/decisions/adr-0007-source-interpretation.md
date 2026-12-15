@@ -127,7 +127,12 @@ It neither approves integrated publication under #131 nor changes old saves.
   dossier and discard all previous entry approvals before a fresh review.
   A changed decision creates a different origin. Write only into a new
   private directory; an interrupted write may leave incomplete files.
-  Discard incomplete output, never treat it as a save.
+  Write and sync the versioned, count-only `edition.json` before any
+  origin. A marked directory is not ready for the player picker until
+  all declared origins validate. This is not an atomic directory write
+  or authentication. Markerless legacy editions and direct origins keep
+  their existing behavior. Restore a complete copy or retry in a fresh
+  directory, never treat partial output as a save.
 
 ## Guided initial inventory
 

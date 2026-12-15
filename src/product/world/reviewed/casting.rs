@@ -2,6 +2,7 @@
 //! accepts the original name or role ID as a second principal.
 use super::{Actor, Definition, ProductWorldFixture, ReviewedWorld, invalid};
 use crate::product_world::RoleOption;
+use crate::product_world::edition::{MAX_ORIGINS, read_origin_count};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -191,12 +192,11 @@ impl ProductWorldFixture {
             return Err(invalid());
         }
         let directory = directory.canonicalize().map_err(storage)?;
+        let expected_count = read_origin_count(&directory)?;
         let mut worlds: Vec<ReviewedWorld> = Vec::new();
         let mut world_ids = BTreeSet::new();
         let mut gap = false;
-        // The creator reads at most 1026 input bytes before the newline.
-        // Even one byte per number and one between allow at most 513 starts.
-        for ordinal in 1..=513 {
+        for ordinal in 1..=MAX_ORIGINS {
             let first = ordinal == 1;
             let name = if first {
                 "origin.json".to_owned()
@@ -234,7 +234,14 @@ impl ProductWorldFixture {
             world.validate_entry()?;
             worlds.push(world);
         }
-        if worlds.is_empty() {
+        if let Some(expected) = expected_count {
+            if worlds.len() < expected {
+                return Err(Error::new("INCOMPLETE_EDITION"));
+            }
+            if worlds.len() != expected {
+                return Err(invalid());
+            }
+        } else if worlds.is_empty() {
             return Err(invalid());
         }
         let starts: Vec<u64> = worlds.iter().map(|world| world.origin_ms).collect();

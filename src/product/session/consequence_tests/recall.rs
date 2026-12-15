@@ -289,6 +289,20 @@ pub(super) fn cite(body: &Value, mut normal: Value) -> Result<Value> {
 
 #[test]
 fn returning_speaker_and_open_question_recover_different_pairs_without_a_delivery() {
+    check_return(None);
+}
+
+#[test]
+fn a_repeated_revision_keeps_the_original_and_the_latest_occurrence() {
+    check_return(Some("speech"));
+}
+
+#[test]
+fn matching_words_over_different_channels_are_distinct_testimony() {
+    check_return(Some("whisper"));
+}
+
+fn check_return(repetition: Option<&str>) {
     let (root, mut s) = role_tests::life("liv");
     for (i, line) in ["I will mend your old compass.", "Actually only its strap."]
         .into_iter()
@@ -312,26 +326,38 @@ fn returning_speaker_and_open_question_recover_different_pairs_without_a_deliver
             "Accepted"
         );
     }
-    let speak = |s: &mut ProductSession, line: &str| {
+    let speak = |s: &mut ProductSession, channel: &str, line: &str| {
         role_tests::act_as(
             s,
             "noor",
             Action::Communicate {
                 recipient_ids: vec!["kit".into()],
-                channel: "speech".into(),
+                channel: channel.into(),
                 speech_text: line.into(),
             },
         )
     };
-    speak(&mut s, "I heard the workshop shut.");
-    speak(&mut s, "It was the smaller shop.");
+    speak(&mut s, "speech", "I heard the workshop shut.");
+    speak(&mut s, "speech", "It was the smaller shop.");
+    if let Some(channel) = repetition {
+        speak(&mut s, channel, "It was the smaller shop.");
+    }
+    let earlier = read_product_actor(&s.runtime, &s.fixture, "kit").unwrap();
+    let testimony: Vec<_> = earlier
+        .received_messages
+        .iter()
+        .filter(|m| m.speaker_id == "noor")
+        .collect();
+    assert_eq!(testimony.len(), 2 + usize::from(repetition.is_some()));
+    let first = usize::from(repetition == Some("whisper"));
+    let pair = [testimony[first], testimony.last().copied().unwrap()];
     CITE.set(true);
     next_player(json!({"kind":"idle"}));
     assert_eq!(s.advance(1).unwrap().stop, StepStop::QuietBound);
     for i in 0..20 {
         s.player_speech(&format!("Ticket number {i}.")).unwrap();
     }
-    speak(&mut s, "Good morning.");
+    speak(&mut s, "speech", "Good morning.");
     s.handle_event(PlayEvent::FocusLost).unwrap();
     drop(s);
     let mut s = ProductSession::open(&root, None).unwrap();
@@ -365,16 +391,35 @@ fn returning_speaker_and_open_question_recover_different_pairs_without_a_deliver
         let kit = wire("002-kit");
         let (fields, _) =
             offline::ordered_input(&parse_json_persisted(kit.as_bytes()).unwrap()).unwrap();
+        let messages = fields["received_messages"].as_array().unwrap();
+        let observed: Vec<_> = messages
+            .iter()
+            .filter(|m| m["speaker_id"] == "noor" && m["text"] != "Good morning.")
+            .cloned()
+            .collect();
+        eprintln!(
+            "{role} {repetition:?}: {} bytes, {} earlier statements",
+            kit.len(),
+            observed.len()
+        );
+        assert_eq!(json!(observed), json!(pair), "{role}");
+        assert_eq!(
+            fields["historical_receipt_ids"].as_array().unwrap().len(),
+            16
+        );
         let text = fields["received_messages"].to_string();
         assert!(
             text.contains("compass")
                 && text.contains("strap")
-                && text.contains("workshop")
+                && (repetition == Some("whisper") || text.contains("workshop"))
                 && text.contains("smaller shop"),
             "{text}"
         );
         assert_eq!(fields["known_relationships"], json!([]));
     }
     drop(s);
+    let before = calls(&root);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    assert_eq!(calls(&root), before);
     fs::remove_dir_all(root).unwrap();
 }
