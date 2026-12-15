@@ -134,7 +134,10 @@ Follow the Chinese prompts. One possible reading:
 After success, run `"$demo" visit` from the same working directory.
 Choose `1` and paste the printed creation output directory, not
 `review.json` or an origin filename. Enter a fresh save path and pick
-the starting time and character by number. Try `/recall` and `/quit`.
+the starting time and character by number. In an offline terminal the
+start menu shows the names and occupations the author offers at each
+start, not where those people are or what they know. Try `/recall` and
+`/quit`.
 Reopen with `visit` option `2` and the save path alone. For another
 reading use a new output directory and a new save. Never publish the
 private `review.json`, compiled origins, terminal output or save.
@@ -142,7 +145,7 @@ private `review.json`, compiled origins, terminal output or save.
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
 Use the editor workflow below for timed handoff constraints or a different
-cast, position, goal or map at each start.
+map, roster, non-player goal or non-playable character position at each start.
 
 ### Comparing starting times
 
@@ -170,6 +173,22 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    save. As Liv, `/recall` shows the discovery only in the second life.
    As Jun it appears in neither. Waiting in the first life cannot deliver
    the second life's memory. Only events in that life can change what you know.
+
+### Setting up a different life at each start
+
+In an edition with several starts, enter `开局设置` during a start's
+private review. Use the displayed person numbers to offer a different
+set of roles; leave the line blank to keep the current choices. Then
+enter a person number and a place number for each offered role whose
+starting place you want to change. A blank line completes the edit;
+`返回` discards both kinds of change. Use only people and places already
+in this edition. This is initial placement, not travel or a change to
+what anyone knows.
+
+The other starts keep their settings, but every approval is tied to the
+whole edition. After an edit, review and approve all starts again before
+any files are written. Visit the new edition in a fresh save; an existing
+save is not updated.
 
 ### Adding starting possessions
 
