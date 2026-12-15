@@ -121,7 +121,7 @@ Files covered: 156
      38981  src/product/session/consequence_tests.rs
      13120  src/product/session/consequence_tests/continuity.rs
      15237  src/product/session/consequence_tests/recall.rs
-     20451  src/product/session/create.rs
+     21004  src/product/session/create.rs
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
