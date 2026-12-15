@@ -190,6 +190,14 @@ to retain the prompt cache key and send the disabled-thinking option. The
 preserves message content and ordering, and scopes the cache key to that
 layout.
 
+For a Chat Completions gateway accepting JSON object mode, an operator can
+opt in to `product_actor_json_object` on a fresh product profile. This adds
+exactly `"response_format":{"type":"json_object"}` to ActorIntent requests,
+before hashing and admission. It does not affect MindInterpreter requests.
+The generic `json` capability alone does not enable this mode. An accepted
+parameter does not prove that the gateway enforces it. Keep the complete
+response checks and never retry a malformed decision automatically.
+
 A different response label requires explicit approval. For a loopback Chat
 Completions product profile, set `product_response_label_alias` and include
 exactly the requested label and the approved returned label in

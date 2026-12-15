@@ -387,6 +387,7 @@ impl ProductRunMode {
         ProductProviderWire {
             model,
             layout: self.prompt_layout(),
+            actor_json_object: matches!(self, Self::Live(config) if config.profile.product_actor_json_object()),
             chat_extensions,
             protocol: match self {
                 Self::OfflineFixture => crate::provider::ProviderProtocol::ChatCompletions,

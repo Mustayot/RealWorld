@@ -25,7 +25,7 @@ Files covered: 156
 
 ```text
         71  src/actor/mod.rs
-     28662  src/actor/request.rs
+     30363  src/actor/request.rs
      17654  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
@@ -82,7 +82,7 @@ Files covered: 156
      92928  src/model/http.rs
      13540  src/model/live_admission.rs
         84  src/model/mod.rs
-     51706  src/model/permit.rs
+     53841  src/model/permit.rs
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29847  src/open/context_envelope.rs
@@ -114,7 +114,7 @@ Files covered: 156
     167393  src/open/storage/mod.rs
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
-     35681  src/product/actor_step.rs
+     35719  src/product/actor_step.rs
      31295  src/product/mind.rs
      12920  src/product/mind/continuity.rs
         52  src/product/mod.rs
@@ -125,7 +125,7 @@ Files covered: 156
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    179380  src/product/session/mod.rs
+    179493  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
       9209  src/product/session/pacing.rs
@@ -147,7 +147,7 @@ Files covered: 156
       7357  src/product/view/fork_observation_tests.rs
       5553  src/product/view/recall.rs
      12258  src/product/view/scene.rs
-     70655  src/product/wire.rs
+     71047  src/product/wire.rs
       8919  src/product/world/archive.rs
       2069  src/product/world/edition.rs
      33410  src/product/world/mod.rs

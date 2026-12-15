@@ -51,6 +51,7 @@ pub(crate) struct ProductProviderWire<'a> {
     pub model: &'a str,
     pub layout: ProductPromptLayout,
     pub chat_extensions: bool,
+    pub actor_json_object: bool,
     pub protocol: crate::provider::ProviderProtocol,
     pub chat_parameters: crate::provider::ChatParameterPolicy,
 }
@@ -65,6 +66,12 @@ pub(crate) fn finalize_product_provider_request(
     body["max_tokens"] = json!(max_tokens);
     body["temperature"] = json!(0);
     wire.layout.apply(&mut body)?;
+    if wire.actor_json_object && matches!(request.role, ResearchRole::ActorIntent) {
+        if wire.protocol != crate::provider::ProviderProtocol::ChatCompletions {
+            return Err(Error::new("PROVIDER_REQUEST_PROTOCOL_INVALID"));
+        }
+        body["response_format"] = json!({"type": "json_object"});
+    }
     if wire.chat_extensions {
         body["thinking"] = json!({"type": "disabled"});
     } else {
@@ -1131,6 +1138,7 @@ mod tests {
             model: "fixture",
             layout: ProductPromptLayout::default(),
             chat_extensions: false,
+            actor_json_object: false,
             protocol: crate::provider::ProviderProtocol::ChatCompletions,
             chat_parameters: Default::default(),
         };

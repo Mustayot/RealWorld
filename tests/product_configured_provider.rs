@@ -1482,3 +1482,208 @@ fn model_mediated_player_cannot_admit_foreign_private_source() {
 
 #[path = "support/matched_study_checks.rs"]
 mod matched_study_checks;
+
+#[test]
+fn ordinary_player_wire_examples_keep_proposal_fields_nested() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let proposed = json!({
+        "disposition": "clarify",
+        "reasoning_summary": "One visible choice is missing.",
+        "evidence_refs": [],
+        "unknowns": [],
+        "changes": [],
+        "safe_question": "Which visible choice is intended?"
+    });
+    let good = json!({"kind": "open_proposal", "open_proposal": proposed.clone()});
+    let mut missing = good.clone();
+    missing.as_object_mut().unwrap().remove("kind");
+    let mut extra = good.clone();
+    for key in ["changes", "disposition", "evidence_refs"] {
+        extra[key] = proposed[key].clone();
+    }
+    let mut both = extra.clone();
+    both.as_object_mut().unwrap().remove("kind");
+    for (decision, should_accept) in [
+        (good, true),
+        (missing, false),
+        (extra, false),
+        (both, false),
+    ] {
+        let fixture = CausalRoot::new("offline-root-shape");
+        let server = FakeHttpServer::start(causal_response(&decision));
+        causal_loopback_config(&fixture.0, &server, 1);
+        let config = fixture.0.join("provider.json");
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let before = causal_command(&mut session, &fixture.0, "/status");
+        let outcome = causal_command(
+            &mut session,
+            &fixture.0,
+            "Perhaps that one should be examined.",
+        );
+        let after = causal_command(&mut session, &fixture.0, "/status");
+        assert_eq!(server.request_count(), 1);
+
+        let request: Value = serde_json::from_slice(
+            &fs::read(
+                fixture
+                    .0
+                    .join("evidence/step-000-player-ActorIntent.request.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let role_contract: Value =
+            serde_json::from_str(request["messages"][0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            role_contract["response_shape"]["required_root"],
+            json!(["kind"])
+        );
+        assert_eq!(
+            role_contract["response_shape"]["nested_only"],
+            json!([
+                "disposition",
+                "reasoning_summary",
+                "evidence_refs",
+                "unknowns",
+                "changes",
+                "safe_question",
+                "reason_code"
+            ])
+        );
+        let example = &role_contract["response_shape"]["syntax_example"];
+        assert_eq!(example["kind"], "open_proposal");
+        assert_eq!(example["open_proposal"], proposed);
+        assert_eq!(example["open_proposal"]["disposition"], "clarify");
+        assert!(example.get("disposition").is_none());
+        assert!(
+            request.get("response_format").is_none(),
+            "no gateway mode is presumed"
+        );
+
+        assert_eq!(after["http_response_count"], 1);
+        assert_eq!(after["open_seq"], before["open_seq"]);
+        assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        if should_accept {
+            assert_eq!(outcome["decision"]["kind"], "open_proposal");
+            assert_eq!(after["call_settlement"]["protocol_rejected"], 0);
+        } else {
+            assert_eq!(outcome["model_failure"]["error"], "INVALID_SCHEMA");
+            assert_eq!(after["call_settlement"]["protocol_rejected"], 1);
+        }
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        drop(session);
+        assert_eq!(replay_session(&fixture.0).unwrap()["live_posts"], 0);
+        assert_eq!(server.request_count(), 1);
+    }
+}
+
+#[test]
+fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let speech = json!({
+        "kind": "speak", "text": "My registration is unconfirmed.",
+        "player_choice": {
+            "speech": "My registration is unconfirmed.", "channel": "speech", "listeners": ["npc-a"]
+        }
+    });
+    let proposal = json!({
+        "kind": "open_proposal",
+        "open_proposal": {
+            "disposition": "clarify", "reasoning_summary": "Missing choice.",
+            "evidence_refs": [], "unknowns": [], "changes": [], "safe_question": "Which?"
+        }
+    });
+    let split = format!(
+        r#"{proposal},"player_choice":{}}}"#,
+        speech["player_choice"]
+    );
+    let misplaced = json!({
+        "kind":"open_proposal", "player_choice":speech["player_choice"],
+        "open_proposal":{
+            "disposition":"propose", "reasoning_summary":"Words alone.",
+            "evidence_refs":[], "unknowns":[], "changes":[]
+        }
+    });
+    for (content, accepted) in [
+        (speech.to_string(), true),
+        (split, false),
+        (misplaced.to_string(), false),
+    ] {
+        let fixture = CausalRoot::new("single-root");
+        let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
+            "id": "causal-loopback-response", "model": "custom-demo-model",
+            "choices": [{"finish_reason":"stop","message":{"role":"assistant","content":content}}]
+        })));
+        causal_loopback_config(&fixture.0, &server, 1);
+        let config = fixture.0.join("provider.json");
+        let mut operator: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let mut profile: ProviderProfile =
+            serde_json::from_value(operator["profile"].clone()).unwrap();
+        profile.capabilities.push("product_user_messages".into());
+        profile
+            .capabilities
+            .push("product_actor_json_object".into());
+        operator["profile"] = json!(profile);
+        operator["prompt_layout"] = json!("user_messages");
+        fs::write(&config, to_vec(&operator).unwrap()).unwrap();
+        assert!(ProductSession::open(&fixture.0, Some(&config)).is_err());
+        assert_eq!(server.request_count(), 0);
+        operator["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+        fs::write(&config, to_vec(&operator).unwrap()).unwrap();
+
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let before = causal_command(&mut session, &fixture.0, "/status");
+        let outcome = causal_command(
+            &mut session,
+            &fixture.0,
+            "Please tell the archivist: My registration is unconfirmed.",
+        );
+        let after = causal_command(&mut session, &fixture.0, "/status");
+        assert_eq!(server.request_count(), 1);
+        let request: Value = serde_json::from_slice(
+            &fs::read(
+                fixture
+                    .0
+                    .join("evidence/step-000-player-ActorIntent.request.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let messages = request["messages"].as_array().unwrap();
+        assert!(messages.iter().all(|m| m["role"] == "user"));
+        let contract: Value =
+            serde_json::from_str(messages[0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            contract["response_shape"]["choice_siblings"],
+            json!(["kind", "open_proposal", "player_choice"])
+        );
+        let spoken = &contract["response_shape"]["spoken_example"];
+        assert_eq!(spoken["kind"], "speak");
+        assert_eq!(spoken["text"], spoken["player_choice"]["speech"]);
+        assert_eq!(spoken["player_choice"]["channel"], "speech");
+        assert!(spoken.get("open_proposal").is_none());
+        assert!(
+            contract["judgment"]
+                .as_str()
+                .unwrap()
+                .contains("at least one supported change")
+        );
+        assert_eq!(request["response_format"], json!({"type":"json_object"}));
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        if accepted {
+            assert_eq!(outcome["model_decision"], speech);
+            assert_eq!(outcome["authority"]["authority_status"], "accepted");
+            assert_ne!(after["open_head_digest"], before["open_head_digest"]);
+        } else {
+            assert_eq!(outcome["model_failure"]["error"], "INVALID_SCHEMA");
+            assert_eq!(after["call_settlement"]["protocol_rejected"], 1);
+            assert_eq!(after["open_seq"], before["open_seq"]);
+            assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        }
+        drop(session);
+        assert_eq!(replay_session(&fixture.0).unwrap()["live_posts"], 0);
+        assert_eq!(server.request_count(), 1);
+    }
+}
