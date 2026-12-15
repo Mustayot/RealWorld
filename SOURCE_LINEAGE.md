@@ -115,8 +115,8 @@ Files covered: 156
      18727  src/open/trusted_dispatch.rs
      18962  src/open/wire.rs
      35681  src/product/actor_step.rs
-     31295  src/product/mind.rs
-     12920  src/product/mind/continuity.rs
+     31413  src/product/mind.rs
+     12985  src/product/mind/continuity.rs
         52  src/product/mod.rs
      38981  src/product/session/consequence_tests.rs
      13120  src/product/session/consequence_tests/continuity.rs

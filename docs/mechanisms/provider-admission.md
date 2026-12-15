@@ -328,6 +328,14 @@ the test-only loopback reader also has an absolute transport deadline.
 Cancellation of an already-started blocking call is still an ambiguous
 outcome, not evidence that the upstream operation was stopped.
 
+The ordinary personal-continuity MindInterpreter request shows a flat
+snapshot with a tagged reflection and maps its tracked facets to their
+prior values. The response cites the current task's receipt IDs;
+reflection basis entries cover exactly the supported changes, not the
+free-text interpretation. The producer does not ask for a wrapper.
+Existing singleton-wrapper compatibility, receipt validation, settlement,
+and the separate ActorIntent decision are unchanged.
+
 ### Explicit model catalog discovery and selection
 
 Build with `live-model`, then run the following operator-initiated metadata

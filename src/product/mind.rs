@@ -94,7 +94,7 @@ pub fn mind_interpreter_request_with_contract(
     );
     let contract = if actor_state["personal_context"]["schema"] == "personal-context/1" {
         context["product_mind_task"]["instruction"] = json!(
-            "Interpret your current experience, including inaction. Use only scoped evidence. Preserve unchanged state. Return the mind update with reflection/1."
+            "Interpret this actor's authorized experience, including inaction. Return the flat snapshot with reflection/1. No fields wrapper. Copy unchanged values. For each supported changed facet, cite distinct IDs from this task in reflection.basis and in source_receipt_refs."
         );
         continuity::contract()
     } else {

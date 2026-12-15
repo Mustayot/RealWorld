@@ -1482,3 +1482,273 @@ fn model_mediated_player_cannot_admit_foreign_private_source() {
 
 #[path = "support/matched_study_checks.rs"]
 mod matched_study_checks;
+
+#[test]
+fn continuity_mind_request_is_flat_and_keeps_receipt_validation_and_raw_capture() {
+    use realworld::product_demo::{ProductSession, replay_session};
+    use sha2::{Digest, Sha256};
+    use std::sync::{Arc, Mutex};
+
+    for (case, expected_error) in [
+        ("flat", None),
+        ("unchanged", None),
+        ("singleton-wrapper", None),
+        ("descriptor-echo", Some("INVALID_SCHEMA")),
+        ("split-wrapper", Some("INVALID_SCHEMA")),
+        ("missing-facet", Some("INVALID_REFERENCE")),
+        ("unchanged-facet", Some("INVALID_REFERENCE")),
+        ("untracked-facet", Some("INVALID_SCHEMA")),
+        ("foreign-basis", Some("UNAUTHORIZED_SOURCE")),
+        ("foreign-top-level", Some("UNAUTHORIZED_SOURCE")),
+    ] {
+        let root = CausalRoot::new("continuity-mind-wire");
+        let expected_raw = Arc::new(Mutex::new(None));
+        let recorded = expected_raw.clone();
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let wire: Value = serde_json::from_slice(body).unwrap();
+            let task = causal_section(&wire, "current_task");
+            if task["task"]["schema"] != "realworld-demo.mind-update/1" {
+                return causal_response(&json!({"kind":"speak","text":"The lamp is still lit."}));
+            }
+            let state = causal_section(&wire, "dynamic_state");
+            let get = |name| causal_field(&state, name);
+            let receipt = task["task"]["source_receipt_refs"][0].clone();
+            assert!(receipt.is_string());
+            let mut mind = json!({
+                "schema": "realworld-demo.mind-update/1",
+                "actor_id": get("actor_id"),
+                "interpretation": "The actor observed an ordinary moment.",
+                "beliefs": get("known_beliefs"),
+                "relationships": get("known_relationships"),
+                "current_goal": get("current_goal"),
+                "strategy": get("strategy"),
+                "personality": get("personality"),
+                "completed_items": get("completed_items"),
+                "unresolved_questions": get("unresolved_questions"),
+                "source_receipt_refs": [receipt.clone()],
+                "reflection": {
+                    "schema": "reflection/1",
+                    "associations": get("personal_context")["associations"],
+                    "disclosure": get("personal_context")["disclosure"],
+                    "basis": {}
+                }
+            });
+            if case != "unchanged" {
+                mind["beliefs"] = json!(["I witnessed the lamp stay lit."]);
+                mind["reflection"]["basis"]["beliefs"] = json!([receipt.clone()]);
+            }
+            match case {
+                "singleton-wrapper" => mind = json!({"fields":mind}),
+                "descriptor-echo" => {
+                    mind = json!({
+                        "type":"RealWorldProductMindUpdate","schema":"realworld-demo.mind-update/1",
+                        "fields":mind,"instruction":"Return JSON.","rules":[]
+                    })
+                }
+                "split-wrapper" => {
+                    let questions = mind
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("unresolved_questions")
+                        .unwrap();
+                    mind = json!({"fields":mind, "unresolved_questions":questions});
+                }
+                "missing-facet" => mind["reflection"]["associations"] = json!(["Reassurance."]),
+                "unchanged-facet" => mind["reflection"]["basis"]["disclosure"] = json!([receipt]),
+                "untracked-facet" => {
+                    mind["reflection"]["basis"]["interpretation"] = json!([receipt])
+                }
+                "foreign-basis" => {
+                    mind["reflection"]["basis"]["beliefs"] = json!(["foreign-receipt"])
+                }
+                "foreign-top-level" => mind["source_receipt_refs"] = json!(["foreign-receipt"]),
+                _ => {}
+            }
+            let response = causal_response(&mind);
+            assert!(
+                recorded
+                    .lock()
+                    .unwrap()
+                    .replace(response.body.clone())
+                    .is_none()
+            );
+            response
+        });
+        causal_loopback_config(&root.0, &server, 5);
+        let config = root.0.join("provider.json");
+        let mut session = ProductSession::open(&root.0, Some(&config)).unwrap();
+        let seed = causal_command(&mut session, &root.0, "/status");
+        assert_eq!(server.request_count(), 0);
+        let _ = causal_command(&mut session, &root.0, "/step");
+        assert_eq!(
+            server.request_count(),
+            2,
+            "{case}: actor plus one mind call"
+        );
+        let after = causal_command(&mut session, &root.0, "/status");
+        let request_path = root
+            .0
+            .join("evidence/step-000-npc-a-MindInterpreter.request.json");
+        let response_path = root
+            .0
+            .join("evidence/step-000-npc-a-MindInterpreter.response.json");
+        let req = fs::read(request_path).unwrap();
+        let raw = fs::read(&response_path).unwrap();
+        assert_eq!(
+            Some(&raw),
+            expected_raw.lock().unwrap().as_ref(),
+            "{case}: raw response"
+        );
+
+        let wire: Value = serde_json::from_slice(&req).unwrap();
+        let contract: Value = serde_json::from_str(
+            wire["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            contract.get("fields").is_none(),
+            "{case}: schema descriptor is not an output wrapper"
+        );
+        let example = &contract["exact_json_example"];
+        let keys = |v: &Value| {
+            v.as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            keys(example),
+            [
+                "schema",
+                "actor_id",
+                "interpretation",
+                "beliefs",
+                "relationships",
+                "current_goal",
+                "strategy",
+                "personality",
+                "completed_items",
+                "unresolved_questions",
+                "source_receipt_refs",
+                "reflection",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+        );
+        assert_eq!(
+            keys(&example["reflection"]),
+            ["schema", "associations", "disclosure", "basis"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+        assert_eq!(example["reflection"]["schema"], "reflection/1");
+        assert_eq!(
+            example["reflection"]["basis"]["beliefs"],
+            example["source_receipt_refs"]
+        );
+        assert_eq!(contract["facet_baseline"]["beliefs"], "known_beliefs");
+        assert_eq!(
+            contract["facet_baseline"]["relationships"],
+            "known_relationships"
+        );
+        assert_eq!(
+            contract["facet_baseline"]["associations"],
+            "personal_context.associations"
+        );
+        assert_eq!(
+            contract["facet_baseline"]["disclosure"],
+            "personal_context.disclosure"
+        );
+        assert_eq!(contract["facet_baseline"]["current_goal"], "current_goal");
+        assert_eq!(keys(&contract["facet_baseline"]).len(), 9);
+        assert!(
+            causal_section(&wire, "current_task")["task"]["instruction"]
+                .as_str()
+                .unwrap()
+                .contains("No fields wrapper")
+        );
+
+        let trace = fs::read_to_string(root.0.join("trace.jsonl")).unwrap();
+        let trace: Vec<Value> = trace
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let mind = trace
+            .iter()
+            .find(|row| {
+                row["kind"]
+                    == if expected_error.is_some() {
+                        "product_mind_step_error"
+                    } else {
+                        "product_mind_step"
+                    }
+            })
+            .unwrap();
+        if let Some(code) = expected_error {
+            assert_eq!(mind["error"], code, "{case}");
+            assert_eq!(mind["world_action_already_committed"], true);
+        } else {
+            assert_eq!(mind["result"]["status"], "committed");
+        }
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u64::from(expected_error.is_some())
+        );
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        assert!(after["open_seq"].as_u64().unwrap() > seed["open_seq"].as_u64().unwrap());
+
+        let digest =
+            |bytes: &[u8]| format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)));
+        let db = rusqlite::Connection::open_with_flags(
+            root.0.join("research.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let row: (String, String, String, Vec<u8>) = db
+            .query_row(
+                "SELECT state, provider_request_digest, response_digest, CAST(raw_body AS BLOB)
+             FROM open_research_v2_calls WHERE role = 'MindInterpreter'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row.0,
+            if expected_error.is_some() {
+                "response_received_protocol_invalid"
+            } else {
+                "consumed"
+            }
+        );
+        assert_eq!(row.1, digest(&req));
+        assert_eq!(row.2, digest(&raw));
+        assert_eq!(row.3, raw);
+        drop(db);
+        drop(session);
+        let replay = replay_session(&root.0).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after["open_seq"]);
+        assert!(
+            replay["player_view"]["received_messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["speaker_id"] == "npc-a" && row["text"] == "The lamp is still lit.")
+        );
+        let mut cold = ProductSession::open(&root.0, Some(&config)).unwrap();
+        let reopened = causal_command(&mut cold, &root.0, "/status");
+        assert_eq!(reopened["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(reopened["call_settlement"], after["call_settlement"]);
+        assert_eq!(server.request_count(), 2, "{case}: cold read cannot resend");
+        assert_eq!(fs::read(response_path).unwrap(), raw);
+    }
+}
