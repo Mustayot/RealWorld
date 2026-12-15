@@ -61,6 +61,10 @@ fn ordinal(prompt: &str, choices: usize) -> Result<usize> {
     })
 }
 
+fn role_label(name: &str, occupation: &str) -> String {
+    format!("{}（{}）", inline(name), inline(occupation))
+}
+
 fn choose_role(
     world: &str,
     entry: &str,
@@ -69,7 +73,7 @@ fn choose_role(
     println!("{world} · {entry}　你想成为谁？");
     let labels: Vec<_> = choices
         .iter()
-        .map(|role| format!("{}（{}）", inline(role.name), inline(role.role)))
+        .map(|role| role_label(role.name, role.role))
         .collect();
     for (i, (label, role)) in labels.iter().zip(choices).enumerate() {
         if labels.iter().filter(|s| *s == label).count() > 1 {
@@ -89,12 +93,25 @@ fn new_life(config: Option<&Path>) -> Result<PathBuf> {
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
     {
+        let preview_roles =
+            config.is_none() && io::stdin().is_terminal() && io::stdout().is_terminal();
         ProductWorldFixture::choose_edition(
             path,
+            preview_roles,
             |starts| {
                 println!("选择开局（这里是作者设定的起始时间）：");
-                for (ordinal, authored_time) in starts.iter().enumerate() {
-                    println!("  {}. 开局 {authored_time} 毫秒", ordinal + 1);
+                for (ordinal, start) in starts.iter().enumerate() {
+                    let choices = start
+                        .offered_roles
+                        .iter()
+                        .map(|(name, occupation)| role_label(name, occupation))
+                        .collect::<Vec<_>>();
+                    let preview = if choices.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · 可选角色：{}", choices.join("、"))
+                    };
+                    println!("  {}. 开局 {} 毫秒{preview}", ordinal + 1, start.origin_ms);
                 }
                 ordinal("输入起点序号", starts.len())
             },

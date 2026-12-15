@@ -134,7 +134,10 @@ Follow the Chinese prompts. One possible reading:
 After success, run `"$demo" visit` from the same working directory.
 Choose `1` and paste the printed creation output directory, not
 `review.json` or an origin filename. Enter a fresh save path and pick
-the starting time and character by number. Try `/recall` and `/quit`.
+the starting time and character by number. In an offline terminal the
+start menu shows the names and occupations the author offers at each
+start, not where those people are or what they know. Try `/recall` and
+`/quit`.
 Reopen with `visit` option `2` and the save path alone. For another
 reading use a new output directory and a new save. Never publish the
 private `review.json`, compiled origins, terminal output or save.

@@ -20,6 +20,13 @@ pub(super) struct Casting {
     pub(super) selected: Option<String>,
 }
 
+/// Only player-facing labels already offered by the subsequent role menu.
+/// A start preview cannot carry a role identity, position, or source material.
+pub(crate) struct EditionStart<'a> {
+    pub(crate) origin_ms: u64,
+    pub(crate) offered_roles: Vec<(&'a str, &'a str)>,
+}
+
 impl ReviewedWorld {
     pub(super) fn validate_cast(&self, cast: &Casting) -> Result<()> {
         let mut ids = BTreeSet::new();
@@ -101,6 +108,11 @@ impl ReviewedWorld {
     fn options(&self) -> Result<Vec<RoleOption<'_>>> {
         let cast = self.casting.as_ref().ok_or_else(invalid)?;
         self.validate_entry()?;
+        self.offered_roles(cast)
+    }
+
+    // The caller has already validated the whole cast against this origin.
+    fn offered_roles<'a>(&'a self, cast: &'a Casting) -> Result<Vec<RoleOption<'a>>> {
         cast.playable
             .iter()
             .map(|id| {
@@ -112,6 +124,20 @@ impl ReviewedWorld {
                 })
             })
             .collect()
+    }
+
+    fn edition_start(&self, preview_roles: bool) -> Result<EditionStart<'_>> {
+        Ok(EditionStart {
+            origin_ms: self.origin_ms,
+            offered_roles: if preview_roles {
+                self.offered_roles(self.casting.as_ref().ok_or_else(invalid)?)?
+                    .into_iter()
+                    .map(|role| (role.name, role.role))
+                    .collect()
+            } else {
+                Vec::new()
+            },
+        })
     }
 
     fn actor(&self, id: &str) -> Option<&Actor> {
@@ -181,10 +207,12 @@ impl ProductWorldFixture {
     }
 
     /// Read only the fixed filenames emitted by the private creator. The
-    /// picker shows authored start times, never material or running clocks.
+    /// picker can show authored start times and offered public role labels,
+    /// never an unoffered actor, source material, or a running clock.
     pub(crate) fn choose_edition(
         directory: &Path,
-        choose_start: impl FnOnce(&[u64]) -> Result<usize>,
+        preview_roles: bool,
+        choose_start: impl FnOnce(&[EditionStart<'_>]) -> Result<usize>,
         choose_role: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
     ) -> Result<Self> {
         let storage = |_: std::io::Error| Error::new("STORAGE_ERROR");
@@ -244,7 +272,10 @@ impl ProductWorldFixture {
         } else if worlds.is_empty() {
             return Err(invalid());
         }
-        let starts: Vec<u64> = worlds.iter().map(|world| world.origin_ms).collect();
+        let starts = worlds
+            .iter()
+            .map(|world| world.edition_start(preview_roles))
+            .collect::<Result<Vec<_>>>()?;
         let index = choose_start(&starts)?;
         let world = worlds
             .into_iter()
@@ -301,5 +332,31 @@ impl ProductWorldFixture {
             }));
         }
         Ok(json!({"role":role, "origin_ms":world.origin_ms, "history":history}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edition_preview_is_only_the_same_public_labels_as_the_offered_role_menu() {
+        let mut world: ReviewedWorld =
+            serde_json::from_str(include_str!("../../../../docs/examples/ferry-dawn.json"))
+                .unwrap();
+        world.casting.as_mut().unwrap().playable = vec!["noor".into()];
+        world.validate_entry().unwrap();
+        let preview = world.edition_start(true).unwrap();
+        assert_eq!(preview.origin_ms, 100);
+        assert_eq!(preview.offered_roles, [("Noor", "apprentice")]);
+        let options = world.options().unwrap();
+        assert_eq!(
+            preview.offered_roles,
+            options
+                .iter()
+                .map(|role| (role.name, role.role))
+                .collect::<Vec<_>>()
+        );
+        assert!(world.edition_start(false).unwrap().offered_roles.is_empty());
     }
 }
