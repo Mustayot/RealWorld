@@ -81,7 +81,7 @@ impl Clock {
             }
             return Ok((status, false));
         }
-        let (output, error, window) = session.handle_console_line(line);
+        let (mut output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
             if matches!(command, "/pause" | "/resume" | "/quit") {
                 if input == command {
@@ -90,6 +90,9 @@ impl Clock {
                 if error.code() == "UNSUPPORTED" {
                     return Ok((format!("{command} 不接受参数。"), false));
                 }
+            }
+            if session.cursor.paused && error.code() == "WRITER_NOT_ACTIVE" {
+                output.push_str("\n会话已暂停；输入 /resume 恢复后，再试一次。");
             }
             // A typo must not permanently stop a quiet clock. A failed
             // attempt that may have reached a writer is different.
