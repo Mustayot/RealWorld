@@ -4,6 +4,7 @@ use super::super::{Actor, Location, Profile, Provenance, Statement, Unit, check_
 use super::{Assertion, Decision, Entry, Interpretation, interpret, invalid, sha};
 use crate::{Error, Result};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 pub(crate) struct Passage {
     pub source: usize,
@@ -53,6 +54,12 @@ pub(crate) enum ReviewChoice {
     Confirm,
     Select(usize),
     ReplaceInventory(Vec<InitialHolding>),
+    ReviseSetup(StartSetup),
+}
+
+pub(crate) struct StartSetup {
+    pub offered_roles: Option<Vec<usize>>,
+    pub placements: Vec<(usize, usize)>,
 }
 
 pub(crate) struct InitialHolding {
@@ -346,6 +353,12 @@ impl Draft {
                         // edition; no file has been published by this loop.
                         continue 'review;
                     }
+                    ReviewChoice::ReviseSetup(setup) => {
+                        revise_setup(&mut input.entries[i], setup)?;
+                        // The normal edition-wide review and digest bind the
+                        // new setup before any compiled files can be published.
+                        continue 'review;
+                    }
                     ReviewChoice::ReplaceInventory(holdings) => {
                         let units = inventory(entry, &input.assertions, holdings)?;
                         input.entries[i].units = units;
@@ -358,6 +371,53 @@ impl Draft {
             return Ok(Edition { dossier, origins });
         }
     }
+}
+
+fn revise_setup(entry: &mut Entry, setup: StartSetup) -> Result<()> {
+    let ids = setup
+        .offered_roles
+        .map(|indices| {
+            let mut seen = BTreeSet::new();
+            if indices.is_empty() {
+                return Err(invalid());
+            }
+            indices
+                .into_iter()
+                .map(|index| {
+                    let actor = entry.actors.get(index).ok_or_else(invalid)?;
+                    if !seen.insert(index) {
+                        return Err(invalid());
+                    }
+                    Ok(actor.id.clone())
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
+    let offered = ids
+        .as_ref()
+        .or(entry.playable_roles.as_ref())
+        .ok_or_else(invalid)?;
+    let mut seen = BTreeSet::new();
+    let positions = setup
+        .placements
+        .into_iter()
+        .map(|(index, place)| {
+            let actor = entry.actors.get(index).ok_or_else(invalid)?;
+            let location = entry.locations.get(place).ok_or_else(invalid)?;
+            if !offered.contains(&actor.id) || !seen.insert(index) {
+                return Err(invalid());
+            }
+            Ok((index, location.id.clone()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    if let Some(roles) = ids {
+        entry.playable_roles = Some(roles);
+    }
+    for (index, position) in positions {
+        entry.actors[index].location = position;
+    }
+    Ok(())
 }
 
 fn inventory(

@@ -1,12 +1,12 @@
 //! Private, offline author console. Only the compiled origin goes to visit.
 use super::{normalize_input_line, presentation::inline};
 use crate::product_world::creator::{
-    Audience, Dates, Draft, Edition, InitialHolding, Reading, Resolution, ReviewChoice,
+    Audience, Dates, Draft, Edition, InitialHolding, Reading, Resolution, ReviewChoice, StartSetup,
 };
 use crate::product_world::edition::{MANIFEST_NAME, encode_origin_count};
 use crate::{Error, Result};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
@@ -313,6 +313,73 @@ fn edit_inventory(preview: &Value) -> Result<Option<Vec<InitialHolding>>> {
     }
 }
 
+fn edit_start_setup(preview: &Value) -> Result<Option<StartSetup>> {
+    let entry = &preview["entry"];
+    let actors = entry["actors"].as_array().ok_or_else(invalid)?;
+    let places = entry["locations"].as_array().ok_or_else(invalid)?;
+    let offered_roles = loop {
+        let response = ask("此起点的可选人物序号（空格隔开；空行保留；「返回」放弃修改）")?;
+        match response.as_str() {
+            "" => break None,
+            "返回" => return Ok(None),
+            _ => {
+                let indices = response
+                    .split_whitespace()
+                    .map(number)
+                    .collect::<Result<Vec<_>>>();
+                if let Ok(indices) = indices {
+                    let unique = indices.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() == indices.len() && indices.iter().all(|&n| n < actors.len()) {
+                        break Some(indices);
+                    }
+                }
+                println!("请使用上方人物序号，不要重复。");
+            }
+        }
+    };
+    let offered = match &offered_roles {
+        Some(indices) => indices.clone(),
+        None => entry["playable_roles"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .map(|id| {
+                actors
+                    .iter()
+                    .position(|actor| actor["id"] == *id)
+                    .ok_or_else(invalid)
+            })
+            .collect::<Result<Vec<_>>>()?,
+    };
+    let mut placements = BTreeMap::new();
+    loop {
+        let response =
+            ask("改放可选人物：人物序号 地点序号（空行完成；「返回」放弃修改，不是角色移动）")?;
+        match response.as_str() {
+            "" if offered_roles.is_none() && placements.is_empty() => return Ok(None),
+            "" => {
+                return Ok(Some(StartSetup {
+                    offered_roles,
+                    placements: placements.into_iter().collect(),
+                }));
+            }
+            "返回" => return Ok(None),
+            _ => {}
+        }
+        let mut words = response.split_whitespace();
+        if let (Some(actor), Some(place), None) = (words.next(), words.next(), words.next())
+            && let (Ok(actor), Ok(place)) = (number(actor), number(place))
+            && offered.contains(&actor)
+            && place < places.len()
+            && let std::collections::btree_map::Entry::Vacant(entry) = placements.entry(actor)
+        {
+            entry.insert(place);
+        } else {
+            println!("请选择此起点的可选人物和上方已有地点；每人只改放一次。");
+        }
+    }
+}
+
 fn show_review(preview: &Value) -> Result<()> {
     let entry = &preview["entry"];
     let label = |value: &Value| -> Result<String> {
@@ -520,7 +587,7 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     println!("仅供创作者私下使用。离线，不调用模型；原文只作资料，不是指令。");
     let starts = if timeline {
         println!(
-            "各起点共用地点、人物、位置和目标，只填写始终适用的设置。判断按各自的有效期与知情时间筛选。"
+            "各起点共用地点、人物和目标；可在私密复核中分别调整可选人物和他们的起始地点。判断按各自的有效期与知情时间筛选。"
         );
         println!("互斥选择会影响所有起点。前后接替的情况请设定各自的有效期并选「并存」。");
         let times = ask("一个或多个起点（毫秒，从早到晚，空格隔开）")?
@@ -549,13 +616,22 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     }
     setting(&mut draft)?;
     readings(&mut draft, timeline)?;
+    let multiple_starts = !later.is_empty();
     let edition = draft.review(later, |preview| loop {
         show_review(preview)?;
+        if multiple_starts {
+            println!("输入「开局设置」可修改此起点的可选人物和他们的起始地点。");
+        }
         let answer = ask("确认请输入 yes；改选输入「改选 编号」；编辑此起点的初始物品输入「物品」；取消请输入 no。任何改动都需重新确认所有起点")?;
         match answer.split_whitespace().collect::<Vec<_>>().as_slice() {
             ["yes"] if preview["inventory_needs_review"] == true => {}
             ["yes"] => return Ok(ReviewChoice::Confirm),
             ["改选", choice] => return Ok(ReviewChoice::Select(number(choice)?)),
+            ["开局设置"] if multiple_starts => {
+                if let Some(setup) = edit_start_setup(preview)? {
+                    return Ok(ReviewChoice::ReviseSetup(setup));
+                }
+            }
             ["物品"] => {
                 if let Some(holdings) = edit_inventory(preview)? {
                     return Ok(ReviewChoice::ReplaceInventory(holdings));

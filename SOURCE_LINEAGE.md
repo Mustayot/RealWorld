@@ -121,7 +121,7 @@ Files covered: 157
      38981  src/product/session/consequence_tests.rs
      13120  src/product/session/consequence_tests/continuity.rs
      15237  src/product/session/consequence_tests/recall.rs
-     21004  src/product/session/create.rs
+     24188  src/product/session/create.rs
       1823  src/product/session/directed_speech.rs
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
@@ -156,7 +156,7 @@ Files covered: 157
      11252  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
       5066  src/product/world/reviewed/interpretation/comparison.rs
-     15629  src/product/world/reviewed/interpretation/creator.rs
+     17644  src/product/world/reviewed/interpretation/creator.rs
      11132  src/product/world/reviewed_source.rs
      16146  src/product/world/seed.rs
      15174  src/product/world/snowbound_inn.rs
