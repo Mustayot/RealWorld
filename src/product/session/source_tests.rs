@@ -943,6 +943,7 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     let arrival = s.handle_line(attempt);
     assert!(arrival.contains(description), "{arrival}");
     assert!(!arrival.contains(private), "{arrival}");
+    assert!(!arrival.contains("从这里可通往"), "{arrival}");
     assert_eq!(
         s.runtime
             .projection()

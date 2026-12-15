@@ -217,6 +217,45 @@ fn paused_ferry_console_explains_how_to_resume_after_a_refused_action() {
 }
 
 #[test]
+fn ferry_arrivals_show_known_onward_choices_without_an_extra_look() {
+    let life = Fixture::empty("onward-ferry");
+    let branch = Fixture::empty("onward-ferry-branch");
+    let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let input = format!(
+        "1\n{}\n{}\n1\n/resume\ngo upstairs\n/fork {}\ngo wharf\n/quit\n",
+        opening.display(),
+        life.0.display(),
+        branch.0.display(),
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .arg("visit")
+        .output_with_input(input.as_bytes())
+        .unwrap();
+    assert_success(&output);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let (_, onward) = text.split_once("你到了 Bell Loft。").unwrap();
+    let (loft, after_fork) = onward.split_once("已从这里另存一条分支。").unwrap();
+    let (_, pier) = after_fork.split_once("你到了 South Pier。").unwrap();
+    assert_eq!(loft.matches("从这里可通往 South Pier。").count(), 1, "{text}");
+    assert!(!loft.contains("从这里可通往 Bell Loft。"), "{text}");
+    assert_eq!(pier.matches("从这里可通往 Bell Loft。").count(), 1, "{text}");
+    assert!(!pier.contains("从这里可通往 South Pier。"), "{text}");
+
+    let returned = branch.run("play", "/look\n/quit\n");
+    assert_success(&returned);
+    let returned = String::from_utf8(returned.stdout).unwrap();
+    assert!(returned.contains("你在 Bell Loft。"), "{returned}");
+    assert!(returned.contains("从这里可通往 South Pier。"), "{returned}");
+    for (save, place) in [(&life, "pier"), (&branch, "loft")] {
+        let replay = save.run("replay", "");
+        assert_success(&replay);
+        let replay: Value = serde_json::from_slice(&replay.stdout).unwrap();
+        assert_eq!(replay["player_view"]["location_id"], place);
+        assert_eq!(replay["live_posts"], 0);
+    }
+}
+
+#[test]
 fn cli_quit_failure_recovers_closed_without_repeating_durable_effects() {
     let fixture = Fixture::new("quit");
     let before = snapshot(&fixture.0);

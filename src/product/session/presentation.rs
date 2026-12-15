@@ -245,13 +245,18 @@ fn position(scene: &Scene) -> String {
     {
         line.push_str(&inline(description));
     }
-    if !scene.routes.is_empty() {
-        line.push_str(&format!(
-            "\n从这里可通往 {}。",
-            inline(&scene.routes.join("、"))
-        ));
+    if let Some(hint) = route_hint(scene) {
+        line.push('\n');
+        line.push_str(&hint);
     }
     line
+}
+
+fn route_hint(scene: &Scene) -> Option<String> {
+    if scene.routes.is_empty() {
+        return None;
+    }
+    Some(format!("从这里可通往 {}。", inline(&scene.routes.join("、"))))
 }
 
 fn context(scene: &Scene, names: PlayerVocabulary, full: bool) -> String {
@@ -415,6 +420,10 @@ impl ProductSession {
             let scene = self.scene()?;
             let names = self.fixture.player_vocabulary();
             let labels = conversation_labels(&scene, names);
+            let arrived = scene
+                .location_receipt
+                .as_ref()
+                .is_some_and(|r| r.event_id == id);
             for row in scene
                 .observations
                 .iter()
@@ -422,14 +431,12 @@ impl ProductSession {
             {
                 receipts.push(row.receipt.receipt_id.clone());
                 lines.push(describe(&scene, names, &labels, row));
-                if scene
-                    .location_receipt
-                    .as_ref()
-                    .is_some_and(|r| r.event_id == id)
-                    && let Some(desc) = &scene.description
-                {
+                if arrived && let Some(desc) = &scene.description {
                     lines.push(inline(desc));
                 }
+            }
+            if arrived && !receipts.is_empty() && let Some(hint) = route_hint(&scene) {
+                lines.push(hint);
             }
             if output["execution"]["status"] == "partial_replanned" {
                 lines.push("只有部分行动完成。".into());
