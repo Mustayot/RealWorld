@@ -562,7 +562,6 @@ fn causal_loopback_config(root: &Path, server: &FakeHttpServer, max_calls: u64) 
 fn guided_visit_uses_the_same_approval_for_start_and_reopen_without_sending() {
     let set = CausalRoot::new("guided-configured");
     let origin = set.0.join("ferry.json");
-    fs::write(&origin, include_str!("../docs/examples/ferry-roles.json")).unwrap();
     let reference = set.0.join("reference");
     let candidate = set.0.join("candidate");
     let selected = |root: &Path| {
@@ -600,6 +599,39 @@ fn guided_visit_uses_the_same_approval_for_start_and_reopen_without_sending() {
                 .contains("离线模拟")
         );
     };
+    let dossier = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/examples/ferry-roles.json"
+    );
+    let author = |args: &[&str]| {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+                .args(args)
+                .output_with_input(&[])
+                .unwrap(),
+        )
+    };
+    let review: Value = serde_json::from_str(&author(&[
+        "source-review",
+        "--input",
+        dossier,
+        "--entry",
+        "dawn",
+    ]))
+    .unwrap();
+    fs::write(
+        &origin,
+        author(&[
+            "source-compile",
+            "--input",
+            dossier,
+            "--entry",
+            "dawn",
+            "--accept",
+            review["accept"].as_str().unwrap(),
+        ]),
+    )
+    .unwrap();
     // Get the privately approved material for the exact origin and selected role.
     success(visit(None, &selected(&reference)));
     let server = FakeHttpServer::start(causal_response(&json!({"kind": "idle"})));
