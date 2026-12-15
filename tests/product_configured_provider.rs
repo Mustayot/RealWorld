@@ -1599,7 +1599,18 @@ fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
         r#"{proposal},"player_choice":{}}}"#,
         speech["player_choice"]
     );
-    for (content, accepted) in [(speech.to_string(), true), (split, false)] {
+    let misplaced = json!({
+        "kind":"open_proposal", "player_choice":speech["player_choice"],
+        "open_proposal":{
+            "disposition":"propose", "reasoning_summary":"Words alone.",
+            "evidence_refs":[], "unknowns":[], "changes":[]
+        }
+    });
+    for (content, accepted) in [
+        (speech.to_string(), true),
+        (split, false),
+        (misplaced.to_string(), false),
+    ] {
         let fixture = CausalRoot::new("single-root");
         let server = FakeHttpServer::start(FakeHttpResponse::json(json!({
             "id": "causal-loopback-response", "model": "custom-demo-model",
@@ -1647,6 +1658,17 @@ fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
         assert_eq!(
             contract["response_shape"]["choice_siblings"],
             json!(["kind", "open_proposal", "player_choice"])
+        );
+        let spoken = &contract["response_shape"]["spoken_example"];
+        assert_eq!(spoken["kind"], "speak");
+        assert_eq!(spoken["text"], spoken["player_choice"]["speech"]);
+        assert_eq!(spoken["player_choice"]["channel"], "speech");
+        assert!(spoken.get("open_proposal").is_none());
+        assert!(
+            contract["judgment"]
+                .as_str()
+                .unwrap()
+                .contains("at least one supported change")
         );
         assert_eq!(request["response_format"], json!({"type":"json_object"}));
         assert_eq!(after["call_settlement"]["unsettled"], false);

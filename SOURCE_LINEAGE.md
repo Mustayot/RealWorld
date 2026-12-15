@@ -25,7 +25,7 @@ Files covered: 156
 
 ```text
         71  src/actor/mod.rs
-     30036  src/actor/request.rs
+     30363  src/actor/request.rs
      17654  src/actor/response.rs
       1833  src/bin/bundle_export.rs
      25387  src/bin/bundle_format_guard.rs
