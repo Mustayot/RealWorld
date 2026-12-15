@@ -52,6 +52,8 @@ pub(crate) struct ProductProviderWire<'a> {
     pub layout: ProductPromptLayout,
     pub chat_extensions: bool,
     pub actor_json_object: bool,
+    pub player_cause_only_v2: bool,
+    pub player_bound_action_v3: bool,
     pub protocol: crate::provider::ProviderProtocol,
     pub chat_parameters: crate::provider::ChatParameterPolicy,
 }
@@ -1139,6 +1141,8 @@ mod tests {
             layout: ProductPromptLayout::default(),
             chat_extensions: false,
             actor_json_object: false,
+            player_cause_only_v2: false,
+            player_bound_action_v3: false,
             protocol: crate::provider::ProviderProtocol::ChatCompletions,
             chat_parameters: Default::default(),
         };

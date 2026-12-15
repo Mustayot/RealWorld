@@ -106,6 +106,18 @@ impl ProviderProfile {
         }
     }
 
+    pub(crate) fn product_player_cause_only_v2(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == "product_player_cause_only_v2")
+    }
+
+    pub(crate) fn product_player_bound_action_v3(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == "product_player_bound_action_v3")
+    }
+
     pub(crate) fn product_actor_json_object(&self) -> bool {
         self.capabilities
             .iter()
@@ -216,6 +228,9 @@ impl ProviderProfile {
                     "chat_max_completion_tokens" | "chat_omit_temperature"
                 ) || self.protocol() != ProviderProtocol::ChatCompletions)
         }) {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if self.product_player_bound_action_v3() && self.product_player_cause_only_v2() {
             return Err(Error::new("INVALID_SCHEMA"));
         }
         if self.product_actor_json_object() && self.protocol() != ProviderProtocol::ChatCompletions

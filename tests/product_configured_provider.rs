@@ -1687,3 +1687,674 @@ fn actor_json_object_binds_profile_and_keeps_choice_in_one_root() {
         assert_eq!(server.request_count(), 1);
     }
 }
+
+#[test]
+fn captured_player_choice_violation_is_not_an_uncertain_send() {
+    use realworld::product_demo::{ProductSession, replay_session};
+    use realworld::provider_fake::HttpFault;
+
+    let original = "I let the counter-sign slip into the keeper\u{2019}s hand.";
+    let changed = original.replace('\u{2019}', "'");
+    let proposal = json!({
+        "kind":"open_proposal",
+        "open_proposal":{
+            "disposition":"propose",
+            "reasoning_summary": format!("{changed}: custody changes."),
+            "evidence_refs":["context-receipt"],
+            "unknowns":[],
+            "changes":[{
+                "op":"fact_assert", "op_key":"handoff", "source_refs":["context-receipt"],
+                "subject_ref":"counter-sign", "predicate":"ownership_transferred",
+                "object":{"kind":"ref","value":"npc-a"},
+                "qualifiers":{"previous":"context-fact","cause":"custody changes."}
+            }]
+        },
+        "player_choice":{"attempt":changed,"consequences":["handoff"]}
+    });
+    for captured in [true, false] {
+        let fixture = CausalRoot::new("ordinary-choice-settlement");
+        let server = if captured {
+            FakeHttpServer::start(causal_response(&proposal))
+        } else {
+            FakeHttpServer::start_with_fault(HttpFault::Disconnect)
+        };
+        causal_loopback_config(&fixture.0, &server, 2);
+        let config = fixture.0.join("provider.json");
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let before_view = replay_session(&fixture.0).unwrap();
+        let before = causal_command(&mut session, &fixture.0, "/status");
+        let outcome = causal_command(&mut session, &fixture.0, original);
+        let after = causal_command(&mut session, &fixture.0, "/status");
+        assert!(outcome["model_failure"].is_object());
+        assert_eq!(server.request_count(), 1);
+        assert_eq!(after["open_seq"], before["open_seq"]);
+        assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        assert_eq!(after["call_settlement"]["reservations"], 1);
+        assert_eq!(after["call_settlement"]["captured"], u8::from(captured));
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u8::from(captured)
+        );
+        assert_eq!(after["call_settlement"]["unsettled"], !captured);
+        if captured {
+            assert_eq!(
+                outcome["model_failure"]["error"],
+                "UNAUTHORIZED_ACTION_FACT"
+            );
+            assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        } else {
+            assert_eq!(outcome["model_failure"]["failure_class"], "outcome_unknown");
+        }
+        drop(session);
+        assert_eq!(replay_session(&fixture.0).unwrap(), before_view);
+        let mut session = ProductSession::open(&fixture.0, Some(&config)).unwrap();
+        let cold = causal_command(&mut session, &fixture.0, "/status");
+        if captured {
+            assert_eq!(cold["call_settlement"], after["call_settlement"]);
+        } else {
+            assert_eq!(cold["call_settlement"]["outcome_unknown"], 1);
+            assert_eq!(cold["call_settlement"]["unsettled"], true);
+            assert_eq!(cold["call_settlement"]["captured"], 0);
+            assert_eq!(cold["call_settlement"]["protocol_rejected"], 0);
+        }
+        assert_eq!(server.request_count(), 1);
+    }
+}
+
+fn author(args: &[&str]) -> Vec<u8> {
+    let out = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    out.stdout
+}
+
+fn early_countersign(parent: &CausalRoot) -> std::path::PathBuf {
+    let authored = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/examples/source-review.json"
+    );
+    let review: Value = serde_json::from_slice(&author(&[
+        "source-review",
+        "--input",
+        authored,
+        "--entry",
+        "early",
+    ]))
+    .unwrap();
+    let origin = parent.0.join("compiled.json");
+    fs::write(
+        &origin,
+        author(&[
+            "source-compile",
+            "--input",
+            authored,
+            "--entry",
+            "early",
+            "--accept",
+            review["accept"].as_str().unwrap(),
+        ]),
+    )
+    .unwrap();
+    origin
+}
+
+fn checked_player_audit(root: &Path) -> (Value, Value) {
+    let raw = fs::read(root.join("evidence/step-000-player-ActorIntent.response.json")).unwrap();
+    let body: Value = serde_json::from_slice(&raw).unwrap();
+    let content = body["choices"][0]["message"]["content"].as_str().unwrap();
+    let db = rusqlite::Connection::open_with_flags(
+        root.join("research.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let audit: String = db
+        .query_row(
+            "SELECT json FROM open_research_v2_audit WHERE audit_id GLOB 'model-decision:*'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let audit: Value = serde_json::from_str(&audit).unwrap();
+    use sha2::{Digest, Sha256};
+    let sha = |bytes: &[u8]| format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)));
+    assert_eq!(audit["original_raw_body_sha"], sha(&raw));
+    assert_eq!(audit["original_content_sha"], sha(content.as_bytes()));
+    assert_eq!(audit["raw_content_unchanged"], true);
+    assert_eq!(
+        audit["mapping_result"]["host_derivation"]["prefix"],
+        "bound_player_input"
+    );
+    let normalized = &audit["mapping_result"]["open_proposal"];
+    assert_eq!(
+        audit["normalized_output"]["text"],
+        format!(
+            "open_proposal:{}",
+            sha(&realworld::canonical_json(normalized).unwrap())
+        )
+    );
+    assert_eq!(
+        audit["normalized_sha"],
+        sha(&realworld::canonical_json(&audit["normalized_output"]).unwrap())
+    );
+    (audit, serde_json::from_str(content).unwrap())
+}
+
+#[test]
+fn versioned_player_cause_binds_exact_choice_before_host_audit_prefix() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let parent = CausalRoot::new("player-cause-v2");
+    let origin = early_countersign(&parent);
+
+    const ATTEMPT: &str = "I let the blue countersign slide into Ina\u{2019}s hand.";
+    const CAUSE: &str = "The apprentice gives up custody.";
+    for (arm, opt_in, allowed) in [
+        ("body", true, true),
+        ("legacy", false, false),
+        ("tampered", true, false),
+        ("missing-cause", true, false),
+        ("divergent-cause", true, false),
+        ("effect-order", true, false),
+        ("unseen-source", true, false),
+    ] {
+        let root = parent.0.join(arm);
+        author(&[
+            "init",
+            "--session",
+            root.to_str().unwrap(),
+            "--reviewed-world",
+            origin.to_str().unwrap(),
+        ]);
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let wire: Value = serde_json::from_slice(body).unwrap();
+            let state = causal_section(&wire, "dynamic_state");
+            let player = causal_field(&state, "player_intent");
+            assert_eq!(player["original_text"], ATTEMPT);
+            let factual = causal_field(&state, "ordinary_play")["facts"].clone();
+            let row = factual
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["subject_ref"] == "blue" && r["predicate"] == "ownership_transferred")
+                .unwrap();
+            let mut change = json!({
+                "op":"fact_assert", "op_key":"handoff", "source_refs":[row["receipt_id"]],
+                "subject_ref":"blue", "predicate":"ownership_transferred",
+                "object":{"kind":"ref","value":"ina"},
+                "qualifiers":{"previous":row["fact_id"],"cause":CAUSE}
+            });
+            let mut keys = vec![json!("handoff")];
+            if arm == "missing-cause" {
+                change["qualifiers"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("cause");
+            }
+            if arm == "unseen-source" {
+                change["source_refs"] = json!(["not-a-receipt"]);
+            }
+            let mut changes = vec![change.clone()];
+            if arm == "divergent-cause" || arm == "effect-order" {
+                change["op_key"] = json!("second");
+                if arm == "divergent-cause" {
+                    change["qualifiers"]["cause"] = json!("A different cause.");
+                }
+                changes.push(change);
+                keys.push(json!("second"));
+                if arm == "effect-order" {
+                    keys.reverse();
+                }
+            }
+            let attempt = if arm == "tampered" {
+                ATTEMPT.replace('\u{2019}', "'")
+            } else {
+                ATTEMPT.into()
+            };
+            causal_response(&json!({
+                "kind":"open_proposal",
+                "open_proposal":{
+                    "disposition":"propose","reasoning_summary":CAUSE,
+                    "evidence_refs":[row["receipt_id"]], "unknowns":[], "changes":changes
+                },
+                "player_choice":{"attempt":attempt,"consequences":keys}
+            }))
+        });
+        causal_loopback_config(&root, &server, 2);
+        let config = root.join("provider.json");
+        let mut op: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let mut profile: ProviderProfile = serde_json::from_value(op["profile"].clone()).unwrap();
+        if opt_in {
+            profile
+                .capabilities
+                .push("product_player_cause_only_v2".into());
+        }
+        op["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+        op["profile"] = json!(profile);
+        fs::write(&config, to_vec(&op).unwrap()).unwrap();
+        let mut play = ProductSession::open(&root, Some(&config)).unwrap();
+        let before = causal_command(&mut play, &root, "/status");
+        let out = causal_command(&mut play, &root, ATTEMPT);
+        let after = causal_command(&mut play, &root, "/status");
+        let request: Value = serde_json::from_slice(
+            &fs::read(root.join("evidence/step-000-player-ActorIntent.request.json")).unwrap(),
+        )
+        .unwrap();
+        let contract: Value =
+            serde_json::from_str(request["messages"][0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            contract["player_choice_contract"] == "product-player-choice-v2/2",
+            opt_in
+        );
+        assert_eq!(after["call_settlement"]["reservations"], 1);
+        assert_eq!(after["call_settlement"]["captured"], 1);
+        assert_eq!(server.request_count(), 1);
+        if allowed {
+            let (audit, _) = checked_player_audit(&root);
+            assert_eq!(audit["decoder_version"], "product-player-choice-v2/2");
+            assert_eq!(out["authority"]["authority_status"], "accepted", "{out}");
+            assert_eq!(
+                out["decision"]["proposal"]["reasoning_summary"],
+                format!("{ATTEMPT}: {CAUSE}")
+            );
+            assert_eq!(
+                out["model_decision"]["open_proposal"]["reasoning_summary"],
+                CAUSE
+            );
+            assert_eq!(
+                after["open_seq"].as_u64().unwrap(),
+                before["open_seq"].as_u64().unwrap() + 1
+            );
+        } else {
+            assert!(out["event_id"].is_null(), "{arm}: {out}");
+            assert_eq!(
+                after["open_head_digest"], before["open_head_digest"],
+                "{arm}"
+            );
+            if arm != "unseen-source" {
+                assert_eq!(
+                    out["model_failure"]["error"], "UNAUTHORIZED_ACTION_FACT",
+                    "{arm}: {out}"
+                );
+                assert_eq!(after["call_settlement"]["protocol_rejected"], 1, "{arm}");
+                assert_eq!(after["call_settlement"]["unsettled"], false, "{arm}");
+            }
+        }
+        drop(play);
+        let expected = replay_session(&root).unwrap();
+        assert_eq!(expected["live_posts"], 0);
+        let mut reopened = ProductSession::open(&root, Some(&config)).unwrap();
+        let cold = causal_command(&mut reopened, &root, "/status");
+        assert_eq!(cold["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(replay_session(&root).unwrap(), expected);
+        assert_eq!(server.request_count(), 1);
+    }
+}
+
+#[test]
+fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    const ATTEMPT: &str = "I let the blue countersign slide into Ina\u{2019}s hand.";
+    const HOLD: &str = "I keep the blue countersign in my pocket.";
+    const CAUSE: &str = "The apprentice releases the blue countersign to Ina.";
+    let parent = CausalRoot::new("player-reference-v3");
+    let origin = early_countersign(&parent);
+    let mut prior = Value::Null;
+    for arm in [
+        "accepted",
+        "foreign",
+        "changed",
+        "stale",
+        "extra",
+        "cause",
+        "blank",
+        "wrong-receipt",
+        "wrong-fact",
+        "wrong-key",
+        "different-item",
+        "hidden-attempt",
+        "pack-local",
+        "pack-qualified",
+        "pack-foreign",
+        "pack-not-supplied",
+        "altered-words",
+        "old-contract",
+        "held",
+    ] {
+        let root = parent.0.join(arm);
+        author(&[
+            "init",
+            "--session",
+            root.to_str().unwrap(),
+            "--reviewed-world",
+            origin.to_str().unwrap(),
+        ]);
+        let input = if matches!(arm, "changed" | "held") {
+            HOLD
+        } else {
+            ATTEMPT
+        };
+        let token = std::sync::Arc::new(std::sync::Mutex::new(Value::Null));
+        let seen = token.clone();
+        let previous = prior.clone();
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let wire: Value = serde_json::from_slice(body).unwrap();
+            let state = causal_section(&wire, "dynamic_state");
+            let plan = causal_field(&state, "player_intent");
+            assert_eq!(plan["original_text"], input);
+            let mut last = seen.lock().unwrap();
+            let current = plan["attempt_ref"].clone();
+            let contract: Value =
+                serde_json::from_str(wire["messages"][0]["content"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                contract["player_choice_contract"] == "product-player-choice-v2/3",
+                arm != "old-contract"
+            );
+            assert_eq!(current.is_string(), arm != "old-contract");
+            let reference = match arm {
+                "changed" | "foreign" => previous.clone(),
+                "stale" if last.is_null() => {
+                    *last = current;
+                    return causal_response(&json!({"kind":"idle"}));
+                }
+                "stale" => last.clone(),
+                "held" => return causal_response(&json!({"kind":"idle"})),
+                _ => current.clone(),
+            };
+            *last = current;
+            let row = causal_field(&state, "ordinary_play")["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["subject_ref"] == "blue" && r["predicate"] == "ownership_transferred")
+                .unwrap();
+            let mut change = json!({
+                "op":"fact_assert","op_key":"handoff","source_refs":[row["receipt_id"]],
+                "subject_ref":"blue","predicate":"ownership_transferred",
+                "object":{"kind":"ref","value":"ina"},"qualifiers":{"previous":row["fact_id"]}
+            });
+            match arm {
+                "cause" => change["qualifiers"]["cause"] = json!("an unrelated judgment"),
+                "different-item" => change["subject_ref"] = json!("green"),
+                "hidden-attempt" => change["attempt"] = json!(HOLD),
+                "wrong-fact" => change["qualifiers"]["previous"] = json!("a-different-fact"),
+                "wrong-receipt" => change["source_refs"] = json!(["an-unseen-receipt"]),
+                _ => {}
+            }
+            let mut evidence = vec![row["receipt_id"].clone()];
+            if arm.starts_with("pack-") {
+                let stable: Value =
+                    serde_json::from_str(wire["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let rule = stable[1]["sources"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|s| s["local_id"] == "reviewed:law:old-charter:effective-ms:0")
+                    .unwrap();
+                let citation = match arm {
+                    "pack-local" => rule["proposal_citation_id"].clone(),
+                    "pack-qualified" => rule["qualified_id"].clone(),
+                    "pack-foreign" => json!(format!(
+                        "other-world/other-branch/{}",
+                        rule["local_id"].as_str().unwrap()
+                    )),
+                    _ => json!("reviewed:law:new-charter:effective-ms:2000"),
+                };
+                evidence.push(citation);
+                change["source_refs"] = json!(evidence);
+            }
+            let mut changes = vec![change];
+            let mut choice = json!({"attempt_ref":reference,"consequences":["handoff"]});
+            if arm == "extra" {
+                changes.push(json!({"op":"fact_assert","op_key":"sibling","source_refs":[row["receipt_id"]],
+                    "subject_ref":"blue","predicate":"color","object":{"kind":"text","value":"red"},"qualifiers":{}}));
+                choice["consequences"] = json!(["handoff", "sibling"]);
+            }
+            if arm == "wrong-key" {
+                choice["consequences"] = json!(["another"]);
+            }
+            if arm == "altered-words" {
+                choice["attempt"] = json!(HOLD);
+            }
+            let cause = if arm == "blank" { "   " } else { CAUSE };
+            causal_response(&json!({"kind":"open_proposal","player_choice":choice,
+                "open_proposal":{"disposition":"propose","reasoning_summary":cause,
+                "evidence_refs":evidence,"unknowns":[],"changes":changes}}))
+        });
+        causal_loopback_config(&root, &server, 3);
+        let config = root.join("provider.json");
+        let mut op: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        let mut profile: ProviderProfile = serde_json::from_value(op["profile"].clone()).unwrap();
+        if arm == "accepted" {
+            let mut incompatible = profile.clone();
+            incompatible.capabilities.extend([
+                "product_player_cause_only_v2".into(),
+                "product_player_bound_action_v3".into(),
+            ]);
+            assert_eq!(
+                incompatible.validate().unwrap_err().code(),
+                "INVALID_SCHEMA"
+            );
+        }
+        if arm != "old-contract" {
+            profile
+                .capabilities
+                .push("product_player_bound_action_v3".into());
+        }
+        op["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+        op["profile"] = json!(profile);
+        fs::write(&config, to_vec(&op).unwrap()).unwrap();
+        let mut play = ProductSession::open(&root, Some(&config)).unwrap();
+        let before = causal_command(&mut play, &root, "/status");
+        if arm == "stale" {
+            causal_command(&mut play, &root, input);
+            let first = token.lock().unwrap().clone();
+            assert!(first.is_string());
+        }
+        let out = causal_command(&mut play, &root, input);
+        let after = causal_command(&mut play, &root, "/status");
+        let sends = if arm == "stale" { 2 } else { 1 };
+        assert_eq!(server.request_count(), sends);
+        assert_eq!(after["call_settlement"]["reservations"], sends);
+        assert_eq!(after["call_settlement"]["captured"], sends);
+        assert_eq!(after["call_settlement"]["unsettled"], false, "{arm}");
+        let request: Value = serde_json::from_slice(
+            &fs::read(root.join("evidence/step-000-player-ActorIntent.request.json")).unwrap(),
+        )
+        .unwrap();
+        let stable: Value =
+            serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let mut checked = 0;
+        for source in stable[1]["sources"].as_array().unwrap() {
+            if source["kind"] != "pack_rule" || arm == "old-contract" {
+                assert!(source.get("proposal_citation_id").is_none());
+                continue;
+            }
+            let id = source["local_id"].as_str().unwrap();
+            assert_eq!(source["proposal_citation_id"], id);
+            assert_eq!(
+                source["qualified_id"],
+                format!(
+                    "{}/{}/{}",
+                    source["world_id"].as_str().unwrap(),
+                    source["branch_origin"].as_str().unwrap(),
+                    id
+                )
+            );
+            assert_ne!(source["qualified_id"], source["proposal_citation_id"]);
+            checked += 1;
+        }
+        if arm != "old-contract" {
+            assert!(checked >= 2);
+        }
+        if matches!(arm, "accepted" | "pack-local") {
+            assert_eq!(out["authority"]["authority_status"], "accepted", "{out}");
+            prior = token.lock().unwrap().clone();
+            assert!(prior.is_string());
+            assert_eq!(out["intent"]["original_text"], ATTEMPT);
+            assert_eq!(
+                out["decision"]["proposal"]["reasoning_summary"],
+                format!("{ATTEMPT}: {CAUSE}")
+            );
+            assert_eq!(
+                out["decision"]["proposal"]["changes"][0]["qualifiers"]["cause"],
+                CAUSE
+            );
+            assert_eq!(
+                after["open_seq"].as_u64().unwrap(),
+                before["open_seq"].as_u64().unwrap() + 1
+            );
+            let (audit, original) = checked_player_audit(&root);
+            assert_eq!(audit["decoder_version"], "product-player-choice-v2/3");
+            assert_eq!(
+                audit["mapping_result"]["player_choice"]["attempt_ref"],
+                prior
+            );
+
+            assert!(
+                original["open_proposal"]["changes"][0]["qualifiers"]
+                    .get("cause")
+                    .is_none()
+            );
+            assert_eq!(original["open_proposal"]["reasoning_summary"], CAUSE);
+        } else {
+            assert_eq!(
+                after["open_head_digest"], before["open_head_digest"],
+                "{arm}: {out}"
+            );
+            if arm.starts_with("pack-") {
+                assert_eq!(
+                    out["model_failure"]["error"], "UNAUTHORIZED_SOURCE",
+                    "{arm}: {out}"
+                );
+                assert_eq!(after["call_settlement"]["protocol_rejected"], 0);
+                assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+                assert_eq!(after["call_settlement"]["reconciliation_required"], false);
+            } else if arm == "held" {
+                assert_eq!(out["decision"]["kind"], "idle");
+            } else {
+                assert_eq!(
+                    after["call_settlement"]["protocol_rejected"], 1,
+                    "{arm}: {out}"
+                );
+            }
+        }
+        drop(play);
+        let expected = replay_session(&root).unwrap();
+        assert_eq!(expected["live_posts"], 0);
+        let mut reopened = ProductSession::open(&root, Some(&config)).unwrap();
+        let cold = causal_command(&mut reopened, &root, "/status");
+        assert_eq!(cold["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(replay_session(&root).unwrap(), expected);
+        assert_eq!(server.request_count(), sends);
+    }
+}
+
+#[test]
+fn independent_actor_contract_does_not_advertise_player_choice() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let speech = json!({"kind":"speak","text":"Can you pass the gauge?"});
+    let by_null = json!({"kind":"speak","text":"Can you pass the gauge?","player_choice":null});
+    let by_choice = json!({"kind":"speak","text":"Can you pass the gauge?",
+        "player_choice":{"speech":"Can you pass the gauge?","listeners":["player"],"channel":"speech"}});
+    let proposal_null = json!({"kind":"open_proposal", "open_proposal":{
+        "disposition":"clarify","reasoning_summary":"The destination is uncertain.",
+        "evidence_refs":[],"unknowns":[],"changes":[],"safe_question":"Which location?"
+    },"player_choice":null});
+    let mut proposal_choice = proposal_null.clone();
+    proposal_choice["player_choice"] =
+        json!({"attempt":"An invented player decision.","consequences":[]});
+    for (decision, valid) in [
+        (speech, true),
+        (json!({"kind":"idle"}), true),
+        (by_null, false),
+        (by_choice, false),
+        (proposal_null, false),
+        (proposal_choice, false),
+        (json!({"kind":"idle","text":"I do nothing."}), false),
+    ] {
+        let spoken = valid && decision["kind"] == "speak";
+        let root = CausalRoot::new("independent-wire");
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let request: Value = serde_json::from_slice(body).unwrap();
+            if causal_section(&request, "current_task")["task"]["schema"]
+                == "realworld-demo.mind-update/1"
+            {
+                return causal_response(&causal_decision(body));
+            }
+            causal_response(&decision)
+        });
+        causal_loopback_config(&root.0, &server, 4);
+        let mut session =
+            ProductSession::open(&root.0, Some(&root.0.join("provider.json"))).unwrap();
+        let before = causal_command(&mut session, &root.0, "/status");
+        assert_eq!(server.request_count(), 0);
+        let _ = causal_command(&mut session, &root.0, "/step");
+        let request = causal_request(&root.0, 0, "npc-a");
+        let contract: Value = serde_json::from_str(
+            request["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
+        let shape = &contract["response_shape"];
+        assert!(shape.get("choice_siblings").is_none());
+        assert!(shape.get("choice_rule").is_none());
+        assert!(
+            shape.get("aside_example").is_none(),
+            "not a group-speech opportunity"
+        );
+        assert!(contract.get("player_choice").is_none());
+        assert_eq!(
+            shape["spoken_example"],
+            json!({"kind":"speak","text":"I can wait."})
+        );
+        assert_eq!(shape["idle_example"], json!({"kind":"idle"}));
+        assert!(shape["custody_example"].get("player_choice").is_none());
+        assert!(shape["rule"].as_str().unwrap().contains("not even null"));
+
+        let after = causal_command(&mut session, &root.0, "/status");
+        assert_eq!(server.request_count(), if valid { 2 } else { 1 });
+        if valid {
+            assert!(after["open_seq"].as_u64().unwrap() > before["open_seq"].as_u64().unwrap());
+        } else {
+            assert_eq!(after["open_seq"], before["open_seq"]);
+            assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        }
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u64::from(!valid)
+        );
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        drop(session);
+        let replay = replay_session(&root.0).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after["open_seq"]);
+        if spoken {
+            assert!(
+                replay["player_view"]["received_messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| {
+                        row["speaker_id"] == "npc-a"
+                            && row["text"] == "Can you pass the gauge?"
+                            && row["receipt"]["receipt_id"].is_string()
+                    })
+            );
+        }
+        let mut cold = ProductSession::open(&root.0, Some(&root.0.join("provider.json"))).unwrap();
+        let check = causal_command(&mut cold, &root.0, "/status");
+        assert_eq!(check["open_seq"], after["open_seq"]);
+        assert_eq!(check["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(check["call_settlement"], after["call_settlement"]);
+        assert_eq!(server.request_count(), if valid { 2 } else { 1 });
+    }
+}

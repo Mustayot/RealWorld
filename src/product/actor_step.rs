@@ -3,10 +3,10 @@
 //! ProductSession owns actor selection, durable slots and audience; the host
 //! and runtime retain reservation, response capture and commit authority.
 
-use crate::actor_request::actor_decision_request_with_product_state;
+use crate::actor_request::{PlayerChoiceContract, actor_decision_request_with_product_state};
 use crate::actor_response::{
     ModelDecisionNormalization, MultiActorProviderExchange, accept_normalized_actor_response,
-    commit_actor_provider_action, normalize_captured_actor_response,
+    commit_actor_provider_action, derive_player_audit_summary, normalize_captured_actor_response,
     normalize_captured_player_response, normalize_group_speech,
 };
 use crate::open_wire::OpenProposalDraft;
@@ -164,6 +164,8 @@ where
             layout: ProductPromptLayout::OrderedRoles,
             chat_extensions: true,
             actor_json_object: false,
+            player_cause_only_v2: false,
+            player_bound_action_v3: false,
             protocol: crate::provider::ProviderProtocol::ChatCompletions,
             chat_parameters: crate::provider::ChatParameterPolicy::default(),
         },
@@ -279,6 +281,29 @@ where
                 error
             }
         })?;
+    let ordinary = context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1";
+    // Bind before sending. This identifies one specific interpretation task,
+    // not a bearer credential, permission, or judgment about what it means.
+    let reference;
+    let player_choice = if !ordinary || identity.actor_id != "player" {
+        PlayerChoiceContract::Literal
+    } else if wire.player_bound_action_v3 {
+        reference = digest_bytes(&crate::canonical_json(&json!([
+            crate::actor_response::PLAYER_BOUND_ACTION_V3,
+            identity,
+            open_epoch,
+            projection.head_digest,
+            pending.call_id,
+            pending.request_digest,
+            context.material_digest,
+            context.product_actor_state
+        ]))?);
+        PlayerChoiceContract::Bound(&reference)
+    } else if wire.player_cause_only_v2 {
+        PlayerChoiceContract::CauseOnly
+    } else {
+        PlayerChoiceContract::Literal
+    };
     let request = actor_decision_request_with_product_state(
         &pending.call_id,
         &pending.job_id,
@@ -286,6 +311,7 @@ where
         wire.model,
         &pending.request_bytes,
         Some(context.product_actor_state),
+        player_choice,
     )?;
     let request = finalize_product_provider_request(request, context.max_tokens, wire)?;
     let exchange = capture_once(
@@ -306,9 +332,13 @@ where
         },
     )?;
     let result = exchange.result;
-    let ordinary = context.product_actor_state["ordinary_play"]["schema"] == "ordinary/1";
-    let normalization = if ordinary && identity.actor_id == "player" {
-        normalize_captured_player_response(host, &pending, &result)??
+    let mut normalization = if ordinary && identity.actor_id == "player" {
+        normalize_captured_player_response(
+            host,
+            matches!(player_choice, PlayerChoiceContract::Bound(_)),
+            &pending,
+            &result,
+        )??
     } else if ordinary && context.product_actor_state["ordinary_play"]["group_speech"] == true {
         normalize_group_speech(host, &pending, &result, context.communication_recipient_ids)??
     } else {
@@ -318,38 +348,52 @@ where
     if let Some(aside) = normalization.mapping_result.get("aside_to") {
         decision["aside_to"] = aside.clone();
     }
-    let output_kind = normalization.semantic_kind.clone();
-    let output_text = normalization.output.text.clone();
-    let action_intent = normalization.action_intent.clone();
-    let open_proposal = normalization.open_proposal.clone();
-    let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
     // Semantic speech/idle also use the prepared snapshot, rather than
     // silently applying a response to a newer Open head.
     if runtime.run_epoch() != open_epoch || runtime.is_paused()? {
         return Err(Error::new("STALE_EPOCH"));
     }
-    host.verify_product_open_context(&outcome, &runtime.projection()?)?;
     if ordinary {
-        if open_proposal.as_ref().is_some_and(|proposal| {
-            proposal.changes.iter().any(|c| {
-                // Only a typed wait contributes elapsed time to event append.
-                // A raw wait in an ordinary draft cannot stand in for that clock.
-                matches!(c, crate::OpenChange::ActionWait { .. })
-                    || matches!(c, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
-                        if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
-            })
-        }) {
-            return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
-        }
-        if identity.actor_id == "player" {
-            check_player_response(
-                context.product_actor_state,
-                context.communication_recipient_ids,
-                &decision,
-                &normalization.mapping_result["player_choice"],
-            )?;
+        let judgment = check_ordinary_decision(
+            identity,
+            &context,
+            &decision,
+            &normalization.mapping_result["player_choice"],
+            normalization.open_proposal.as_ref(),
+            player_choice,
+        )
+        .and_then(|summary| {
+            if let Some(summary) = summary {
+                derive_player_audit_summary(
+                    &mut normalization,
+                    &pending.job_id,
+                    summary,
+                    matches!(player_choice, PlayerChoiceContract::Bound(_)),
+                )?;
+                decision = product_decision_value(&normalization)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = judgment {
+            // These checks concern only the captured decision and its already
+            // bound input. They do not grant authority or repair the response.
+            if matches!(error.code(), "UNAUTHORIZED_ACTION_FACT" | "INVALID_SCHEMA") {
+                host.record_protocol_invalid_response(
+                    &pending.call_id,
+                    &pending.request_digest,
+                    &result,
+                    error.code(),
+                )?;
+            }
+            return Err(error);
         }
     }
+    let output_kind = normalization.semantic_kind.clone();
+    let output_text = normalization.output.text.clone();
+    let action_intent = normalization.action_intent.clone();
+    let open_proposal = normalization.open_proposal.clone();
+    let outcome = accept_normalized_actor_response(host, &pending, result.clone(), &normalization)?;
+    host.verify_product_open_context(&outcome, &runtime.projection()?)?;
     let authority = if let Some(proposal) = open_proposal {
         let experience = product_experience_update(
             runtime,
@@ -555,12 +599,121 @@ where
 /// A typed reply may implement the first explicit step, not a different one.
 /// A choice judgment is not a grant: verify the quoted text, host audience
 /// and complete set of effects independently of the model's explanation.
+fn check_ordinary_decision(
+    identity: &ProductActorCallIdentity,
+    context: &ProductActorCallContext<'_>,
+    decision: &Value,
+    choice: &Value,
+    proposal: Option<&OpenProposalDraft>,
+    player_choice: PlayerChoiceContract<'_>,
+) -> Result<Option<String>> {
+    if proposal.is_some_and(|proposal| {
+        proposal.changes.iter().any(|change| {
+            // A raw wait cannot advance the ordinary clock; a custody
+            // replacement must name the current fact.
+            matches!(change, crate::OpenChange::ActionWait { .. })
+                || matches!(change, crate::OpenChange::FactAssert { predicate, qualifiers, .. }
+                    if predicate == "ownership_transferred" && !qualifiers.contains_key("previous"))
+        })
+    }) {
+        return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
+    }
+    if identity.actor_id == "player" {
+        if let PlayerChoiceContract::Bound(reference) = player_choice
+            && decision["kind"] == "open_proposal"
+            && decision["proposal"]["disposition"] == "propose"
+        {
+            return bound_player_effect(
+                context.product_actor_state,
+                &decision["proposal"],
+                choice,
+                reference,
+            )
+            .map(Some);
+        }
+        return check_player_response(
+            context.product_actor_state,
+            context.communication_recipient_ids,
+            decision,
+            choice,
+            matches!(player_choice, PlayerChoiceContract::CauseOnly),
+        );
+    }
+    Ok(None)
+}
+
+/// A v3 reference never authorizes a bundle or an independent world
+/// process. The trusted Open validator still decides admission, including
+/// issuer, evidence scope, ownership, destination, local laws and time.
+fn bound_player_effect(
+    state: &Value,
+    proposal: &Value,
+    choice: &Value,
+    reference: &str,
+) -> Result<String> {
+    let invalid = || Error::new("UNAUTHORIZED_ACTION_FACT");
+    let input = state["player_intent"]["original_text"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(invalid)?;
+    let cause = proposal["reasoning_summary"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(invalid)?;
+    let [change] = proposal["changes"]
+        .as_array()
+        .ok_or_else(invalid)?
+        .as_slice()
+    else {
+        return Err(invalid());
+    };
+    if change["op"] != "fact_assert"
+        || !matches!(
+            change["predicate"].as_str(),
+            Some("ownership_transferred" | "position_changed" | "lock_state")
+        )
+        || change["qualifiers"]
+            .as_object()
+            .is_none_or(|q| q.len() != 1 || !q.contains_key("previous"))
+        || choice != &json!({"attempt_ref":reference,"consequences":[change["op_key"]]})
+    {
+        return Err(invalid());
+    }
+    let previous = &change["qualifiers"]["previous"];
+    let witnessed = state["ordinary_play"]["facts"]
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .any(|fact| {
+            let receipt = &fact["receipt_id"];
+            &fact["fact_id"] == previous
+                && receipt.is_string()
+                && change["source_refs"]
+                    .as_array()
+                    .is_some_and(|ids| ids.contains(receipt))
+                && proposal["evidence_refs"]
+                    .as_array()
+                    .is_some_and(|ids| ids.contains(receipt))
+                && if change["predicate"] == "lock_state" {
+                    fact["predicate"] == "ownership_transferred"
+                } else {
+                    fact["subject_ref"] == change["subject_ref"]
+                        && fact["predicate"] == change["predicate"]
+                }
+        });
+    if !witnessed {
+        return Err(invalid());
+    }
+    Ok(format!("{input}: {cause}"))
+}
+
 fn check_player_response(
     state: &Value,
     listeners: &[String],
     decision: &Value,
     choice: &Value,
-) -> Result<()> {
+    cause_only: bool,
+) -> Result<Option<String>> {
     let plan = &state["player_intent"];
     let input = plan["original_text"]
         .as_str()
@@ -604,6 +757,9 @@ fn check_player_response(
             && choice["channel"] == *channel
             && listener_set(&choice["listeners"]) == Some(recipients)
     };
+    if decision["kind"] == "open_proposal" {
+        return player_effects(input, &decision["proposal"], choice, cause_only);
+    }
     let allowed = match decision["kind"].as_str() {
         Some("speak") => speech(&decision["text"], &json!(listeners), &json!("speech")),
         Some("act") if action["kind"] == "COMMUNICATE" => speech(
@@ -623,14 +779,13 @@ fn check_player_response(
                             .as_str()
                             .is_some_and(|first| input.starts_with(first))))
         }
-        Some("open_proposal") => player_effects(input, &decision["proposal"], choice),
         Some("idle" | "clarify") => choice.is_null(),
         _ => false,
     };
     if !allowed {
         return Err(Error::new("UNAUTHORIZED_ACTION_FACT"));
     }
-    Ok(())
+    Ok(None)
 }
 
 // Order is not part of the audience. Reject duplicates rather than
@@ -641,40 +796,56 @@ fn listener_set(value: &Value) -> Option<BTreeSet<&str>> {
     (!unique.is_empty() && unique.len() == ids.len()).then_some(unique)
 }
 
-fn player_effects(input: &str, proposal: &Value, choice: &Value) -> bool {
-    let Some(changes) = proposal["changes"].as_array() else {
-        return false;
-    };
+fn player_effects(
+    input: &str,
+    proposal: &Value,
+    choice: &Value,
+    cause_only: bool,
+) -> Result<Option<String>> {
+    let invalid = || Error::new("UNAUTHORIZED_ACTION_FACT");
+    let changes = proposal["changes"].as_array().ok_or_else(invalid)?;
+    let judgment = proposal["reasoning_summary"].as_str().and_then(|summary| {
+        if cause_only {
+            Some(summary)
+        } else {
+            summary
+                .strip_prefix(input)?
+                .strip_prefix([':', '：'])
+                .map(str::trim)
+        }
+    });
     let mut operative = false;
     for change in changes {
         if matches!(
             change["op"].as_str(),
             Some("utterance_record" | "action_wait" | "actor_activate" | "local_rule_enact")
         ) {
-            return false;
+            return Err(invalid());
         }
         if matches!(
             change["predicate"].as_str(),
             Some("position_changed" | "ownership_transferred" | "lock_state")
         ) {
             operative = true;
-            let judgment = proposal["reasoning_summary"]
-                .as_str()
-                .and_then(|summary| summary.strip_prefix(input))
-                .and_then(|rest| rest.strip_prefix([':', '：']))
-                .map(str::trim);
-            if judgment.is_none_or(str::is_empty)
+            if judgment.is_none_or(|cause| cause.trim().is_empty())
                 || judgment != change["qualifiers"]["cause"].as_str()
             {
-                return false;
+                return Err(invalid());
             }
         }
     }
     if !operative && choice.is_null() {
-        return true;
+        return Ok(None);
     }
     let effects: Vec<_> = changes.iter().map(|change| &change["op_key"]).collect();
-    !effects.is_empty() && choice == &json!({"attempt":input, "consequences":effects})
+    if effects.is_empty() || choice != &json!({"attempt":input, "consequences":effects}) {
+        return Err(invalid());
+    }
+    if cause_only && operative {
+        Ok(Some(format!("{input}: {}", judgment.ok_or_else(invalid)?)))
+    } else {
+        Ok(None)
+    }
 }
 
 fn product_actor_intent(actor_id: &str, call_id: &str, action: Action) -> Result<ActionIntent> {
@@ -883,12 +1054,12 @@ mod tests {
         ] {
             let state = json!({"player_intent":{"original_text":input}});
             assert!(
-                check_player_response(&state, &listeners, &reply, &choice).is_ok(),
+                check_player_response(&state, &listeners, &reply, &choice, false).is_ok(),
                 "{input}"
             );
         }
         let other = json!({"player_intent":{"original_text":"I whisper “Thanks for waiting”."}});
-        assert!(check_player_response(&other, &listeners, &reply, &choice).is_err());
+        assert!(check_player_response(&other, &listeners, &reply, &choice, false).is_err());
         let state = json!({"player_intent":{"original_text":"I whisper “Thanks” to them."}});
         for ids in [
             json!(["keeper", "keeper"]),
@@ -896,7 +1067,7 @@ mod tests {
             json!(["keeper", "reader", "outsider"]),
         ] {
             choice["listeners"] = ids;
-            assert!(check_player_response(&state, &listeners, &reply, &choice).is_err());
+            assert!(check_player_response(&state, &listeners, &reply, &choice, false).is_err());
         }
     }
 

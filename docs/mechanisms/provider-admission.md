@@ -192,6 +192,42 @@ Tool calls, function calls, refusals and duplicate JSON object keys (including
 escaped aliases of the same key) are rejected. HTTP media type must be JSON.
 Cancellation after capture is a rejection, not permission to resend.
 The semantic validator remains separate from the provider envelope.
+When already captured ordinary decision data violates the bound player
+choice or ordinary action contract, record a known rejection before accepting
+the role outcome. This does not admit an effect or make an unknown transport
+outcome safe to resend.
+
+A newly approved product profile can opt into `product_player_cause_only_v2`.
+Only ordinary player decisions then use the `product-player-choice-v2/2`
+cause-only contract for operative effects. The exact input and complete
+ordered effect keys must still match the bound choice. Every operative
+effect must cite the same nonempty provider-supplied cause. Before approval,
+the host derives only the audit prefix and recomputes the normalized proposal
+and output digests. The raw provider response is unchanged and the derivation
+is recorded in the normalization receipt. Existing profiles keep the
+verbatim summary check.
+
+Ordinary ActorIntent instructions distinguish the host-bound player from
+independent actors. Independent speech, idle, and consequence examples do
+not carry player choices. Only when the existing group-speech context
+permits it is an NPC aside shown as a public speech shape. The independent
+decoder still rejects player-only fields, including null, and no response
+is rewritten or resent. The player and research contracts are unchanged.
+
+The separate profile capability `product_player_bound_action_v3` selects
+[the single-effect player experiment](../decisions/adr-0004-product-consequences.md#prospective-single-effect-player-binding-133).
+Combining it with `product_player_cause_only_v2` is invalid. An ordinary
+player proposal uses `player_choice={attempt_ref, consequences}` instead of
+a provider-written attempt. Only the host derives the cause qualifier from
+the provider summary. The unchanged raw capture and normalized receipt
+identify what was sent and what was derived. No decoder fallback or retry.
+
+In this experiment each visible pack rule exposes its exact local key as
+`proposal_citation_id` on the provider-facing copy. The source's
+`qualified_id` remains identity metadata, not an alternate citation.
+The bound context is verified before projection. Source admission still
+uses the original manifest and the current actor's authority; it neither
+strips prefixes nor translates unrecognized references.
 
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
