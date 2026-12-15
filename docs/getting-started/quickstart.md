@@ -259,12 +259,23 @@ earlier selections or creating a save. Scripted input still stops at the
 first invalid number, and end of input stops either mode. Without an
 operator configuration this rehearsal cannot open a live-bound save or
 improvise replies.
+When choosing from a compiled edition in an offline terminal, use
+`b` at the role prompt to go back to the start list without reopening
+the edition. Use `q` at either menu to cancel before creating a save.
+Direct origin files, configured visits and scripted input do not use
+these controls.
 
 For a supported offline handoff in this opening, play as Liv and wait
 until Noor is in the same room. If `/look` still lists the Iron key among
 your possessions, `把Iron key交给Noor` is the exact handoff phrase. The
-world still checks location and custody. This does not teach the offline
-fixture to interpret other requests.
+world still checks custody and any applicable handoff constraint. This
+does not teach the offline fixture to interpret other requests.
+If the role later receives an item, its exact label in the current
+`/look` inventory can also be used in this handoff form. For example,
+Noor can use `把key交给Kit` while `key` is held and Kit is in range.
+This does not expose the original owner's private description. An old
+receipt is not current custody, and a name that matches more than one
+item or person does not select either.
 
 To reproduce the shipped opening, review the original public synthetic
 [ferry dossier](../examples/ferry-roles.json) as the author. Copy the
@@ -331,6 +342,9 @@ have an entry-time relationship memory. This is not a claim that the
 relationship is unchanged. A quoted report is what the speaker said,
 not proof of its contents. Quiet automatic steps do not print repeated
 prompts. The structured banner remains available in the local transcript.
+On an ordinary offline return, if an input was left unconfirmed, the
+console suggests checking confirmed observations and describing the next
+action. It does not restore the question or submit an answer.
 
 Available commands:
 
