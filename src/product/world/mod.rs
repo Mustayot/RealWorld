@@ -7,6 +7,13 @@ pub(crate) struct RoleOption<'a> {
     pub(crate) role: &'a str,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum EditionChoice {
+    Select(usize),
+    Back,
+    Cancel,
+}
+
 mod archive;
 pub(crate) mod edition;
 mod reviewed;

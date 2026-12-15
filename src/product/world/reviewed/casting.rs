@@ -1,8 +1,8 @@
 //! One boundary from logical roles to Open addresses. Nothing downstream
 //! accepts the original name or role ID as a second principal.
 use super::{Actor, Definition, ProductWorldFixture, ReviewedWorld, invalid};
-use crate::product_world::RoleOption;
 use crate::product_world::edition::{MAX_ORIGINS, read_origin_count};
+use crate::product_world::{EditionChoice, RoleOption};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -184,9 +184,9 @@ impl ProductWorldFixture {
     /// picker shows authored start times, never material or running clocks.
     pub(crate) fn choose_edition(
         directory: &Path,
-        choose_start: impl FnOnce(&[u64]) -> Result<usize>,
-        choose_role: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
-    ) -> Result<Self> {
+        mut choose_start: impl FnMut(&[u64]) -> Result<EditionChoice>,
+        mut choose_role: impl FnMut(&str, &str, &[RoleOption<'_>]) -> Result<EditionChoice>,
+    ) -> Result<Option<Self>> {
         let storage = |_: std::io::Error| Error::new("STORAGE_ERROR");
         if !fs::symlink_metadata(directory).map_err(storage)?.is_dir() {
             return Err(invalid());
@@ -245,12 +245,28 @@ impl ProductWorldFixture {
             return Err(invalid());
         }
         let starts: Vec<u64> = worlds.iter().map(|world| world.origin_ms).collect();
-        let index = choose_start(&starts)?;
-        let world = worlds
-            .into_iter()
-            .nth(index)
-            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
-        Self::choose_world(world, choose_role)
+        // Every menu attempt uses these exact validated worlds. Going back
+        // cannot turn a mid-selection filesystem change into a different life.
+        let (world_index, role_id) = loop {
+            let index = match choose_start(&starts)? {
+                EditionChoice::Select(index) => index,
+                EditionChoice::Cancel => return Ok(None),
+                EditionChoice::Back => return Err(invalid()),
+            };
+            let world = worlds.get(index).ok_or_else(invalid)?;
+            let options = world.options()?;
+            let entry = &world.index.as_ref().ok_or_else(invalid)?.entry_id;
+            match choose_role(&world.world_id, entry, &options)? {
+                EditionChoice::Select(role) => {
+                    break (index, options.get(role).ok_or_else(invalid)?.id.to_owned());
+                }
+                EditionChoice::Back => continue,
+                EditionChoice::Cancel => return Ok(None),
+            }
+        };
+        let mut world = worlds.into_iter().nth(world_index).ok_or_else(invalid)?;
+        world.select(Some(&role_id))?;
+        Self::compile_reviewed(world).map(Some)
     }
 
     fn choose_world(

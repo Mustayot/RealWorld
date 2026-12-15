@@ -142,7 +142,7 @@ Files covered: 156
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
-     11373  src/product/session/visit.rs
+     14510  src/product/session/visit.rs
      49056  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       5553  src/product/view/recall.rs
@@ -150,9 +150,9 @@ Files covered: 156
      71205  src/product/wire.rs
       8919  src/product/world/archive.rs
       2069  src/product/world/edition.rs
-     35209  src/product/world/mod.rs
+     35317  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
-     11252  src/product/world/reviewed/casting.rs
+     12227  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
       5066  src/product/world/reviewed/interpretation/comparison.rs
      15629  src/product/world/reviewed/interpretation/creator.rs

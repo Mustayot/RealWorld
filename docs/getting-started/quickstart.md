@@ -259,6 +259,11 @@ earlier selections or creating a save. Scripted input still stops at the
 first invalid number, and end of input stops either mode. Without an
 operator configuration this rehearsal cannot open a live-bound save or
 improvise replies.
+When choosing from a compiled edition in an offline terminal, use
+`b` at the role prompt to go back to the start list without reopening
+the edition. Use `q` at either menu to cancel before creating a save.
+Direct origin files, configured visits and scripted input do not use
+these controls.
 
 For a supported offline handoff in this opening, play as Liv and wait
 until Noor is in the same room. If `/look` still lists the Iron key among
