@@ -237,14 +237,35 @@ for the time, provenance and inventory rules.
 
 ### Choosing a role
 
-In the [ferry example](../examples/ferry-roles.json), Liv and Noor already
-know one another. Start two independent lives from the same reviewed
-entry. Keep the private source inspection and save out of the player view.
-Run the review as the author, then copy its non-null acceptance value.
+The [public dawn ferry opening](../examples/ferry-dawn.json) is ready
+to play offline. Liv and Noor already know one another; you can try each
+role in a separate save without preparing any source or acceptance value.
 
 ```sh
 cargo build --locked --bin realworld_demo
 demo=target/debug/realworld_demo
+"$demo" visit
+```
+
+Choose `1`, enter `docs/examples/ferry-dawn.json`, then enter a new save
+directory and choose `1` for Liv or `2` for Noor. Use paths without shell
+quotes. The session opens paused. Inspect with `/look` or `/recall` and use
+`/resume` when ready. While running, `/fork <new directory>` keeps you in
+the original. After `/quit`, choose `2` in `visit` and enter either
+directory. The Chinese prompts guide both visits. With terminal input and
+output, an invalid start or role number asks again without losing the
+earlier selections or creating a save. Scripted input still stops at the
+first invalid number, and end of input stops either mode. Without an
+operator configuration this rehearsal cannot open a live-bound save or
+improvise replies.
+
+To reproduce the shipped opening, review the original public synthetic
+[ferry dossier](../examples/ferry-roles.json) as the author. Copy the
+non-null acceptance value when the dawn entry is correct. Other material
+still requires its own review. Keep private dossiers and saves out of the
+repository.
+
+```sh
 root=$(mktemp -d)
 source_file=docs/examples/ferry-roles.json
 "$demo" source-review --input "$source_file" --entry dawn
@@ -253,19 +274,9 @@ read -r token
   "$demo" roles --reviewed-world "$root/ferry.json"
 ```
 
-For the guided offline console, run `"$demo" visit`. Choose `1`, enter the
-compiled origin path (here, the value of `$root/ferry.json`), a new save
-directory and the number beside the intended person. Each reviewed file
-represents one starting point. Confirm its world and entry before selecting
-a role. Use paths without shell quotes. The session opens paused. Inspect
-with `/look` or `/recall` and use `/resume` when ready. While running,
-`/fork <new directory>` keeps you in the original. After `/quit`, choose
-`2` in `visit` and enter either directory. The Chinese prompts guide both
-visits. With terminal input and output, an invalid start or role number
-asks again without losing the earlier selections or creating a save.
-Scripted input still stops at the first invalid number, and end of input
-stops either mode. Without an operator configuration this rehearsal
-cannot open a live-bound save or improvise replies.
+The [player regression](../../tests/product_session_lifecycle/reviewed.rs)
+compares the shipped JSON with fresh compiler output and uses the shipped
+opening in the ordinary visit, save, fork and return flow.
 
 With an output directory from `create`, choose `1` and give that
 directory instead of an individual file. Supply a new save directory, then
