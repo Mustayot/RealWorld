@@ -39,6 +39,67 @@ pub(super) fn classify(vocabulary: PlayerVocabulary, text: &str) -> Result<Playe
     Ok(PlayerInput::Model(plan))
 }
 
+// Only the full literal form; a closing quote followed by another clause
+// must go through the unchanged ordinary interpreter instead.
+pub(super) fn quoted_exit_label(input: &str) -> Option<&str> {
+    let rest = input
+        .trim()
+        .strip_prefix("go ")
+        .or_else(|| input.trim().strip_prefix("去"))?
+        .trim();
+    let name = rest
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| rest.strip_prefix('“').and_then(|s| s.strip_suffix('”')))?;
+    (!name.trim().is_empty()
+        && !name.contains(['"', '“', '”'])
+        && !name.chars().any(char::is_control))
+    .then_some(name)
+}
+
+pub(super) fn unique_quoted_exit<'a>(
+    label: &str,
+    exits: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<&'a str> {
+    let mut matches = exits
+        .into_iter()
+        .filter_map(|(id, name)| (name == label).then_some(id));
+    matches.next().filter(|_| matches.next().is_none())
+}
+
+/// After the ordinary console verified a unique currently offered public exit,
+/// give the existing offline interpreter just one exact provisional MOVE hint.
+pub(super) fn verified_literal_exit(
+    original: &str,
+    destination_id: &str,
+) -> Result<PlayerIntentEnvelope> {
+    if original.is_empty() || original.len() > 4096 {
+        return Err(Error::new("LIMIT_REACHED"));
+    }
+    let action = Action::Move {
+        destination_id: destination_id.into(),
+    };
+    let hint = player_action_intent(original, "MOVE", action.clone())?;
+    let step = hint
+        .steps
+        .first()
+        .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+    Ok(PlayerIntentEnvelope {
+        original_text: original.into(),
+        goal: Some(original.into()),
+        conditions: Vec::new(),
+        steps: vec![PlayerIntentStep {
+            step_id: step.step_id.clone(),
+            text: original.into(),
+            target: Some(destination_id.into()),
+            condition: None,
+            action: Some(action),
+        }],
+        action_intent: Some(hint.clone()),
+        exact_hint: Some(hint),
+    })
+}
+
 enum RecognizedInput {
     NaturalLanguage,
     Action { label: &'static str, action: Action },
@@ -610,6 +671,52 @@ fn player_execution_summary_with_requested_steps(
 mod tests {
     use super::*;
     use crate::product_world::ProductWorldFixture;
+
+    #[test]
+    fn a_literal_exit_is_a_single_quoted_exact_and_unique_public_label() {
+        let input = "go \"Bell Loft, East\"";
+        assert_eq!(quoted_exit_label(input), Some("Bell Loft, East"));
+        assert_eq!(
+            quoted_exit_label("去“Bell Loft, East”"),
+            Some("Bell Loft, East")
+        );
+        for bad in [
+            "go Bell Loft, East",
+            "go \"Bell Loft, East",
+            "go \"Bell Loft, East\"; wait 1ms",
+            "go \"Bell Loft, East\", wait 1ms",
+            "go \"\"",
+            "go \"Bell Loft\nEast\"",
+        ] {
+            assert_eq!(quoted_exit_label(bad), None, "{bad}");
+        }
+        let visible = [("place-1", "South Pier"), ("place-2", "Bell Loft, East")];
+        assert_eq!(
+            unique_quoted_exit("Bell Loft, East", visible),
+            Some("place-2")
+        );
+        assert_eq!(unique_quoted_exit("place-2", visible), None);
+        assert_eq!(unique_quoted_exit("Cove, West", visible), None);
+        assert_eq!(
+            unique_quoted_exit(
+                "Bell Loft, East",
+                [("p2", "Bell Loft, East"), ("p3", "Bell Loft, East")]
+            ),
+            None
+        );
+        let p = verified_literal_exit(input, "place-2").unwrap();
+        assert_eq!(p.original_text(), input);
+        assert!(p.conditions.is_empty());
+        assert_eq!(p.steps.len(), 1);
+        let h = p.exact_hint.unwrap();
+        assert_eq!(h.steps.len(), 1);
+        assert_eq!(
+            h.steps[0].action,
+            Action::Move {
+                destination_id: "place-2".into()
+            }
+        );
+    }
 
     fn classify_archive(text: &str) -> Result<PlayerInput> {
         classify(
