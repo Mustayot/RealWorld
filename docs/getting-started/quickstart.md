@@ -342,6 +342,7 @@ Available commands:
 | `/look find <text>` | In ordinary play or visit, show complete observations from `/look all` whose displayed text contains this exact, case-sensitive phrase |
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
+| `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
 | `/pause` | Pause both research host and world writes |
@@ -349,6 +350,10 @@ Available commands:
 | `/status` | Print open sequence, research record sequence, epoch, used slots and pause state |
 | `/fork <directory>` | Derive a playable child session from the current common history checkpoint |
 | `/quit` | Pause, close research host and mark clean stop |
+
+For example, after resuming at South Pier as Liv,
+`/whisper Noor | Wait by the bell.` sends only to Noor if Noor is still
+there. A distant name or a same-room namesake is not resolved for you.
 
 Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,

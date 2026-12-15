@@ -10,6 +10,7 @@
 #[cfg(test)]
 pub(crate) mod consequence_tests;
 mod create;
+mod directed_speech;
 #[cfg(test)]
 mod input_regressions;
 mod matched_study;
@@ -915,6 +916,7 @@ impl ProductSession {
                     })
                 }
                 "say" => self.player_speech(argument),
+                "whisper" if self.allows_directed_speech() => self.player_whisper(input, argument),
                 "pause" => self.pause(),
                 "resume" => {
                     let result = self.resume();
@@ -1155,22 +1157,32 @@ impl ProductSession {
         if text.is_empty() || text.len() > 1024 {
             return Err(Error::new("LIMIT_REACHED"));
         }
+        let recipients = self.player_local_listeners()?;
+        self.submit_player_speech(text, text, "speech", recipients)
+    }
+
+    fn player_local_listeners(&self) -> Result<Vec<String>> {
         let player_view = read_product_player(&self.runtime, &self.fixture)?;
-        let recipients = crate::product_view::listeners(
-            &self.runtime.projection()?,
-            &self.fixture,
-            &player_view,
-        )?;
+        crate::product_view::listeners(&self.runtime.projection()?, &self.fixture, &player_view)
+    }
+
+    fn submit_player_speech(
+        &mut self,
+        command: &str,
+        text: &str,
+        channel: &str,
+        recipients: Vec<String>,
+    ) -> Result<Value> {
         validate_product_communication(
             &self.runtime,
             &self.fixture,
             "player",
-            "speech",
+            channel,
             &recipients,
         )?;
         let digest = format!(
             "{:x}",
-            base16ct::HexDisplay(&Sha256::digest(text.as_bytes()))
+            base16ct::HexDisplay(&Sha256::digest(command.as_bytes()))
         );
         let intent = ActionIntent::with_id(
             format!("product-player-intent-{digest}"),
@@ -1179,12 +1191,12 @@ impl ProductSession {
                 depends_on: Vec::new(),
                 action: Action::Communicate {
                     recipient_ids: recipients.clone(),
-                    channel: "speech".into(),
+                    channel: channel.into(),
                     speech_text: text.into(),
                 },
             }],
         )?;
-        let submission = self.runtime.product_submit_player_action(text, intent)?;
+        let submission = self.runtime.product_submit_player_action(command, intent)?;
         self.publish_reporting_ledger();
         let view = read_product_player(&self.runtime, &self.fixture)?;
         Ok(json!({
