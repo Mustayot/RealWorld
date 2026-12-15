@@ -310,7 +310,8 @@ impl<'a> PlayerVocabulary<'a> {
         let input = input.trim();
         let input = input.strip_prefix("请").unwrap_or(input);
         let (item, recipient) = input.split_once("交给")?;
-        self.reviewed_transfer(item, recipient).map(|(item, _)| item)
+        self.reviewed_transfer(item, recipient)
+            .map(|(item, _)| item)
     }
 
     pub(crate) fn with_offline_reviewed_transfer(mut self) -> Self {

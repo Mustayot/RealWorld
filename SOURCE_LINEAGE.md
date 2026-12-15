@@ -150,7 +150,7 @@ Files covered: 156
      71205  src/product/wire.rs
       8919  src/product/world/archive.rs
       2069  src/product/world/edition.rs
-     35196  src/product/world/mod.rs
+     35209  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
      11252  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs
