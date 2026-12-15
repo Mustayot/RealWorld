@@ -558,6 +558,121 @@ fn causal_loopback_config(root: &Path, server: &FakeHttpServer, max_calls: u64) 
     .unwrap();
 }
 
+#[test]
+fn guided_visit_uses_the_same_approval_for_start_and_reopen_without_sending() {
+    let set = CausalRoot::new("guided-configured");
+    let origin = set.0.join("ferry.json");
+    let reference = set.0.join("reference");
+    let candidate = set.0.join("candidate");
+    let selected = |root: &Path| {
+        format!(
+            "1\n{}\n{}\n1\n/look\n/quit\n",
+            origin.display(),
+            root.display()
+        )
+    };
+    let visit = |config: Option<&Path>, input: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_realworld_demo"));
+        cmd.arg("visit");
+        if let Some(config) = config {
+            cmd.arg("--config").arg(config);
+        }
+        cmd.output_with_input(input.as_bytes()).unwrap()
+    };
+    let success = |output: Output| {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let blocked = |output: Output| {
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().trim(),
+            "ERROR LIVE_AUTH_BLOCKED"
+        );
+        assert!(
+            !String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("离线模拟")
+        );
+    };
+    let dossier = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/examples/ferry-roles.json"
+    );
+    let author = |args: &[&str]| {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+                .args(args)
+                .output_with_input(&[])
+                .unwrap(),
+        )
+    };
+    let review: Value = serde_json::from_str(&author(&[
+        "source-review",
+        "--input",
+        dossier,
+        "--entry",
+        "dawn",
+    ]))
+    .unwrap();
+    fs::write(
+        &origin,
+        author(&[
+            "source-compile",
+            "--input",
+            dossier,
+            "--entry",
+            "dawn",
+            "--accept",
+            review["accept"].as_str().unwrap(),
+        ]),
+    )
+    .unwrap();
+    // Get the privately approved material for the exact origin and selected role.
+    success(visit(None, &selected(&reference)));
+    let server = FakeHttpServer::start(causal_response(&json!({"kind": "idle"})));
+    causal_loopback_config(&reference, &server, 3);
+    let config = reference.join("provider.json");
+    let mut operator: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let write_config = |value: &Value| fs::write(&config, to_vec(value).unwrap()).unwrap();
+
+    blocked(visit(Some(&config), &selected(&candidate)));
+    assert!(
+        !candidate.exists(),
+        "foreign session binding created a save"
+    );
+    operator.as_object_mut().unwrap().remove("bound_session_id");
+    let approved_material = operator["approval"]["allowed_material_digests"].clone();
+    operator["approval"]["allowed_material_digests"] = json!(["sha256:other-material"]);
+    write_config(&operator);
+    blocked(visit(Some(&config), &selected(&candidate)));
+    assert!(!candidate.exists(), "unapproved world created a save");
+
+    operator["approval"]["allowed_material_digests"] = approved_material;
+    write_config(&operator);
+    let text = success(visit(Some(&config), &selected(&candidate)));
+    assert!(text.contains("已配置的提供方：custom-demo-model"), "{text}");
+    assert!(!text.contains("离线模拟"), "{text}");
+    let ledger = candidate.join("product_slots.json");
+    let slots: Value = serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
+    assert_eq!(slots["live_binding"], operator["approval"]["approval_id"]);
+
+    let before = fs::read(&ledger).unwrap();
+    let reopen = format!("2\n{}\n/look\n/quit\n", candidate.display());
+    blocked(visit(None, &reopen));
+    blocked(visit(Some(&set.0.join("missing.json")), &reopen));
+    assert_eq!(fs::read(&ledger).unwrap(), before);
+    let text = success(visit(Some(&config), &reopen));
+    assert!(text.contains("已配置的提供方：custom-demo-model"), "{text}");
+    let replay = realworld::product_demo::replay_session(&candidate).unwrap();
+    assert_eq!(replay["live_posts"], 0);
+    assert_eq!(server.request_count(), 0);
+}
+
 fn causal_response(decision: &Value) -> FakeHttpResponse {
     FakeHttpResponse::json(json!({
         "id": "causal-loopback-response",

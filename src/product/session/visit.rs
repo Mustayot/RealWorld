@@ -1,7 +1,7 @@
 //! Player setup only. Review and acceptance stay with the author. Start
 //! paused so the player can read the opening before the first clock tick.
 use super::{
-    ProductSession, ProductWorldFixture, init_fixture, normalize_input_line, pacing,
+    ProductSession, ProductWorldFixture, init_fixture_with_config, normalize_input_line, pacing,
     presentation::inline,
 };
 use crate::{Error, Result};
@@ -81,7 +81,7 @@ fn choose_role(
     ordinal("输入角色序号", choices.len())
 }
 
-fn new_life() -> Result<PathBuf> {
+fn new_life(config: Option<&Path>) -> Result<PathBuf> {
     let file = ask("选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）")?;
     let root = PathBuf::from(ask("新存档目录（请用空目录，路径不用引号）")?);
     let path = Path::new(&file);
@@ -103,26 +103,47 @@ fn new_life() -> Result<PathBuf> {
     } else {
         ProductWorldFixture::choose_entry(path, choose_role)?
     };
-    init_fixture(&root, fixture)?;
+    init_fixture_with_config(&root, fixture, config)?;
     Ok(root)
 }
 
-pub(super) fn run(options: &[String]) -> Result<()> {
-    let terminal = match options {
-        [] => false,
-        [flag, mode] if flag == "--terminal" && mode == "xterm" => true,
-        _ => return Err(Error::new("INVALID_SCHEMA")),
-    };
+fn options(args: &[String]) -> Result<(bool, Option<&Path>)> {
+    let mut pairs = args.chunks_exact(2);
+    if !pairs.remainder().is_empty() {
+        return Err(Error::new("INVALID_SCHEMA"));
+    }
+    let mut terminal = false;
+    let mut config = None;
+    for pair in &mut pairs {
+        let value = pair[1].as_str();
+        match pair[0].as_str() {
+            "--terminal" if value == "xterm" && !terminal => terminal = true,
+            "--config" if !value.is_empty() && !value.starts_with("--") && config.is_none() => {
+                config = Some(Path::new(value));
+            }
+            _ => return Err(Error::new("INVALID_SCHEMA")),
+        }
+    }
+    Ok((terminal, config))
+}
+
+pub(super) fn run(args: &[String]) -> Result<()> {
+    let (terminal, config) = options(args)?;
+    if config.is_some() && !cfg!(feature = "live-model") {
+        return Err(Error::new("LIVE_MODEL_UNAVAILABLE"));
+    }
     if terminal && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return Err(Error::new("UNSUPPORTED"));
     }
-    println!("离线试玩：没有接入模型，不能理解陌生行动或即兴对话。");
     let root = match ask("1 新生活　2 继续存档或分支")?.as_str() {
-        "1" => new_life()?,
+        "1" => new_life(config)?,
         "2" => PathBuf::from(ask("已有存档或分支的目录")?),
         _ => return Err(Error::new("INVALID_SCHEMA")),
     };
-    let mut session = ProductSession::open(root, None)?;
+    let mut session = ProductSession::open(root, config)?;
+    if config.is_none() {
+        println!("离线试玩：没有接入模型，不能理解陌生行动或即兴对话。");
+    }
     if !session.cursor.paused {
         session.pause()?;
     }
