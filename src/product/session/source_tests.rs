@@ -1030,7 +1030,10 @@ fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
         let look = cold.handle_line("/look");
         for text in [opening, look] {
             assert_eq!(text.lines().any(|row| row == line), saw_landing, "{text}");
-            assert!(!text.contains(other) && !text.contains(description), "{text}");
+            assert!(
+                !text.contains(other) && !text.contains(description),
+                "{text}"
+            );
             assert!(
                 !text
                     .lines()
