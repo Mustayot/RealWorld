@@ -347,6 +347,16 @@ impl ProductSession {
         self.opening_text(banner, false)
     }
 
+    fn pending_input_orientation(&self) -> Option<String> {
+        if !self.cursor.pending_interpretation || !self.shows_host_clarification() {
+            return None;
+        }
+        Some(match self.cursor.host_clarification {
+            Some(hint) => format!("上次的输入提示：{}", hint.text()),
+            None => "可以先查看已确认的见闻，再描述你接下来要做什么。".into(),
+        })
+    }
+
     fn opening_text(&self, banner: &Value, show_inherited_cue: bool) -> Result<(String, bool)> {
         let scene = self.scene()?;
         let mut lines = vec![match &self.mode {
@@ -378,6 +388,7 @@ impl ProductSession {
         }
         if scene.pending {
             lines.push(PENDING.into());
+            lines.extend(self.pending_input_orientation());
         }
         lines.push("直接描述你的行动或话语。输入 /help 查看控制命令。".into());
         Ok((lines.join("\n"), scene.pending))
@@ -411,6 +422,10 @@ impl ProductSession {
         let mut text = context(scene, self.fixture.player_vocabulary(), history);
         if scene.pending {
             text.push_str(&format!("\n{PENDING}"));
+            if let Some(hint) = self.pending_input_orientation() {
+                text.push('\n');
+                text.push_str(&hint);
+            }
         }
         text
     }

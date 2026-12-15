@@ -114,6 +114,9 @@ struct CursorFile {
     // console timer, never authorize a send or supply a player answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pending_interpretation: bool,
+    // Optional display context; never read as a reply or consulted by pacing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host_clarification: Option<player_input::HostClarification>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -612,6 +615,7 @@ fn init_fixture_with_config(
             paused: false,
             clean_stop: false,
             pending_interpretation: false,
+            host_clarification: None,
         },
     )?;
     let slots = SlotLedger::fresh();
@@ -863,26 +867,39 @@ impl ProductSession {
 
     fn dispatch(&mut self, input: &str) -> Result<Value> {
         let input = normalize_input_line(input);
-        let output = self.dispatch_line(input)?;
+        let mut hint = None;
+        let output = self.dispatch_line(input, &mut hint)?;
         if output.get("player_action").is_some() {
             let pending = matches!(
                 response_window_after_line(input, &output),
                 ResponseWindow::Await
             );
-            if pending != self.cursor.pending_interpretation {
-                self.cursor.pending_interpretation = pending;
-                // Do not turn an already committed reply into an apparent
-                // failure. A stale hold after a crash is conservative; lifecycle
-                // publication also flushes the cleared flag.
-                if pending {
-                    write_json_atomically(&self.root.join(CURSOR_FILE), &self.cursor)?;
-                }
+            let hint = hint.filter(|_| pending && self.shows_host_clarification());
+            let changed = pending != self.cursor.pending_interpretation
+                || hint != self.cursor.host_clarification;
+            self.cursor.pending_interpretation = pending;
+            self.cursor.host_clarification = hint;
+            // Do not turn an already committed reply into an apparent
+            // failure. Lifecycle publication also flushes cleared state.
+            if changed && pending {
+                write_json_atomically(&self.root.join(CURSOR_FILE), &self.cursor)?;
             }
         }
         Ok(output)
     }
 
-    fn dispatch_line(&mut self, input: &str) -> Result<Value> {
+    fn shows_host_clarification(&self) -> bool {
+        !self.command_stream
+            && !self.player_silent_control
+            && self.meta.matched_study.is_none()
+            && matches!(self.mode, ProductRunMode::OfflineFixture)
+    }
+
+    fn dispatch_line(
+        &mut self,
+        input: &str,
+        hint: &mut Option<player_input::HostClarification>,
+    ) -> Result<Value> {
         if input.is_empty() {
             return Ok(json!({"status": "ignored_empty_input"}));
         }
@@ -934,7 +951,7 @@ impl ProductSession {
             }
             return result;
         }
-        self.player_action_or_speech(input)
+        self.player_action_or_speech(input, hint)
     }
 
     /// Create a sibling product session from one verified common-history
@@ -1000,6 +1017,7 @@ impl ProductSession {
                 paused: false,
                 clean_stop: false,
                 pending_interpretation: self.cursor.pending_interpretation,
+                host_clarification: self.cursor.host_clarification,
             },
         )?;
         let child_slots = self.slots.fork_child();
@@ -1081,7 +1099,11 @@ impl ProductSession {
         }))
     }
 
-    fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
+    fn player_action_or_speech(
+        &mut self,
+        text: &str,
+        hint: &mut Option<player_input::HostClarification>,
+    ) -> Result<Value> {
         self.ensure_running()?;
         let mut vocabulary = self.fixture.player_vocabulary();
         if matches!(&self.mode, ProductRunMode::OfflineFixture)
@@ -1105,12 +1127,16 @@ impl ProductSession {
                 )?;
                 self.player_typed_action(text, label, intent)
             }
-            PlayerInput::Clarify { prompt } => Ok(json!({
-                "mode": self.mode.label(),
-                "player_action": "CLARIFY",
-                "prompt": prompt,
-                "player_view": read_product_player(&self.runtime, &self.fixture)?,
-            })),
+            PlayerInput::Clarify(clarification) => {
+                *hint = Some(clarification);
+                Ok(json!({
+                    "mode": self.mode.label(),
+                    "player_action": "CLARIFY",
+                    "prompt": clarification.text(),
+                    "player_view": read_product_player(&self.runtime, &self.fixture)?,
+                }))
+            }
+
             PlayerInput::Model(plan) => self.player_model_action(plan),
         }
     }
