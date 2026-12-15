@@ -134,6 +134,34 @@ this baseline) and, on Windows, the MSVC build tools. The 1.99.1 measurements
 above are historical. The build is offline-capable when a local registry cache is
 present.
 
+### Visit a reviewed world offline
+
+From the repository root, build and start the ordinary player menu:
+
+```powershell
+cargo build --locked --bin realworld_demo
+.\target\debug\realworld_demo.exe visit
+```
+
+On Linux or macOS, run `./target/debug/realworld_demo visit` instead.
+
+1. Choose `1` (New life), then enter a reviewed opening file with playable roles,
+   or a completed creation-output directory, and a new save directory. Enter
+   paths without quotes. For a public synthetic example, follow the
+   [ferry setup](../getting-started/quickstart.md#choosing-a-role) once to
+   prepare the opening; a player given a prepared opening can skip setup.
+2. If prompted, choose a starting point, then choose a person by number.
+   You arrive paused. Use `/look`, then `/resume` when you are ready.
+3. Use `/fork <new directory>` while running to keep a separate branch.
+   You are still playing the original. Use `/quit` to save and leave, then
+   run `visit` again and choose `2` (Continue) with the original or branch
+   directory. The return starts paused; you do not choose the role again.
+
+This rehearsal uses no model. It demonstrates entry, supported actions and
+save continuity, not unfamiliar actions or improvised character replies.
+
+### Direct fixture and replay commands
+
 ```powershell
 # 1. Build the product binaries
 cargo build --release --features research-pilot,offline-admission
@@ -150,7 +178,9 @@ target\release\realworld_demo.exe replay --session local-run\session-1
 
 Inside `play`, the available commands are `/look`, `/say <text>`, `/wait`,
 `/pause`, `/resume`, `/status`, `/quit` and `/fork <dir>`; other input is treated
-as natural language and goes through the model path. `init` also accepts
+as an attempt. The offline fixture only handles supported actions; a live
+session can ask its authorized model to interpret an unfamiliar attempt.
+`init` also accepts
 `--world product-demo-snowbound-mountain-inn-v1`.
 
 Ordinary timers, `/step` and `/silent` use

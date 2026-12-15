@@ -105,6 +105,25 @@ RealWorld 是一个用 Rust 编写的 LLM 开放世界角色扮演（RP）研究
 
 使用[当前固定的 Rust 工具链](../../rust-toolchain.toml)（本基线为 1.100.1），Windows 上另需 MSVC 生成工具。上文 1.99.1 为历史实测。存在本地 registry 缓存时构建可离线完成。
 
+### 离线试玩：进入一个审阅过的世界
+
+在仓库根目录构建并打开玩家菜单：
+
+```powershell
+cargo build --locked --bin realworld_demo
+.\target\debug\realworld_demo.exe visit
+```
+
+在 Linux 或 macOS 上，改用 `./target/debug/realworld_demo visit`。
+
+1. 选 `1 新生活`，输入带有可选角色的审阅开局文件，或已完成创作的输出目录，再输入一个新存档目录。路径不用加引号。想用公开虚构示例试玩，可以先按[渡口示例](../getting-started/quickstart.md#choosing-a-role)准备开局；如果已经拿到准备好的开局，不用做这一步。
+2. 如果菜单要求选择起点，先选起点，再按序号选角色。进去时世界已暂停，先用 `/look` 看看周围，准备好再用 `/resume`。
+3. 想从当前进度试另一种选择，先在运行中用 `/fork <新目录>` 另存分支；这不会把你切到分支。用 `/quit` 保存退出，再运行 `visit`，选 `2 继续存档或分支`，输入原存档或分支的目录。回来时仍是暂停状态，不必重选角色。
+
+这条试玩不接入模型。可以检查进入、已支持的动作和存档接续，不能据此判断陌生行动或角色即兴回应。
+
+### 直接使用离线夹具和重放
+
 ```powershell
 # 1. 构建产品可执行文件
 cargo build --release --features research-pilot,offline-admission
@@ -119,7 +138,7 @@ target\release\realworld_demo.exe play --session local-run\session-1
 target\release\realworld_demo.exe replay --session local-run\session-1
 ```
 
-`play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按自然语言处理并走模型路径。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
+`play` 内可用命令：`/look`、`/say <文本>`、`/wait`、`/pause`、`/resume`、`/status`、`/quit`、`/fork <目录>`；其他输入按行动尝试处理。离线夹具只能处理已支持的行动；经授权的真实模型会话可以尝试理解陌生行动。`init` 另接受 `--world product-demo-snowbound-mountain-inn-v1`。
 
 自动推进、`/step` 和 `/silent` 使用[共享世界时间](../decisions/adr-0010-world-opportunities.md)。NPC 可以同时等待，新收到的消息或物品可以打断计划。`/pace slow|normal|fast` 调整推进间隔，`/wait` 仍明确要求执行一轮固定调度。
 
