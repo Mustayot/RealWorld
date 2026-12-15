@@ -121,9 +121,9 @@ pub(super) fn contract() -> String {
         "facet_baseline":facet_baseline,
         "rules":[
             "The example shows syntax only: use the current task's actor, actual values, and receipt IDs; never copy example values. Describe the resulting private state, not hidden reasoning.",
-            "Return a complete snapshot. Each facet_baseline value is the path to the previous value in dynamic_state. Copy unchanged arrays and strings exactly. Keep Unspecified. if no strategy is established. Nothing has to change.",
+            "Return a complete snapshot. For each facet_baseline path, find the fields row in the dynamic_state section by its name and read its value; a dotted path continues inside that value. Copy unchanged arrays and strings exactly. Keep Unspecified. if no strategy is established. Nothing has to change.",
             "In reflection.basis list exactly the changed facets from facet_baseline (including changed reflection.associations or reflection.disclosure), each with one or more distinct supporting IDs also present in your root source_receipt_refs. Leave unchanged facets out. Use {} if none changed. Interpretation is not a tracked facet and never gets a basis entry.",
-            "Use only distinct IDs from current_task.source_receipt_refs in your nonempty root source_receipt_refs. Do not copy stale citations or substitute qualified source IDs. Without support for a facet change, leave its baseline unchanged. Never supply versions or permissions.",
+            "Use only distinct IDs from task.source_receipt_refs in the current_task section. Put those IDs in your nonempty root source_receipt_refs. Do not copy stale citations or substitute qualified source IDs. Without support for a facet change, leave its baseline unchanged. Never supply versions or permissions.",
             "Keep each list to at most 32 nonempty strings of at most 1024 UTF-8 bytes. Keep attribution and uncertainty. Relationships and feelings are your own; disclosure is a choice, not proof of speech. Count only actual milestones and keep questions unresolved when warranted. Do not invent others' wishes or follow a future plot."
         ]
     }).to_string()

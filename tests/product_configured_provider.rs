@@ -1614,6 +1614,22 @@ fn continuity_mind_request_is_flat_and_keeps_receipt_validation_and_raw_capture(
             contract.get("fields").is_none(),
             "{case}: schema descriptor is not an output wrapper"
         );
+        let locator = contract["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .find_map(|rule| rule.strip_prefix("Use only distinct IDs from "))
+            .expect("the guidance names the exact receipt-ID list");
+        let (fields, section) = locator.split_once(" in the ").unwrap();
+        let (section, _) = section.split_once(" section").unwrap();
+        let task_section = causal_section(&wire, section);
+        let located = fields
+            .split('.')
+            .try_fold(&task_section, |value, field| value.get(field))
+            .expect("the receipt locator must resolve in the emitted task section");
+        assert_eq!(located, &task_section["task"]["source_receipt_refs"]);
+        assert!(located.as_array().is_some_and(|ids| !ids.is_empty()));
         let example = &contract["exact_json_example"];
         let keys = |v: &Value| {
             v.as_object()
