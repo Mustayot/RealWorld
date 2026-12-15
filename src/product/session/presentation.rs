@@ -515,6 +515,28 @@ impl ProductSession {
         })
     }
 
+    fn ordinary_action_text(&self, out: &Value) -> Result<String> {
+        let frame = self.player_result(out)?;
+        if !frame.receipts.is_empty()
+            || self.command_stream
+            || self.player_silent_control
+            || self.meta.matched_study.is_some()
+            || !matches!(self.mode, ProductRunMode::OfflineFixture)
+            || !is_rejected_exact_offline_route(out)
+        {
+            return Ok(frame.text);
+        }
+        // Use exactly the immediate route labels already offered by /look.
+        // Neither the rejected target nor any possible further route is a receipt.
+        let hint = route_hint(&self.scene()?).unwrap_or_else(|| "可用 /look 再看看周围。".into());
+        let mut text = format!("这次没有走通。\n{hint}");
+        if self.cursor.pending_interpretation {
+            text.push('\n');
+            text.push_str(PENDING);
+        }
+        Ok(text)
+    }
+
     pub(super) fn ordinary_line(&self, input: &str, out: &Value) -> Result<String> {
         let command = input.split_whitespace().next().unwrap_or_default();
         let text = match command {
@@ -552,7 +574,7 @@ impl ProductSession {
                 "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/look find 关键词 查找见闻原文；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
                 super::pacing::HELP
             ),
-            _ => self.player_result(out)?.text,
+            _ => self.ordinary_action_text(out)?,
         };
         // Acknowledge the explicit request, never a duration or a scheduled outcome.
         // Background frames and machine output do not use this renderer.
@@ -567,6 +589,45 @@ impl ProductSession {
         }
         Ok(text)
     }
+}
+
+fn is_rejected_exact_offline_route(out: &Value) -> bool {
+    let intent = &out["intent"];
+    let decision = &out["decision"];
+    let record = &out["execution"];
+    let execution = &record["execution"];
+    let one_step = |value: &Value| value.as_array().is_some_and(|steps| steps.len() == 1);
+    let hinted = &intent["exact_hint"]["steps"];
+    let submitted = &record["intent"]["steps"];
+    let results = &execution["step_results"];
+    let action = &hinted[0]["action"];
+    let Some(event) = out["event_id"].as_str() else {
+        return false;
+    };
+    let Some(step) = submitted[0]["step_id"].as_str() else {
+        return false;
+    };
+    out["mode"] == "OFFLINE_FIXTURE"
+        && out["player_action"] == "MODEL_PROPOSED"
+        && out["real_model_call"] == false
+        && intent["conditions"] == json!([])
+        && one_step(&intent["steps"])
+        && intent["steps"][0]["action"] == *action
+        && one_step(hinted)
+        && hinted[0]["depends_on"] == json!([])
+        && action["kind"] == "MOVE"
+        && decision["kind"] == "act"
+        && decision["action"] == *action
+        && record["actor_id"] == "player"
+        && record["event_id"] == event
+        && one_step(submitted)
+        && submitted[0]["action"] == *action
+        && execution["status"] == "rejected"
+        && one_step(results)
+        && results[0]["event_id"] == event
+        && results[0]["step_id"] == step
+        && results[0]["status"] == "rejected"
+        && results[0]["reason_code"] == "INVALID_ROUTE"
 }
 
 // Interpretations that never became events are not scenes. Attribute the
@@ -617,6 +678,62 @@ mod tests {
     };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn route_recovery_requires_the_single_exact_offline_move_and_its_ruling() {
+        let movement = json!({"kind": "MOVE", "destination_id": "bell-loft"});
+        let ruling = json!({
+            "mode": "OFFLINE_FIXTURE",
+            "player_action": "MODEL_PROPOSED",
+            "real_model_call": false,
+            "event_id": "event",
+            "intent": {
+                "conditions": [],
+                "steps": [{"action": movement}],
+                "exact_hint": {"steps": [{"action": movement, "depends_on": []}]},
+            },
+            "decision": {"kind": "act", "action": movement},
+            "execution": {
+                "actor_id": "player",
+                "event_id": "event",
+                "intent": {"steps": [{"step_id": "step", "action": movement}]},
+                "execution": {
+                    "status": "rejected",
+                    "step_results": [{
+                        "status": "rejected", "reason_code": "INVALID_ROUTE",
+                        "event_id": "event", "step_id": "step",
+                    }],
+                },
+            },
+        });
+        assert!(is_rejected_exact_offline_route(&ruling));
+        for (path, value) in [
+            ("/mode", json!("LIVE")),
+            ("/real_model_call", json!(true)),
+            ("/intent/conditions", json!(["if the door opens"])),
+            ("/intent/exact_hint/steps", json!([])),
+            ("/decision/action/destination_id", json!("other")),
+            ("/execution/actor_id", json!("another")),
+            ("/execution/event_id", json!("another-event")),
+            ("/execution/execution/status", json!("partial_replanned")),
+            (
+                "/execution/execution/step_results/0/step_id",
+                json!("another-step"),
+            ),
+            (
+                "/execution/execution/step_results/0/status",
+                json!("accepted"),
+            ),
+            (
+                "/execution/execution/step_results/0/reason_code",
+                json!("INVALID_MOVE_TARGET"),
+            ),
+        ] {
+            let mut other = ruling.clone();
+            *other.pointer_mut(path).unwrap() = value;
+            assert!(!is_rejected_exact_offline_route(&other), "{path}");
+        }
+    }
 
     #[test]
     fn find_matches_only_rendered_witnesses_on_a_paused_cold_fork() {
