@@ -8,7 +8,7 @@ use crate::{Error, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 
 fn invalid() -> Error {
@@ -174,13 +174,42 @@ fn dates(known: bool) -> Result<Dates> {
     })
 }
 
-fn readings(draft: &mut Draft, timeline: bool) -> Result<()> {
+fn select_passage(
+    count: usize,
+    interactive: bool,
+    mut read: impl FnMut(bool) -> Result<String>,
+) -> Result<Option<usize>> {
+    let mut repeated = false;
     loop {
-        let choice = ask("选一条原文，判断开局时的情况（至少一条；0 结束）")?;
+        let choice = read(repeated)?;
         if choice == "0" {
-            return Ok(());
+            return Ok(None);
         }
-        let passage = number(&choice)?;
+        if let Ok(index) = number(&choice)
+            && index < count
+        {
+            return Ok(Some(index));
+        }
+        if !interactive || choice.is_empty() || !choice.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        repeated = true;
+    }
+}
+
+fn readings(draft: &mut Draft, timeline: bool) -> Result<()> {
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+    loop {
+        let count = draft.passages.len();
+        let Some(passage) = select_passage(count, interactive, |repeated| {
+            if repeated {
+                println!("未找到这条原文。请输入 1 到 {count} 的序号，或输入 0 结束。");
+            }
+            ask("选一条原文，判断开局时的情况（至少一条；0 结束）")
+        })?
+        else {
+            return Ok(());
+        };
         let line = &draft.passages.get(passage).ok_or_else(invalid)?.text;
         println!("原文 | {}", inline(line));
         let quote = ask("只取一段连续原文，或空行取整行")?;
@@ -579,4 +608,40 @@ pub(super) fn run(options: &[String]) -> Result<()> {
         println!("{}. 开局 {start} 毫秒（{}）", i + 1, origin_name(i));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_interactive_decimal_passage_choices_retry_and_zero_still_finishes() {
+        let mut input = ["9", "0"].into_iter();
+        let mut prompts = vec![];
+        let stopped = select_passage(3, true, |repeated| {
+            prompts.push(repeated);
+            Ok(input.next().unwrap().into())
+        })
+        .unwrap();
+        assert_eq!(stopped, None);
+        assert_eq!(prompts, [false, true]);
+
+        for (interactive, response) in [(false, "9"), (true, "word"), (true, "")] {
+            let mut calls = 0;
+            let result = select_passage(3, interactive, |repeated| {
+                calls += 1;
+                assert!(!repeated);
+                Ok(response.into())
+            });
+            assert_eq!(result.unwrap_err().code(), "INVALID_SCHEMA");
+            assert_eq!(calls, 1);
+        }
+        let mut input = [Ok("9".into()), Err(invalid())].into_iter();
+        assert_eq!(
+            select_passage(3, true, |_| input.next().unwrap())
+                .unwrap_err()
+                .code(),
+            "INVALID_SCHEMA"
+        );
+    }
 }
