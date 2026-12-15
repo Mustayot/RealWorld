@@ -109,15 +109,14 @@ fn new_life(config: Option<&Path>) -> Result<PathBuf> {
 
 fn select_saved_path(
     mut read: impl FnMut(bool) -> Result<String>,
-    mut has_save_marker: impl FnMut(&Path) -> io::Result<bool>,
+    mut check_save_entry: impl FnMut(&Path) -> io::Result<()>,
 ) -> Result<PathBuf> {
     let mut repeated = false;
     loop {
         let path = PathBuf::from(read(repeated)?);
         if !path.as_os_str().is_empty() {
-            match has_save_marker(&path) {
-                Ok(true) => return Ok(path),
-                Ok(false) => {}
+            match check_save_entry(&path) {
+                Ok(()) => return Ok(path),
                 Err(error) => match error.kind() {
                     ErrorKind::NotFound | ErrorKind::NotADirectory => {}
                     _ => return Err(Error::new("STORAGE_ERROR")),
@@ -126,6 +125,12 @@ fn select_saved_path(
         }
         repeated = true;
     }
+}
+
+fn check_save_entry(path: &Path) -> io::Result<()> {
+    // An existing entry belongs to the original opener, even when it
+    // is not a regular file or a link target cannot be read.
+    path.join(META_FILE).symlink_metadata().map(|_| ())
 }
 
 fn saved_life(config: Option<&Path>) -> Result<PathBuf> {
@@ -140,9 +145,7 @@ fn saved_life(config: Option<&Path>) -> Result<PathBuf> {
             }
             read_answer(prompt)
         },
-        // This is only a path prompt. Opening a save still validates it
-        // once and propagates every error without entering a retry loop.
-        |path| path.join(META_FILE).metadata().map(|meta| meta.is_file()),
+        check_save_entry,
     )
 }
 
@@ -210,9 +213,8 @@ mod tests {
                 Ok(inputs.next().unwrap().into())
             },
             |path| match path.to_str().unwrap() {
-                "missing" => Err(io::ErrorKind::NotFound.into()),
-                "edition" => Ok(false),
-                "my save" => Ok(true),
+                "missing" | "edition" => Err(ErrorKind::NotFound.into()),
+                "my save" => Ok(()),
                 answer => panic!("unexpected path: {answer}"),
             },
         )
@@ -220,6 +222,41 @@ mod tests {
         assert_eq!(save, PathBuf::from("my save"));
         assert_eq!(prompts, [false, true, true, true]);
         assert_eq!(inputs.next(), Some("/look"));
+    }
+
+    #[test]
+    fn a_malformed_existing_save_entry_reaches_the_opener_once() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "realworld-visit-entry-{}-{stamp}",
+            std::process::id()
+        ));
+        let edition = root.join("edition");
+        let source = root.join("origin.json");
+        let malformed = root.join("malformed");
+        fs::create_dir_all(&edition).unwrap();
+        fs::write(&source, b"{}").unwrap();
+        fs::create_dir_all(malformed.join(META_FILE)).unwrap();
+
+        let mut answers = [source, edition, malformed.clone()].into_iter();
+        let mut prompts = Vec::new();
+        let selected = select_saved_path(
+            |repeated| {
+                prompts.push(repeated);
+                Ok(answers.next().unwrap().to_string_lossy().into_owned())
+            },
+            check_save_entry,
+        )
+        .unwrap();
+        assert_eq!(prompts, [false, true, true]);
+        assert_eq!(selected, malformed);
+        let error = ProductSession::open(selected, None).err().unwrap();
+        assert_eq!(error.code(), "STORAGE_ERROR");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
