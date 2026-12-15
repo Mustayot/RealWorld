@@ -445,6 +445,39 @@ pub(crate) fn normalize_captured_player_response(
 }
 
 const PLAYER_CHOICE_DECODER: &str = "product-player-choice-v2/1";
+pub(crate) const PLAYER_CAUSE_ONLY_V2: &str = "product-player-choice-v2/2";
+
+/// Derive the audit prefix only after the exact host input and the model's
+/// complete ordered effects have passed the ordinary player checks. The
+/// original capture remains intact; standard normalization binds the new
+/// summary into the proposal and role output digests before approval.
+pub(crate) fn derive_player_audit_summary(
+    current: &mut ModelDecisionNormalization,
+    job_id: &str,
+    summary: String,
+) -> Result<()> {
+    let mut draft = current
+        .open_proposal
+        .clone()
+        .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+    draft.reasoning_summary = summary;
+    let mut derived = ModelDecisionWireV2 {
+        kind: "open_proposal".into(),
+        action: None,
+        text: None,
+        open_proposal: Some(draft),
+    }
+    .normalize(ResearchRole::ActorIntent, job_id)?;
+    derived.mapping_result["player_choice"] = current.mapping_result["player_choice"].clone();
+    derived.mapping_result["decoder_version"] = json!(PLAYER_CAUSE_ONLY_V2);
+    derived.mapping_result["host_derivation"] = json!({
+        "field": "open_proposal.reasoning_summary",
+        "prefix": "bound_player_input",
+        "cause": "validated_provider_summary"
+    });
+    *current = derived;
+    Ok(())
+}
 
 fn record_normalization(
     host: &mut ResearchHost,
@@ -474,7 +507,13 @@ pub(crate) fn accept_normalized_actor_response(
         &pending.request_digest,
         result,
         normalization.output.clone(),
-        if normalization.mapping_result.get("player_choice").is_some() {
+        if normalization
+            .mapping_result
+            .get("host_derivation")
+            .is_some()
+        {
+            PLAYER_CAUSE_ONLY_V2
+        } else if normalization.mapping_result.get("player_choice").is_some() {
             PLAYER_CHOICE_DECODER
         } else if normalization.mapping_result.get("aside_to").is_some() {
             GROUP_SPEECH_DECODER

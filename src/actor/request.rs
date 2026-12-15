@@ -200,7 +200,15 @@ pub fn actor_decision_request_with_contract(
     model: &str,
     research_body: &[u8],
 ) -> Result<ModelRequest> {
-    actor_decision_request_with_product_state(request_id, job_id, role, model, research_body, None)
+    actor_decision_request_with_product_state(
+        request_id,
+        job_id,
+        role,
+        model,
+        research_body,
+        None,
+        false,
+    )
 }
 
 pub(crate) fn actor_decision_request_with_product_state(
@@ -210,6 +218,7 @@ pub(crate) fn actor_decision_request_with_product_state(
     model: &str,
     research_body: &[u8],
     actor_state: Option<&Value>,
+    player_cause_only_v2: bool,
 ) -> Result<ModelRequest> {
     let base =
         ModelRequest::from_research_envelope(request_id, job_id, role, model, research_body)?;
@@ -263,6 +272,17 @@ pub(crate) fn actor_decision_request_with_product_state(
     }
     let contract = if ordinary {
         let mut contract = ordinary_play_contract();
+        if player_cause_only_v2 {
+            contract["player_choice_contract"] = json!(crate::actor_response::PLAYER_CAUSE_ONLY_V2);
+            contract["player_choice"][1] = json!(
+                "For position, possession or lock state, copy the exact original text once into player_choice.attempt, without punctuation or typographic changes. List all op_keys in order in player_choice.consequences. Omit player_choice for other decisions except chosen speech."
+            );
+            contract["judgment"] = json!(
+                "For an open consequence, use open_proposal. For a proposed player consequence, put only the concise common cause in reasoning_summary and copy it into each operative change's qualifiers.cause. Do not repeat the attempt in reasoning_summary. Evidence_refs and unknowns are string arrays. Propose only with at least one supported change; reject with reason_code and no changes; clarify with safe_question and no changes."
+            );
+            contract["response_shape"]["custody_example"]["open_proposal"]["reasoning_summary"] =
+                contract["response_shape"]["custody_example"]["open_proposal"]["changes"][0]["qualifiers"]["cause"].clone();
+        }
         if actor_state.is_some_and(|s| s["personal_context"]["schema"] == "personal-context/1") {
             contract["personal_choice"] = json!([
                 "Act as this person, not a narrator. Ground voice, values, habits, abilities, worries, ties and commitments in personal_context.origin and the scoped starting rules. Leave gaps uncertain. Do not pursue a future chapter or a player's preferred plot.",

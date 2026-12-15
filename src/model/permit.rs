@@ -106,6 +106,12 @@ impl ProviderProfile {
         }
     }
 
+    pub(crate) fn product_player_cause_only_v2(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == "product_player_cause_only_v2")
+    }
+
     pub(crate) fn product_actor_json_object(&self) -> bool {
         self.capabilities
             .iter()

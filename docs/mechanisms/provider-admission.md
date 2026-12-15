@@ -197,6 +197,16 @@ choice or ordinary action contract, record a known rejection before accepting
 the role outcome. This does not admit an effect or make an unknown transport
 outcome safe to resend.
 
+A newly approved product profile can opt into `product_player_cause_only_v2`.
+Only ordinary player decisions then use the `product-player-choice-v2/2`
+cause-only contract for operative effects. The exact input and complete
+ordered effect keys must still match the bound choice. Every operative
+effect must cite the same nonempty provider-supplied cause. Before approval,
+the host derives only the audit prefix and recomputes the normalized proposal
+and output digests. The raw provider response is unchanged and the derivation
+is recorded in the normalization receipt. Existing profiles keep the
+verbatim summary check.
+
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
 proof of the upstream model. Frozen campaigns keep their approved pairs.
