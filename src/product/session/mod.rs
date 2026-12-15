@@ -1130,6 +1130,16 @@ impl ProductSession {
                 }
             }
         }
+        // The full inventory label is useful only while this exact prop is
+        // still in the player's existing receipt-backed current inventory.
+        let paper = crate::product_world::ARCHIVE_PAPER_ID;
+        if self.ordinary_archive_paper()
+            && let Some(label) = player_input::inspection_label(text)
+            && vocabulary.item_name(paper) == Some(label)
+            && self.scene()?.held.iter().any(|(id, _)| id == paper)
+        {
+            vocabulary = vocabulary.with_offline_held_archive_paper();
+        }
         match player_input::classify(vocabulary, text)? {
             PlayerInput::Action { label, intent } => {
                 // Allocate only for a new intentional submission. An internal retry

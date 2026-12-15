@@ -10,6 +10,8 @@ pub const ARCHIVE_WORLD_ID: &str = PRODUCT_WORLD_ID;
 pub const PRODUCT_NPC_IDS: [&str; 5] = ["npc-a", "npc-b", "npc-c", "npc-d", "npc-e"];
 pub const PRODUCT_LOCATION_IDS: [&str; 3] = ["loc-commons", "loc-mirror", "loc-archive"];
 pub const ARCHIVE_KEY_ID: &str = "archive-key";
+pub(crate) const ARCHIVE_PAPER_ID: &str = "note-paper";
+pub(crate) const ARCHIVE_PAPER_INSPECTION: &str = "inspect_note";
 pub const ARCHIVE_CABINET_ID: &str = "archive-cabinet";
 pub const SEALED_RECORD_ID: &str = "sealed-record";
 pub const ARCHIVE_UNLOCK_AFFORDANCE: &str = "use_lawful_key_on_established_lock";
@@ -88,7 +90,7 @@ const ARCHIVE_OBJECT_SPECS: [ObjectSpec; 4] = [
         ),
     },
     ObjectSpec {
-        id: "note-paper",
+        id: ARCHIVE_PAPER_ID,
         kind: "item",
         name: "随身纸条",
         profile: "一张由访客随身保管的纸条。",
@@ -226,8 +228,8 @@ pub(super) static DEFINITION: WorldDefinition = WorldDefinition {
         ],
         investigations: &[
             InteractionShortcut {
-                target_id: "note-paper",
-                affordance_id: "inspect_note",
+                target_id: ARCHIVE_PAPER_ID,
+                affordance_id: ARCHIVE_PAPER_INSPECTION,
                 phrases: &["纸条", "note-paper", "note"],
             },
             InteractionShortcut {

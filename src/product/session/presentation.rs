@@ -5,6 +5,7 @@ use super::{
     render_recall,
 };
 use crate::product_view::scene::{Detail, Observation, Scene};
+use crate::product_world::{ARCHIVE_PAPER_ID, ARCHIVE_PAPER_INSPECTION, ARCHIVE_WORLD_ID};
 use crate::{OpenFact, OpenObjectKind, Result};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -164,6 +165,7 @@ fn describe(
     names: PlayerVocabulary,
     labels: &BTreeMap<&str, String>,
     row: &Observation,
+    readable_archive_paper: bool,
 ) -> String {
     let speech_actor = |id: &str| labels.get(id).cloned().unwrap_or_else(|| actor(names, id));
     let mut lines = Vec::new();
@@ -219,7 +221,22 @@ fn describe(
             }
             Detail::Assertion(fact) => {
                 let place = scene.historical_place(&fact.object.value, row.seq);
-                describe_fact(names, fact, place)
+                if readable_archive_paper
+                    && fact.subject_ref == ARCHIVE_PAPER_ID
+                    && fact.predicate == "interaction_applied"
+                    && fact.object.kind == OpenObjectKind::Text
+                    && fact.object.value == ARCHIVE_PAPER_INSPECTION
+                    && fact
+                        .qualifiers
+                        .get("actor_id")
+                        .is_some_and(|id| id == "player")
+                    && let Some(name) = names.item_name(ARCHIVE_PAPER_ID)
+                {
+                    // This exact action receipt confirms inspection, not contents.
+                    format!("你检查了{}。", inline(name))
+                } else {
+                    describe_fact(names, fact, place)
+                }
             }
             Detail::Retraction { previous, .. } => match previous {
                 Some(fact) => format!("先前的记录已撤回：「{}」", describe_fact(names, fact, None)),
@@ -278,7 +295,12 @@ impl<'a> HistoryDisplay<'a> {
     }
 }
 
-fn context(scene: &Scene, names: PlayerVocabulary, history: HistoryDisplay<'_>) -> String {
+fn context(
+    scene: &Scene,
+    names: PlayerVocabulary,
+    history: HistoryDisplay<'_>,
+    readable_archive_paper: bool,
+) -> String {
     let mut lines = vec![position(scene)];
     if !scene.held.is_empty() {
         let items = scene
@@ -303,7 +325,7 @@ fn context(scene: &Scene, names: PlayerVocabulary, history: HistoryDisplay<'_>) 
     let labels = conversation_labels(scene, names);
     let rows = scene.observations[skip..]
         .iter()
-        .map(|row| describe(scene, names, &labels, row));
+        .map(|row| describe(scene, names, &labels, row, readable_archive_paper));
     if let HistoryDisplay::Find(query) = history {
         if query.is_empty() {
             lines.push("用法：/look find 关键词".into());
@@ -331,6 +353,14 @@ fn context(scene: &Scene, names: PlayerVocabulary, history: HistoryDisplay<'_>) 
 }
 
 impl ProductSession {
+    pub(super) fn ordinary_archive_paper(&self) -> bool {
+        matches!(self.mode, ProductRunMode::OfflineFixture)
+            && self.fixture.world_id() == ARCHIVE_WORLD_ID
+            && !self.command_stream
+            && !self.player_silent_control
+            && self.meta.matched_study.is_none()
+    }
+
     pub(super) fn scene(&self) -> Result<Scene> {
         let mut scene = Scene::read(&self.runtime, &self.fixture, self.aside_receipts.as_ref())?;
         scene.pending |= self.cursor.pending_interpretation;
@@ -381,6 +411,7 @@ impl ProductSession {
             &scene,
             self.fixture.player_vocabulary(),
             HistoryDisplay::Recent,
+            self.ordinary_archive_paper(),
         ));
         if self.cursor.paused {
             lines.push("已暂停。输入 /resume 恢复。".into());
@@ -417,8 +448,18 @@ impl ProductSession {
         )
     }
 
-    fn inspection_text(&self, scene: &Scene, history: HistoryDisplay<'_>) -> String {
-        let mut text = context(scene, self.fixture.player_vocabulary(), history);
+    fn inspection_text(
+        &self,
+        scene: &Scene,
+        history: HistoryDisplay<'_>,
+        readable_archive_paper: bool,
+    ) -> String {
+        let mut text = context(
+            scene,
+            self.fixture.player_vocabulary(),
+            history,
+            readable_archive_paper,
+        );
         if scene.pending {
             text.push_str(&format!("\n{PENDING}"));
         }
@@ -429,7 +470,7 @@ impl ProductSession {
         let scene = self.scene()?;
         Ok(PlayerFrame {
             stop,
-            text: self.inspection_text(&scene, HistoryDisplay::All),
+            text: self.inspection_text(&scene, HistoryDisplay::All, false),
             receipts: scene
                 .observations
                 .iter()
@@ -445,7 +486,7 @@ impl ProductSession {
         let mut lines = Vec::new();
         let labels = conversation_labels(&scene, names);
         for row in scene.observations.iter().filter(|row| row.seq > after) {
-            lines.push(describe(&scene, names, &labels, row));
+            lines.push(describe(&scene, names, &labels, row, false));
             receipts.push(row.receipt.receipt_id.clone());
         }
         let stop = if lines.is_empty() {
@@ -487,7 +528,13 @@ impl ProductSession {
                 .filter(|o| o.receipt.event_id == id)
             {
                 receipts.push(row.receipt.receipt_id.clone());
-                lines.push(describe(&scene, names, &labels, row));
+                lines.push(describe(
+                    &scene,
+                    names,
+                    &labels,
+                    row,
+                    self.ordinary_archive_paper(),
+                ));
                 if arrived && let Some(desc) = &scene.description {
                     lines.push(inline(desc));
                 }
@@ -527,8 +574,11 @@ impl ProductSession {
                 frame.text
             }
             "/look" => {
-                let mut text =
-                    self.inspection_text(&self.scene()?, HistoryDisplay::for_look(input));
+                let mut text = self.inspection_text(
+                    &self.scene()?,
+                    HistoryDisplay::for_look(input),
+                    self.ordinary_archive_paper(),
+                );
                 if let Some(orientation) = self.pending_input_orientation() {
                     text.push('\n');
                     text.push_str(orientation);
@@ -617,6 +667,57 @@ mod tests {
     };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn archive_paper_visible_name_and_committed_inspection_survive_reopen() {
+        let (root, mut session) = super::super::tests::test_session("held-paper");
+        let raw = "随身纸条的interaction applied：inspect_note";
+        let friendly = "你检查了随身纸条。";
+        assert!(session.handle_line("/look").contains("你手里有随身纸条。"));
+        let effect = session.handle_line("查看随身纸条");
+        assert!(
+            effect.contains(friendly) && !effect.contains(raw),
+            "{effect}"
+        );
+        assert!(session.handle_line("/look all").contains(friendly));
+
+        let frame = session.scene_frame(StepStop::Visible).unwrap();
+        assert!(frame.text.contains(raw) && !frame.text.contains(friendly));
+        session.quit().unwrap();
+        drop(session);
+
+        let mut cold = ProductSession::open(&root, None).unwrap();
+        let (opening, _) = cold.return_opening(&cold.banner()).unwrap();
+        assert!(opening.contains(friendly) && !opening.contains(raw));
+        assert!(cold.handle_line("/look all").contains(friendly));
+        cold.resume().unwrap();
+        cold.command_stream = true;
+        let seq = cold.runtime.projection().unwrap().seq;
+        let machine = cold.dispatch("查看随身纸条").unwrap();
+        assert!(machine["event_id"].is_null(), "{machine}");
+        assert_eq!(cold.runtime.projection().unwrap().seq, seq);
+        let legacy = cold.dispatch("查看纸条").unwrap();
+        assert!(legacy["event_id"].is_string(), "{legacy}");
+        assert_eq!(
+            legacy["decision"]["action"]["affordance_id"],
+            "inspect_note"
+        );
+
+        cold.command_stream = false;
+        let handoff = cold.dispatch("把纸条交给林岑").unwrap();
+        assert!(handoff["event_id"].is_string(), "{handoff}");
+        assert!(!cold.handle_line("/look").contains("你手里有随身纸条。"));
+        let before = cold.runtime.projection().unwrap().seq;
+        let attempt = cold.dispatch("查看随身纸条").unwrap();
+        assert!(attempt["event_id"].is_null(), "{attempt}");
+        assert_eq!(cold.runtime.projection().unwrap().seq, before);
+        cold.quit().unwrap();
+        drop(cold);
+        let replay = super::super::replay_session(&root).unwrap();
+        assert_eq!(replay["replayed_seq"], before);
+        assert_eq!(replay["live_posts"], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn find_matches_only_rendered_witnesses_on_a_paused_cold_fork() {
