@@ -1768,3 +1768,234 @@ fn continuity_mind_request_is_flat_and_keeps_receipt_validation_and_raw_capture(
         assert_eq!(fs::read(response_path).unwrap(), raw);
     }
 }
+
+#[test]
+fn receipted_mind_changes_are_atomic_and_bound_to_the_profile_and_baseline() {
+    use realworld::RoleOutput;
+    use realworld::product_demo::{ProductSession, replay_session};
+    use rusqlite::OptionalExtension;
+    use sha2::{Digest, Sha256};
+
+    const SCHEMA: &str = "realworld-demo.mind-changes/1";
+    const CAPABILITY: &str = "product_mind_receipted_changes_v1";
+    for (case, expected) in [
+        ("complete", None),
+        ("no-changes", None),
+        ("omitted-basis", Some("INVALID_SCHEMA")),
+        ("extra-field", Some("INVALID_SCHEMA")),
+        ("untracked", Some("INVALID_SCHEMA")),
+        ("foreign", Some("UNAUTHORIZED_SOURCE")),
+        ("unchanged", Some("INVALID_REFERENCE")),
+        ("wrong-baseline", Some("INVALID_REFERENCE")),
+        ("duplicate-facet", Some("INVALID_SCHEMA")),
+        ("old-snapshot", Some("INVALID_SCHEMA")),
+        ("duplicate-citation", Some("UNAUTHORIZED_SOURCE")),
+        ("wrong-value-type", Some("INVALID_SCHEMA")),
+        ("empty-citations", Some("INVALID_REFERENCE")),
+    ] {
+        let root = CausalRoot::new("receipted-mind");
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let wire: Value = serde_json::from_slice(body).unwrap();
+            let task = &causal_section(&wire, "current_task")["task"];
+            if !task["source_receipt_refs"].is_array() {
+                assert!(wire.to_string().contains("ModelDecisionWireV2"));
+                assert!(!wire.to_string().contains(SCHEMA));
+                return causal_response(&json!({"kind":"speak","text":"The lamp is still lit."}));
+            }
+            if task["schema"] != SCHEMA {
+                return causal_response(&json!({"schema":"unexpected-request"}));
+            }
+            let receipt = task["source_receipt_refs"][0].clone();
+            let mut update = json!({
+                "schema":SCHEMA, "actor_id":task["actor_id"],
+                "before_version":task["before_version"], "interpretation":"A lamp stayed lit.",
+                "interpretation_receipt_ids":[receipt],
+                "changes": {
+                    "beliefs":{"value":["The lamp stayed lit."],"receipt_ids":[receipt]},
+                    "associations":{"value":["A lit lamp feels familiar."],"receipt_ids":[receipt]}
+                },
+            });
+            match case {
+                "no-changes" => update["changes"] = json!({}),
+                "omitted-basis" => {
+                    update["changes"]["associations"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("receipt_ids");
+                }
+                "extra-field" => update["beliefs"] = json!(["A mixed flat snapshot."]),
+                "untracked" => {
+                    update["changes"]["interpretation"] = update["changes"]["beliefs"].clone()
+                }
+                "foreign" => update["changes"]["associations"]["receipt_ids"] = json!(["foreign"]),
+                "duplicate-citation" => {
+                    update["changes"]["associations"]["receipt_ids"] = json!([receipt, receipt]);
+                }
+                "wrong-value-type" => update["changes"]["associations"]["value"] = json!(false),
+                "empty-citations" => update["changes"]["associations"]["receipt_ids"] = json!([]),
+                "unchanged" => {
+                    let state = causal_section(&wire, "dynamic_state");
+                    update["changes"]["beliefs"]["value"] =
+                        causal_field(&state, "known_beliefs").clone();
+                }
+                "wrong-baseline" => update["before_version"] = json!("999"),
+                "old-snapshot" => {
+                    update = causal_decision(
+                        wire.to_string()
+                            .replace(SCHEMA, "realworld-demo.mind-update/1")
+                            .as_bytes(),
+                    );
+                }
+                _ => {}
+            }
+            if case == "duplicate-facet" {
+                let duplicate = format!(
+                    r#""changes":{{"beliefs":{},"beliefs":"duplicate","#,
+                    update["changes"]["beliefs"]
+                );
+                return FakeHttpResponse::json(json!({
+                    "id":"duplicate-facet","model":"custom-demo-model",
+                    "choices":[{"finish_reason":"stop","message":{"role":"assistant","content":
+                        update.to_string().replace(r#""changes":{"#,&duplicate)
+                    }}]
+                }));
+            }
+            causal_response(&update)
+        });
+        causal_loopback_config(&root.0, &server, 2);
+        let config = root.0.join("provider.json");
+        let mut input: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        input["profile"]["capabilities"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(CAPABILITY));
+        fs::write(&config, to_vec(&input).unwrap()).unwrap();
+        assert_eq!(
+            ProductSession::open(&root.0, Some(&config))
+                .err()
+                .unwrap()
+                .code(),
+            "LIVE_AUTH_BLOCKED"
+        );
+        assert_eq!(server.request_count(), 0);
+        let profile: ProviderProfile = serde_json::from_value(input["profile"].clone()).unwrap();
+        input["approval"]["provider_profile_digest"] = json!(profile.digest().unwrap());
+        fs::write(&config, to_vec(&input).unwrap()).unwrap();
+        let mut session = ProductSession::open(&root.0, Some(&config)).unwrap();
+        let before = causal_command(&mut session, &root.0, "/status");
+        let _ = causal_command(&mut session, &root.0, "/step");
+        let after = causal_command(&mut session, &root.0, "/status");
+        let wire: Value = serde_json::from_slice(
+            &fs::read(
+                root.0
+                    .join("evidence/step-000-npc-a-MindInterpreter.request.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            causal_section(&wire, "current_task")["task"]["schema"],
+            SCHEMA,
+            "{case}"
+        );
+        assert_eq!(server.request_count(), 2, "{case}");
+        let trace = fs::read_to_string(root.0.join("trace.jsonl")).unwrap();
+        let rows: Vec<Value> = trace
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let db = rusqlite::Connection::open_with_flags(
+            root.0.join("research.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let digest =
+            |bytes: &[u8]| format!("sha256:{:x}", base16ct::HexDisplay(&Sha256::digest(bytes)));
+        let raw = fs::read(
+            root.0
+                .join("evidence/step-000-npc-a-MindInterpreter.response.json"),
+        )
+        .unwrap();
+        let (call_id, raw_hash, body): (String, String, Vec<u8>) = db
+            .query_row(
+                "SELECT call_id, response_digest, CAST(raw_body AS BLOB)
+             FROM open_research_v2_calls WHERE role = 'MindInterpreter'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(raw, body);
+        assert_eq!(raw_hash, digest(&raw));
+        let audit: Option<String> = db.query_row(
+            "SELECT json FROM open_research_v2_audit
+             WHERE json_extract(json, '$.call_id') = ?1 AND json_extract(json, '$.kind') = 'MODEL_DECISION_DERIVED'",
+            [&call_id], |r| r.get(0),
+        ).optional().unwrap();
+        drop(db);
+        if let Some(code) = expected {
+            assert!(audit.is_none(), "{case}");
+            assert_eq!(after["open_seq"], before["open_seq"].as_u64().unwrap() + 1);
+            let failure = rows
+                .iter()
+                .find(|r| r["kind"] == "product_mind_step_error")
+                .unwrap();
+            assert_eq!(failure["error"], code, "{case}");
+            assert_eq!(failure["world_action_already_committed"], true);
+            assert!(
+                !rows.iter().any(|r| r["kind"] == "product_mind_step"),
+                "{case}"
+            );
+        } else {
+            let mind = rows
+                .iter()
+                .find(|r| r["kind"] == "product_mind_step")
+                .unwrap();
+            assert_eq!(mind["result"]["status"], "committed", "{case}");
+            let saved: Value =
+                serde_json::from_str(mind["result"]["mind_state"]["content"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(saved["schema"], "realworld-demo.mind-update/1");
+            let audit: Value = serde_json::from_str(&audit.unwrap()).unwrap();
+            let normalized: RoleOutput =
+                serde_json::from_value(audit["normalized_output"].clone()).unwrap();
+            assert_eq!(audit["normalized_sha"], normalized.digest().unwrap());
+            assert_eq!(audit["original_raw_body_sha"], raw_hash);
+            assert_eq!(audit["raw_content_unchanged"], true);
+            assert_eq!(normalized.text, mind["result"]["mind_state"]["content"]);
+
+            if case == "no-changes" {
+                assert_eq!(saved["beliefs"], json!([]));
+                assert_eq!(saved["reflection"]["basis"], json!({}));
+            } else {
+                assert_eq!(saved["beliefs"], json!(["The lamp stayed lit."]));
+                assert_eq!(
+                    saved["reflection"]["associations"],
+                    json!(["A lit lamp feels familiar."])
+                );
+                assert_eq!(saved["reflection"]["basis"].as_object().unwrap().len(), 2);
+            }
+        }
+        assert_eq!(after["call_settlement"]["captured"], 2);
+        assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u64::from(expected.is_some())
+        );
+        drop(session);
+        let replay = replay_session(&root.0).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert!(
+            replay["player_view"]["received_messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["speaker_id"] == "npc-a" && row["text"] == "The lamp is still lit.")
+        );
+        let mut cold = ProductSession::open(&root.0, Some(&config)).unwrap();
+        let reopened = causal_command(&mut cold, &root.0, "/status");
+        assert_eq!(reopened["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(reopened["call_settlement"], after["call_settlement"]);
+        assert_eq!(server.request_count(), 2, "{case}: no resend");
+    }
+}

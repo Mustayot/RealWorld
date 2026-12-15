@@ -37,8 +37,8 @@ use crate::product_actor_step::{
     ProductActorCallIdentity, run_product_actor_step_with_layout,
 };
 use crate::product_mind::{
-    ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source,
-    mind_interpreter_request_with_contract, normalize_mind_update_content,
+    ProductMindMaterial, ProductMindOrigin, ProductMindReceiptRef, actor_mind_source, mind_request,
+    normalize_product_mind,
 };
 use crate::product_view::{
     ProductAuthorizedView, product_actor_sources, product_player_sources, read_product_actor,
@@ -1797,6 +1797,13 @@ impl ProductSession {
         }))
     }
 
+    fn receipted_mind_changes(&self) -> bool {
+        self.meta.matched_study.is_none()
+            && !self.player_silent_control
+            && matches!(&self.mode, ProductRunMode::Live(config) if config.profile.capabilities.iter()
+                .any(|cap| cap == crate::product_mind::continuity::delta::CAPABILITY))
+    }
+
     /// Interpret the just-observed actor experience with the existing
     /// receipt-bound MindInterpreter seam.  This is deliberately after the
     /// world action: a rejection, transfer, message, or movement is itself
@@ -1831,9 +1838,15 @@ impl ProductSession {
                         "recoverable_without_resend": true,
                     }),
                 )?;
-                let retry_instruction = format!(
-                    "上一份心智输出未通过 {retry_reason} 校验。只根据本次上下文重新生成完整 JSON；必须逐字使用 context.product_mind_task.source_receipt_refs 中的 receipt ID，补齐 schema、actor_id、interpretation、beliefs、relationships、current_goal、completed_items、unresolved_questions、strategy、personality、source_receipt_refs，不能添加新事实。"
-                );
+                let retry_instruction = if self.receipted_mind_changes() {
+                    format!(
+                        "The first reply failed {retry_reason}. Follow the receipted changes schema; omit any unchanged or unsupported facet."
+                    )
+                } else {
+                    format!(
+                        "上一份心智输出未通过 {retry_reason} 校验。只根据本次上下文重新生成完整 JSON；必须逐字使用 context.product_mind_task.source_receipt_refs 中的 receipt ID，补齐 schema、actor_id、interpretation、beliefs、relationships、current_goal、completed_items、unresolved_questions、strategy、personality、source_receipt_refs，不能添加新事实。"
+                    )
+                };
                 let mut value = self.run_mind_interpretation_once(
                     actor,
                     step_index,
@@ -1919,11 +1932,13 @@ impl ProductSession {
         let prepared = material.prepare(&self.runtime, &mut self.host, &job_id)?;
         let mode = self.mode.clone();
         let wire = mode.provider_wire();
-        let request = mind_interpreter_request_with_contract(
+        let receipted_changes = self.receipted_mind_changes();
+        let request = mind_request(
             prepared.pending(),
             wire.model,
             &actor_state,
             &receipt_refs,
+            receipted_changes,
         )?;
         let request = finalize_product_provider_request(request, mode.max_tokens(), wire)?;
         let live_call_limit = self.live_reservation_limit();
@@ -1949,14 +1964,14 @@ impl ProductSession {
             },
         )?;
         let result = exchange.result;
-        let output = match normalize_mind_update_content(
+        let output = match normalize_product_mind(
             &result.content_bytes,
             &prepared.pending().job_id,
             actor,
             &receipt_refs,
-        )
-        .and_then(|output| crate::product_mind::continuity::check_update(output, &actor_state))
-        {
+            &actor_state,
+            receipted_changes,
+        ) {
             Ok(output) => output,
             Err(error) => {
                 // The provider response was received and captured, but its
@@ -1979,14 +1994,22 @@ impl ProductSession {
             &prepared.pending().request_digest,
             result.clone(),
             output,
-            "realworld-product-mind-normalizer/1",
+            if receipted_changes {
+                "realworld-product-mind-changes-normalizer/1"
+            } else {
+                "realworld-product-mind-normalizer/1"
+            },
             // Keep the existing ResearchHost derived-output receipt contract.
             // The product-specific schema is carried inside RoleOutput.text;
             // this label is the already-authorized MindInterpreter wire seam
             // used by the R1 belief/mind path.
             crate::research_domain::G2_BELIEF_PROPOSAL_WIRE,
             json!({
-                "host_generated_fields": [],
+                "host_generated_fields": if receipted_changes {
+                    json!(["unchanged_facets_from_baseline", "reflection.basis", "source_receipt_refs"])
+                } else {
+                    json!([])
+                },
                 "receipt_refs_checked": true,
                 "personality_layers_persisted": true,
             }),

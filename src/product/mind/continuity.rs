@@ -1,4 +1,6 @@
 //! Ordinary NPCs only. Compare private snapshots, not prose or global facts.
+pub(crate) mod delta;
+
 use crate::wire::parse_json_persisted;
 use crate::{Error, Result, RoleOutput};
 use serde::Deserialize;
@@ -84,16 +86,7 @@ pub(crate) fn add_context(state: &mut Value) -> Result<()> {
 pub(super) fn contract() -> String {
     let facet_baseline: BTreeMap<_, _> = FIELDS
         .into_iter()
-        .map(|field| {
-            let baseline = match field {
-                "beliefs" => "known_beliefs",
-                "relationships" => "known_relationships",
-                "associations" => "personal_context.associations",
-                "disclosure" => "personal_context.disclosure",
-                _ => field,
-            };
-            (field, baseline)
-        })
+        .map(|field| (field, baseline_path(field)))
         .collect();
     json!({
         "type":"RealWorldProductMindUpdate",
@@ -141,15 +134,30 @@ const FIELDS: [&str; 9] = [
     "unresolved_questions",
 ];
 
-fn changed(field: &str, state: &Value, update: &Value) -> bool {
+fn baseline_path(field: &str) -> &str {
     match field {
-        "beliefs" => state["known_beliefs"] != update[field],
-        "relationships" => state["known_relationships"] != update[field],
-        "associations" | "disclosure" => {
-            state["personal_context"][field] != update["reflection"][field]
-        }
-        _ => state[field] != update[field],
+        "beliefs" => "known_beliefs",
+        "relationships" => "known_relationships",
+        "associations" => "personal_context.associations",
+        "disclosure" => "personal_context.disclosure",
+        _ => field,
     }
+}
+
+fn baseline<'a>(field: &str, state: &'a Value) -> &'a Value {
+    let path = baseline_path(field);
+    match path.split_once('.') {
+        Some((top, nested)) => &state[top][nested],
+        None => &state[path],
+    }
+}
+
+fn changed(field: &str, state: &Value, update: &Value) -> bool {
+    let new = match field {
+        "associations" | "disclosure" => &update["reflection"][field],
+        _ => &update[field],
+    };
+    baseline(field, state) != new
 }
 
 /// The base normalizer already checked the top-level references against

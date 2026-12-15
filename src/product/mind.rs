@@ -52,6 +52,16 @@ pub fn mind_interpreter_request_with_contract(
     actor_state: &Value,
     receipt_refs: &[String],
 ) -> Result<ModelRequest> {
+    mind_request(pending, model, actor_state, receipt_refs, false)
+}
+
+pub(crate) fn mind_request(
+    pending: &PendingCall,
+    model: &str,
+    actor_state: &Value,
+    receipt_refs: &[String],
+    receipted_changes: bool,
+) -> Result<ModelRequest> {
     if pending.role != ResearchRole::MindInterpreter
         || pending.principal.is_empty()
         || receipt_refs.is_empty()
@@ -92,7 +102,16 @@ pub fn mind_interpreter_request_with_contract(
             "instruction": "Interpret the actor's latest authorized experience. Preserve known facts, update only what the receipts support, and make the next goal and strategy actionable. Do not repeat an already completed action unless new evidence changes its meaning. Return exactly one JSON object with the product mind-update schema."
         }),
     );
-    let contract = if actor_state["personal_context"]["schema"] == "personal-context/1" {
+    let contract = if receipted_changes {
+        if actor_state["personal_context"]["schema"] != "personal-context/1" {
+            return Err(Error::new("PROVIDER_AUTHORITY_MISMATCH"));
+        }
+        context["product_mind_task"]["schema"] = json!(continuity::delta::SCHEMA);
+        context["product_mind_task"]["instruction"] = json!(
+            "Interpret this actor's authorized experience as receipted changes, not a snapshot."
+        );
+        continuity::delta::contract()
+    } else if actor_state["personal_context"]["schema"] == "personal-context/1" {
         context["product_mind_task"]["instruction"] = json!(
             "Interpret this actor's authorized experience, including inaction. Return the flat snapshot with reflection/1. No fields wrapper. Copy unchanged values. For each supported changed facet, cite distinct IDs from this task in reflection.basis and in source_receipt_refs."
         );
@@ -120,6 +139,24 @@ pub fn mind_interpreter_request_with_contract(
         model,
         canonical_json(&body)?,
     )
+}
+
+/// Select exactly the schema used for the captured request. There is no
+/// fallback between formats after a protocol rejection.
+pub(crate) fn normalize_product_mind(
+    content: &[u8],
+    job_id: &str,
+    actor: &str,
+    receipt_refs: &[String],
+    state: &Value,
+    receipted_changes: bool,
+) -> Result<RoleOutput> {
+    if receipted_changes {
+        continuity::delta::normalize(content, job_id, actor, receipt_refs, state)
+    } else {
+        normalize_mind_update_content(content, job_id, actor, receipt_refs)
+            .and_then(|output| continuity::check_update(output, state))
+    }
 }
 
 /// Normalize a provider's structured mind interpretation into the existing

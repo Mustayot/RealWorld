@@ -336,6 +336,19 @@ free-text interpretation. The producer does not ask for a wrapper.
 Existing singleton-wrapper compatibility, receipt validation, settlement,
 and the separate ActorIntent decision are unchanged.
 
+For an ordinary NPC, a freshly approved profile may opt into
+`product_mind_receipted_changes_v1`. The provider response then pairs each
+changed facet's full replacement value with its own scoped receipt IDs.
+The host binds the response to the requested baseline version, copies only
+omitted facets from that already-authorized snapshot, and reconstructs the
+durable v1 snapshot and reflection from the explicit pairs. The source list
+is the deterministic union of citations for the interpretation and changes.
+Invalid or unchanged entries reject the whole response; no old-wire fallback,
+partial application or inferred evidence is allowed. Role permissions, raw
+capture, derived output digest, settlement and the mind commit fence are
+unchanged. Existing profiles, offline fixtures, and study paths keep their
+previous wire.
+
 ### Explicit model catalog discovery and selection
 
 Build with `live-model`, then run the following operator-initiated metadata
