@@ -174,6 +174,39 @@ fn assert_same_history(before: &Value, after: &Value) {
 }
 
 #[test]
+fn a_scripted_cold_return_does_not_search_for_another_save() {
+    let life = Fixture::new("scripted-return");
+    let missing = Fixture::empty("missing-return");
+    let run = |input: &str| {
+        Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+            .arg("visit")
+            .output_with_input(input.as_bytes())
+            .unwrap()
+    };
+    let before = life.run("replay", "");
+    assert_success(&before);
+    let missing_then_valid = format!(
+        "2\n{}\n{}\n/look\n/quit\n",
+        missing.0.display(),
+        life.0.display(),
+    );
+    let refused = run(&missing_then_valid);
+    assert!(!refused.status.success());
+    let stdout = String::from_utf8(refused.stdout).unwrap();
+    assert!(!stdout.contains("请改填"), "{stdout}");
+    assert!(!stdout.contains("离线试玩"), "{stdout}");
+    assert!(!missing.0.exists());
+
+    let returned = run(&format!("2\n{}\n/look\n/quit\n", life.0.display()));
+    assert_success(&returned);
+    let stdout = String::from_utf8(returned.stdout).unwrap();
+    assert!(stdout.contains("/resume 继续"), "{stdout}");
+    let after = life.run("replay", "");
+    assert_success(&after);
+    assert_eq!(after.stdout, before.stdout);
+}
+
+#[test]
 fn paused_ferry_console_explains_how_to_resume_after_a_refused_action() {
     let life = Fixture::empty("paused-ferry");
     let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
