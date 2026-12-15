@@ -2251,3 +2251,110 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
         assert_eq!(server.request_count(), sends);
     }
 }
+
+#[test]
+fn independent_actor_contract_does_not_advertise_player_choice() {
+    use realworld::product_demo::{ProductSession, replay_session};
+
+    let speech = json!({"kind":"speak","text":"Can you pass the gauge?"});
+    let by_null = json!({"kind":"speak","text":"Can you pass the gauge?","player_choice":null});
+    let by_choice = json!({"kind":"speak","text":"Can you pass the gauge?",
+        "player_choice":{"speech":"Can you pass the gauge?","listeners":["player"],"channel":"speech"}});
+    let proposal_null = json!({"kind":"open_proposal", "open_proposal":{
+        "disposition":"clarify","reasoning_summary":"The destination is uncertain.",
+        "evidence_refs":[],"unknowns":[],"changes":[],"safe_question":"Which location?"
+    },"player_choice":null});
+    let mut proposal_choice = proposal_null.clone();
+    proposal_choice["player_choice"] =
+        json!({"attempt":"An invented player decision.","consequences":[]});
+    for (decision, valid) in [
+        (speech, true),
+        (json!({"kind":"idle"}), true),
+        (by_null, false),
+        (by_choice, false),
+        (proposal_null, false),
+        (proposal_choice, false),
+        (json!({"kind":"idle","text":"I do nothing."}), false),
+    ] {
+        let spoken = valid && decision["kind"] == "speak";
+        let root = CausalRoot::new("independent-wire");
+        let server = FakeHttpServer::start_with_responder(move |body| {
+            let request: Value = serde_json::from_slice(body).unwrap();
+            if causal_section(&request, "current_task")["task"]["schema"]
+                == "realworld-demo.mind-update/1"
+            {
+                return causal_response(&causal_decision(body));
+            }
+            causal_response(&decision)
+        });
+        causal_loopback_config(&root.0, &server, 4);
+        let mut session =
+            ProductSession::open(&root.0, Some(&root.0.join("provider.json"))).unwrap();
+        let before = causal_command(&mut session, &root.0, "/status");
+        assert_eq!(server.request_count(), 0);
+        let _ = causal_command(&mut session, &root.0, "/step");
+        let request = causal_request(&root.0, 0, "npc-a");
+        let contract: Value = serde_json::from_str(
+            request["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
+        let shape = &contract["response_shape"];
+        assert!(shape.get("choice_siblings").is_none());
+        assert!(shape.get("choice_rule").is_none());
+        assert!(
+            shape.get("aside_example").is_none(),
+            "not a group-speech opportunity"
+        );
+        assert!(contract.get("player_choice").is_none());
+        assert_eq!(
+            shape["spoken_example"],
+            json!({"kind":"speak","text":"I can wait."})
+        );
+        assert_eq!(shape["idle_example"], json!({"kind":"idle"}));
+        assert!(shape["custody_example"].get("player_choice").is_none());
+        assert!(shape["rule"].as_str().unwrap().contains("not even null"));
+
+        let after = causal_command(&mut session, &root.0, "/status");
+        assert_eq!(server.request_count(), if valid { 2 } else { 1 });
+        if valid {
+            assert!(after["open_seq"].as_u64().unwrap() > before["open_seq"].as_u64().unwrap());
+        } else {
+            assert_eq!(after["open_seq"], before["open_seq"]);
+            assert_eq!(after["open_head_digest"], before["open_head_digest"]);
+        }
+        assert_eq!(
+            after["call_settlement"]["protocol_rejected"],
+            u64::from(!valid)
+        );
+        assert_eq!(after["call_settlement"]["unsettled"], false);
+        assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+        drop(session);
+        let replay = replay_session(&root.0).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after["open_seq"]);
+        if spoken {
+            assert!(
+                replay["player_view"]["received_messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| {
+                        row["speaker_id"] == "npc-a"
+                            && row["text"] == "Can you pass the gauge?"
+                            && row["receipt"]["receipt_id"].is_string()
+                    })
+            );
+        }
+        let mut cold = ProductSession::open(&root.0, Some(&root.0.join("provider.json"))).unwrap();
+        let check = causal_command(&mut cold, &root.0, "/status");
+        assert_eq!(check["open_seq"], after["open_seq"]);
+        assert_eq!(check["open_head_digest"], after["open_head_digest"]);
+        assert_eq!(check["call_settlement"], after["call_settlement"]);
+        assert_eq!(server.request_count(), if valid { 2 } else { 1 });
+    }
+}

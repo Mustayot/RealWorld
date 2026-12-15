@@ -207,6 +207,13 @@ and output digests. The raw provider response is unchanged and the derivation
 is recorded in the normalization receipt. Existing profiles keep the
 verbatim summary check.
 
+Ordinary ActorIntent instructions distinguish the host-bound player from
+independent actors. Independent speech, idle, and consequence examples do
+not carry player choices. Only when the existing group-speech context
+permits it is an NPC aside shown as a public speech shape. The independent
+decoder still rejects player-only fields, including null, and no response
+is rewritten or resent. The player and research contracts are unchanged.
+
 The separate profile capability `product_player_bound_action_v3` selects
 [the single-effect player experiment](../decisions/adr-0004-product-consequences.md#prospective-single-effect-player-binding-133).
 Combining it with `product_player_cause_only_v2` is invalid. An ordinary
