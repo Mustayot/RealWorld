@@ -134,7 +134,7 @@ Files covered: 156
      38285  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     24809  src/product/session/presentation.rs
+     29577  src/product/session/presentation.rs
      27367  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
