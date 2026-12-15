@@ -130,11 +130,11 @@ Files covered: 156
       9539  src/product/session/offline_regressions.rs
       9744  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
-     17210  src/product/session/pacing/tests.rs
+     20306  src/product/session/pacing/tests.rs
      38285  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     29431  src/product/session/presentation.rs
+     30418  src/product/session/presentation.rs
      28316  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
