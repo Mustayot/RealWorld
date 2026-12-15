@@ -4,7 +4,10 @@
 use super::{
     ProductDelivery, ProductMessage, ProductReceiptRef, ProductWorldFixture, player_history,
 };
-use crate::{Error, OpenAcceptedChange, OpenFact, OpenRuntime, OpenUtterance, Result};
+use crate::{
+    Error, OpenAcceptedChange, OpenEntity, OpenFact, OpenProjection, OpenRuntime, OpenUtterance,
+    Result,
+};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +16,7 @@ pub(crate) struct Scene {
     pub description: Option<String>,
     pub witnessed_description: Option<String>,
     pub routes: Vec<String>,
+    pub remembered_places: Vec<String>,
     pub held: Vec<(String, String)>,
     pub pending: bool,
     pub location_receipt: Option<ProductReceiptRef>,
@@ -56,6 +60,40 @@ pub(crate) enum Detail {
 
 fn invalid() -> Error {
     Error::new("UNAUTHORIZED_SOURCE")
+}
+
+// A remembered name is a cue for a later attempt, not an exit or a resolved
+// target. Only include names already backed by this player's entity receipts.
+fn remembered_places(
+    projection: &OpenProjection,
+    rows: &[(ProductReceiptRef, Value)],
+    current_location: Option<&str>,
+) -> Vec<String> {
+    const LIMIT: usize = 3;
+    let mut seen = BTreeSet::new();
+    let mut names = Vec::new();
+    for (receipt, payload) in rows.iter().rev() {
+        let places = payload["claims"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok());
+        for place in places {
+            if place.semantic_kind == "location"
+                && Some(place.entity_id.as_str()) != current_location
+                && !place.label.trim().is_empty()
+                && projection.entities.get(&place.entity_id) == Some(&place)
+                && projection.witnesses_entity(&receipt.receipt_id, "player", &place.entity_id)
+                && seen.insert(place.label.clone())
+            {
+                names.push(place.label);
+                if names.len() == LIMIT {
+                    return names;
+                }
+            }
+        }
+    }
+    names
 }
 
 impl Scene {
@@ -102,6 +140,7 @@ impl Scene {
                 .iter()
                 .filter_map(|id| names.location_name(id).map(str::to_owned))
                 .collect(),
+            remembered_places: remembered_places(&projection, &rows, location),
             location_receipt: view.location_receipt.clone(),
             held: Vec::new(),
             pending: false,
