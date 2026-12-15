@@ -2015,6 +2015,10 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
         "wrong-key",
         "different-item",
         "hidden-attempt",
+        "pack-local",
+        "pack-qualified",
+        "pack-foreign",
+        "pack-not-supplied",
         "altered-words",
         "old-contract",
         "held",
@@ -2079,6 +2083,28 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
                 "wrong-receipt" => change["source_refs"] = json!(["an-unseen-receipt"]),
                 _ => {}
             }
+            let mut evidence = vec![row["receipt_id"].clone()];
+            if arm.starts_with("pack-") {
+                let stable: Value =
+                    serde_json::from_str(wire["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let rule = stable[1]["sources"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|s| s["local_id"] == "reviewed:law:old-charter:effective-ms:0")
+                    .unwrap();
+                let citation = match arm {
+                    "pack-local" => rule["proposal_citation_id"].clone(),
+                    "pack-qualified" => rule["qualified_id"].clone(),
+                    "pack-foreign" => json!(format!(
+                        "other-world/other-branch/{}",
+                        rule["local_id"].as_str().unwrap()
+                    )),
+                    _ => json!("reviewed:law:new-charter:effective-ms:2000"),
+                };
+                evidence.push(citation);
+                change["source_refs"] = json!(evidence);
+            }
             let mut changes = vec![change];
             let mut choice = json!({"attempt_ref":reference,"consequences":["handoff"]});
             if arm == "extra" {
@@ -2095,7 +2121,7 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
             let cause = if arm == "blank" { "   " } else { CAUSE };
             causal_response(&json!({"kind":"open_proposal","player_choice":choice,
                 "open_proposal":{"disposition":"propose","reasoning_summary":cause,
-                "evidence_refs":[row["receipt_id"]],"unknowns":[],"changes":changes}}))
+                "evidence_refs":evidence,"unknowns":[],"changes":changes}}))
         });
         causal_loopback_config(&root, &server, 3);
         let config = root.join("provider.json");
@@ -2134,7 +2160,36 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
         assert_eq!(after["call_settlement"]["reservations"], sends);
         assert_eq!(after["call_settlement"]["captured"], sends);
         assert_eq!(after["call_settlement"]["unsettled"], false, "{arm}");
-        if arm == "accepted" {
+        let request: Value = serde_json::from_slice(
+            &fs::read(root.join("evidence/step-000-player-ActorIntent.request.json")).unwrap(),
+        )
+        .unwrap();
+        let stable: Value =
+            serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let mut checked = 0;
+        for source in stable[1]["sources"].as_array().unwrap() {
+            if source["kind"] != "pack_rule" || arm == "old-contract" {
+                assert!(source.get("proposal_citation_id").is_none());
+                continue;
+            }
+            let id = source["local_id"].as_str().unwrap();
+            assert_eq!(source["proposal_citation_id"], id);
+            assert_eq!(
+                source["qualified_id"],
+                format!(
+                    "{}/{}/{}",
+                    source["world_id"].as_str().unwrap(),
+                    source["branch_origin"].as_str().unwrap(),
+                    id
+                )
+            );
+            assert_ne!(source["qualified_id"], source["proposal_citation_id"]);
+            checked += 1;
+        }
+        if arm != "old-contract" {
+            assert!(checked >= 2);
+        }
+        if matches!(arm, "accepted" | "pack-local") {
             assert_eq!(out["authority"]["authority_status"], "accepted", "{out}");
             prior = token.lock().unwrap().clone();
             assert!(prior.is_string());
@@ -2169,7 +2224,15 @@ fn bound_player_action_uses_a_single_provider_cause_and_rejects_substitution() {
                 after["open_head_digest"], before["open_head_digest"],
                 "{arm}: {out}"
             );
-            if arm == "held" {
+            if arm.starts_with("pack-") {
+                assert_eq!(
+                    out["model_failure"]["error"], "UNAUTHORIZED_SOURCE",
+                    "{arm}: {out}"
+                );
+                assert_eq!(after["call_settlement"]["protocol_rejected"], 0);
+                assert_eq!(after["call_settlement"]["outcome_unknown"], 0);
+                assert_eq!(after["call_settlement"]["reconciliation_required"], false);
+            } else if arm == "held" {
                 assert_eq!(out["decision"]["kind"], "idle");
             } else {
                 assert_eq!(

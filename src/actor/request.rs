@@ -288,6 +288,10 @@ pub(crate) fn actor_decision_request_with_product_state(
             contract["judgment"] = json!(
                 "For open_proposal, put a concise explanation of the outcome in reasoning_summary. This is the only cause: never copy the original input or add qualifiers.cause. evidence_refs and unknowns are string arrays. Propose a supported change; reject with reason_code and no changes; clarify with safe_question and no changes."
             );
+            expose_pack_citations(&mut envelope)?;
+            contract["consequences"][0] = json!(
+                "Every change needs op, unique op_key and source_refs also in evidence_refs. For pack rules cite only the row's proposal_citation_id. A qualified_id identifies the source for display, never a citation. For witnessed facts cite receipt_id and for effective local rules use rule_id."
+            );
             contract["consequences"][1] = json!(
                 "Only one operative fact_assert can be submitted in this experimental format. Do not invent a different action or fictional restriction to fit it."
             );
@@ -358,6 +362,27 @@ pub(crate) fn actor_decision_request_with_product_state(
 }
 
 /// Describe a consequence format, not the set of actions possible in a world.
+/// Project the citation key on the provider-facing copy only. The persisted
+/// context, scope and allowed-source manifest still use the original rows.
+fn expose_pack_citations(envelope: &mut Value) -> Result<()> {
+    let invalid = || Error::new("PROVIDER_REQUEST_RESEARCH_ENVELOPE_INVALID");
+    let context: crate::research_context::ResearchContextEnvelope =
+        serde_json::from_value(envelope["context"].clone()).map_err(|_| invalid())?;
+    context.verify()?;
+    if context.role != ResearchRole::ActorIntent || context.principal != "player" {
+        return Err(invalid());
+    }
+    let rows = envelope["context"]["visible_sources"]
+        .as_array_mut()
+        .ok_or_else(invalid)?;
+    for (row, source) in rows.iter_mut().zip(context.visible_sources) {
+        if source.kind == "pack_rule" {
+            row["proposal_citation_id"] = Value::String(source.local_id);
+        }
+    }
+    Ok(())
+}
+
 fn ordinary_play_contract() -> Value {
     json!({
         "type":"ModelDecisionWireV2","protocol":MODEL_DECISION_WIRE_V2,"role":"ActorIntent",

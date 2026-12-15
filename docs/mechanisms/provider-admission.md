@@ -215,6 +215,13 @@ a provider-written attempt. Only the host derives the cause qualifier from
 the provider summary. The unchanged raw capture and normalized receipt
 identify what was sent and what was derived. No decoder fallback or retry.
 
+In this experiment each visible pack rule exposes its exact local key as
+`proposal_citation_id` on the provider-facing copy. The source's
+`qualified_id` remains identity metadata, not an alternate citation.
+The bound context is verified before projection. Source admission still
+uses the original manifest and the current actor's authority; it neither
+strips prefixes nor translates unrecognized references.
+
 Usage remains provider-reported, with absent counters represented by
 `None`, not a measured zero. A matching response label is not independent
 proof of the upstream model. Frozen campaigns keep their approved pairs.
