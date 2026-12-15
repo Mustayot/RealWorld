@@ -804,3 +804,132 @@ fn a_marked_edition_refuses_a_lost_final_start_before_initializing() {
         0
     );
 }
+
+fn ferry_start_review(root: &Path, approvals: &str) -> Output {
+    fs::create_dir_all(root).unwrap();
+    let source = root.join("ferry.txt");
+    fs::write(
+        &source,
+        "Liv and Noor work between South Pier and Bell Loft.\nThe ferry closes in a storm.\n",
+    )
+    .unwrap();
+    let answers = format!(
+        "100 101\nSouth Pier\nGulls circle the pier.\nBell Loft\nA bell hangs by the window.\n\n\
+         1 2\n2 1\n\nLiv\nferry keeper\n1\n\nNoor\napprentice\n1\n\n\n1 2\n\
+         2\n\n1\np\nA posted notice states it.\n0\n\n0\n0\n0\n{approvals}"
+    );
+    Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+        .args(["create", "--output"])
+        .arg(root.join("edition"))
+        .args(["--timeline", "--source"])
+        .arg(source)
+        .output_with_input(answers.as_bytes())
+        .unwrap()
+}
+
+const REVISE_LATE_START: &str = "yes\n开局设置\n2\n2 2\n\n";
+
+#[test]
+fn an_author_can_review_and_visit_distinct_start_setups_without_json_edits() {
+    let plain = Fixture::empty("ferry-common-setup");
+    assert_success(&ferry_start_review(&plain.0, "yes\nyes\n"));
+    let edited = Fixture::empty("ferry-late-setup");
+    let output = ferry_start_review(&edited.0, &format!("{REVISE_LATE_START}yes\nyes\n"));
+    assert_success(&output);
+    let review = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(review.matches("创作者私密复核：开局 100 毫秒").count(), 2);
+    assert_eq!(review.matches("创作者私密复核：开局 101 毫秒").count(), 2);
+
+    let origin = |fixture: &Fixture, name| {
+        serde_json::from_slice::<Value>(&edition_file(fixture, name)).unwrap()
+    };
+    let plain_early = origin(&plain, "origin.json");
+    let mut edited_early = origin(&edited, "origin.json");
+    assert_ne!(
+        plain_early["index"]["review_sha256"],
+        edited_early["index"]["review_sha256"]
+    );
+    edited_early["index"]["review_sha256"] = plain_early["index"]["review_sha256"].clone();
+    assert_eq!(plain_early, edited_early);
+    let plain_late = origin(&plain, "origin-2.json");
+    let mut edited_late = origin(&edited, "origin-2.json");
+    assert_eq!(edited_late["casting"]["playable"], json!(["person-2"]));
+    assert_eq!(edited_late["actors"][1]["location"], "place-2");
+    assert_ne!(edited_late["world_id"], plain_late["world_id"]);
+    for field in [
+        "locations",
+        "routes",
+        "material",
+        "source_sha256",
+        "origin_ms",
+    ] {
+        assert_eq!(edited_late[field], plain_late[field], "{field}");
+    }
+    edited_late["actors"][1]["location"] = plain_late["actors"][1]["location"].clone();
+    assert_eq!(edited_late["actors"], plain_late["actors"]);
+    let stale = inspect(&edited.0, plain_early["index"]["review_sha256"].as_str());
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("STALE_SOURCE_REVIEW"));
+
+    let edition = edited.0.join("edition");
+    let early = Fixture::empty("early-ferry-life");
+    let late = Fixture::empty("late-ferry-life");
+    let opened = visit_life(&format!(
+        "1\n{}\n{}\n1\n2\n/look\n/quit\n",
+        edition.display(),
+        early.0.display(),
+    ));
+    assert!(opened.contains("你是Noor") && opened.contains("你在 South Pier。"));
+    let opened = visit_life(&format!(
+        "1\n{}\n{}\n2\n1\n/look\n/quit\n",
+        edition.display(),
+        late.0.display(),
+    ));
+    assert!(opened.contains("你是Noor") && opened.contains("你在 Bell Loft。"));
+    assert!(!opened.contains("  2. Liv"));
+    let reopened = visit_life(&format!("2\n{}\n/look\n/quit\n", late.0.display()));
+    assert!(reopened.contains("你是Noor") && reopened.contains("你在 Bell Loft。"));
+    let replay = late.run("replay", "");
+    assert_success(&replay);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&replay.stdout).unwrap()["live_posts"],
+        0
+    );
+}
+
+#[test]
+fn cancel_or_bad_start_setup_cannot_publish_partial_edits() {
+    let plain = Fixture::empty("ferry-baseline");
+    assert_success(&ferry_start_review(&plain.0, "yes\nyes\n"));
+    let canceled = Fixture::empty("ferry-edit-canceled");
+    let output = ferry_start_review(
+        &canceled.0,
+        "yes\n开局设置\n99\n2\n2 99\n1 2\n2 2\n返回\nyes\n",
+    );
+    assert_success(&output);
+    for name in [
+        "edition.json",
+        "review.json",
+        "origin.json",
+        "origin-2.json",
+    ] {
+        assert_eq!(edition_file(&canceled, name), edition_file(&plain, name));
+    }
+    for answers in [
+        "yes\n开局设置\n9\n",
+        "yes\n开局设置\n2 2\n",
+        "yes\n开局设置\n2\n9 2\n",
+        "yes\n开局设置\n2\n2 9\n",
+        "yes\n开局设置\n2\n1 2\n",
+        "yes\n开局设置\n2\n2 2\n2 1\n",
+        "yes\n开局设置\n2\n2 2\n返回\nno\n",
+        "yes\n开局设置\n2\n2 2\n\nyes\n",
+    ] {
+        let fixture = Fixture::empty("ferry-no-publish");
+        assert!(
+            !ferry_start_review(&fixture.0, answers).status.success(),
+            "{answers}"
+        );
+        assert!(!fixture.0.join("edition").exists());
+    }
+}
