@@ -1,5 +1,5 @@
 //! Private, offline author console. Only the compiled origin goes to visit.
-use super::presentation::inline;
+use super::{normalize_input_line, presentation::inline};
 use crate::product_world::creator::{
     Audience, Dates, Draft, Edition, InitialHolding, Reading, Resolution, ReviewChoice,
 };
@@ -565,11 +565,18 @@ pub(super) fn run(options: &[String]) -> Result<()> {
         }
     })?;
     publish(Path::new(target), &edition)?;
-    println!(
-        "已生成私密 review.json、开局份数记录 edition.json 和下列开局。用 visit 打开开局文件；所有文件都不要公开。"
-    );
+    println!("已生成私密复核文件、开局份数记录和下列开局。请勿公开这些文件。");
+    println!("现在可进入试玩：运行 realworld_demo visit，选 1「新生活」。");
+    let shown = inline(target);
+    if shown == target.as_str() && normalize_input_line(target) == target.as_str() {
+        println!("创作输出目录（不加引号）：\n{shown}");
+    } else {
+        println!("请填写本次 --output 指定目录的可输入路径，不要填原稿或开局文件。");
+    }
+    println!("相对路径以运行 create 时的工作目录为准。");
+    println!("另选一个新存档目录，再按序号选择起点和角色。");
     for (i, start) in starts.iter().enumerate() {
-        println!("{} 毫秒：{}", start, origin_name(i));
+        println!("{}. 开局 {start} 毫秒（{}）", i + 1, origin_name(i));
     }
     Ok(())
 }
