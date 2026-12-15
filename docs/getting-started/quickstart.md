@@ -131,12 +131,13 @@ Follow the Chinese prompts. One possible reading:
    without re-entering the source. Enter `no` to cancel. This step does
    not edit quotations, audiences, dates or already written files.
 
-After success, run `echo "$root/edition/origin.json"` to see the path.
-Run `"$demo" visit`, choose `1`, supply that path and a fresh save path,
-then pick a character by number. Try `/recall` and `/quit`. Reopen with
-`visit` option `2` and the save path alone. For another reading use a new
-output directory and a new save. Never publish the private `review.json`,
-`origin.json`, terminal output or save.
+After success, run `"$demo" visit` from the same working directory.
+Choose `1` and paste the printed creation output directory, not
+`review.json` or an origin filename. Enter a fresh save path and pick
+the starting time and character by number. Try `/recall` and `/quit`.
+Reopen with `visit` option `2` and the save path alone. For another
+reading use a new output directory and a new save. Never publish the
+private `review.json`, compiled origins, terminal output or save.
 
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
@@ -164,11 +165,11 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
    with `yes`. A conflict selection applies to the whole edition and
    repeats every review from the first start. A rejection or unfinished
    reapproval writes neither start.
-4. Use `visit` with `$root/dated/origin.json`, then with
-   `$root/dated/origin-2.json`, always using a fresh save. As Liv,
-   `/recall` shows the discovery only in the second life. As Jun it
-   appears in neither. Waiting in the first life cannot deliver the
-   second life's memory. Only events in that life can change what you know.
+4. In `visit` option `1`, use the same printed `$root/dated` directory
+   for both starts. Choose `1` for 499 or `2` for 500, each with a fresh
+   save. As Liv, `/recall` shows the discovery only in the second life.
+   As Jun it appears in neither. Waiting in the first life cannot deliver
+   the second life's memory. Only events in that life can change what you know.
 
 ### Adding starting possessions
 

@@ -380,6 +380,8 @@ fn incomplete_or_impossible_timeline_never_publishes_any_entry() {
         let output = timeline(&work.0, starts, discovery, approvals);
         assert!(!output.status.success());
         assert!(!work.0.join("edition").exists());
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(!text.contains("现在可进入试玩："));
         assert!(!String::from_utf8_lossy(&output.stderr).contains(CLUE));
     }
 }
@@ -391,6 +393,43 @@ fn visit_life(answers: &str) -> String {
         .unwrap();
     assert_success(&out);
     String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn completed_edition_hands_both_authored_starts_to_visit() {
+    let work = Fixture::empty("edition-handoff");
+    let author = work.0.join("author work");
+    let out = timeline(&author, "499 500", "500", "yes\nyes\n");
+    assert_success(&out);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let (_, handoff) = text.split_once("现在可进入试玩：").unwrap();
+    assert!(handoff.contains("realworld_demo visit"), "{handoff}");
+    assert!(handoff.contains("1「新生活」"), "{handoff}");
+    let path = handoff
+        .lines()
+        .skip_while(|line| !line.starts_with("创作输出目录"))
+        .nth(1)
+        .unwrap();
+    assert_eq!(Path::new(path), author.join("edition").as_path());
+    assert!(handoff.contains("1. 开局 499 毫秒（origin.json）"));
+    assert!(handoff.contains("2. 开局 500 毫秒（origin-2.json）"));
+    assert!(!handoff.contains(CLUE) && !handoff.contains(DISCOVERY));
+
+    for (choice, knows) in [(1, false), (2, true)] {
+        let save = Fixture::empty("edition-handoff-life");
+        let player = visit_life(&format!(
+            "1\n{path}\n{}\n{choice}\n2\n/recall\n/quit\n",
+            save.0.display(),
+        ));
+        assert!(player.contains("你是Liv"), "{player}");
+        assert!(player.contains("1. 开局 499 毫秒"), "{player}");
+        assert!(player.contains("2. 开局 500 毫秒"), "{player}");
+        assert_eq!(player.contains(CLUE), knows, "{player}");
+        let replay = save.run("replay", "");
+        assert_success(&replay);
+        let replay: Value = serde_json::from_slice(&replay.stdout).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+    }
 }
 
 #[test]
