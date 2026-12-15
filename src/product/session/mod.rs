@@ -13,6 +13,8 @@ mod create;
 #[cfg(test)]
 mod input_regressions;
 mod matched_study;
+#[cfg(all(test, feature = "live-model"))]
+mod mind_isolation_tests;
 mod offline;
 #[cfg(test)]
 mod offline_regressions;
