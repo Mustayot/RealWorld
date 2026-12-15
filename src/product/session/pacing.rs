@@ -83,6 +83,18 @@ impl Clock {
         }
         let (mut output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
+            if command == "/whisper" && session.allows_directed_speech() {
+                let hint = match error.code() {
+                    "INVALID_SCHEMA" => Some(super::directed_speech::USAGE),
+                    "INVALID_PRODUCT_AUDIENCE" => {
+                        Some("无法确认唯一在场的听者。请用角色的完整名字。")
+                    }
+                    _ => None,
+                };
+                if let Some(hint) = hint {
+                    return Ok((hint.into(), false));
+                }
+            }
             if matches!(command, "/pause" | "/resume" | "/quit") {
                 if input == command {
                     return Err((output, error));
@@ -99,6 +111,10 @@ impl Clock {
             if !matches!(error.code(), "UNSUPPORTED" | "WRITER_NOT_ACTIVE") {
                 self.held = true;
             }
+        }
+        if command == "/help" && session.allows_directed_speech() {
+            output.push('\n');
+            output.push_str(super::directed_speech::USAGE);
         }
         window.apply(&mut self.held);
         Ok((output, input == "/quit"))
@@ -221,8 +237,13 @@ fn play_console(mut session: ProductSession, events: bool, returning: bool) -> R
         "只读取整行；输入前或离开前请 /pause。支持的终端可用 --terminal xterm。"
     };
     let io_error = |_: io::Error| Error::new("STORAGE_ERROR");
+    let directed = if session.allows_directed_speech() {
+        format!("{}\n", super::directed_speech::USAGE)
+    } else {
+        String::new()
+    };
     reader
-        .show(&format!("{opening}\n{HELP}\n{mode}"), false)
+        .show(&format!("{opening}\n{HELP}\n{directed}{mode}"), false)
         .map_err(io_error)?;
     append_transcript(
         &session.root.join(TRANSCRIPT_FILE),
