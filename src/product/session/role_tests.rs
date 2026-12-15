@@ -707,3 +707,138 @@ fn focused_look_keeps_the_current_scene_and_full_history_is_explicit() {
     assert_eq!(replay["live_posts"], 0);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn an_offline_cold_whisper_reaches_one_listener_and_not_its_sibling() {
+    let (root, mut original) = life("liv");
+    let branch = root.join("different choice");
+    original.fork(branch.to_str().unwrap()).unwrap();
+    let original_head = original.runtime.projection().unwrap();
+    drop(original);
+
+    let mut session = ProductSession::open(&branch, None).unwrap();
+    let before = session.runtime.projection().unwrap();
+    let status = session.status().unwrap();
+    for (line, code) in [
+        ("/whisper Noor no delimiter", "INVALID_SCHEMA"),
+        ("/whisper | missing name", "INVALID_SCHEMA"),
+        ("/whisper Noor | ", "INVALID_SCHEMA"),
+        ("/whisper noor | internal ID", "INVALID_PRODUCT_AUDIENCE"),
+        (
+            "/whisper Absent Guest | not here",
+            "INVALID_PRODUCT_AUDIENCE",
+        ),
+        (
+            "/whisper Liv | not another listener",
+            "INVALID_PRODUCT_AUDIENCE",
+        ),
+    ] {
+        assert_eq!(session.dispatch(line).unwrap_err().code(), code);
+    }
+    session.command_stream = true;
+    assert_eq!(
+        session
+            .dispatch("/whisper Noor | not machine input")
+            .unwrap_err()
+            .code(),
+        "UNSUPPORTED"
+    );
+    session.command_stream = false;
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    assert_eq!(session.status().unwrap(), status);
+
+    let words = "Wait by the bell. | Keep this between us.";
+    let sent = session
+        .dispatch(&format!("/whisper Noor | {words}"))
+        .unwrap();
+    assert_eq!(sent["recipients"], serde_json::json!(["noor"]));
+    assert_eq!(sent["status"], "Accepted");
+    let event = session.runtime.events().unwrap().pop().unwrap();
+    assert_eq!(sent["event_id"], event.event_id);
+    let witnesses: Vec<_> = event
+        .visibility_receipt_observers
+        .values()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(witnesses.len(), 2);
+    assert!(witnesses.contains(&"player") && witnesses.contains(&"noor"));
+    assert_eq!(session.cursor.next_step, 0);
+    session.quit().unwrap();
+    let after = session.runtime.projection().unwrap();
+    drop(session);
+
+    let mut cold = ProductSession::open(&branch, None).unwrap();
+    let found = cold.handle_line("/look find Wait by the bell.");
+    assert!(
+        found.contains(&format!("你对Noor低声说：「{words}」")),
+        "{found}"
+    );
+    let target = read_product_actor(&cold.runtime, &cold.fixture, "noor").unwrap();
+    let bystander = read_product_actor(&cold.runtime, &cold.fixture, "kit").unwrap();
+    assert!(
+        target
+            .received_messages
+            .iter()
+            .any(|msg| msg.text == words && msg.channel == "whisper" && msg.speaker_id == "player")
+    );
+    assert!(
+        !bystander
+            .received_messages
+            .iter()
+            .any(|msg| msg.text == words)
+    );
+    assert_eq!(cold.runtime.replay_offline().unwrap(), after);
+    drop(cold);
+    let mut other = ProductSession::open(&root, None).unwrap();
+    assert!(!other.handle_line("/look all").contains(words));
+    assert_eq!(other.runtime.replay_offline().unwrap(), original_head);
+    drop(other);
+    for save in [&root, &branch] {
+        assert_eq!(replay_session(save).unwrap()["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_local_namesake_blocks_a_whisper_until_only_one_is_in_range() {
+    let source = FERRY.replace("\"name\": \"Kit\"", "\"name\": \"Noor\"");
+    let (root, mut session) = life_from("liv", &source);
+    let before = session.runtime.projection().unwrap();
+    let (result, error, _) = session.handle_console_line("/whisper Noor | To whom?");
+    assert_eq!(error.unwrap().code(), "INVALID_PRODUCT_AUDIENCE");
+    assert!(
+        !result.contains("Noor") && !result.contains("Kit"),
+        "{result}"
+    );
+    assert_eq!(session.runtime.projection().unwrap(), before);
+
+    // The former namesake still exists, but is outside the already
+    // authorized local audience and must not participate in selection.
+    act_as(
+        &mut session,
+        "kit",
+        Action::Move {
+            destination_id: "loft".into(),
+        },
+    );
+    let sent = session.dispatch("/whisper Noor | Please wait.").unwrap();
+    assert_eq!(sent["recipients"], serde_json::json!(["noor"]));
+    act_as(
+        &mut session,
+        "noor",
+        Action::Move {
+            destination_id: "loft".into(),
+        },
+    );
+    let isolated = session.runtime.projection().unwrap();
+    assert_eq!(
+        session
+            .dispatch("/whisper Noor | Can you hear me?")
+            .unwrap_err()
+            .code(),
+        "INVALID_PRODUCT_AUDIENCE"
+    );
+    assert_eq!(session.runtime.projection().unwrap(), isolated);
+    drop(session);
+    fs::remove_dir_all(root).unwrap();
+}
