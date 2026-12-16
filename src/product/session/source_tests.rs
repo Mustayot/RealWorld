@@ -1122,10 +1122,13 @@ fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
 fn departure_clock_common_checkpoint() {
     let parent = init("departure", INPUT);
     let mut origin = ProductSession::open(&parent, None).unwrap();
+    // The early entry starts at source time 500 ms, not at the simulation clock's seed.
+    let initial_sim = origin.runtime.projection().unwrap().sim_time_ms;
+    let deadline_elapsed = 1500 - 500;
     origin.dispatch("wait 999 ms").unwrap();
     let start = origin.runtime.projection().unwrap();
-    assert_eq!(start.sim_time_ms, 1499);
-    let attempt = "I walk from the Chart House to the Salt Garden.";
+    assert_eq!(start.sim_time_ms.checked_sub(initial_sim), Some(999));
+    let attempt = "go Salt Garden";
     for (name, decision) in [("one", "act"), ("two", "open_proposal"), ("three", "stay")] {
         let root = parent.join(name);
         let fork = origin.fork(root.to_str().unwrap()).unwrap();
@@ -1151,12 +1154,13 @@ fn departure_clock_common_checkpoint() {
                     .unwrap();
                 let receipt = position["receipt_id"].as_str().unwrap();
                 assert_eq!(before.knowledge_receipts[receipt].observer_id, "player");
+                let cause = "The route from the Chart House to the Salt Garden is open.";
                 json!({"kind":"open_proposal","open_proposal":{
-                    "disposition":"propose","reasoning_summary":attempt,
+                    "disposition":"propose","reasoning_summary":format!("{attempt}: {cause}"),
                     "evidence_refs":[receipt],"unknowns":[],
                     "changes":[{"op":"fact_assert","op_key":"walk","subject_ref":"player",
                         "predicate":"position_changed","object":{"kind":"ref","value":"garden"},
-                        "source_refs":[receipt],"qualifiers":{"previous":position["fact_id"],"cause":attempt}}]},
+                        "source_refs":[receipt],"qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
                     "player_choice":{"attempt":attempt,"consequences":["walk"]}})
             };
             consequence_tests::next_player(reply);
@@ -1168,7 +1172,8 @@ fn departure_clock_common_checkpoint() {
         let destination = if decision == "stay" { "quay" } else { "garden" };
         assert_eq!(player.location_id.as_deref(), Some(destination));
         let elapsed = arrival.sim_time_ms.checked_sub(start.sim_time_ms).unwrap();
-        let timely = arrival.sim_time_ms <= 1500;
+        let since_entry = arrival.sim_time_ms.checked_sub(initial_sim).unwrap();
+        let timely = since_entry <= deadline_elapsed;
         if decision == "stay" {
             assert_eq!(arrival, before);
         } else {
