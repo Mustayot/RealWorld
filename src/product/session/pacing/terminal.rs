@@ -36,6 +36,10 @@ impl Draft {
         !self.current.is_empty()
     }
 
+    fn backspace(&mut self) -> bool {
+        self.current.pop().is_some()
+    }
+
     fn discard(&mut self) {
         self.current.clear();
         self.parked = None;
@@ -123,7 +127,11 @@ impl Terminal {
                     match key.code {
                         KeyCode::Char(c) if !c.is_control() => self.draft.current.push(c),
                         KeyCode::Backspace => {
-                            self.draft.current.pop();
+                            // A blank prompt is not an editing event. Preserve
+                            // any existing hold and the current read deadline.
+                            if !self.draft.backspace() {
+                                continue;
+                            }
                         }
                         KeyCode::Enter => {
                             return Ok(Input::Line(std::mem::take(&mut self.draft.current)));
@@ -173,6 +181,26 @@ fn preview_keeps_wide_text_on_one_row_without_splitting_utf8() {
     assert_eq!(display_strip(words, 6), "< 🛶");
     assert_eq!(display_strip(words, 14), "> Hello渡口🛶");
     assert_eq!(display_strip(words, 1), "");
+}
+
+#[test]
+fn backspace_only_edits_current_nonempty_input() {
+    let mut draft = Draft::default();
+    assert!(!draft.backspace());
+
+    assert!(draft.paste("parked"));
+    draft.park();
+    assert!(!draft.backspace());
+    assert!(draft.restore());
+    assert_eq!(draft.current, "parked");
+
+    draft.discard();
+    assert!(draft.paste("雪灯"));
+    assert!(draft.backspace());
+    assert_eq!(draft.current, "雪");
+    assert!(draft.backspace());
+    assert!(draft.current.is_empty());
+    assert!(!draft.backspace());
 }
 
 #[test]

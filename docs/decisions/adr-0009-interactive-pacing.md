@@ -60,7 +60,9 @@ The opt-in xterm adapter uses a separate single-line editor. A delivered
 character or paste holds the next tick until submission or cancellation;
 it does not perform repeated durable pauses while typing. A delivered
 focus-loss event requests the existing durable pause. Refocus is not
-consent. An empty or rejected multiline paste does not start an editing
+consent. Backspace on an empty prompt does not change the editing hold;
+erasing the last character of an active draft still holds until submit
+or cancel. An empty or rejected multiline paste does not start an editing
 hold or alter an existing draft. Esc discards the terminal's current and
 parked draft without submitting it or releasing a durable pause or a
 protected response. The synchronous owner consumes queued input between steps;
