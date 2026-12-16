@@ -355,6 +355,7 @@ fn context(
 impl ProductSession {
     pub(super) fn ordinary_archive_paper(&self) -> bool {
         matches!(self.mode, ProductRunMode::OfflineFixture)
+            && self.interactive_terminal
             && self.fixture.world_id() == ARCHIVE_WORLD_ID
             && !self.command_stream
             && !self.player_silent_control
@@ -671,6 +672,8 @@ mod tests {
     #[test]
     fn archive_paper_visible_name_and_committed_inspection_survive_reopen() {
         let (root, mut session) = super::super::tests::test_session("held-paper");
+        assert!(!session.ordinary_archive_paper());
+        session.interactive_terminal = true;
         let raw = "随身纸条的interaction applied：inspect_note";
         let friendly = "你检查了随身纸条。";
         assert!(session.handle_line("/look").contains("你手里有随身纸条。"));
@@ -687,6 +690,9 @@ mod tests {
         drop(session);
 
         let mut cold = ProductSession::open(&root, None).unwrap();
+        assert!(!cold.ordinary_archive_paper());
+        assert!(cold.handle_line("/look all").contains(raw));
+        cold.interactive_terminal = true;
         let (opening, _) = cold.return_opening(&cold.banner()).unwrap();
         assert!(opening.contains(friendly) && !opening.contains(raw));
         assert!(cold.handle_line("/look all").contains(friendly));

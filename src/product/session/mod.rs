@@ -551,6 +551,7 @@ pub struct ProductSession {
     mode: ProductRunMode,
     control_fenced: bool,
     command_stream: bool, // opt-in process policy, never inherited by an interactive session
+    interactive_terminal: bool, // attached by the console, never persisted or inherited
     _writer_lock: File,
     player_silent_control: bool,
     repair_once: bool,
@@ -763,6 +764,7 @@ impl ProductSession {
             mode,
             control_fenced: false,
             command_stream: false,
+            interactive_terminal: false,
             _writer_lock: writer_lock,
             player_silent_control: false,
             repair_once: false,
