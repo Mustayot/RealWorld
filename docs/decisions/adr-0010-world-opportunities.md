@@ -95,3 +95,27 @@ control now expects Kit before Liv or Noor on an initial tie. The rate
 control measures shared quiet progress after the cast stands down, not
 after just one idle. Reviewed-origin checks inspect every initial actor,
 including the porter, independently of array order.
+
+## Interrupted plans across a fork
+
+The timer can survive a fork while the next decision loses the last
+action behind it. In ordinary NPC decisions, use the actor's own receipt
+for its last scheduled grant, following the [speech join](adr-0011-receipt-recall.md).
+Require one exact claim with no speech in that event:
+
+- A deliberate wait must name the actor and match the complete original
+  duration, even if a new receipt interrupts it. Standby has no due time.
+- A typed move must match the same witnessed position assertion in the
+  immutable checkpoint and at the current head, with occupancy until due.
+  A location alone does not establish arrival.
+
+Use the original action time and existing selection bounds. Do not infer
+an intention, schedule a turn, recover an older plan or broadcast activity.
+The clock, storage, replay and comparison readers stay unchanged.
+
+In the offline `an_interrupted_wait_and_arrival` control, a request
+after 30 seconds interrupts a 120-second wait in another room. Only
+the later check-in reaches the player, after 90 seconds. A third person's
+independent wait still matures first at the same instant. Without the
+request there is no trip. These are scripted responses to actual scoped
+requests, not evidence of unscripted initiative or human play.
