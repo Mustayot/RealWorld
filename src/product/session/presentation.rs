@@ -353,13 +353,16 @@ fn context(
 }
 
 impl ProductSession {
-    pub(super) fn ordinary_archive_paper(&self) -> bool {
+    fn ordinary_offline_terminal(&self) -> bool {
         matches!(self.mode, ProductRunMode::OfflineFixture)
             && self.interactive_terminal
-            && self.fixture.world_id() == ARCHIVE_WORLD_ID
             && !self.command_stream
             && !self.player_silent_control
             && self.meta.matched_study.is_none()
+    }
+
+    pub(super) fn ordinary_archive_paper(&self) -> bool {
+        self.ordinary_offline_terminal() && self.fixture.world_id() == ARCHIVE_WORLD_ID
     }
 
     pub(super) fn scene(&self) -> Result<Scene> {
@@ -598,6 +601,12 @@ impl ProductSession {
                 }
             }
             "/quit" => "已保存并退出。".into(),
+            "/fork" if self.ordinary_offline_terminal()
+                && out["status"] == "forked"
+                && out["requires_new_live_approval"] == false =>
+            {
+                "已从这里另存一条分支。你仍在原存档。要打开分支，请先 /quit，再运行 realworld_demo visit 选 2，输入分支目录。".into()
+            }
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
                 "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/look find 关键词 查找见闻原文；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
@@ -722,6 +731,40 @@ mod tests {
         let replay = super::super::replay_session(&root).unwrap();
         assert_eq!(replay["replayed_seq"], before);
         assert_eq!(replay["live_posts"], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fork_success_orients_the_offline_terminal_without_naming_the_save() {
+        let (root, mut session) = life("liv");
+        let child = root.join("private crossing");
+        let command = format!("/fork {}", child.display());
+        let before = session.runtime.projection().unwrap();
+        session.interactive_terminal = true;
+        let (shown, error, window) = session.handle_console_line(&command);
+        assert!(error.is_none() && matches!(window, ResponseWindow::Unchanged));
+        assert!(
+            shown.contains("你仍在原存档") && shown.contains("visit 选 2"),
+            "{shown}"
+        );
+        assert!(!shown.contains("private crossing"));
+        assert_eq!(session.runtime.projection().unwrap(), before);
+
+        let (failed, error, _) = session.handle_console_line(&command);
+        assert!(error.is_some() && !failed.contains("visit 选 2"));
+        let legacy = "已从这里另存一条分支。";
+        let fork = json!({"status": "forked", "requires_new_live_approval": false});
+        let bound = json!({"status": "forked", "requires_new_live_approval": true});
+        assert_eq!(session.ordinary_line(&command, &bound).unwrap(), legacy);
+        session.player_silent_control = true;
+        assert_eq!(session.ordinary_line(&command, &fork).unwrap(), legacy);
+        session.player_silent_control = false;
+        session.command_stream = true;
+        assert_eq!(session.ordinary_line(&command, &fork).unwrap(), legacy);
+        session.command_stream = false;
+        session.interactive_terminal = false;
+        assert_eq!(session.ordinary_line(&command, &fork).unwrap(), legacy);
+        drop(session);
         fs::remove_dir_all(root).unwrap();
     }
 

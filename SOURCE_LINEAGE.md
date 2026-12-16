@@ -135,7 +135,7 @@ Files covered: 158
      38376  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     34868  src/product/session/presentation.rs
+     37054  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
      33156  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
