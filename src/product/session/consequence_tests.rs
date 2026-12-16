@@ -70,8 +70,8 @@ pub(crate) fn cut(stage: &str) {
 /// One policy over actual serialized fields. Never read a path, arm or
 /// producer-side projection; an utterance claiming ownership is not enough.
 pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
-    if continuity::ENABLED.get() {
-        return continuity::respond(request, normal);
+    if let Some(respond) = continuity::POLICY.get() {
+        return respond(request, normal);
     }
     if let Some(reply) = PLAYER.take() {
         assert_eq!(request.role, ResearchRole::ActorIntent);

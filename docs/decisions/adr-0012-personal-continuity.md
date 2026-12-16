@@ -85,6 +85,15 @@ The comparison checks actual custody, a heard refusal or silence, a
 revised plan after transfer, stable disposition, source scope and
 zero-send replay. Forking occurs before the first reflection. Carrying
 private changes into a later fork is unverified in this comparison.
+
+The spaced comparison uses the same ferry setup with two separate
+interpretations and two cold returns. The scripted policy can associate
+a first offer with a feeling and cite only a fresh offer for a later
+belief. The same or varied offers lead to a handoff; repeated weather,
+a single offer or a correction do not. Neither old report remains in
+the final decision's selected receipts. Relationships and disposition
+stay unchanged. These are session reopens in one process, not real days.
+
 This is a mechanical test, not a measure of trust or a
 claim that people behave plausibly. The first and repeated personal
 sessions and independent life elsewhere remain NOT_RUN in #133, #142
