@@ -297,6 +297,9 @@ does not teach the offline fixture to interpret other requests.
 If the role later receives an item, its exact label in the current
 `/look` inventory can also be used in this handoff form. For example,
 Noor can use `把key交给Kit` while `key` is held and Kit is in range.
+Both forms need a current local listener for an exact offline hint.
+Without one, the fixture cannot infer a delivery method. This is not a
+world rule against sending things elsewhere.
 This does not expose the original owner's private description. An old
 receipt is not current custody, and a name that matches more than one
 item or person does not select either.
