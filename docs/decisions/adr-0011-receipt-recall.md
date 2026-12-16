@@ -24,8 +24,13 @@ player-silent controls keep their previous selector.
   the intersection of the actor's own interpretation, its host manifest
   and authorized messages. Question text cannot create evidence.
 - When a present speaker returns after at least eight other messages,
-  consider their two most recent distinct prior statements by stable
-  identity, not name. Match exact channel and text, retaining the latest
+  consider their two most recent distinct statements before that return
+  by stable identity, not name. Look for the newest such return in the
+  actor's last eight received messages. A second greeting or interjection
+  need not erase the cue before the actor responds. An eighth subsequent
+  message expires it, even if the actor has not yet acted. Only one such
+  encounter competes for space; a later return can displace an earlier one.
+  Match exact channel and text, retaining the latest
   receipt of each pair. Repeating a revision need not displace the first
   account; a whisper and public speech remain distinct even with identical
   wording. This is a ranking cue only. All occurrences remain in history
@@ -147,6 +152,14 @@ fails the positive control. Replay adds no calls. Without a delivery,
 a separate cold return retrieves two pairs through a cited question and
 a returning speaker; a bystander sees neither the private pair nor the
 question. The fixture does not infer a relationship change.
+
+The offline `a_return_encounter` control gives Kit the key, then a
+promise and revision well outside the handoff neighborhood. After 20
+other messages, a scripted policy can act on both statements and a
+separate admission after a greeting, a second line or seven interjections.
+Without a greeting, or after eight interjections, Kit keeps the key.
+Each sibling reopens cold. Neither selection nor possession obliges an
+actor to act; that choice belongs to the scripted control alone.
 
 Real behavior, sustained mundane contact, mistaken recollection versus
 concealment and personal returns remain open in #137 and #142. This does

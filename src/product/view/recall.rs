@@ -58,24 +58,31 @@ pub(super) fn linked<'a>(
         }
     }
 
-    // When a speaker returns after an absence, keep their previous pair
-    // together (including possible revisions). Identities, not display
-    // names, identify the other person. Other speakers can still be heard.
-    if let Some((last, prior)) = messages.split_last()
-        && listeners.contains(&last.speaker_id)
-        && prior
-            .iter()
-            .rev()
-            .take(8)
-            .all(|m| m.speaker_id != last.speaker_id)
-    {
+    // Keep one returning encounter in focus through short exchanges,
+    // even when someone else speaks before this actor can respond.
+    // Count only this observer's messages, not elapsed time or global turns.
+    const ENCOUNTER: usize = 8;
+    let returning = messages
+        .iter()
+        .enumerate()
+        .rev()
+        .take(ENCOUNTER)
+        .find(|(i, msg)| {
+            listeners.contains(&msg.speaker_id)
+                && messages[..*i]
+                    .iter()
+                    .rev()
+                    .position(|earlier| earlier.speaker_id == msg.speaker_id)
+                    .is_some_and(|gap| gap >= ENCOUNTER)
+        });
+    if let Some((start, speaker)) = returning {
         // Prefer the newest occurrence of each (channel, text) pair.
         // Repeating a revision must not crowd out the original account.
         let mut distinct = BTreeSet::new();
-        for m in prior
+        for m in messages[..start]
             .iter()
             .rev()
-            .filter(|m| m.speaker_id == last.speaker_id)
+            .filter(|m| m.speaker_id == speaker.speaker_id)
             .filter(|m| distinct.insert((&m.channel, &m.text)))
             .take(2)
         {
