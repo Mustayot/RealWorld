@@ -1,8 +1,11 @@
 //! Synthetic judgments from actual ordered requests, not a behavior model.
 use super::*;
 
+mod spaced;
+
+type Policy = fn(&ModelRequest, Value) -> Result<Value>;
 thread_local! {
-    pub(super) static ENABLED: Cell<bool> = const { Cell::new(false) };
+    pub(super) static POLICY: Cell<Option<Policy>> = const { Cell::new(None) };
 }
 
 const HELP: [&str; 3] = [
@@ -21,7 +24,7 @@ const UNSEEN: &str = "The white boat is leaving.";
 
 // Both roles read only the delivered request. The policy has no handle to
 // the test history, the current branch or the other person's perspective.
-pub(super) fn respond(request: &ModelRequest, normal: Value) -> Result<Value> {
+fn respond(request: &ModelRequest, normal: Value) -> Result<Value> {
     let body = parse_json_persisted(&request.body)?;
     let (fields, task) = offline::ordered_input(&body)?;
     let state = Value::Object(fields);
@@ -208,6 +211,7 @@ fn step(s: &mut ProductSession) {
     assert_eq!(frame.stop, StepStop::QuietBound, "{frame:?}");
     assert!(frame.receipts.is_empty());
     assert!(!frame.text.contains(PRIVATE) && !frame.text.contains(ASK));
+    assert!(!frame.text.contains(spaced::FAMILIAR) && !frame.text.contains(spaced::ROUTINE));
 }
 
 fn private_state(s: &ProductSession) -> Value {
@@ -215,9 +219,51 @@ fn private_state(s: &ProductSession) -> Value {
     serde_json::from_str(current["content"].as_str().unwrap()).unwrap()
 }
 
+fn cold_return(mut s: ProductSession, path: &Path, prior: &Value) -> ProductSession {
+    let start = s.runtime.projection().unwrap().sim_time_ms;
+    role_tests::act_as(&mut s, "noor", Action::wait(120_000));
+    assert_eq!(s.runtime.projection().unwrap().sim_time_ms, start + 120_000);
+    for i in 0..18 {
+        tell(&mut s, "kit", &format!("Sailing board {i}"));
+    }
+    s.handle_event(PlayEvent::FocusLost).unwrap();
+    let paused = s.runtime.projection().unwrap();
+    drop(s);
+    let mut s = ProductSession::open(path, None).unwrap();
+    assert_eq!(s.runtime.projection().unwrap(), paused);
+    s.handle_event(PlayEvent::Resume).unwrap();
+    assert_eq!(&private_state(&s), prior);
+    s
+}
+
+fn check_key(s: &ProductSession, released: bool) -> (ProductAuthorizedView, ProductAuthorizedView) {
+    let kit = read_product_actor(&s.runtime, &s.fixture, "kit").unwrap();
+    let noor = read_product_actor(&s.runtime, &s.fixture, "noor").unwrap();
+    assert_eq!(kit.deliveries[0].currently_held, !released);
+    assert_eq!(
+        noor.deliveries
+            .iter()
+            .any(|d| d.item_id == "key" && d.currently_held),
+        released
+    );
+    (kit, noor)
+}
+
+fn check_replay(s: ProductSession, path: &Path, expected_calls: usize) {
+    assert_eq!(
+        s.runtime.replay_offline().unwrap(),
+        s.runtime.projection().unwrap()
+    );
+    drop(s);
+    let before = calls(path);
+    assert_eq!(before.as_array().unwrap().len(), expected_calls);
+    assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+    assert_eq!(calls(path), before);
+}
+
 #[test]
 fn ordinary_contacts_survive_displacement_and_a_cold_return() {
-    ENABLED.set(true);
+    POLICY.set(Some(respond));
     let (root, mut parent) = role_tests::life("liv");
     setup(&mut parent);
     let neutral = ["Morning.", "The tide is in.", "Fine weather."];
@@ -250,35 +296,15 @@ fn ordinary_contacts_survive_displacement_and_a_cold_return() {
             assert_eq!(ids.len(), 3);
             assert_eq!(basis["relationships"], json!(ids));
         }
-        let start = s.runtime.projection().unwrap().sim_time_ms;
-        role_tests::act_as(&mut s, "noor", Action::wait(120_000));
-        assert_eq!(s.runtime.projection().unwrap().sim_time_ms, start + 120_000);
-        for i in 0..18 {
-            tell(&mut s, "kit", &format!("Sailing board {i}"));
-        }
-        s.handle_event(PlayEvent::FocusLost).unwrap();
-        let paused = s.runtime.projection().unwrap();
-        drop(s);
-        let mut s = ProductSession::open(&path, None).unwrap();
-        assert_eq!(s.runtime.projection().unwrap(), paused);
-        s.handle_event(PlayEvent::Resume).unwrap();
-        assert_eq!(private_state(&s), first);
+        let mut s = cold_return(s, &path, &first);
         step(&mut s); // Noor pursues the ledger while Liv is upstairs.
         let mind = s.runtime.mind_state("noor").unwrap().unwrap();
         let unchanged: Value = serde_json::from_str(mind["content"].as_str().unwrap()).unwrap();
         assert_eq!(unchanged["strategy"], "Unspecified.");
         assert_eq!(unchanged["reflection"]["basis"], json!({}));
         step(&mut s); // Kit receives a new opportunity.
-        let kit = read_product_actor(&s.runtime, &s.fixture, "kit").unwrap();
-        let noor = read_product_actor(&s.runtime, &s.fixture, "noor").unwrap();
         let released = case == "ordinary";
-        assert_eq!(kit.deliveries[0].currently_held, !released);
-        assert_eq!(
-            noor.deliveries
-                .iter()
-                .any(|d| d.item_id == "key" && d.currently_held),
-            released
-        );
+        let (kit, noor) = check_key(&s, released);
         assert_eq!(
             noor.received_messages
                 .iter()
@@ -313,21 +339,13 @@ fn ordinary_contacts_survive_displacement_and_a_cold_return() {
             s.runtime.mind_state("kit").unwrap().unwrap()["after_version"],
             "2"
         );
-        assert_eq!(
-            s.runtime.replay_offline().unwrap(),
-            s.runtime.projection().unwrap()
-        );
-        drop(s);
-        let before = calls(&path);
-        assert_eq!(before.as_array().unwrap().len(), 6);
-        assert_eq!(replay_session(&path).unwrap()["live_posts"], 0);
-        assert_eq!(calls(&path), before);
+        check_replay(s, &path, 6);
         eprintln!(
             "{case}: transfer={released}, refusal={}, 6 offline role calls",
             case == "turning-point"
         );
     }
     drop(parent);
-    ENABLED.set(false);
+    POLICY.set(None);
     fs::remove_dir_all(root).unwrap();
 }

@@ -1,5 +1,6 @@
 //! Compare the same ordinary turn under different reviewed role bindings.
 use super::*;
+mod asides;
 
 const FERRY: &str = include_str!("../../../docs/examples/ferry-roles.json");
 

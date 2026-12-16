@@ -381,6 +381,7 @@ Available commands:
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
+| `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
 | `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
 | `/pause` | Pause both research host and world writes |
@@ -392,6 +393,13 @@ Available commands:
 For example, after resuming at South Pier as Liv,
 `/whisper Noor | Wait by the bell.` sends only to Noor if Noor is still
 there. A distant name or a same-room namesake is not resolved for you.
+To try a different choice, fork before speaking and tell both companions
+on the other branch: `/aside "Noor" "Kit" | Wait by the bell.` Use two to
+sixteen distinct, exact names in straight double quotes, separated by
+spaces. Names containing a double quote are not supported. If any listener
+is missing, repeated or ambiguous, no one receives the message. Use
+`/look find Wait by the bell.` on each return to see whom you told.
+Delivery does not imply agreement or a reply.
 
 Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,
