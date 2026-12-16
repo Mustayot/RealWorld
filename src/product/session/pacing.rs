@@ -84,9 +84,12 @@ impl Clock {
         }
         let (mut output, error, window) = session.handle_console_line(line);
         if let Some(error) = error {
-            if command == "/whisper" && session.allows_directed_speech() {
+            if matches!(command, "/whisper" | "/aside") && session.allows_directed_speech() {
                 let hint = match error.code() {
                     "INVALID_SCHEMA" => Some(super::directed_speech::USAGE),
+                    "INVALID_PRODUCT_AUDIENCE" if command == "/aside" => {
+                        Some("未发送。请逐一填写在场听者的完整名字，不能重名或重复。")
+                    }
                     "INVALID_PRODUCT_AUDIENCE" => {
                         Some("无法确认唯一在场的听者。请用角色的完整名字。")
                     }
