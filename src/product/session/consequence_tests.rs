@@ -1,5 +1,6 @@
 //! Offline-only fault and consequence controls. No runtime selector.
 mod continuity;
+mod interrupted_plan;
 pub(super) mod recall;
 use super::*;
 use crate::research_store::ResearchStore;
@@ -76,6 +77,9 @@ pub(super) fn response(request: &ModelRequest, normal: Value) -> Result<Value> {
     if let Some(reply) = PLAYER.take() {
         assert_eq!(request.role, ResearchRole::ActorIntent);
         return Ok(reply);
+    }
+    if request.role == ResearchRole::ActorIntent && interrupted_plan::FOLLOW.replace(false) {
+        return interrupted_plan::decide(request);
     }
     if request.role == ResearchRole::ActorIntent && CHECK_REPLY.replace(false) {
         return source_tests::answer_at_cutoff(request);

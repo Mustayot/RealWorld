@@ -865,7 +865,7 @@ fn build_view(
         // A listener's text claim is not proof of authorship. The original
         // speaker has a receipt but no such claim. Its last scheduled grant
         // supplies the exact event and time; the checkpoint supplies the words.
-        let mut retain_speech = false;
+        let mut retain_action = false;
         if matches!(history, History::Ordinary)
             && actor_id != "player"
             && !receipt.seed_not_live
@@ -885,7 +885,20 @@ fn build_view(
                     &serde_json::to_value(words).map_err(|_| Error::new("CORRUPT_STATE"))?,
                 ));
                 recent_action_receipts.push(receipt.clone());
-                retain_speech = true;
+                retain_action = true;
+            } else if utterances.clone().next().is_none()
+                && let Some((kind, result)) =
+                    scheduled_plan_result(actor_id, grant, claims, witnessed_position, anchor)?
+            {
+                recent_actions.push(completed_action(
+                    &event_id,
+                    source_seq,
+                    grant.at_ms,
+                    kind,
+                    result,
+                ));
+                recent_action_receipts.push(receipt.clone());
+                retain_action = true;
             }
         }
         // Even a verbatim quotation of an assertion is only testimony.
@@ -952,7 +965,7 @@ fn build_view(
             return Err(Error::new("UNAUTHORIZED_SOURCE"));
         }
         if deliveries(&mut view, projection, &receipt, &payload)?
-            || retain_speech
+            || retain_action
             || retain_handoff
             || witnessed_position.is_some()
             // A place may have been created before the current position
@@ -1120,6 +1133,69 @@ fn communication_action(event_id: &str, seq: u64, time: u64, data: &Value) -> Va
     })
 }
 
+fn wait_result(duration: &Value) -> (&'static str, Value) {
+    (
+        "WAIT",
+        json!({"duration_ms": duration, "reason_code":"WAIT_APPLIED"}),
+    )
+}
+
+fn move_result(destination: &Value) -> (&'static str, Value) {
+    (
+        "MOVE",
+        json!({"destination_id": destination, "reason_code":"MOVE_APPLIED"}),
+    )
+}
+
+// Called for an ordinary NPC's own last grant with no speech in its event.
+// Never derive the action from a timer alone: idle also issues a wait receipt,
+// and an ordinary effect can have the same due time as a short wait.
+fn scheduled_plan_result(
+    actor: &str,
+    grant: &crate::open::opportunities::Availability,
+    claims: &[Value],
+    position: Option<&OpenFact>,
+    anchor: &OpenProjection,
+) -> Result<Option<(&'static str, Value)>> {
+    let ([Value::String(claim)], Some(due)) = (claims, grant.due_ms) else {
+        return Ok(None);
+    };
+    let Some(duration) = due.checked_sub(grant.at_ms).filter(|ms| *ms > 0) else {
+        return Ok(None);
+    };
+    if let Some(fact) = position {
+        // This must still be the witnessed typed arrival in both heads.
+        // A seed, a consequence or a later position cannot stand in for it.
+        if grant.not_before_ms == due
+            && fact.predicate == "position_changed"
+            && fact.qualifiers.contains_key("action_step")
+            && !fact.qualifiers.contains_key("previous")
+            && anchor.current_facts.get(&fact.fact_id) == Some(fact)
+            && claim.as_bytes() == crate::canonical_json(&json!(fact))?
+        {
+            return Ok(Some(move_result(&json!(fact.object.value))));
+        }
+    } else if claim.as_bytes()
+        == crate::canonical_json(&json!({
+            "actor_ref": actor, "duration_ms": duration,
+        }))?
+    {
+        return Ok(Some(wait_result(&json!(duration))));
+    }
+    Ok(None)
+}
+
+fn completed_action(event_id: &str, seq: u64, time: u64, kind: &str, result: Value) -> Value {
+    json!({
+        "event_id": event_id,
+        "event_seq": seq,
+        "sim_time_ms": time,
+        "kind": kind,
+        "status": "executed",
+        "result": result,
+    })
+}
+
 fn recent_authorized_actions(
     events: &[OpenAcceptedEvent],
     fixture: &ProductWorldFixture,
@@ -1134,13 +1210,7 @@ fn recent_authorized_actions(
     }) {
         for change in &event.normalized_changes {
             let kind = match change.op.as_str() {
-                "action_wait" => Some((
-                    "WAIT",
-                    json!({
-                        "duration_ms": change.data.get("duration_ms").cloned().unwrap_or(Value::Null),
-                        "reason_code": "WAIT_APPLIED",
-                    }),
-                )),
+                "action_wait" => Some(wait_result(&change.data["duration_ms"])),
                 "utterance_record"
                     if change.data.get("speaker_ref").and_then(Value::as_str) == Some(actor_id) =>
                 {
@@ -1161,13 +1231,7 @@ fn recent_authorized_actions(
                             "world_event": change.data["qualifiers"]["world_event"], "reason_code":"FACT_REPLACED"
                         }),
                     )),
-                    Some("position_changed") => Some((
-                        "MOVE",
-                        json!({
-                            "destination_id": change.data.get("object").and_then(|object| object.get("value")).cloned().unwrap_or(Value::Null),
-                            "reason_code": "MOVE_APPLIED",
-                        }),
-                    )),
+                    Some("position_changed") => Some(move_result(&change.data["object"]["value"])),
                     Some("ownership_transferred") => Some((
                         "TRANSFER",
                         json!({
@@ -1190,14 +1254,13 @@ fn recent_authorized_actions(
                 _ => None,
             };
             if let Some((kind, result)) = kind {
-                actions.push(json!({
-                    "event_id": event.event_id,
-                    "event_seq": event.seq,
-                    "sim_time_ms": event.sim_time_ms,
-                    "kind": kind,
-                    "status": "executed",
-                    "result": result,
-                }));
+                actions.push(completed_action(
+                    &event.event_id,
+                    event.seq,
+                    event.sim_time_ms,
+                    kind,
+                    result,
+                ));
             }
         }
     }
