@@ -36,6 +36,14 @@ fn actor(names: PlayerVocabulary, id: &str) -> String {
     }
 }
 
+fn conversation_participants(detail: &Detail) -> &[String] {
+    match detail {
+        Detail::Heard { speaker, .. } => std::slice::from_ref(speaker),
+        Detail::Said { audience, .. } => audience,
+        _ => &[],
+    }
+}
+
 // Only people in receipt-backed speech belong in the name comparison. A
 // name elsewhere in the authored roster must not change a visible label.
 fn conversation_labels<'a>(
@@ -46,12 +54,7 @@ fn conversation_labels<'a>(
     let mut name_counts = BTreeMap::new();
     let mut witnessed = Vec::new();
     for detail in scene.observations.iter().flat_map(|row| &row.details) {
-        let participants = match detail {
-            Detail::Heard { speaker, .. } => std::slice::from_ref(speaker),
-            Detail::Said { audience, .. } => audience.as_slice(),
-            _ => continue,
-        };
-        for id in participants.iter().map(String::as_str) {
+        for id in conversation_participants(detail).iter().map(String::as_str) {
             if id != "player" && seen.insert(id) {
                 let name = actor(names, id);
                 *name_counts.entry(name.clone()).or_insert(0) += 1;
@@ -167,13 +170,23 @@ fn describe(
     labels: &BTreeMap<&str, String>,
     row: &Observation,
     readable_archive_paper: bool,
+    with: Option<&str>,
 ) -> String {
     let speech_actor = |id: &str| labels.get(id).cloned().unwrap_or_else(|| actor(names, id));
     let mut lines = Vec::new();
-    if row.order_unknown {
-        lines.push("这几项的先后次序无法确认。".into());
-    }
     for item in &row.details {
+        // One receipt can hold several statements. A matching participant
+        // does not make the rest of this event part of the exchange.
+        if let Some(label) = with
+            && !conversation_participants(item)
+                .iter()
+                .any(|id| id != "player" && speech_actor(id) == label)
+        {
+            continue;
+        }
+        if row.order_unknown && lines.is_empty() {
+            lines.push("这几项的先后次序无法确认。".into());
+        }
         let line = match item {
             Detail::Heard {
                 speaker,
@@ -282,15 +295,17 @@ enum HistoryDisplay<'a> {
     Recent,
     All,
     Find(&'a str),
+    With(&'a str),
 }
 
 impl<'a> HistoryDisplay<'a> {
-    fn for_look(input: &'a str) -> Self {
+    fn for_look(input: &'a str, ordinary_offline: bool) -> Self {
         let args = input.strip_prefix("/look").unwrap_or_default().trim();
         let (mode, query) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
         match mode {
             "all" if query.is_empty() => Self::All,
             "find" => Self::Find(query.trim()),
+            "with" if ordinary_offline => Self::With(query.trim()),
             _ => Self::Recent,
         }
     }
@@ -324,9 +339,39 @@ fn context(
     // Format with the same full set of witnessed names as /look all.
     // Only the resulting player-visible text may participate in a match.
     let labels = conversation_labels(scene, names);
+    if let HistoryDisplay::With(label) = history {
+        if label.is_empty() {
+            lines.push("用法：/look with 对话中显示的完整称呼".into());
+        } else {
+            let recent: Vec<_> = scene
+                .observations
+                .iter()
+                .rev()
+                .map(|row| {
+                    describe(
+                        scene,
+                        names,
+                        &labels,
+                        row,
+                        readable_archive_paper,
+                        Some(label),
+                    )
+                })
+                .filter(|row| !row.is_empty())
+                .take(RECENT_OBSERVATIONS)
+                .collect();
+            if recent.is_empty() {
+                lines.push("没有匹配的对话。".into());
+            } else {
+                lines.push(format!("你听到此人说过、或你对其说过的话（最近至多 {RECENT_OBSERVATIONS} 次，含多人对话）："));
+                lines.extend(recent.into_iter().rev());
+            }
+        }
+        return lines.join("\n");
+    }
     let rows = scene.observations[skip..]
         .iter()
-        .map(|row| describe(scene, names, &labels, row, readable_archive_paper));
+        .map(|row| describe(scene, names, &labels, row, readable_archive_paper, None));
     if let HistoryDisplay::Find(query) = history {
         if query.is_empty() {
             lines.push("用法：/look find 关键词".into());
@@ -355,8 +400,11 @@ fn context(
 
 impl ProductSession {
     fn ordinary_offline_terminal(&self) -> bool {
+        self.interactive_terminal && self.ordinary_offline_console()
+    }
+
+    fn ordinary_offline_console(&self) -> bool {
         matches!(self.mode, ProductRunMode::OfflineFixture)
-            && self.interactive_terminal
             && !self.command_stream
             && !self.player_silent_control
             && self.meta.matched_study.is_none()
@@ -383,12 +431,8 @@ impl ProductSession {
     fn pending_input_orientation(&self) -> Option<&'static str> {
         // The cursor records a hold, not the previous question or answer.
         // Do not reconstruct either from a transcript or an interpreter.
-        (self.cursor.pending_interpretation
-            && !self.command_stream
-            && !self.player_silent_control
-            && self.meta.matched_study.is_none()
-            && matches!(self.mode, ProductRunMode::OfflineFixture))
-        .then_some(INPUT_ORIENTATION)
+        (self.cursor.pending_interpretation && self.ordinary_offline_console())
+            .then_some(INPUT_ORIENTATION)
     }
 
     fn opening_text(&self, banner: &Value, show_inherited_cue: bool) -> Result<(String, bool)> {
@@ -497,7 +541,7 @@ impl ProductSession {
         let mut lines = Vec::new();
         let labels = conversation_labels(&scene, names);
         for row in scene.observations.iter().filter(|row| row.seq > after) {
-            lines.push(describe(&scene, names, &labels, row, false));
+            lines.push(describe(&scene, names, &labels, row, false, None));
             receipts.push(row.receipt.receipt_id.clone());
         }
         let stop = if lines.is_empty() {
@@ -545,6 +589,7 @@ impl ProductSession {
                     &labels,
                     row,
                     self.ordinary_archive_paper(),
+                    None,
                 ));
                 if arrived && let Some(desc) = &scene.description {
                     lines.push(inline(desc));
@@ -609,7 +654,7 @@ impl ProductSession {
             "/look" => {
                 let mut text = self.inspection_text(
                     &self.scene()?,
-                    HistoryDisplay::for_look(input),
+                    HistoryDisplay::for_look(input, self.ordinary_offline_console()),
                     self.ordinary_archive_paper(),
                 );
                 if let Some(orientation) = self.pending_input_orientation() {
@@ -638,7 +683,8 @@ impl ProductSession {
             }
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
-                "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/look find 关键词 查找见闻原文；/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
+                "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/look find 关键词 查找见闻原文；{}/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
+                if self.ordinary_offline_console() { "/look with 完整称呼 回看最近对话；" } else { "" },
                 super::pacing::HELP
             ),
             _ => self.ordinary_action_text(out)?,
@@ -976,6 +1022,76 @@ mod tests {
     }
 
     #[test]
+    fn cold_conversation_recovers_exchanges_not_name_mentions() {
+        let (root, mut parent) = life("liv");
+        for i in 1..=5 {
+            parent
+                .dispatch(&format!("/whisper Kit | Crossing {i}"))
+                .unwrap();
+        }
+        parent
+            .dispatch(r#"/aside "Noor" "Kit" | At the bell."#)
+            .unwrap();
+        let branch = root.join("crossing");
+        parent.fork(branch.to_str().unwrap()).unwrap();
+        parent.dispatch("/whisper Kit | Parent only.").unwrap();
+        drop(parent);
+        let mut child = ProductSession::open(&branch, None).unwrap();
+        for recipient in ["player", "noor"] {
+            act_as(
+                &mut child,
+                "kit",
+                Action::Communicate {
+                    recipient_ids: vec![recipient.into()],
+                    channel: "whisper".into(),
+                    speech_text: format!("For {recipient} only."),
+                },
+            );
+        }
+        for _ in 0..6 {
+            child.dispatch("/whisper Noor | Has Kit left?").unwrap();
+        }
+        child.dispatch("go Bell Loft").unwrap();
+        child.pause().unwrap();
+        drop(child);
+
+        let mut cold = ProductSession::open(&branch, None).unwrap();
+        let before = cold.status().unwrap();
+        let head = cold.runtime.projection().unwrap();
+        let recent = cold.handle_line("/look");
+        assert!(!recent.contains("At the bell."));
+        let mentions = cold.handle_line("/look find Kit");
+        assert_eq!(mentions.matches("Has Kit left?").count(), 6);
+        let (with, error, window) = cold.handle_console_line("/look  with  Kit");
+        assert!(error.is_none() && matches!(window, ResponseWindow::Unchanged));
+        let lines: Vec<_> = with.lines().filter(|line| line.contains("：「")).collect();
+        assert_eq!(
+            lines,
+            [
+                "你对Kit低声说：「Crossing 3」",
+                "你对Kit低声说：「Crossing 4」",
+                "你对Kit低声说：「Crossing 5」",
+                "你对Noor、Kit低声说：「At the bell.」",
+                "Kit低声对你说：「For player only.」",
+            ],
+            "{with}"
+        );
+        assert!(with.contains("Bell Loft"));
+        assert!(cold.handle_line("/look with").contains("用法"));
+        let absent = cold.handle_line("/look with absent");
+        assert!(absent.contains("没有匹配") && !absent.contains("Has Kit left?"));
+        for label in ["kit", "Ki", "player", "At the bell.", "open-event-"] {
+            assert_eq!(cold.handle_line(&format!("/look with {label}")), absent);
+        }
+        assert_eq!(cold.handle_line("/look find Kit"), mentions);
+        assert_eq!(cold.handle_line("/look"), recent);
+        assert_eq!(cold.status().unwrap(), before);
+        assert_eq!(cold.runtime.replay_offline().unwrap(), head);
+        drop(cold);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn final_namesake_labels_stay_distinct_in_heard_and_authored_speech() {
         let root = std::env::temp_dir().join(format!(
             "realworld-namesakes-{}-{}",
@@ -1082,6 +1198,16 @@ mod tests {
         let found = cold.handle_line("/look find Second report.");
         assert!(found.lines().any(|line| line == heard[1]), "{found}");
         assert!(!found.contains("First report.") && !found.contains("Third report."));
+        let precise = cold.handle_line("/look with Ira（Engineer 1）");
+        assert!(
+            precise.contains(heard[1]) && precise.contains(&player_line),
+            "{precise}"
+        );
+        assert!(!precise.contains(heard[0]) && !precise.contains(heard[2]));
+        assert_eq!(
+            cold.handle_line("/look with Ira"),
+            cold.handle_line("/look with unknown")
+        );
         for line in heard.into_iter().chain([player_line.as_str()]) {
             assert!(look.lines().any(|row| row == line), "{look}");
         }
