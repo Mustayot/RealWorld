@@ -34,23 +34,7 @@ fn prepare(s: &mut ProductSession) {
     // with 19 fewer bytes of padding each, not by dropping any metadata.
     say(s, &format!("{:.<45}", WORDS[0]));
     s.player_speech(&format!("{:.<45}", WORDS[1])).unwrap();
-    let intent = ActionIntent::with_id(
-        "custody",
-        vec![ActionStep {
-            step_id: "key".into(),
-            depends_on: vec![],
-            action: Action::Transfer {
-                item_id: "key".into(),
-                to_actor_id: "kit".into(),
-            },
-        }],
-    )
-    .unwrap();
-    assert_eq!(
-        s.player_typed_action("Keep this safe.", "TRANSFER", intent)
-            .unwrap()["status"],
-        "Accepted"
-    );
+    give_key(s);
     s.player_speech(&format!("{:.<64}", WORDS[2])).unwrap();
     say(s, &format!("{:.<64}", WORDS[3]));
     for i in 0..24 {
@@ -421,5 +405,144 @@ fn check_return(repetition: Option<&str>) {
     let before = calls(&root);
     assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
     assert_eq!(calls(&root), before);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn give_key(s: &mut ProductSession) {
+    let intent = ActionIntent::with_id(
+        "custody",
+        vec![ActionStep {
+            step_id: "key".into(),
+            depends_on: vec![],
+            action: Action::Transfer {
+                item_id: "key".into(),
+                to_actor_id: "kit".into(),
+            },
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        s.player_typed_action("Keep this safe.", "TRANSFER", intent)
+            .unwrap()["status"],
+        "Accepted"
+    );
+}
+
+// Keep the policy and possession fixed. A second greeting or a nearby
+// voice must not erase the testimony before Kit gets a chance to act.
+#[test]
+fn a_return_encounter_outlasts_the_first_greeting_but_not_another_absence() {
+    let (root, mut parent) = role_tests::life("liv");
+    let tell = |s: &mut ProductSession, text: &str| {
+        role_tests::act_as(
+            s,
+            "noor",
+            Action::Communicate {
+                recipient_ids: vec!["kit".into()],
+                channel: "whisper".into(),
+                speech_text: text.into(),
+            },
+        );
+    };
+    give_key(&mut parent);
+    // Keep the two player statements outside the custody neighborhood.
+    for i in 0..4 {
+        tell(&mut parent, &format!("Boarding group {i}."));
+    }
+    for line in &WORDS[1..3] {
+        parent.dispatch(&format!("/say {line}")).unwrap();
+    }
+    for i in 0..20 {
+        tell(&mut parent, &format!("Crossing {i} has left."));
+    }
+    for (arm, greetings, intervening, transfer) in [
+        ("single", 1, 0, true),
+        ("follow-up", 2, 0, true),
+        ("interrupted", 1, 7, true),
+        ("absent", 0, 0, false),
+        ("aged", 1, 8, false),
+    ] {
+        let path = root.join(arm);
+        parent.fork(path.to_str().unwrap()).unwrap();
+        let mut s = ProductSession::open(&path, None).unwrap();
+        if intervening == 0 {
+            tell(&mut s, WORDS[3]);
+        }
+        for line in ["Good morning.", "It is windy."].iter().take(greetings) {
+            s.dispatch(&format!("/say {line}")).unwrap();
+        }
+        for i in 1..intervening {
+            tell(&mut s, &format!("The bell rang {i} times."));
+        }
+        if intervening > 0 {
+            tell(&mut s, WORDS[3]);
+        }
+        s.handle_event(PlayEvent::FocusLost).unwrap();
+        drop(s);
+        let mut s = ProductSession::open(&path, None).unwrap();
+        s.handle_event(PlayEvent::Resume).unwrap();
+        let plain = product_actor_sources(&s.runtime, &s.fixture, "kit").unwrap();
+        assert!(
+            !plain
+                .view
+                .received_messages
+                .iter()
+                .any(|m| WORDS[1..3].contains(&m.text.as_str()))
+        );
+        ACT.set(true);
+        let frame = s.handle_event(PlayEvent::Advance(1)).unwrap();
+        assert_eq!(
+            frame.stop,
+            if transfer {
+                StepStop::Visible
+            } else {
+                StepStop::QuietBound
+            },
+            "{arm}: {frame:?}"
+        );
+        assert!(!frame.text.contains(WORDS[3]));
+        let player = read_product_player(&s.runtime, &s.fixture).unwrap();
+        let returned: Vec<_> = player
+            .deliveries
+            .iter()
+            .filter(|d| d.item_id == "key" && d.currently_held)
+            .map(|d| d.receipt.receipt_id.clone())
+            .collect();
+        assert_eq!(returned.len(), usize::from(transfer));
+        assert_eq!(frame.receipts, returned);
+        for role in ["ActorIntent", "MindInterpreter"] {
+            let wire = fs::read(
+                path.join(EVIDENCE_DIR)
+                    .join(format!("step-000-kit-{role}.request.json")),
+            )
+            .unwrap();
+            let body = parse_json_persisted(&wire).unwrap();
+            let (state, _) = offline::ordered_input(&body).unwrap();
+            let messages = state["received_messages"].as_array().unwrap();
+            assert_eq!(
+                state["historical_receipt_ids"].as_array().unwrap().len(),
+                16
+            );
+            for line in &WORDS[1..3] {
+                assert_eq!(
+                    messages
+                        .iter()
+                        .any(|m| m["speaker_id"] == "player" && m["text"] == *line),
+                    transfer,
+                    "{arm} {role}"
+                );
+            }
+            eprintln!("{arm} {role}: {} bytes", wire.len());
+        }
+        assert_eq!(
+            s.runtime.replay_offline().unwrap(),
+            s.runtime.projection().unwrap()
+        );
+        drop(s);
+        let before = calls(&path);
+        assert_eq!(replay_session(&path).unwrap()["live_posts"], 0);
+        assert_eq!(calls(&path), before);
+    }
+    drop(parent);
     fs::remove_dir_all(root).unwrap();
 }
