@@ -126,16 +126,16 @@ Files covered: 158
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    183500  src/product/session/mod.rs
+    184170  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-     15189  src/product/session/pacing.rs
+     15433  src/product/session/pacing.rs
       6809  src/product/session/pacing/terminal.rs
      20306  src/product/session/pacing/tests.rs
-     42000  src/product/session/player_input.rs
+     42091  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     35414  src/product/session/presentation.rs
+     39864  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
      33156  src/product/session/role_tests.rs
       3100  src/product/session/semantic_display.rs
@@ -150,9 +150,9 @@ Files covered: 158
       5553  src/product/view/recall.rs
      14703  src/product/view/scene.rs
      71205  src/product/wire.rs
-      8919  src/product/world/archive.rs
+      9059  src/product/world/archive.rs
       2069  src/product/world/edition.rs
-     36068  src/product/world/mod.rs
+     36768  src/product/world/mod.rs
      25011  src/product/world/reviewed.rs
      14278  src/product/world/reviewed/casting.rs
      11459  src/product/world/reviewed/interpretation.rs

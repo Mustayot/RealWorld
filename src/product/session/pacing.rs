@@ -282,6 +282,9 @@ pub(super) fn return_visit(session: ProductSession, events: bool) -> Result<()> 
 }
 
 fn play_console(mut session: ProductSession, events: bool, returning: bool) -> Result<()> {
+    // Both event and ordinary line readers can serve a real terminal.
+    // Snapshot both ends before rendering the opening, including a cold return.
+    session.interactive_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     session.aside_receipts = Some(Default::default());
     let banner = session.banner();
     let (opening, held) = if returning {

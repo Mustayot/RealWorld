@@ -103,6 +103,37 @@ fn assert_success(output: &Output) {
     );
 }
 
+#[test]
+fn piped_play_keeps_the_existing_archive_paper_commands_and_receipts() {
+    let fixture = Fixture::new("piped-paper");
+    let replay = || {
+        let output = fixture.run("replay", "");
+        assert_success(&output);
+        let replay: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        replay["replayed_seq"].as_u64().unwrap()
+    };
+    let before = replay();
+    let label = fixture.run("play", "查看随身纸条\n/quit\n");
+    assert_success(&label);
+    assert_eq!(replay(), before);
+
+    for input in [
+        "/resume\n查看纸条\n/look all\n/quit\n",
+        "/look all\n/quit\n",
+    ] {
+        let result = fixture.run("play", input);
+        assert_success(&result);
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(
+            text.contains("随身纸条的interaction applied：inspect_note"),
+            "{text}"
+        );
+        assert!(!text.contains("你检查了随身纸条。"), "{text}");
+        assert_eq!(replay(), before + 1);
+    }
+}
+
 fn assert_storage_failure(output: &Output) {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
