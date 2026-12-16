@@ -297,6 +297,9 @@ does not teach the offline fixture to interpret other requests.
 If the role later receives an item, its exact label in the current
 `/look` inventory can also be used in this handoff form. For example,
 Noor can use `把key交给Kit` while `key` is held and Kit is in range.
+Both forms need a current local listener for an exact offline hint.
+Without one, the fixture cannot infer a delivery method. This is not a
+world rule against sending things elsewhere.
 This does not expose the original owner's private description. An old
 receipt is not current custody, and a name that matches more than one
 item or person does not select either.
@@ -378,6 +381,7 @@ Available commands:
 | `/look` | Inspect the current scene and up to five recent witnessed observations without advancing |
 | `/look all` | Inspect all witnessed observations available to the role, in order |
 | `/look find <text>` | In ordinary play or visit, show complete observations from `/look all` whose displayed text contains this exact, case-sensitive phrase |
+| `/look with <label>` | In ordinary offline play or visit, recall up to five recent witnessed exchanges with the exact label shown in dialogue |
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
@@ -399,7 +403,12 @@ sixteen distinct, exact names in straight double quotes, separated by
 spaces. Names containing a double quote are not supported. If any listener
 is missing, repeated or ambiguous, no one receives the message. Use
 `/look find Wait by the bell.` on each return to see whom you told.
-Delivery does not imply agreement or a reply.
+If you remember the person but not the words, try `/look with Kit`.
+This shows the latest five observations in which you heard Kit speak or
+spoke to Kit, including group audiences, in their original order. A
+mention of Kit in a whisper to Noor does not count. For namesakes, copy
+the full label from the current `/look all` display. This reads past
+speech, not who is nearby now. Delivery does not imply agreement or a reply.
 
 Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,
