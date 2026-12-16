@@ -878,3 +878,59 @@ fn an_incomplete_or_aborted_edition_choice_never_creates_a_save() {
         try_visit("1\n2\n/quit\n");
     }
 }
+
+#[test]
+fn a_cold_fork_cannot_guess_a_handoff_to_someone_left_behind() {
+    let parent = Fixture::empty("pier-with-key");
+    let away = Fixture::empty("upstairs-with-key");
+    let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let started = visit(&format!(
+        "1\n{}\n{}\n1\n/resume\n/fork {}\n/quit\n",
+        opening.display(),
+        parent.0.display(),
+        away.0.display(),
+    ));
+    assert_success(&started);
+    let open = |save: &Fixture, commands: &str| {
+        let result = visit(&format!("2\n{}\n{commands}\n/quit\n", save.0.display()));
+        assert_success(&result);
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let pier = replay(&parent);
+    let choice = "/resume\n把Iron key交给Noor\n/look";
+    let held = "你手里有Iron key。";
+    let given = "Iron key 转归Noor持有。";
+    open(&away, "/resume\ngo upstairs");
+    let loft = replay(&away);
+    assert_eq!(loft["player_view"]["location_id"], "loft");
+
+    // Same name and custody, but no local listener in this branch. Do
+    // not invent a way to deliver it, or claim that delivery is impossible.
+    let distant = open(&away, choice);
+    assert!(distant.contains("离线模拟无法判断这次尝试"), "{distant}");
+    assert!(!distant.contains(given), "{distant}");
+    assert_eq!(replay(&away), loft);
+    assert!(open(&away, "/look").contains(held));
+    assert_eq!(replay(&parent), pier);
+
+    let local = open(&parent, choice);
+    assert!(local.contains(given), "{local}");
+    let changed = replay(&parent);
+    assert_eq!(
+        changed["replayed_seq"].as_u64().unwrap(),
+        pier["replayed_seq"].as_u64().unwrap() + 1
+    );
+    let cold = open(&parent, "/look");
+    assert!(cold.contains(given) && !cold.contains(held), "{cold}");
+
+    // The same choice is still available after physically returning.
+    let restored = open(&away, "/resume\ngo South Pier\n把Iron key交给Noor\n/look");
+    assert!(restored.contains(given), "{restored}");
+    let returned = replay(&away);
+    assert_eq!(returned["player_view"]["location_id"], "pier");
+    assert_eq!(
+        returned["replayed_seq"].as_u64().unwrap(),
+        loft["replayed_seq"].as_u64().unwrap() + 2
+    );
+    assert_eq!(replay(&parent), changed);
+}

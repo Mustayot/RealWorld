@@ -1142,22 +1142,14 @@ impl ProductSession {
                 if let Some((item, recipient)) = scoped.reviewed_transfer_match(text)
                     && scene.held.iter().any(|(id, _)| id == item)
                 {
-                    // Receiving an item does not invent a remote delivery.
-                    // Require the same current local audience used by the
-                    // ordinary console before offering this new exact hint.
-                    let in_range = if first == Some(item) {
-                        let view = read_product_player(&self.runtime, &self.fixture)?;
-                        crate::product_view::listeners(
-                            &self.runtime.projection()?,
-                            &self.fixture,
-                            &view,
-                        )?
+                    // Only suggest a direct offline handoff to a current
+                    // listener, whether the player started with the item or
+                    // received it later. This is not a world-distance rule.
+                    if self
+                        .player_local_listeners()?
                         .iter()
                         .any(|id| id == recipient)
-                    } else {
-                        true
-                    };
-                    if in_range {
+                    {
                         vocabulary = scoped;
                     }
                 }
