@@ -1115,3 +1115,115 @@ fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+// A characterization of ordinary offline decisions, not a prescription for
+// how long travel should take. Neither responder receives a branch name.
+#[test]
+fn departure_clock_common_checkpoint() {
+    let parent = init("departure", INPUT);
+    let mut origin = ProductSession::open(&parent, None).unwrap();
+    // The early entry starts at source time 500 ms, not at the simulation clock's seed.
+    let initial_sim = origin.runtime.projection().unwrap().sim_time_ms;
+    let deadline_elapsed = 1500 - 500;
+    origin.dispatch("wait 999 ms").unwrap();
+    let start = origin.runtime.projection().unwrap();
+    assert_eq!(start.sim_time_ms.checked_sub(initial_sim), Some(999));
+    let attempt = "go Salt Garden";
+    for (name, decision) in [("one", "act"), ("two", "open_proposal"), ("three", "stay")] {
+        let root = parent.join(name);
+        let fork = origin.fork(root.to_str().unwrap()).unwrap();
+        assert_eq!(fork["common_history_open_head_digest"], start.head_digest);
+        let mut s = ProductSession::open(&root, None).unwrap();
+        let before = s.runtime.projection().unwrap();
+        assert_eq!(before.sim_time_ms, start.sim_time_ms);
+        let view = product_player_sources(&s.runtime, &s.fixture).unwrap().view;
+        assert_eq!(view.location_id.as_deref(), Some("quay"));
+        assert!(view.reachable_location_ids.iter().any(|id| id == "garden"));
+        if decision != "stay" {
+            let reply = if decision == "act" {
+                json!({"kind":"act","action":{"kind":"MOVE","destination_id":"garden"}})
+            } else {
+                let state = crate::product_view::witnessed_state(&s.runtime, &view, &[]).unwrap();
+                let position = state["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| {
+                        row["subject_ref"] == "player" && row["predicate"] == "position_changed"
+                    })
+                    .unwrap();
+                let receipt = position["receipt_id"].as_str().unwrap();
+                assert_eq!(before.knowledge_receipts[receipt].observer_id, "player");
+                let cause = "The route from the Chart House to the Salt Garden is open.";
+                json!({"kind":"open_proposal","open_proposal":{
+                    "disposition":"propose","reasoning_summary":format!("{attempt}: {cause}"),
+                    "evidence_refs":[receipt],"unknowns":[],
+                    "changes":[{"op":"fact_assert","op_key":"walk","subject_ref":"player",
+                        "predicate":"position_changed","object":{"kind":"ref","value":"garden"},
+                        "source_refs":[receipt],"qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
+                    "player_choice":{"attempt":attempt,"consequences":["walk"]}})
+            };
+            consequence_tests::next_player(reply);
+            let out = s.dispatch(attempt).unwrap();
+            assert_eq!(out["decision"]["kind"], decision, "{out}");
+        }
+        let arrival = s.runtime.projection().unwrap();
+        let player = read_product_player(&s.runtime, &s.fixture).unwrap();
+        let destination = if decision == "stay" { "quay" } else { "garden" };
+        assert_eq!(player.location_id.as_deref(), Some(destination));
+        let elapsed = arrival.sim_time_ms.checked_sub(start.sim_time_ms).unwrap();
+        let since_entry = arrival.sim_time_ms.checked_sub(initial_sim).unwrap();
+        let timely = since_entry <= deadline_elapsed;
+        if decision == "stay" {
+            assert_eq!(arrival, before);
+        } else {
+            assert_eq!(arrival.seq, before.seq + 1);
+        }
+        assert_eq!(holdings(&s)[1].1, "ina");
+        npc_handoff();
+        let outcome = s.run_decisions(Some("ina")).unwrap();
+        let handoff = &outcome["actor_outcomes"][0];
+        assert_eq!(handoff["actor_id"], "ina");
+        assert_eq!(
+            handoff["decision"]["action"]["kind"], "TRANSFER",
+            "{handoff}"
+        );
+        let after = s.runtime.projection().unwrap();
+        eprintln!(
+            "{decision}: elapsed={elapsed} ms, timely={timely}, custody={:?}",
+            holdings(&s)
+        );
+        assert_eq!(
+            holdings(&s),
+            [
+                ("blue".into(), "player".into()),
+                ("green".into(), if timely { "sol" } else { "ina" }.into())
+            ],
+            "{outcome}"
+        );
+        let sol = read_product_actor(&s.runtime, &s.fixture, "sol").unwrap();
+        assert_eq!(
+            sol.deliveries
+                .iter()
+                .any(|d| d.currently_held && d.item_id == "green"),
+            timely
+        );
+        assert!(
+            !read_product_player(&s.runtime, &s.fixture)
+                .unwrap()
+                .deliveries
+                .iter()
+                .any(|d| d.item_id == "green")
+        );
+        drop(s);
+        let replay = replay_session(&root).unwrap();
+        assert_eq!(replay["live_posts"], 0);
+        assert_eq!(replay["replayed_seq"], after.seq);
+        assert!(!replay.to_string().contains(SECRET));
+        let cold = ProductSession::open(&root, None).unwrap();
+        assert_eq!(cold.runtime.projection().unwrap(), after);
+    }
+    assert_eq!(origin.runtime.projection().unwrap(), start);
+    drop(origin);
+    fs::remove_dir_all(parent).unwrap();
+}
