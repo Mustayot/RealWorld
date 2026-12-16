@@ -674,7 +674,14 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     println!("现在可进入试玩：运行 realworld_demo visit，选 1「新生活」。");
     let shown = inline(target);
     if shown == target.as_str() && normalize_input_line(target) == target.as_str() {
-        println!("创作输出目录（不加引号）：\n{shown}");
+        // A later terminal visit treats bare b and q as navigation, even
+        // when this edition was created with scripted input.
+        let prefix = if matches!(shown.as_str(), "b" | "q") {
+            "./"
+        } else {
+            ""
+        };
+        println!("创作输出目录（不加引号）：\n{prefix}{shown}");
     } else {
         println!("请填写本次 --output 指定目录的可输入路径，不要填原稿或开局文件。");
     }
