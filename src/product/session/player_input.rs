@@ -396,10 +396,8 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
         };
     }
 
-    if let Some(rest) =
-        strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "])
-    {
-        let Some((target_id, affordance_id)) = vocabulary.investigation(rest.trim()) else {
+    if let Some(label) = inspection_label(input) {
+        let Some((target_id, affordance_id)) = vocabulary.investigation(label) else {
             return RecognizedInput::NaturalLanguage;
         };
         return RecognizedInput::Action {
@@ -437,6 +435,10 @@ fn recognize_input(vocabulary: PlayerVocabulary, input: &str) -> RecognizedInput
     }
 
     RecognizedInput::NaturalLanguage
+}
+
+pub(super) fn inspection_label(input: &str) -> Option<&str> {
+    strip_any_prefix(input, &["调查", "查看", "检查", "翻看", "阅读", "inspect "]).map(str::trim)
 }
 
 fn strip_any_prefix<'a>(input: &'a str, prefixes: &[&str]) -> Option<&'a str> {

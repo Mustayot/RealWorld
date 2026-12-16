@@ -28,6 +28,7 @@ pub use archive::{
     ARCHIVE_CABINET_ID, ARCHIVE_KEY_ID, ARCHIVE_UNLOCK_AFFORDANCE, ARCHIVE_WORLD_ID,
     PRODUCT_LOCATION_IDS, PRODUCT_NPC_IDS, PRODUCT_WORLD_ID, SEALED_RECORD_ID,
 };
+pub(crate) use archive::{ARCHIVE_PAPER_ID, ARCHIVE_PAPER_INSPECTION};
 pub use seed::{ProductSeedSummary, seed_open_runtime};
 pub use snowbound_inn::{MOUNTAIN_INN_WORLD_ID, SNOWBOUND_INN_WORLD_ID};
 
@@ -206,6 +207,7 @@ pub(crate) struct PlayerVocabulary<'a> {
     definition: &'a Definition,
     offline_reviewed_transfer: bool,
     witnessed_received_item: Option<&'a str>,
+    offline_held_archive_paper: bool,
 }
 
 impl<'a> PlayerVocabulary<'a> {
@@ -307,7 +309,20 @@ impl<'a> PlayerVocabulary<'a> {
     }
 
     pub(crate) fn investigation(self, text: &str) -> Option<(&'static str, &'static str)> {
-        find_interaction(self.shortcuts()?.investigations, text)
+        let shortcuts = self.shortcuts()?.investigations;
+        if self.offline_held_archive_paper && self.item_name(ARCHIVE_PAPER_ID) == Some(text) {
+            return shortcuts.iter().find_map(|entry| {
+                (entry.target_id == ARCHIVE_PAPER_ID
+                    && entry.affordance_id == ARCHIVE_PAPER_INSPECTION)
+                    .then_some((entry.target_id, entry.affordance_id))
+            });
+        }
+        find_interaction(shortcuts, text)
+    }
+
+    pub(crate) fn with_offline_held_archive_paper(mut self) -> Self {
+        self.offline_held_archive_paper = true;
+        self
     }
 
     pub(crate) fn interaction(self, text: &str) -> Option<(&'static str, &'static str)> {
@@ -460,6 +475,7 @@ impl ProductWorldFixture {
             definition: &self.definition,
             offline_reviewed_transfer: false,
             witnessed_received_item: None,
+            offline_held_archive_paper: false,
         }
     }
 

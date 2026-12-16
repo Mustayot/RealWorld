@@ -551,6 +551,7 @@ pub struct ProductSession {
     mode: ProductRunMode,
     control_fenced: bool,
     command_stream: bool, // opt-in process policy, never inherited by an interactive session
+    interactive_terminal: bool, // attached by the console, never persisted or inherited
     _writer_lock: File,
     player_silent_control: bool,
     repair_once: bool,
@@ -763,6 +764,7 @@ impl ProductSession {
             mode,
             control_fenced: false,
             command_stream: false,
+            interactive_terminal: false,
             _writer_lock: writer_lock,
             player_silent_control: false,
             repair_once: false,
@@ -1159,6 +1161,16 @@ impl ProductSession {
                     }
                 }
             }
+        }
+        // The full inventory label is useful only while this exact prop is
+        // still in the player's existing receipt-backed current inventory.
+        let paper = crate::product_world::ARCHIVE_PAPER_ID;
+        if self.ordinary_archive_paper()
+            && let Some(label) = player_input::inspection_label(text)
+            && vocabulary.item_name(paper) == Some(label)
+            && self.scene()?.held.iter().any(|(id, _)| id == paper)
+        {
+            vocabulary = vocabulary.with_offline_held_archive_paper();
         }
         match player_input::classify(vocabulary, text)? {
             PlayerInput::Action { label, intent } => {

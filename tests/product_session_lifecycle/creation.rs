@@ -433,6 +433,38 @@ fn completed_edition_hands_both_authored_starts_to_visit() {
 }
 
 #[test]
+fn creation_handoff_distinguishes_literal_directories_from_visit_controls() {
+    let work = Fixture::empty("literal-edition-path");
+    fs::create_dir_all(&work.0).unwrap();
+    fs::write(work.0.join("premise.txt"), PREMISE).unwrap();
+    fs::write(work.0.join("notes.txt"), NOTES).unwrap();
+    for (name, expected) in [("b", "./b"), ("q", "./q"), ("q notes", "q notes")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+            .current_dir(&work.0)
+            .args([
+                "create",
+                "--output",
+                name,
+                "--source",
+                "premise.txt",
+                "--source",
+                "notes.txt",
+            ])
+            .output_with_input(format!("{CAST}{REVIEW}").as_bytes())
+            .unwrap();
+        assert_success(&output);
+        let text = String::from_utf8(output.stdout).unwrap();
+        let path = text
+            .lines()
+            .skip_while(|line| !line.starts_with("创作输出目录"))
+            .nth(1)
+            .unwrap();
+        assert_eq!(path, expected);
+        assert!(work.0.join(path).join("origin.json").is_file());
+    }
+}
+
+#[test]
 fn elapsed_time_does_not_turn_a_later_start_into_a_shared_memory() {
     let work = Fixture::empty("dated-roles");
     assert_success(&timeline(&work.0, "499 500", "500", "yes\nyes\n"));
