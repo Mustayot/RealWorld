@@ -201,8 +201,8 @@ impl ProductWorldFixture {
     /// the player. A path change while reading the menu cannot switch lives.
     pub(crate) fn choose_entry(
         path: &Path,
-        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
-    ) -> Result<Self> {
+        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<EditionChoice>,
+    ) -> Result<Option<Self>> {
         Self::choose_world(ReviewedWorld::read(path)?, choose)
     }
 
@@ -302,18 +302,22 @@ impl ProductWorldFixture {
 
     fn choose_world(
         mut world: ReviewedWorld,
-        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<usize>,
-    ) -> Result<Self> {
+        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<EditionChoice>,
+    ) -> Result<Option<Self>> {
         let options = world.options()?;
         let entry = &world.index.as_ref().ok_or_else(invalid)?.entry_id;
-        let index = choose(&world.world_id, entry, &options)?;
+        let index = match choose(&world.world_id, entry, &options)? {
+            EditionChoice::Select(index) => index,
+            EditionChoice::Cancel => return Ok(None),
+            EditionChoice::Back => return Err(invalid()),
+        };
         let id = options
             .get(index)
             .ok_or_else(|| Error::new("INVALID_SCHEMA"))?
             .id
             .to_owned();
         world.select(Some(&id))?;
-        Self::compile_reviewed(world)
+        Self::compile_reviewed(world).map(Some)
     }
 
     pub(crate) fn player_role(&self) -> Option<Value> {

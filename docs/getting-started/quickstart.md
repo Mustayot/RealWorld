@@ -281,8 +281,13 @@ improvise replies.
 When choosing from a compiled edition in an offline terminal, use
 `b` at the role prompt to go back to the start list without reopening
 the edition. Use `q` at either menu to cancel before creating a save.
-Direct origin files, configured visits and scripted input do not use
-these controls.
+The offline terminal also accepts `q` at the main menu, path prompts and
+direct-file role menu. At a path prompt use `b` to return to the main
+menu, or `./b` and `./q` for literal filenames. A missing opening can
+be corrected before choosing a save. If the destination is occupied,
+enter an empty or new directory without repeating the role selection.
+Malformed material and initialization errors still stop the visit.
+Configured visits and scripted input do not use these controls.
 
 For a supported offline handoff in this opening, play as Liv and wait
 until Noor is in the same room. If `/look` still lists the Iron key among

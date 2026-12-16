@@ -84,11 +84,6 @@ fn show_roles(world: &str, entry: &str, choices: &[RoleOption<'_>]) {
     }
 }
 
-fn choose_role(world: &str, entry: &str, choices: &[RoleOption<'_>]) -> Result<usize> {
-    show_roles(world, entry, choices);
-    ordinal("输入角色序号", choices.len())
-}
-
 fn select_edition_choice(
     choices: usize,
     allow_back: bool,
@@ -133,15 +128,103 @@ fn edition_choice(
     })
 }
 
-fn new_life(config: Option<&Path>) -> Result<Option<PathBuf>> {
-    let file = ask("选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）")?;
-    let root = PathBuf::from(ask("新存档目录（请用空目录，路径不用引号）")?);
-    let path = Path::new(&file);
+#[derive(Debug, Eq, PartialEq)]
+enum VisitPath {
+    Selected(PathBuf),
+    Back,
+    Cancel,
+}
+
+fn select_path(
+    mut read: impl FnMut(bool) -> Result<String>,
+    mut accepts: impl FnMut(&Path) -> io::Result<bool>,
+) -> Result<VisitPath> {
+    let mut repeated = false;
+    loop {
+        let answer = read(repeated)?;
+        match answer.as_str() {
+            "b" => return Ok(VisitPath::Back),
+            "q" => return Ok(VisitPath::Cancel),
+            "" => {}
+            _ => {
+                let path = PathBuf::from(answer);
+                if accepts(&path).map_err(|_| Error::new("STORAGE_ERROR"))? {
+                    return Ok(VisitPath::Selected(path));
+                }
+            }
+        }
+        repeated = true;
+    }
+}
+
+fn prompt_path(
+    prompt: &str,
+    navigable: bool,
+    retry: &str,
+    accepts: impl FnMut(&Path) -> io::Result<bool>,
+) -> Result<VisitPath> {
+    if !navigable {
+        return ask(prompt).map(PathBuf::from).map(VisitPath::Selected);
+    }
+    let prompt = format!("{prompt}（b 返回首页，q 取消；同名路径请加 ./）");
+    select_path(
+        |repeated| {
+            if repeated {
+                println!("{retry}");
+            }
+            read_answer(&prompt)
+        },
+        accepts,
+    )
+}
+
+fn entry_exists(path: &Path) -> io::Result<bool> {
+    // Existing entries still go through the original reader, including
+    // malformed files and links whose targets cannot be opened.
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn destination_available(path: &Path) -> io::Result<bool> {
+    // This read-only hint must not create anything or replace the final
+    // initializer check. Leave links to the existing initializer as well.
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_symlink() => Ok(true),
+        Ok(meta) if meta.is_dir() => Ok(path.read_dir()?.next().transpose()?.is_none()),
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
+    let source = prompt_path(
+        "选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）",
+        navigable,
+        "未找到开局。请改填开局文件或创作输出目录。",
+        entry_exists,
+    )?;
+    let VisitPath::Selected(path) = source else {
+        return Ok(source);
+    };
+    let output_prompt = "新存档目录（请用空目录，路径不用引号）";
+    let destination = prompt_path(output_prompt, navigable, "请输入存档路径。", |_| {
+        Ok(true)
+    })?;
+    let VisitPath::Selected(mut root) = destination else {
+        return Ok(destination);
+    };
+    let path = path.as_path();
     let fixture = if path
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
     {
-        let navigable = config.is_none() && io::stdin().is_terminal() && io::stdout().is_terminal();
         ProductWorldFixture::choose_edition(
             path,
             navigable,
@@ -168,55 +251,66 @@ fn new_life(config: Option<&Path>) -> Result<Option<PathBuf>> {
             },
         )?
     } else {
-        Some(ProductWorldFixture::choose_entry(path, choose_role)?)
+        ProductWorldFixture::choose_entry(path, |world, entry, choices| {
+            show_roles(world, entry, choices);
+            edition_choice("输入角色序号", choices.len(), navigable, false)
+        })?
     };
     let Some(fixture) = fixture else {
-        return Ok(None);
+        return Ok(VisitPath::Cancel);
     };
+    // Keep the already validated fixture, even if the source changes while
+    // correcting the destination. Never retry an actual initialization.
+    if navigable && !destination_available(&root).map_err(|_| Error::new("STORAGE_ERROR"))? {
+        let retry = "目录已被占用或不能用作存档。请选择新目录或空目录。";
+        println!("{retry}");
+        let corrected = prompt_path(output_prompt, true, retry, destination_available)?;
+        let VisitPath::Selected(path) = corrected else {
+            return Ok(corrected);
+        };
+        root = path;
+    }
     init_fixture_with_config(&root, fixture, config)?;
-    Ok(Some(root))
+    Ok(VisitPath::Selected(root))
 }
 
-fn select_saved_path(
-    mut read: impl FnMut(bool) -> Result<String>,
-    mut check_save_entry: impl FnMut(&Path) -> io::Result<()>,
-) -> Result<PathBuf> {
-    let mut repeated = false;
+fn check_save_entry(path: &Path) -> io::Result<bool> {
+    entry_exists(&path.join(META_FILE))
+}
+
+fn select_life(config: Option<&Path>, navigable: bool) -> Result<Option<(PathBuf, bool)>> {
     loop {
-        let path = PathBuf::from(read(repeated)?);
-        if !path.as_os_str().is_empty() {
-            match check_save_entry(&path) {
-                Ok(()) => return Ok(path),
-                Err(error) => match error.kind() {
-                    ErrorKind::NotFound | ErrorKind::NotADirectory => {}
-                    _ => return Err(Error::new("STORAGE_ERROR")),
-                },
+        let prompt = if navigable {
+            "1 新生活　2 继续存档或分支（q 取消）"
+        } else {
+            "1 新生活　2 继续存档或分支"
+        };
+        let returning = match read_answer(prompt)?.as_str() {
+            "1" => false,
+            "2" => true,
+            "q" if navigable => return Ok(None),
+            _ if navigable => {
+                println!("请输入 1 或 2，或选 q 取消。");
+                continue;
             }
+            _ => return Err(Error::new("INVALID_SCHEMA")),
+        };
+        let choice = if returning {
+            prompt_path(
+                "已有存档或分支的目录",
+                navigable,
+                "未找到存档。请改填存档或分支目录，不要填创作输出目录。",
+                check_save_entry,
+            )?
+        } else {
+            new_life(config, navigable)?
+        };
+        match choice {
+            VisitPath::Selected(root) => return Ok(Some((root, returning))),
+            VisitPath::Back => continue,
+            VisitPath::Cancel => return Ok(None),
         }
-        repeated = true;
     }
-}
-
-fn check_save_entry(path: &Path) -> io::Result<()> {
-    // An existing entry belongs to the original opener, even when it
-    // is not a regular file or a link target cannot be read.
-    path.join(META_FILE).symlink_metadata().map(|_| ())
-}
-
-fn saved_life(config: Option<&Path>) -> Result<PathBuf> {
-    let prompt = "已有存档或分支的目录";
-    if config.is_some() || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return ask(prompt).map(PathBuf::from);
-    }
-    select_saved_path(
-        |repeated| {
-            if repeated {
-                println!("未找到存档。请改填存档或分支目录，不要填创作输出目录。");
-            }
-            read_answer(prompt)
-        },
-        check_save_entry,
-    )
 }
 
 fn options(args: &[String]) -> Result<(bool, Option<&Path>)> {
@@ -247,16 +341,10 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     if terminal && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return Err(Error::new("UNSUPPORTED"));
     }
-    let (root, returning) = match ask("1 新生活　2 继续存档或分支")?.as_str() {
-        "1" => match new_life(config)? {
-            Some(root) => (root, false),
-            None => {
-                println!("已取消，未创建存档。");
-                return Ok(());
-            }
-        },
-        "2" => (saved_life(config)?, true),
-        _ => return Err(Error::new("INVALID_SCHEMA")),
+    let navigable = config.is_none() && io::stdin().is_terminal() && io::stdout().is_terminal();
+    let Some((root, returning)) = select_life(config, navigable)? else {
+        println!("已取消，未创建存档。");
+        return Ok(());
     };
     let mut session = ProductSession::open(root, config)?;
     if config.is_none() {
@@ -281,22 +369,99 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn path_controls_stop_before_lookup_and_literal_names_still_work() {
+        for (answer, expected) in [("b", VisitPath::Back), ("q", VisitPath::Cancel)] {
+            let mut inputs = [answer, "not consumed"].into_iter();
+            let actual = select_path(
+                |_| Ok(inputs.next().unwrap().to_owned()),
+                |_| panic!("control read as a path"),
+            )
+            .unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(inputs.next(), Some("not consumed"));
+        }
+        for name in ["./b", "./q"] {
+            let actual = select_path(
+                |_| Ok(name.to_owned()),
+                |path| {
+                    assert_eq!(path, Path::new(name));
+                    Ok(true)
+                },
+            )
+            .unwrap();
+            assert_eq!(actual, VisitPath::Selected(PathBuf::from(name)));
+        }
+    }
+
+    #[test]
+    fn destination_correction_keeps_the_validated_role_and_never_reserves_a_save() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "realworld-visit-retry-{}-{stamp}",
+            std::process::id()
+        ));
+        let source = root.join("ferry.json");
+        let fresh = root.join("fresh");
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(!entry_exists(&source).unwrap());
+        fs::write(
+            &source,
+            include_bytes!("../../../docs/examples/ferry-dawn.json"),
+        )
+        .unwrap();
+        let cancel =
+            ProductWorldFixture::choose_entry(&source, |_, _, _| Ok(EditionChoice::Cancel))
+                .unwrap();
+        assert!(cancel.is_none());
+        let selected = ProductWorldFixture::choose_entry(&source, |_, _, choices| {
+            assert_eq!(choices[1].name, "Noor");
+            fs::write(&source, b"changed during selection").unwrap();
+            Ok(EditionChoice::Select(1))
+        })
+        .unwrap()
+        .unwrap();
+        let mut inputs = [&root, &source, &fresh, &empty].into_iter();
+        let path = select_path(
+            |_| Ok(inputs.next().unwrap().to_string_lossy().into_owned()),
+            destination_available,
+        )
+        .unwrap();
+        assert_eq!(path, VisitPath::Selected(fresh.clone()));
+        assert_eq!(inputs.next(), Some(&empty));
+        assert!(destination_available(&empty).unwrap());
+        assert!(!fresh.exists());
+        assert_eq!(selected.player_role().unwrap()["name"], "Noor");
+        // The path can become occupied after the hint: final initialization
+        // still refuses it without consuming the other answer or overwriting.
+        fs::write(&fresh, b"already here").unwrap();
+        let error = init_fixture_with_config(&fresh, selected, None).unwrap_err();
+        assert_eq!(error.code(), "OUTPUT_NOT_EMPTY");
+        assert_eq!(fs::read(&fresh).unwrap(), b"already here");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn terminal_can_correct_a_missing_save_without_consuming_play_input() {
         let mut inputs = ["", "missing", "edition", "my save", "/look"].into_iter();
         let mut prompts = Vec::new();
-        let save = select_saved_path(
+        let save = select_path(
             |repeated| {
                 prompts.push(repeated);
                 Ok(inputs.next().unwrap().into())
             },
             |path| match path.to_str().unwrap() {
-                "missing" | "edition" => Err(ErrorKind::NotFound.into()),
-                "my save" => Ok(()),
+                "missing" | "edition" => Ok(false),
+                "my save" => Ok(true),
                 answer => panic!("unexpected path: {answer}"),
             },
         )
         .unwrap();
-        assert_eq!(save, PathBuf::from("my save"));
+        assert_eq!(save, VisitPath::Selected(PathBuf::from("my save")));
         assert_eq!(prompts, [false, true, true, true]);
         assert_eq!(inputs.next(), Some("/look"));
     }
@@ -321,7 +486,7 @@ mod tests {
 
         let mut answers = [source, edition, malformed.clone()].into_iter();
         let mut prompts = Vec::new();
-        let selected = select_saved_path(
+        let selected = select_path(
             |repeated| {
                 prompts.push(repeated);
                 Ok(answers.next().unwrap().to_string_lossy().into_owned())
@@ -330,15 +495,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prompts, [false, true, true]);
-        assert_eq!(selected, malformed);
-        let error = ProductSession::open(selected, None).err().unwrap();
+        assert_eq!(selected, VisitPath::Selected(malformed.clone()));
+        let error = ProductSession::open(malformed, None).err().unwrap();
         assert_eq!(error.code(), "STORAGE_ERROR");
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn save_selection_stops_on_unreadable_paths_or_eof() {
-        let err = select_saved_path(
+        let err = select_path(
             |repeated| {
                 assert!(!repeated);
                 Ok("unreadable".into())
@@ -350,11 +515,7 @@ mod tests {
 
         let eof = Err(Error::new("INVALID_SCHEMA"));
         let mut answers = [Ok("missing".into()), eof].into_iter();
-        let err = select_saved_path(
-            |_| answers.next().unwrap(),
-            |_| Err(io::ErrorKind::NotFound.into()),
-        )
-        .unwrap_err();
+        let err = select_path(|_| answers.next().unwrap(), |_| Ok(false)).unwrap_err();
         assert_eq!(err.code(), "INVALID_SCHEMA");
     }
 
