@@ -67,7 +67,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1085,9 +1085,39 @@ impl ProductSession {
         }))
     }
 
+    fn ordinary_quoted_exit(
+        &self,
+        text: &str,
+        vocabulary: PlayerVocabulary<'_>,
+    ) -> Result<Option<PlayerIntentEnvelope>> {
+        if !matches!(self.mode, ProductRunMode::OfflineFixture)
+            || self.command_stream
+            || self.meta.matched_study.is_some()
+            || self.player_silent_control
+            || !io::stdin().is_terminal()
+            || !io::stdout().is_terminal()
+        {
+            return Ok(None);
+        }
+        let Some(label) = player_input::quoted_exit_label(text) else {
+            return Ok(None);
+        };
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        let exits = view
+            .reachable_location_ids
+            .iter()
+            .filter_map(|id| vocabulary.location_name(id).map(|name| (id.as_str(), name)));
+        player_input::unique_quoted_exit(label, exits)
+            .map(|id| player_input::verified_literal_exit(text, id))
+            .transpose()
+    }
+
     fn player_action_or_speech(&mut self, text: &str) -> Result<Value> {
         self.ensure_running()?;
         let mut vocabulary = self.fixture.player_vocabulary();
+        if let Some(literal) = self.ordinary_quoted_exit(text, vocabulary)? {
+            return self.player_model_action(literal);
+        }
         let scene;
         if matches!(&self.mode, ProductRunMode::OfflineFixture)
             && !self.command_stream

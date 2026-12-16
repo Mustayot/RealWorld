@@ -392,7 +392,10 @@ Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,
 not a menu or a limit on what the player may try. The offline control
 can follow an exact hint such as `go 阅览室` in the archive. It cannot
-interpret an unfamiliar attempt. A proposal alone is not an observation.
+interpret an unfamiliar attempt. In an ordinary offline terminal, quote
+a currently offered exit's full displayed name if it contains punctuation,
+for example `go "Bell Loft, East"`. The route still has to remain available.
+A proposal alone is not an observation.
 
 The [scene account](../../src/product/view/scene.rs) uses authorized
 receipts, not the transcript. A correction can withdraw a prior observation
