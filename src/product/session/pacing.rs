@@ -4,6 +4,7 @@ use super::{
     ProductSession, ResponseWindow, StepStop, TRANSCRIPT_FILE, append_transcript,
     normalize_input_line,
 };
+use crate::product_view::scene::{Detail, Observation, Scene};
 use crate::{Error, Result};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -214,6 +215,64 @@ impl Reader {
     }
 }
 
+// Read only a small tail of the Scene already loaded for this opening.
+// Don't search past a newer informative or ambiguous observation.
+const RETURN_SPEECH_WINDOW: usize = 16;
+
+pub(super) fn cold_return_speech_cue(
+    session: &ProductSession,
+    scene: &Scene,
+    visible_tail: usize,
+) -> Option<String> {
+    if session.command_stream
+        || session.player_silent_control
+        || session.meta.matched_study.is_some()
+        || !matches!(session.mode, super::ProductRunMode::OfflineFixture)
+        || !io::stdin().is_terminal()
+        || !io::stdout().is_terminal()
+    {
+        return None;
+    }
+    let text = public_speech_before_waits(&scene.observations, visible_tail)?;
+    Some(format!(
+        "等待前你说过：「{}」。",
+        super::presentation::inline(text)
+    ))
+}
+
+fn public_speech_before_waits(observations: &[Observation], visible_tail: usize) -> Option<&str> {
+    let mut waits = 0;
+    for row in observations.iter().rev().take(RETURN_SPEECH_WINDOW) {
+        if row.order_unknown
+            || row.receipt.seed_not_live
+            || row.receipt.event_digest.starts_with("fork-origin:")
+        {
+            return None;
+        }
+        if !row.details.is_empty() && row.details.iter().all(|d| matches!(d, Detail::Wait(_))) {
+            waits += 1;
+            continue;
+        }
+        return match row.details.as_slice() {
+            [
+                Detail::Said {
+                    audience,
+                    channel,
+                    text,
+                },
+            ] if waits >= visible_tail
+                && channel == "speech"
+                && !audience.is_empty()
+                && !text.trim().is_empty() =>
+            {
+                Some(text.as_str())
+            }
+            _ => None,
+        };
+    }
+    None
+}
+
 pub(super) fn play(session: ProductSession, events: bool) -> Result<()> {
     play_console(session, events, false)
 }
@@ -298,4 +357,85 @@ fn play_console(mut session: ProductSession, events: bool, returning: bool) -> R
         clock.rearm(Instant::now());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod cold_return_tests {
+    use super::*;
+    use crate::product_view::ProductReceiptRef;
+
+    fn row(detail: Detail) -> Observation {
+        Observation {
+            receipt: ProductReceiptRef {
+                observation_id: "observation".into(),
+                receipt_id: "receipt".into(),
+                event_id: "open-event-1".into(),
+                event_digest: "sha256:current".into(),
+                source_refs: vec![],
+                seed_not_live: false,
+            },
+            seq: 1,
+            details: vec![detail],
+            order_unknown: false,
+        }
+    }
+
+    fn speech(channel: &str) -> Observation {
+        row(Detail::Said {
+            audience: vec!["other".into()],
+            channel: channel.into(),
+            text: "I will bring the chart.".into(),
+        })
+    }
+
+    fn waits(count: usize) -> impl Iterator<Item = Observation> {
+        (0..count).map(|_| row(Detail::Wait(1)))
+    }
+
+    #[test]
+    fn return_cue_only_fills_the_exact_displaced_tail_inside_the_local_window() {
+        let mut observations = vec![speech("speech")];
+        observations.extend(waits(4));
+        assert_eq!(public_speech_before_waits(&observations, 5), None);
+        observations.extend(waits(1));
+        assert_eq!(
+            public_speech_before_waits(&observations, 5),
+            Some("I will bring the chart.")
+        );
+        observations.extend(waits(RETURN_SPEECH_WINDOW - 1 - 5));
+        assert_eq!(
+            public_speech_before_waits(&observations, 5),
+            Some("I will bring the chart.")
+        );
+        observations.extend(waits(1));
+        assert_eq!(public_speech_before_waits(&observations, 5), None);
+    }
+
+    #[test]
+    fn return_cue_does_not_search_behind_other_private_or_inherited_actions() {
+        let mut anchored = speech("speech");
+        anchored.receipt.event_digest = "fork-origin:earlier".into();
+        let mut unordered = speech("speech");
+        unordered.order_unknown = true;
+        for stop in [
+            row(Detail::Heard {
+                speaker: "other".into(),
+                channel: "speech".into(),
+                text: "Later words".into(),
+            }),
+            row(Detail::Entity {
+                label: "Another place".into(),
+                description: "Already witnessed".into(),
+            }),
+            speech("whisper"),
+            anchored,
+            unordered,
+        ] {
+            let observations: Vec<_> = [speech("speech"), stop]
+                .into_iter()
+                .chain(waits(5))
+                .collect();
+            assert_eq!(public_speech_before_waits(&observations, 5), None);
+        }
+    }
 }
