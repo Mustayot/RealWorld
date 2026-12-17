@@ -284,10 +284,26 @@ pub(super) fn return_visit(session: ProductSession, events: bool) -> Result<()> 
     play_console(session, events, true)
 }
 
+fn pause_ordinary_terminal_entry(session: &mut ProductSession) -> Result<()> {
+    // A directly opened save can still be running after an abrupt exit,
+    // or when a fork is first opened. Let the player read before time moves.
+    // Pipes and study controls retain their scripted starting state.
+    if session.interactive_terminal
+        && !session.command_stream
+        && !session.player_silent_control
+        && session.meta.matched_study.is_none()
+        && !session.cursor.paused
+    {
+        session.pause()?;
+    }
+    Ok(())
+}
+
 fn play_console(mut session: ProductSession, events: bool, returning: bool) -> Result<()> {
     // Both event and ordinary line readers can serve a real terminal.
     // Snapshot both ends before rendering the opening, including a cold return.
     session.interactive_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    pause_ordinary_terminal_entry(&mut session)?;
     session.aside_receipts = Some(Default::default());
     let banner = session.banner();
     let (opening, held) = if returning {
