@@ -282,9 +282,10 @@ operator configuration this rehearsal cannot open a live-bound save or
 improvise replies.
 When choosing from a compiled edition in an offline terminal, use
 `b` at the role prompt to go back to the start list without reopening
-the edition. Use `q` at either menu to cancel before creating a save.
-The offline terminal also accepts `q` at the main menu, path prompts and
-direct-file role menu. At a path prompt use `b` to return to the main
+the edition. From that start list, or from the role menu for a single
+reviewed file, `b` returns to the main menu without creating a save.
+Use `q` to cancel from a start, role, path or main menu.
+At a path prompt use `b` to return to the main
 menu, or `./b` and `./q` for literal filenames. A missing opening can
 be corrected before choosing a save. If the destination is occupied,
 enter an empty or new directory without repeating the role selection.

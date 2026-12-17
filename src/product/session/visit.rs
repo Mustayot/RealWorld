@@ -109,18 +109,14 @@ fn edition_choice(
     prompt: &str,
     choices: usize,
     navigable: bool,
-    allow_back: bool,
+    back_label: &str,
 ) -> Result<EditionChoice> {
     if !navigable {
         return ordinal(prompt, choices).map(EditionChoice::Select);
     }
-    let controls = if allow_back {
-        "b 返回起点，q 取消"
-    } else {
-        "q 取消"
-    };
+    let controls = format!("b {back_label}，q 取消");
     let prompt = format!("{prompt}（{controls}）");
-    select_edition_choice(choices, allow_back, |repeated| {
+    select_edition_choice(choices, true, |repeated| {
         if repeated {
             println!("请输入 1 到 {choices} 之间的序号，或选 {controls}。");
         }
@@ -203,6 +199,17 @@ fn destination_available(path: &Path) -> io::Result<bool> {
     }
 }
 
+// Both origin pickers can cancel before binding a role. Interpret a
+// top-level Back as that same read-only cancellation plus a return home;
+// a nested edition role Back is still handled inside the edition picker.
+fn leave_origin_preview(choice: EditionChoice, exit: &mut VisitPath) -> EditionChoice {
+    if choice == EditionChoice::Back {
+        *exit = VisitPath::Back;
+        return EditionChoice::Cancel;
+    }
+    choice
+}
+
 fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
     let source = prompt_path(
         "选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）",
@@ -221,6 +228,11 @@ fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
         return Ok(destination);
     };
     let path = path.as_path();
+    let mut exit = VisitPath::Cancel;
+    let mut first_choice = |prompt: &str, count| {
+        edition_choice(prompt, count, navigable, "返回首页")
+            .map(|choice| leave_origin_preview(choice, &mut exit))
+    };
     let fixture = if path
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_dir())
@@ -243,21 +255,21 @@ fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
                     };
                     println!("  {}. 开局 {} 毫秒{preview}", ordinal + 1, start.origin_ms);
                 }
-                edition_choice("输入起点序号", starts.len(), navigable, false)
+                first_choice("输入起点序号", starts.len())
             },
             |world, entry, roles| {
                 show_roles(world, entry, roles);
-                edition_choice("输入角色序号", roles.len(), navigable, true)
+                edition_choice("输入角色序号", roles.len(), navigable, "返回起点")
             },
         )?
     } else {
         ProductWorldFixture::choose_entry(path, |world, entry, choices| {
             show_roles(world, entry, choices);
-            edition_choice("输入角色序号", choices.len(), navigable, false)
+            first_choice("输入角色序号", choices.len())
         })?
     };
     let Some(fixture) = fixture else {
-        return Ok(VisitPath::Cancel);
+        return Ok(exit);
     };
     // Keep the already validated fixture, even if the source changes while
     // correcting the destination. Never retry an actual initialization.
@@ -530,6 +542,23 @@ mod tests {
         .unwrap();
         assert_eq!(choice, EditionChoice::Back);
         assert_eq!(inputs.next(), Some("2"));
+    }
+
+    #[test]
+    fn top_level_back_cancels_only_the_origin_preview() {
+        for (answer, choice, visit) in [
+            ("b", EditionChoice::Cancel, VisitPath::Back),
+            ("q", EditionChoice::Cancel, VisitPath::Cancel),
+            ("2", EditionChoice::Select(1), VisitPath::Cancel),
+        ] {
+            let mut inputs = [answer, "/look"].into_iter();
+            let selected =
+                select_edition_choice(2, true, |_| Ok(inputs.next().unwrap().to_owned())).unwrap();
+            let mut exit = VisitPath::Cancel;
+            assert_eq!(leave_origin_preview(selected, &mut exit), choice);
+            assert_eq!(exit, visit);
+            assert_eq!(inputs.next(), Some("/look"));
+        }
     }
 
     #[test]
