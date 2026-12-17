@@ -52,6 +52,42 @@ fn clock_controls_reject_arguments_without_settling_a_transition() {
 }
 
 #[test]
+fn interactive_cold_entry_does_not_advance_before_explicit_resume() {
+    let (root, original) = test_session("clock-cold-entry");
+    // Dropping an active writer is not a clean /quit.
+    let before = original.runtime.projection().unwrap();
+    drop(original);
+    let mut session = ProductSession::open(&root, None).unwrap();
+    assert!(!session.cursor.paused);
+
+    // A pipe retains the existing control policy.
+    pause_ordinary_terminal_entry(&mut session).unwrap();
+    assert!(!session.cursor.paused);
+
+    session.interactive_terminal = true;
+    pause_ordinary_terminal_entry(&mut session).unwrap();
+    assert!(session.cursor.paused && session.host.is_paused());
+    let mut clock = fixture(&mut session);
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    let (look, quit) = clock.line(&mut session, "/look").unwrap();
+    assert!(!quit && look.contains("你在 "), "{look}");
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    assert_eq!(session.runtime.projection().unwrap(), before);
+
+    let (resumed, quit) = clock.line(&mut session, "/resume").unwrap();
+    assert!(!quit && resumed.contains("running"), "{resumed}");
+    assert!(!session.cursor.paused && !session.host.is_paused());
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    clock.line(&mut session, "/wait").unwrap();
+    assert!(session.runtime.projection().unwrap().seq > before.seq);
+
+    assert!(clock.line(&mut session, "/quit").unwrap().1);
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_cold_return_explains_an_unsettled_input_without_recovering_its_words() {
     let (root, mut parent) = role_tests::life("liv");
     let earlier = root.join("before clarification");

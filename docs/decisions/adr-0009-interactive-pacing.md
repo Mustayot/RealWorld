@@ -55,6 +55,12 @@ accept arguments. An invalid suffix does not request a transition, restore
 a parked draft or exit. The command-stream protocol retains its existing
 parsing.
 
+An ordinary terminal opens paused in both the guided and direct entry
+paths. This includes a running save left by an interrupted process and a
+newly opened fork. Inspect the opening before explicitly using `/resume`.
+Direct piped sessions and command-stream controls retain their current
+starting behavior.
+
 The default line reader and pipes do not receive key or focus events.
 The opt-in xterm adapter uses a separate single-line editor. A delivered
 character or paste holds the next tick until submission or cancellation;
