@@ -577,11 +577,11 @@ impl ProductSession {
                 .location_receipt
                 .as_ref()
                 .is_some_and(|r| r.event_id == id);
-            for row in scene
+            let observations = scene
                 .observations
                 .iter()
-                .filter(|o| o.receipt.event_id == id)
-            {
+                .filter(|o| o.receipt.event_id == id);
+            for row in observations.clone() {
                 receipts.push(row.receipt.receipt_id.clone());
                 lines.push(describe(
                     &scene,
@@ -595,11 +595,21 @@ impl ProductSession {
                     lines.push(inline(desc));
                 }
             }
-            if arrived
-                && !receipts.is_empty()
-                && let Some(hint) = route_hint(&scene)
-            {
-                lines.push(hint);
+            if arrived && !receipts.is_empty() {
+                // Use the same witnessed description that /look already
+                // shows. A first arrival may have displayed it as discovery.
+                if scene.description.is_none()
+                    && let Some(desc) = &scene.witnessed_description
+                    && !observations.flat_map(|row| &row.details).any(|detail| {
+                        matches!(detail, Detail::Entity { label, description }
+                            if scene.location.as_ref() == Some(label) && description == desc)
+                    })
+                {
+                    lines.push(inline(desc));
+                }
+                if let Some(hint) = route_hint(&scene) {
+                    lines.push(hint);
+                }
             }
             if output["execution"]["status"] == "partial_replanned" {
                 lines.push("只有部分行动完成。".into());
