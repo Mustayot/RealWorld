@@ -114,7 +114,15 @@ fn conversation_labels<'a>(
     labels
 }
 
-fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) -> String {
+fn describe_fact(
+    names: PlayerVocabulary,
+    fact: &OpenFact,
+    history: Option<(&Scene, u64)>,
+) -> String {
+    // Use only the place label already witnessed by the time of this
+    // observation, never an arbitrary name from the current projection.
+    let witnessed_place =
+        |id: &str| history.and_then(|(scene, seq)| scene.historical_place(id, seq));
     let subject = &fact.subject_ref;
     let object = &fact.object.value;
     let label = |id: &str| {
@@ -125,6 +133,7 @@ fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) 
             .actor_name(id)
             .or_else(|| names.location_name(id))
             .or_else(|| names.item_name(id))
+            .or_else(|| witnessed_place(id))
         {
             return inline(name);
         }
@@ -140,7 +149,7 @@ fn describe_fact(names: PlayerVocabulary, fact: &OpenFact, place: Option<&str>) 
                 inline(
                     names
                         .location_name(object)
-                        .or(place)
+                        .or_else(|| witnessed_place(object))
                         .unwrap_or("尚未辨明的地方")
                 )
             )
@@ -234,7 +243,6 @@ fn describe(
                 format!("{}：{}", inline(label), inline(description))
             }
             Detail::Assertion(fact) => {
-                let place = scene.historical_place(&fact.object.value, row.seq);
                 if readable_archive_paper
                     && fact.subject_ref == ARCHIVE_PAPER_ID
                     && fact.predicate == "interaction_applied"
@@ -249,7 +257,7 @@ fn describe(
                     // This exact action receipt confirms inspection, not contents.
                     format!("你检查了{}。", inline(name))
                 } else {
-                    describe_fact(names, fact, place)
+                    describe_fact(names, fact, Some((scene, row.seq)))
                 }
             }
             Detail::Retraction { previous, .. } => match previous {
