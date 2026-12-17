@@ -74,6 +74,44 @@ fn acquire(options: &[String]) -> Result<Vec<String>> {
     Ok(files)
 }
 
+fn select_offered_roles(
+    count: usize,
+    interactive: bool,
+    mut read: impl FnMut(bool) -> Result<String>,
+) -> Result<Vec<usize>> {
+    if interactive && count == 0 {
+        return Err(invalid());
+    }
+    let mut repeated = false;
+    loop {
+        let answer = read(repeated)?;
+        let numbers = answer
+            .split_whitespace()
+            .map(number)
+            .collect::<Result<Vec<_>>>();
+        if !interactive {
+            return numbers;
+        }
+        if let Ok(roles) = numbers
+            && !roles.is_empty()
+            && roles.iter().all(|&index| index < count)
+            && roles.iter().collect::<BTreeSet<_>>().len() == roles.len()
+        {
+            return Ok(roles);
+        }
+        // As with passage selection, retry only explicit decimal selections.
+        // EOF, a blank answer or another kind of input is not a role choice.
+        if answer.is_empty()
+            || !answer
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_whitespace())
+        {
+            return Err(invalid());
+        }
+        repeated = true;
+    }
+}
+
 fn setting(draft: &mut Draft) -> Result<()> {
     loop {
         let name = ask("公开地点名（原文中的连续文字；空行结束）")?;
@@ -124,13 +162,15 @@ fn setting(draft: &mut Draft) -> Result<()> {
     for (i, (name, role)) in draft.people().enumerate() {
         println!("{}. {}（{}）", i + 1, inline(name), inline(role));
     }
-    let offered = ask("允许玩家选择哪些人物？输入序号，空格隔开")?;
-    draft.offer(
-        &offered
-            .split_whitespace()
-            .map(number)
-            .collect::<Result<Vec<_>>>()?,
-    )
+    let count = draft.people().count();
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+    let offered = select_offered_roles(count, interactive, |repeated| {
+        if repeated {
+            println!("请选择不重复的人物序号（1 到 {count}），用空格隔开。");
+        }
+        ask("允许玩家选择哪些人物？输入序号，空格隔开")
+    })?;
+    draft.offer(&offered)
 }
 
 fn resolution(draft: &Draft) -> Result<Resolution> {
@@ -696,6 +736,37 @@ pub(super) fn run(options: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interactive_cast_retries_without_defaulting_or_reordering() {
+        let mut choices = ["3 2", "2 2", "0 1", "2 1"].into_iter();
+        let mut prompts = vec![];
+        let roles = select_offered_roles(2, true, |repeated| {
+            prompts.push(repeated);
+            Ok(choices.next().unwrap().into())
+        })
+        .unwrap();
+        assert_eq!(roles, [1, 0]);
+        assert_eq!(prompts, [false, true, true, true]);
+    }
+
+    #[test]
+    fn cast_retry_does_not_consume_piped_or_abandoned_input() {
+        // The scripted reader still hands decimal indices to Draft::offer.
+        assert_eq!(
+            select_offered_roles(2, false, |_| Ok("3 2".into())).unwrap(),
+            [2, 1]
+        );
+        for terminal_break in [Ok("q".into()), Ok("".into()), Err(invalid())] {
+            let mut responses = [Ok("3 2".into()), terminal_break].into_iter();
+            assert_eq!(
+                select_offered_roles(2, true, |_| responses.next().unwrap())
+                    .unwrap_err()
+                    .code(),
+                "INVALID_SCHEMA"
+            );
+        }
+    }
 
     #[test]
     fn only_interactive_decimal_passage_choices_retry_and_zero_still_finishes() {
