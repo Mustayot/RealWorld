@@ -119,7 +119,9 @@ Follow the Chinese prompts. One possible reading:
    one-way connections you want, by number.
 2. Enter `Jun`, occupation `worker`, blank goal; then `Liv`, occupation
    `keeper`, goal `Guard the gate.`. Leave the next name blank. Offer both
-   roles with `1 2`. Only use public information in names and occupations.
+   roles with `1 2`. In an interactive terminal, an out-of-range or
+   repeated decimal role number asks again without losing the existing
+   map and cast. Correcting the choice does not bypass edition review. Only use public information in names and occupations.
 3. Pick line option `2`, blank for the entire line, `2` for law, `p` for
    public, and `Posted rules.` for how people know it. Repeat with line
    option `3`, blank, `2`, `p`, `Another account.`. This time, identify

@@ -123,7 +123,7 @@ Files covered: 161
       6648  src/product/session/consequence_tests/continuity/spaced.rs
       7914  src/product/session/consequence_tests/interrupted_plan.rs
      19592  src/product/session/consequence_tests/recall.rs
-     26496  src/product/session/create.rs
+     28951  src/product/session/create.rs
       3179  src/product/session/directed_speech.rs
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs

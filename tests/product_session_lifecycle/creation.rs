@@ -84,6 +84,7 @@ fn missing_consent_or_invalid_selection_never_creates_an_origin() {
         format!("{CAST}{}", REVIEW.replace("\n1\n1\n4", "\n1\n9\n4")),
         format!("{CAST}{}", REVIEW.replace("2\n\n2", "2\nNot in source.\n2")),
         format!("{CAST}0\nyes\n"),
+        format!("{}{REVIEW}", CAST.replace("\n1 2\n", "\n3 2\n1 2\n")),
         format!("{CAST}{REVIEW}").replace("Jun", "Never mentioned"),
     ] {
         let out = create(&f.0, &answer);
