@@ -1101,7 +1101,47 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     assert!(revisit.contains(description), "{revisit}");
     assert_eq!(revisit.matches(description).count(), 1);
     assert_eq!(cold.runtime.projection().unwrap(), after);
+
+    let attempt = "I check the footing and the direction of the notice.";
+    consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+        "disposition":"propose","reasoning_summary":"The landing is wet and the notice points to it.",
+        "evidence_refs":[known, receipt],"unknowns":[],
+        "changes":[
+            {"op":"fact_assert","op_key":"footing","subject_ref":place.entity_id,
+             "predicate":"footing","object":{"kind":"text","value":"wet stone"},
+             "source_refs":[known],"qualifiers":{}},
+            {"op":"fact_assert","op_key":"notice","subject_ref":"quay",
+             "predicate":"notice_points_to","object":{"kind":"ref","value":place.entity_id},
+             "source_refs":[receipt,known],"qualifiers":{}}
+        ]},
+        "player_choice":{"attempt":attempt,"consequences":["footing","notice"]}}));
+    let changes = cold.handle_line(attempt);
+    let changed = cold.runtime.projection().unwrap();
+    assert_eq!(changed.seq, after.seq + 1, "{changes}");
+    let expected = [
+        "Moon Bank的footing：wet stone",
+        "Chart House的notice points to：Moon Bank",
+    ];
+    for line in expected {
+        assert!(changes.lines().any(|text| text == line), "{changes}");
+    }
+    assert!(!changes.contains(&place.entity_id), "{changes}");
+    assert!(!changes.contains(private), "{changes}");
+    cold.quit().unwrap();
     drop(cold);
+
+    let mut reopened = ProductSession::open(&root, None).unwrap();
+    let look = reopened.handle_line("/look all");
+    for line in expected {
+        assert_eq!(
+            look.lines().filter(|text| *text == line).count(),
+            1,
+            "{look}"
+        );
+    }
+    assert!(!look.contains(private), "{look}");
+    assert_eq!(reopened.runtime.replay_offline().unwrap(), changed);
+    drop(reopened);
     assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
     fs::remove_dir_all(root).unwrap();
 }
