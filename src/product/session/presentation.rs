@@ -470,9 +470,7 @@ impl ProductSession {
             HistoryDisplay::Recent,
             self.ordinary_archive_paper(),
         ));
-        if !show_inherited_cue
-            && let Some(cue) =
-                super::pacing::cold_return_speech_cue(self, &scene, RECENT_OBSERVATIONS)
+        if let Some(cue) = super::pacing::cold_return_speech_cue(self, &scene, RECENT_OBSERVATIONS)
         {
             lines.push(cue);
         }
@@ -807,11 +805,59 @@ mod tests {
     use super::*;
     use crate::Action;
     use crate::product_demo::{
-        ProductWorldFixture, ResponseWindow, init_fixture,
+        ProductWorldFixture, ResponseWindow, init_fixture, replay_session,
         role_tests::{act_as, life},
     };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn direct_and_guided_terminal_returns_cue_the_same_displaced_speech() {
+        let (root, mut session) = life("liv");
+        session.interactive_terminal = true;
+        let words = "I will bring the spare chart after the bell.";
+        let cue = format!("等待前你说过：「{words}」。");
+        let openings = |s: &ProductSession| {
+            let banner = s.banner();
+            [
+                s.opening(&banner).unwrap().0,
+                s.return_opening(&banner).unwrap().0,
+            ]
+        };
+        for text in openings(&session) {
+            assert!(!text.contains(words), "{text}");
+        }
+        session.dispatch(&format!("/say {words}")).unwrap();
+        for _ in 0..4 {
+            session.dispatch("wait 1s").unwrap();
+        }
+        for text in openings(&session) {
+            assert_eq!(text.matches(words).count(), 1, "{text}");
+            assert!(!text.contains(&cue), "{text}");
+        }
+        session.dispatch("wait 1s").unwrap();
+        session.quit().unwrap();
+        drop(session);
+
+        let mut cold = ProductSession::open(&root, None).unwrap();
+        let head = cold.runtime.projection().unwrap();
+        for text in openings(&cold) {
+            assert!(!text.contains(words), "{text}");
+        }
+        cold.interactive_terminal = true;
+        let [direct, guided] = openings(&cold);
+        for text in [&direct, &guided] {
+            assert_eq!(text.matches(&cue).count(), 1, "{text}");
+            assert_eq!(text.matches(words).count(), 1, "{text}");
+            assert!(text.contains("已暂停。输入 /resume 恢复。"), "{text}");
+        }
+        assert!(direct.contains("旧日关系（当时的记忆）"));
+        assert!(!guided.contains("旧日关系（当时的记忆）"));
+        assert_eq!(cold.runtime.replay_offline().unwrap(), head);
+        drop(cold);
+        assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn archive_paper_visible_name_and_committed_inspection_survive_reopen() {

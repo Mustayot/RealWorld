@@ -231,8 +231,7 @@ pub(super) fn cold_return_speech_cue(
         || session.player_silent_control
         || session.meta.matched_study.is_some()
         || !matches!(session.mode, super::ProductRunMode::OfflineFixture)
-        || !io::stdin().is_terminal()
-        || !io::stdout().is_terminal()
+        || !session.interactive_terminal
     {
         return None;
     }
