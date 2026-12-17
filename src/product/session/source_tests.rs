@@ -961,7 +961,7 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
             "qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
             "player_choice":{"attempt":attempt,"consequences":["discover","arrive"]}}));
     let arrival = s.handle_line(attempt);
-    assert!(arrival.contains(description), "{arrival}");
+    assert_eq!(arrival.matches(description).count(), 1, "{arrival}");
     assert!(!arrival.contains(private), "{arrival}");
     assert!(!arrival.contains("从这里可通往"), "{arrival}");
     assert_eq!(
@@ -1046,6 +1046,63 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
         drop(cold);
         assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
     }
+
+    let mut cold = ProductSession::open(&root, None).unwrap();
+    let scene = cold.scene().unwrap();
+    let known = scene
+        .observations
+        .iter()
+        .find(|o| {
+            o.details.iter().any(|d| {
+                matches!(d, crate::product_view::scene::Detail::Entity {label, description: desc}
+            if label == "Moon Bank" && desc == description)
+            })
+        })
+        .unwrap()
+        .receipt
+        .receipt_id
+        .clone();
+    let before = cold.runtime.projection().unwrap();
+    let place = before
+        .entities
+        .values()
+        .find(|e| e.label == label && e.profile_text == description)
+        .unwrap();
+    let view = product_player_sources(&cold.runtime, &cold.fixture)
+        .unwrap()
+        .view;
+    let state = crate::product_view::witnessed_state(&cold.runtime, &view, &[]).unwrap();
+    let position = state["facts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["subject_ref"] == "player" && f["predicate"] == "position_changed")
+        .unwrap();
+    let receipt = &position["receipt_id"];
+    let attempt = "I walk back to Moon Bank.";
+    let cause = "I follow the same stone steps back to the bench.";
+    consequence_tests::next_player(json!({"kind":"open_proposal","open_proposal":{
+        "disposition":"propose","reasoning_summary":format!("{attempt}: {cause}"),
+        "evidence_refs":[receipt, known],"unknowns":[],
+        "changes":[{"op":"fact_assert","op_key":"revisit","subject_ref":"player",
+            "predicate":"position_changed","object":{"kind":"ref","value":place.entity_id},
+            "source_refs":[receipt, known],"qualifiers":{"previous":position["fact_id"],"cause":cause}}]},
+        "player_choice":{"attempt":attempt,"consequences":["revisit"]}}));
+    let revisit = cold.handle_line(attempt);
+    assert_eq!(
+        cold.scene().unwrap().location.as_deref(),
+        Some(label),
+        "{revisit}"
+    );
+    let after = cold.runtime.projection().unwrap();
+    assert_eq!(after.seq, before.seq + 1);
+    let look = cold.handle_line("/look");
+    assert!(look.contains(description), "{look}");
+    assert!(revisit.contains(description), "{revisit}");
+    assert_eq!(revisit.matches(description).count(), 1);
+    assert_eq!(cold.runtime.projection().unwrap(), after);
+    drop(cold);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
     fs::remove_dir_all(root).unwrap();
 }
 
