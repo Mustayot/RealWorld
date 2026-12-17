@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
 mod casting;
+mod history;
 mod interpretation;
 use casting::Casting;
 pub(crate) use interpretation::creator;
@@ -47,6 +48,8 @@ struct IndexedOrigin {
     review_sha256: String,
     evidence: Vec<Provenance>,
     units: Vec<Unit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    history_coverage: Vec<history::Coverage>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,10 +222,24 @@ impl ReviewedWorld {
     fn validate(&self) -> Result<()> {
         match (self.schema_version.as_str(), &self.index, &self.casting) {
             ("realworld.reviewed-world/1", None, None) => {}
-            ("realworld.reviewed-world/2", Some(index), None) => self.validate_index(index)?,
-            ("realworld.reviewed-world/3", Some(index), Some(cast)) => {
+            ("realworld.reviewed-world/2", Some(index), None)
+                if index.history_coverage.is_empty() =>
+            {
+                self.validate_index(index)?
+            }
+            ("realworld.reviewed-world/3", Some(index), Some(cast))
+                if index.history_coverage.is_empty() =>
+            {
                 self.validate_index(index)?;
                 self.validate_cast(cast)?;
+            }
+            ("realworld.reviewed-world/4", Some(index), Some(cast)) => {
+                self.validate_index(index)?;
+                self.validate_cast(cast)?;
+                if index.history_coverage.is_empty() {
+                    return Err(invalid());
+                }
+                history::validate(&index.history_coverage, &self.actors, self.origin_ms)?;
             }
             _ => return Err(invalid()),
         }

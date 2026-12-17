@@ -112,6 +112,7 @@ impl Draft {
                 routes: vec![],
                 units: vec![],
                 playable_roles: None,
+                history_coverage: Vec::new(),
             },
             assertions: vec![],
         })

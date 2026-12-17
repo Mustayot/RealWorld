@@ -97,7 +97,11 @@ impl ReviewedWorld {
                 statement.attributed_to = Some("player".into());
             }
         }
-        for unit in &mut self.index.as_mut().ok_or_else(invalid)?.units {
+        let index = self.index.as_mut().ok_or_else(invalid)?;
+        for scope in &mut index.history_coverage {
+            scope.bind(role);
+        }
+        for unit in &mut index.units {
             if unit.owner == role {
                 unit.owner = "player".into();
             }

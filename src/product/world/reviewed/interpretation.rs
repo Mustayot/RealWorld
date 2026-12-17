@@ -31,6 +31,8 @@ struct Entry {
     units: Vec<Unit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     playable_roles: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    history_coverage: Vec<super::history::Coverage>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -60,13 +62,13 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
     let version = match input.schema_version.as_str() {
         "realworld.source-review/1" => 1,
         "realworld.source-review/2" => 2,
+        "realworld.source-review/3" => 3,
         _ => return Err(invalid()),
     };
-    if input
-        .entries
-        .iter()
-        .any(|e| e.playable_roles.is_some() != (version == 2))
-        || input.source.trim().is_empty()
+    if input.entries.iter().any(|e| {
+        e.playable_roles.is_some() != (version >= 2)
+            || (version < 3 && !e.history_coverage.is_empty())
+    }) || input.source.trim().is_empty()
         || input
             .entries
             .iter()
@@ -84,6 +86,12 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
         return Err(Error::new("STALE_SOURCE_REVIEW"));
     }
     let lines: Vec<_> = input.source.lines().collect();
+    super::history::validate_review(
+        &start.history_coverage,
+        &start.actors,
+        start.origin_ms,
+        &lines,
+    )?;
     let mut ids = BTreeSet::new();
     let mut material = vec![];
     let mut evidence = vec![];
@@ -91,8 +99,22 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
     let mut slots = BTreeSet::new();
     let mut review = Vec::new();
     let mut passages = std::collections::BTreeMap::new();
+    for c in &start.history_coverage {
+        if acceptance.is_none() {
+            let (number, line) = c.review_passage(&lines)?;
+            passages.insert(number.to_string(), line);
+        }
+    }
     for assertion in input.assertions {
         let m = &assertion.statement;
+        if start
+            .history_coverage
+            .iter()
+            .any(|scope| scope.source_line == assertion.evidence.line)
+        {
+            // Coverage is a private review provenance line, never an in-world source claim.
+            return Err(invalid());
+        }
         let p = &assertion.evidence;
         let line = p
             .line
@@ -170,7 +192,9 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
         return preview.ok_or_else(|| Error::new("UNRESOLVED_SOURCE_REVIEW"));
     }
     let world = ReviewedWorld {
-        schema_version: if version == 2 {
+        schema_version: if !start.history_coverage.is_empty() {
+            "realworld.reviewed-world/4"
+        } else if version >= 2 {
             "realworld.reviewed-world/3"
         } else {
             "realworld.reviewed-world/2"
@@ -193,6 +217,7 @@ fn interpret(raw: &[u8], entry: &str, acceptance: Option<&str>) -> Result<String
             review_sha256: digest,
             evidence,
             units: start.units,
+            history_coverage: start.history_coverage,
         }),
     };
     world.validate_entry()?;
@@ -328,5 +353,98 @@ mod tests {
         let mut world: ReviewedWorld = serde_json::from_value(compile(INPUT, "early")).unwrap();
         world.schema_version = "realworld.reviewed-world/1".into();
         assert!(world.pack().is_err());
+    }
+}
+
+#[cfg(test)]
+mod history_coverage_tests {
+    use super::*;
+    use crate::product_world::ProductWorldFixture;
+
+    const FERRY: &str = include_str!("../../../../docs/examples/ferry-roles.json");
+
+    #[test]
+    fn an_explicit_reviewed_history_window_survives_role_binding_and_cold_origin() {
+        let mut draft: Value = serde_json::from_str(FERRY).unwrap();
+        draft["schema_version"] = json!("realworld.source-review/3");
+        let source = draft["source"].as_str().unwrap();
+        let line = source.lines().count() + 1;
+        draft["source"] = json!(format!(
+            "{source}\nReviewer counted the two apprentices' ferry lessons between daybreak and the first bell."
+        ));
+        draft["entries"][0]["history_coverage"] = json!([{
+            "topic":"ferry-lessons", "participants":["liv","noor"],
+            "from_ms":10, "through_ms":80, "source_line":line,
+        }]);
+        let text = draft.to_string();
+        let preview: Value =
+            serde_json::from_str(&interpret(text.as_bytes(), "dawn", None).unwrap()).unwrap();
+        let token = preview["accept"].as_str().unwrap();
+        assert_eq!(preview["entry"]["history_coverage"][0]["from_ms"], 10);
+        assert!(
+            preview["passages"][line.to_string()]
+                .as_str()
+                .unwrap()
+                .contains("Reviewer counted")
+        );
+        let expected = interpret(text.as_bytes(), "dawn", Some(token)).unwrap();
+        let mut world: ReviewedWorld = serde_json::from_str(&expected).unwrap();
+        assert_eq!(world.schema_version, "realworld.reviewed-world/4");
+        world.casting.as_mut().unwrap().selected = Some("liv".into());
+        let fixture = ProductWorldFixture::compile_reviewed(world).unwrap();
+        let super::super::Definition::Reviewed(bound) = &fixture.definition else {
+            unreachable!()
+        };
+        let coverage = &bound.index.as_ref().unwrap().history_coverage[0];
+        assert_eq!(coverage.participants, ["noor", "player"]);
+        assert_eq!(coverage.from_ms..=coverage.through_ms, 10..=80);
+        assert!(
+            bound
+                .public_material()
+                .to_string()
+                .find("ferry-lessons")
+                .is_none()
+        );
+        assert!(
+            !fixture.open_pack().rules.iter().any(
+                |r| r.rule_ref.contains("ferry-lessons") || r.text.contains("Reviewer counted")
+            )
+        );
+        let temp = std::env::temp_dir().join(format!(
+            "rw-reviewed-history-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir(&temp).unwrap();
+        fixture.save_origin(&temp).unwrap();
+        let cold =
+            ProductWorldFixture::resolve(&temp, fixture.world_id(), &fixture.open_pack().digest)
+                .unwrap();
+        let super::super::Definition::Reviewed(cold_bound) = &cold.definition else {
+            unreachable!()
+        };
+        let coverage = &cold_bound.index.as_ref().unwrap().history_coverage[0];
+        assert_eq!(coverage.source_line, line);
+        assert_eq!(coverage.participants, ["noor", "player"]);
+        std::fs::remove_dir_all(temp).unwrap();
+        for (field, value) in [
+            ("through_ms", json!(100)),
+            ("source_line", json!(3)),
+            ("participants", json!(["liv", "nobody"])),
+        ] {
+            let mut invalid = draft.clone();
+            invalid["entries"][0]["history_coverage"][0][field] = value;
+            assert!(
+                interpret(invalid.to_string().as_bytes(), "dawn", None).is_err(),
+                "{field}"
+            );
+        }
+        draft["entries"][0]["history_coverage"][0]["through_ms"] = json!(79);
+        assert_eq!(
+            interpret(draft.to_string().as_bytes(), "dawn", Some(token))
+                .unwrap_err()
+                .code(),
+            "STALE_SOURCE_REVIEW"
+        );
     }
 }

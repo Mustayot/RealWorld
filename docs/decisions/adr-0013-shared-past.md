@@ -111,3 +111,22 @@ authority. #141 can compare draft interpretations offline. After approval
 version the affected admission and projection paths, preserve old replay,
 and check the real session, correction, cold forks and unscripted later
 use. #142 and R1 remain unaffected.
+
+## Reviewed coverage prerequisite
+
+The later maintainer decision in #135 approves narrowly scoped eligibility,
+not automatic promotion. In the offline authoring path a
+`realworld.source-review/3` entry may explicitly index private coverage for
+an earlier topic and participant pair. Each row names the topic, two sorted
+logical actor IDs, an inclusive source-time interval ending before entry,
+and a separate source-review passage. It is not a world statement. The
+existing exact-source review token must cover both the passage and the
+structured row. Ordinary previous versions still compile as before.
+
+The resulting reviewed origin retains the row privately. Selection binds
+the logical actor to the player address without changing the canonical
+authored bytes; reopening revalidates the same pack digest. No new rule,
+knowledge, event, receipt, or answer is published by this step. The cited
+coverage is one prerequisite for adjudication, not a general contradiction
+check. Material outside a covered cell remains unresolved; replaying older
+origin data cannot manufacture coverage.
