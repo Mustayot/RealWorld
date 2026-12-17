@@ -139,7 +139,7 @@ Files covered: 161
       5639  src/product/session/player_silent/policy.rs
      47247  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
-     33168  src/product/session/role_tests.rs
+     37357  src/product/session/role_tests.rs
       5534  src/product/session/role_tests/asides.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs

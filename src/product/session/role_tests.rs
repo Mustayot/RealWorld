@@ -843,3 +843,98 @@ fn a_local_namesake_blocks_a_whisper_until_only_one_is_in_range() {
     drop(session);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_same_words_in_an_inherited_claim_and_a_heard_statement_keep_separate_authority() {
+    use crate::product_view::product_actor_sources;
+
+    // This exact text already occurs as Liv's authorized pre-entry context.
+    // Telling someone those words later is an independent present event.
+    const WORDS: &str = "Noor was my apprentice for three winters.";
+    let (root, mut parent) = life("liv");
+    let unspoken = root.join("before disclosure");
+    let heard = root.join("after disclosure");
+    parent.fork(unspoken.to_str().unwrap()).unwrap();
+    let before = parent.runtime.projection().unwrap();
+    assert!(parent.handle_line("/recall").contains(WORDS));
+    let (ordinary, err, _) = parent.handle_console_line(&format!("/whisper Kit | {WORDS}"));
+    assert!(err.is_none() && ordinary.contains(WORDS), "{ordinary}");
+    let spoken = parent.runtime.projection().unwrap();
+    let event = parent.runtime.events().unwrap().pop().unwrap();
+    assert_eq!(event.seq, before.seq + 1);
+    assert_eq!(spoken.current_facts, before.current_facts);
+    assert_eq!(spoken.sim_time_ms, before.sim_time_ms);
+    assert_eq!(event.normalized_changes.len(), 1);
+    assert_eq!(event.normalized_changes[0].op, "utterance_record");
+    parent.fork(heard.to_str().unwrap()).unwrap();
+    parent.quit().unwrap();
+    drop(parent);
+
+    for (path, expected, inherited) in [
+        (&root, true, false),
+        (&unspoken, false, false),
+        (&heard, true, true),
+    ] {
+        let mut cold = ProductSession::open(path, None).unwrap();
+        assert!(cold.handle_line("/recall").contains(WORDS));
+        assert_eq!(cold.handle_line("/look all").contains(WORDS), expected);
+        let projection = cold.runtime.projection().unwrap();
+        for (actor, permitted) in [("kit", expected), ("noor", false)] {
+            let sources = product_actor_sources(&cold.runtime, &cold.fixture, actor).unwrap();
+            let messages: Vec<_> = sources
+                .view
+                .received_messages
+                .iter()
+                .filter(|m| m.text == WORDS)
+                .collect();
+            assert_eq!(messages.len(), usize::from(permitted), "{actor}");
+            let matching: Vec<_> = sources
+                .scoped_sources
+                .iter()
+                .filter(|s| s.payload.to_string().contains(WORDS))
+                .collect();
+            assert_eq!(matching.len(), usize::from(permitted), "{actor}");
+            if permitted {
+                let [message] = messages.as_slice() else {
+                    unreachable!();
+                };
+                let [source] = matching.as_slice() else {
+                    unreachable!();
+                };
+                assert_eq!(message.channel, "whisper");
+                assert_eq!(message.speaker_id, "player");
+                assert_eq!(message.receipt.event_id, event.event_id);
+                assert_eq!(source.payload["source_event_id"], event.event_id);
+                assert_eq!(
+                    source.payload["open_head"]["head_digest"],
+                    projection.head_digest
+                );
+                assert_eq!(source.branch_origin, projection.branch_id);
+                assert!(source.visible_to("kit") && !source.visible_to("noor"));
+                assert_eq!(
+                    source.kind,
+                    if inherited {
+                        "scoped_fork_retrieval"
+                    } else {
+                        "scoped_retrieval"
+                    }
+                );
+                assert_eq!(
+                    source.payload["source_receipt_refs"][0],
+                    message.receipt.receipt_id
+                );
+                assert!(
+                    !source
+                        .payload
+                        .to_string()
+                        .contains("We shared the dawn watch.")
+                );
+            }
+            assert!(sources.view.deliveries.is_empty());
+        }
+        assert_eq!(cold.runtime.replay_offline().unwrap(), projection);
+        drop(cold);
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
