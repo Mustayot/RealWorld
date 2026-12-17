@@ -52,6 +52,39 @@ fn clock_controls_reject_arguments_without_settling_a_transition() {
 }
 
 #[test]
+fn paused_step_is_reported_without_repeating_old_observations() {
+    let (root, mut session) = test_session("clock-paused-step");
+    let old_arrival = "你到了 阅览室";
+    assert!(session.handle_line("go 阅览室").contains(old_arrival));
+    let mut clock = fixture(&mut session);
+    clock.line(&mut session, "/pause").unwrap();
+    let before = session.runtime.projection().unwrap();
+    let before_slot = session.cursor.next_step;
+
+    let (piped, _) = clock.line(&mut session, "/step").unwrap();
+    assert!(piped.contains(old_arrival), "{piped}");
+    session.interactive_terminal = true;
+    let (paused, quit) = clock.line(&mut session, "/step").unwrap();
+    assert!(!quit && paused.contains("本次没有推进") && paused.contains("/resume"));
+    assert!(!paused.contains(old_arrival), "{paused}");
+    let (look, _) = clock.line(&mut session, "/look").unwrap();
+    assert!(look.contains(old_arrival), "{look}");
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    assert_eq!(session.cursor.next_step, before_slot);
+
+    let (resumed, _) = clock.line(&mut session, "/resume").unwrap();
+    assert!(resumed.contains("running"), "{resumed}");
+    let (step, _) = clock.line(&mut session, "/step").unwrap();
+    assert!(!step.contains("本次没有推进"), "{step}");
+    assert_eq!(session.cursor.next_step, before_slot + 1);
+
+    assert!(clock.line(&mut session, "/quit").unwrap().1);
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn interactive_cold_entry_does_not_advance_before_explicit_resume() {
     let (root, original) = test_session("clock-cold-entry");
     // Dropping an active writer is not a clean /quit.

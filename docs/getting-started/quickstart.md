@@ -388,7 +388,7 @@ Available commands:
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
 | `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
-| `/step` | Take at most one NPC decision, returning a new permitted observation or an explicit quiet stop |
+| `/step` | Take at most one NPC decision; a paused offline terminal reports that no step ran |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
 | `/pause` | Pause both research host and world writes |
 | `/resume` | Reopen writes (meaningful only when paused) |

@@ -654,6 +654,9 @@ impl ProductSession {
         let command = input.split_whitespace().next().unwrap_or_default();
         let text = match command {
             "" => String::new(),
+            "/step" if self.ordinary_offline_terminal() && out["stop"] == "Paused" => {
+                "会话已暂停；本次没有推进。输入 /resume 恢复后，再试一次。".into()
+            }
             "/step" | "/silent" => out["text"].as_str().unwrap_or(QUIET).to_owned(),
             "/wait" => {
                 let mut frame =
