@@ -1324,3 +1324,134 @@ fn departure_clock_common_checkpoint() {
     drop(origin);
     fs::remove_dir_all(parent).unwrap();
 }
+
+#[test]
+fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
+    const LABEL: &str = "slate gauge";
+    const USABLE: &str = "Its straight edge is good for aligning charts.";
+    const CRACKED: &str = "Its curved edge is chipped.";
+    const UNSEEN: &str = "It lies in Ina's closed case.";
+    let root = init("artifact-use", INPUT);
+    let mut session = ProductSession::open(&root, None).unwrap();
+    let sibling = root.join("before-find");
+    session.fork(sibling.to_str().unwrap()).unwrap();
+    let position = "entity:location:quay";
+    for (step, description) in [("bench", USABLE), ("drawer", CRACKED), ("case", UNSEEN)] {
+        let line = format!("Check the {step} for measuring equipment.");
+        let change = json!({
+            "op":"entity_create", "op_key":"find", "local_ref":"$gauge",
+            "semantic_kind":"artifact", "label":LABEL, "profile_text":description,
+            "source_refs":[position]
+        });
+        let mut reply = json!({"kind":"open_proposal", "open_proposal":{
+            "disposition":"propose", "reasoning_summary":"A gauge is there.",
+            "evidence_refs":[position], "unknowns":[], "changes":[change]
+        }});
+        if step == "case" {
+            consequence_tests::next_player(reply);
+            session.run_decisions(Some("ina")).unwrap();
+        } else {
+            reply["player_choice"] = json!({"attempt":line,"consequences":["find"]});
+            consequence_tests::next_player(reply);
+            session.handle_line(&line);
+        }
+        assert!(
+            session
+                .runtime
+                .projection()
+                .unwrap()
+                .entities
+                .values()
+                .any(|entity| { entity.label == LABEL && entity.profile_text == description })
+        );
+    }
+    session.quit().unwrap();
+    drop(session);
+
+    // Exact waits fill the same bounded ordinary window as unrelated play.
+    // Neither they nor a cold reopen tell the model where to find the gauge.
+    for (path, witnessed) in [(&root, true), (&sibling, false)] {
+        let mut s = ProductSession::open(path, None).unwrap();
+        s.handle_line("/resume");
+        for _ in 0..18 {
+            s.dispatch("wait 1 ms").unwrap();
+        }
+        s.quit().unwrap();
+        let prefix = s.runtime.projection().unwrap();
+        drop(s);
+        let mut cold = ProductSession::open(path, None).unwrap();
+        assert_eq!(cold.runtime.projection().unwrap(), prefix);
+        cold.handle_line("/resume");
+
+        let attempted = "I align the coastal charts using the straight-edged slate gauge.";
+        let probe = |s: &mut ProductSession, input| {
+            let index = s.cursor.next_step;
+            consequence_tests::next_player(json!({"kind":"idle"}));
+            s.handle_line(input);
+            role_tests::wire(path, index, "player")
+        };
+        let records = |body: &Value| -> Vec<(String, crate::OpenEntity)> {
+            consequence_tests::recall::history(body)
+                .flat_map(|record| {
+                    let p = &record["payload"];
+                    let receipt = p["source_receipt_refs"][0].as_str().map(str::to_owned);
+                    p["permitted_payload"]["claims"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|claim| {
+                            serde_json::from_str::<crate::OpenEntity>(claim.as_str()?).ok()
+                        })
+                        .filter(|entity| entity.label == LABEL)
+                        .filter_map(move |entity| Some((receipt.clone()?, entity)))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        assert!(records(&probe(&mut cold, "I look at the survey charts.")).is_empty());
+        let matches = records(&probe(&mut cold, attempted));
+        assert_eq!(
+            matches.len(),
+            if witnessed { 2 } else { 0 },
+            "same exact-name attempt after cold return, witnessed={witnessed}, candidates={matches:?}"
+        );
+        assert_eq!(cold.runtime.projection().unwrap(), prefix);
+        if !witnessed {
+            continue;
+        }
+        assert!(
+            matches
+                .iter()
+                .any(|(_, entity)| entity.profile_text == CRACKED)
+        );
+        let (receipt, gauge) = matches
+            .iter()
+            .find(|(_, entity)| entity.profile_text == USABLE)
+            .unwrap();
+        assert!(
+            !matches
+                .iter()
+                .any(|(_, entity)| entity.profile_text == UNSEEN)
+        );
+        consequence_tests::next_player(json!({"kind":"open_proposal", "open_proposal":{
+            "disposition":"propose", "reasoning_summary":"The straight edge aligns two charts.",
+            "evidence_refs":[receipt], "unknowns":[], "changes":[{
+                "op":"fact_assert", "op_key":"align", "subject_ref":"player",
+                "predicate":"aligned_charts_with", "object":{"kind":"ref","value":gauge.entity_id},
+                "source_refs":[receipt], "qualifiers":{}
+            }]}, "player_choice":{"attempt":attempted,"consequences":["align"]}
+        }));
+        let result = cold.handle_line(attempted);
+        let after = cold.runtime.projection().unwrap();
+        assert_eq!(after.seq, prefix.seq + 1, "{result}");
+        assert!(after.current_facts.values().any(|fact| !fact.retired
+            && fact.predicate == "aligned_charts_with"
+            && fact.object.value == gauge.entity_id));
+        cold.quit().unwrap();
+        drop(cold);
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+        let again = ProductSession::open(path, None).unwrap();
+        assert_eq!(again.runtime.replay_offline().unwrap(), after);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
