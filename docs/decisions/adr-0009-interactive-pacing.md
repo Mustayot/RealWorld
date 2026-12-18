@@ -61,6 +61,16 @@ newly opened fork. Inspect the opening before explicitly using `/resume`.
 Direct piped sessions and command-stream controls retain their current
 starting behavior.
 
+An explicit terminal `/pace` choice is a local preference for that save.
+Direct and guided reopen restore it from optional `console-pacing.json`,
+using a new deadline after ordinary resume. No timer deadline or wall
+time is stored; protected response and pause behavior stays independent.
+Saves without the file and new forks start at normal pace. Malformed
+preferences show a warning and fall back to normal rather than blocking
+play. If storing a change fails, the console reports it and retains its
+prior rate. Pipes keep their per-process choice; replay and command-stream
+do not read or write the preference.
+
 The default line reader and pipes do not receive key or focus events.
 The opt-in xterm adapter uses a separate single-line editor. A delivered
 character or paste holds the next tick until submission or cancellation;
