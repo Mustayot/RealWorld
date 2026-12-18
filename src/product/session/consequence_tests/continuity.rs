@@ -1,6 +1,7 @@
 //! Synthetic judgments from actual ordered requests, not a behavior model.
 use super::*;
 
+mod departure;
 mod spaced;
 
 type Policy = fn(&ModelRequest, Value) -> Result<Value>;
