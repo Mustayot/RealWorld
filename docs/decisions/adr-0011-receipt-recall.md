@@ -83,6 +83,13 @@ of two witnessed gauges to align charts after a cold reopen; a same-name
 object only seen by someone else and a branch from before discovery do not
 provide evidence.
 
+The ordinary terminal also renders that artifact's witnessed name when a
+later observation refers to its exact identity as subject or target.
+Searching observations can therefore find the use as well as the original
+discovery. This presentation lookup is bounded by the displayed event's
+sequence; it does not create a place cue, resolve an ambiguous input, or
+change the receipts supplied to the model.
+
 ## Outgoing custody at a checkpoint
 
 A child keeps the projection rather than its parent's event stream. The

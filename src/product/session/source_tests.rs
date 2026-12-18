@@ -1417,6 +1417,8 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
         );
         assert_eq!(cold.runtime.projection().unwrap(), prefix);
         if !witnessed {
+            let look = cold.handle_line("/look find slate gauge");
+            assert!(look.contains("没有匹配"), "{look}");
             continue;
         }
         assert!(
@@ -1439,7 +1441,11 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
                 "op":"fact_assert", "op_key":"align", "subject_ref":"player",
                 "predicate":"aligned_charts_with", "object":{"kind":"ref","value":gauge.entity_id},
                 "source_refs":[receipt], "qualifiers":{}
-            }]}, "player_choice":{"attempt":attempted,"consequences":["align"]}
+            }, {
+                "op":"fact_assert", "op_key":"mark", "subject_ref":gauge.entity_id,
+                "predicate":"chalk_mark", "object":{"kind":"text","value":"chart edge"},
+                "source_refs":[receipt], "qualifiers":{}
+            }]}, "player_choice":{"attempt":attempted,"consequences":["align","mark"]}
         }));
         let result = cold.handle_line(attempted);
         let after = cold.runtime.projection().unwrap();
@@ -1450,7 +1456,34 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
         cold.quit().unwrap();
         drop(cold);
         assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
-        let again = ProductSession::open(path, None).unwrap();
+        let mut again = ProductSession::open(path, None).unwrap();
+        let scene = again.scene().unwrap();
+        let other = after
+            .entities
+            .values()
+            .find(|e| e.profile_text == UNSEEN)
+            .unwrap();
+        assert_eq!(scene.historical_name(&other.entity_id, after.seq), None);
+        assert_eq!(scene.historical_name(&gauge.entity_id, 0), None);
+        assert_eq!(scene.historical_place(&gauge.entity_id, after.seq), None);
+        assert!(!scene.remembered_places.iter().any(|name| name == LABEL));
+        let observation = again.handle_line("/look find aligned charts with");
+        let target = format!("你的aligned charts with：{LABEL}");
+        let subject = format!("{LABEL}的chalk mark：chart edge");
+        assert!(
+            observation.lines().any(|line| line == target),
+            "{observation}"
+        );
+        let found = again.handle_line("/look find slate gauge");
+        for line in [target, subject] {
+            assert_eq!(
+                found.lines().filter(|text| *text == line).count(),
+                1,
+                "{found}"
+            );
+        }
+        assert!(!found.contains(UNSEEN), "{found}");
+        assert!(!found.contains(&gauge.entity_id), "{found}");
         assert_eq!(again.runtime.replay_offline().unwrap(), after);
     }
     fs::remove_dir_all(root).unwrap();

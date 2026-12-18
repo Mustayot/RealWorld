@@ -17,11 +17,17 @@ pub(crate) struct Scene {
     pub witnessed_description: Option<String>,
     pub routes: Vec<String>,
     pub remembered_places: Vec<String>,
-    place_labels: BTreeMap<String, (u64, String)>,
+    witnessed_labels: BTreeMap<String, WitnessedLabel>,
     pub held: Vec<(String, String)>,
     pub pending: bool,
     pub location_receipt: Option<ProductReceiptRef>,
     pub observations: Vec<Observation>,
+}
+
+struct WitnessedLabel {
+    first_seen: u64,
+    text: String,
+    is_place: bool,
 }
 
 pub(crate) struct Observation {
@@ -65,7 +71,7 @@ fn invalid() -> Error {
 
 // Exact entity identity and an existing player receipt are necessary even
 // for a historical label. The catalog and live reachability are independent.
-fn witnessed_places<'a>(
+fn witnessed_named_entities<'a>(
     projection: &'a OpenProjection,
     rows: &'a [(ProductReceiptRef, Value)],
 ) -> impl Iterator<Item = (u64, OpenEntity)> + 'a {
@@ -79,46 +85,61 @@ fn witnessed_places<'a>(
             .into_iter()
             .flatten()
             .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok())
-            .filter(move |place| {
-                place.semantic_kind == "location"
-                    && !place.label.trim().is_empty()
-                    && projection.entities.get(&place.entity_id) == Some(place)
-                    && projection.witnesses_entity(&receipt.receipt_id, "player", &place.entity_id)
+            .filter(move |entity| {
+                matches!(entity.semantic_kind.as_str(), "location" | "artifact")
+                    && !entity.label.trim().is_empty()
+                    && projection.entities.get(&entity.entity_id) == Some(entity)
+                    && projection.witnesses_entity(&receipt.receipt_id, "player", &entity.entity_id)
             })
-            .filter_map(move |place| Some((seq?, place)))
+            .filter_map(move |entity| Some((seq?, entity)))
     })
 }
 
-fn place_cues(
+fn witnessed_labels_and_place_cues(
     projection: &OpenProjection,
     rows: &[(ProductReceiptRef, Value)],
     current_location: Option<&str>,
-) -> (BTreeMap<String, (u64, String)>, Vec<String>) {
-    let mut labels = BTreeMap::<String, (u64, String)>::new();
+) -> (BTreeMap<String, WitnessedLabel>, Vec<String>) {
+    let mut labels = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut names = Vec::new();
-    for (seq, place) in witnessed_places(projection, rows) {
-        // Remembered names are optional cues only, never routes.
-        if names.len() < 3
-            && Some(place.entity_id.as_str()) != current_location
-            && seen.insert(place.label.clone())
+    for (seq, entity) in witnessed_named_entities(projection, rows) {
+        let is_place = entity.semantic_kind == "location";
+        // Remembered names are optional place cues only, never routes or inventory.
+        if is_place
+            && names.len() < 3
+            && Some(entity.entity_id.as_str()) != current_location
+            && seen.insert(entity.label.clone())
         {
-            names.push(place.label.clone());
+            names.push(entity.label.clone());
         }
         let entry = labels
-            .entry(place.entity_id)
-            .or_insert_with(|| (seq, place.label));
-        entry.0 = entry.0.min(seq);
+            .entry(entity.entity_id)
+            .or_insert_with(|| WitnessedLabel {
+                first_seen: seq,
+                text: entity.label,
+                is_place,
+            });
+        entry.first_seen = entry.first_seen.min(seq);
     }
     (labels, names)
 }
 
 impl Scene {
-    pub(crate) fn historical_place(&self, id: &str, seq: u64) -> Option<&str> {
-        self.place_labels
+    fn witnessed_by(&self, id: &str, seq: u64) -> Option<&WitnessedLabel> {
+        self.witnessed_labels
             .get(id)
-            .filter(|(first_seen, _)| *first_seen <= seq)
-            .map(|(_, label)| label.as_str())
+            .filter(|name| name.first_seen <= seq)
+    }
+
+    pub(crate) fn historical_name(&self, id: &str, seq: u64) -> Option<&str> {
+        self.witnessed_by(id, seq).map(|name| name.text.as_str())
+    }
+
+    pub(crate) fn historical_place(&self, id: &str, seq: u64) -> Option<&str> {
+        self.witnessed_by(id, seq)
+            .filter(|name| name.is_place)
+            .map(|name| name.text.as_str())
     }
 
     pub(crate) fn read(
@@ -131,7 +152,8 @@ impl Scene {
             player_history(runtime, fixture, super::History::Scene(&mut observations))?;
         let has_inherited_authored = !observations.is_empty();
         let location = view.location_id.as_deref();
-        let (place_labels, remembered_places) = place_cues(&projection, &rows, location);
+        let (witnessed_labels, remembered_places) =
+            witnessed_labels_and_place_cues(&projection, &rows, location);
         let description = location.and_then(|id| {
             view.public_material["locations"]
                 .as_array()?
@@ -166,7 +188,7 @@ impl Scene {
                 .filter_map(|id| names.location_name(id).map(str::to_owned))
                 .collect(),
             remembered_places,
-            place_labels,
+            witnessed_labels,
             location_receipt: view.location_receipt.clone(),
             held: Vec::new(),
             pending: false,
