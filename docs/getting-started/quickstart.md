@@ -147,7 +147,7 @@ private `review.json`, compiled origins, terminal output or save.
 This is a [guided snapshot](../decisions/adr-0007-source-interpretation.md#guided-snapshot),
 not automatic interpretation or a test of how a model applies the law.
 Use the editor workflow below for timed handoff constraints or a different
-map, roster, non-player goal or non-playable character position at each start.
+map, roster or non-player goal at each start.
 
 ### Comparing starting times
 
@@ -181,11 +181,12 @@ printf '%s\n' 'Jun and Liv tend the Salt Yard.' 'The kiln has two doors.' > "$ro
 In an edition with several starts, enter `开局设置` during a start's
 private review. Use the displayed person numbers to offer a different
 set of roles; leave the line blank to keep the current choices. Then
-enter a person number and a place number for each offered role whose
-starting place you want to change. A blank line completes the edit;
-`返回` discards both kinds of change. Use only people and places already
-in this edition. This is initial placement, not travel or a change to
-what anyone knows.
+enter a person number and a place number for any existing character whose
+starting place you want to change, including someone not offered as a
+playable role. A blank line completes the edit; `返回` discards both kinds
+of change. Use only people and places already in this edition. Placement
+changes who starts nearby without changing playability, what anyone knows
+or the world's routes. It is not a travel event.
 
 The other starts keep their settings, but every approval is tied to the
 whole edition. After an edit, review and approve all starts again before
