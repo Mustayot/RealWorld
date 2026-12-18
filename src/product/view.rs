@@ -505,7 +505,7 @@ fn select_material(
                 linked = recall::linked(view, rows, listeners, scoped);
             }
             Some(Recall::Player(input)) => {
-                recall::prefer_places(projection, rows, input, &mut selected, WINDOW);
+                recall::prefer_named_entities(projection, rows, input, &mut selected, WINDOW);
             }
             None => {}
         }

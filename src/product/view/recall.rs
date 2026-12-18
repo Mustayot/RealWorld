@@ -116,15 +116,29 @@ pub(super) fn linked<'a>(
     result
 }
 
-// A place name is only a search cue. Retain the original authorized
-// observation, never a route, resolved target, or new public map entry.
-pub(super) fn prefer_places(
+// Preserve the place policy before considering artifacts. These are only
+// ranking cues among eligible observations, never a route or resolved target.
+pub(super) fn prefer_named_entities(
     projection: &OpenProjection,
     rows: &[(ProductReceiptRef, Value)],
     input: &str,
     selected: &mut BTreeSet<String>,
     window: usize,
 ) {
+    if prefer_kind(projection, rows, input, selected, window, "location") && selected.len() < window
+    {
+        prefer_kind(projection, rows, input, selected, window, "artifact");
+    }
+}
+
+fn prefer_kind(
+    projection: &OpenProjection,
+    rows: &[(ProductReceiptRef, Value)],
+    input: &str,
+    selected: &mut BTreeSet<String>,
+    window: usize,
+    kind: &str,
+) -> bool {
     let mut candidates = selected.clone();
     if let Some((latest, _)) = rows.last() {
         candidates.insert(latest.receipt_id.clone());
@@ -138,21 +152,22 @@ pub(super) fn prefer_places(
             .into_iter()
             .flatten()
             .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok())
-            .any(|place| {
-                place.semantic_kind == "location"
-                    && !place.label.trim().is_empty()
-                    && input.contains(&place.label)
-                    && projection.entities.get(&place.entity_id) == Some(&place)
-                    && projection.witnesses_entity(&receipt.receipt_id, "player", &place.entity_id)
+            .any(|entity| {
+                entity.semantic_kind == kind
+                    && !entity.label.trim().is_empty()
+                    && input.contains(&entity.label)
+                    && projection.entities.get(&entity.entity_id) == Some(&entity)
+                    && projection.witnesses_entity(&receipt.receipt_id, "player", &entity.entity_id)
             });
         if matches {
             candidates.insert(receipt.receipt_id.clone());
             // Never break a tie by promoting the first matching label.
             // On overflow leave the existing recency policy untouched.
             if candidates.len() > window {
-                return;
+                return false;
             }
         }
     }
     *selected = candidates;
+    true
 }

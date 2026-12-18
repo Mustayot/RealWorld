@@ -72,6 +72,17 @@ a fork made before either existed. The separate reviewed-world
 that another observer's place with that name stays out of the player request.
 These are retrieval and admission controls, not a departure playthrough.
 
+An exact artifact label can also rank an eligible original observation when
+the player returns to a task, after reserving the place matches above. The
+same observer, event, full claim and bounded tie rules apply. No inventory,
+ownership, access or use is inferred: a separately admitted proposal still
+has to establish the result. This does not make a previously ineligible
+inherited artifact receipt eligible on a fork. The offline
+`a_cold_player_can_use_a_previously_witnessed_named_artifact` control uses one
+of two witnessed gauges to align charts after a cold reopen; a same-name
+object only seen by someone else and a branch from before discovery do not
+provide evidence.
+
 ## Outgoing custody at a checkpoint
 
 A child keeps the projection rather than its parent's event stream. The
