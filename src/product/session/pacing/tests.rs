@@ -7,7 +7,11 @@ use std::fs;
 
 fn fixture(session: &mut ProductSession) -> Clock {
     session.aside_receipts = Some(Default::default());
-    Clock::new(Instant::now(), session.scene().unwrap().pending)
+    Clock::new(
+        Instant::now(),
+        session.scene().unwrap().pending,
+        Pace::Normal,
+    )
 }
 
 fn step(clock: &mut Clock, session: &mut ProductSession, reply: Value) -> String {
@@ -567,5 +571,81 @@ fn quiet_commands_acknowledge_only_the_requested_scope() {
     assert_eq!(final_state, cold.runtime.replay_offline().unwrap());
     assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
     drop(cold);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn returning_to_a_save_keeps_pace_but_not_a_deadline_or_resume() {
+    let (root, mut session) = role_tests::life("liv");
+    let before = session.runtime.projection().unwrap();
+    assert_eq!(preference::load(&root).unwrap(), Pace::Normal);
+    let mut clock = fixture(&mut session);
+    clock.line(&mut session, "/pace fast").unwrap(); // Piped preference is transient.
+    assert!(!root.join(preference::FILE).exists());
+    consequence_tests::next_player(json!({"kind":"clarify","text":"Which pier?"}));
+    clock.line(&mut session, "I head over there.").unwrap();
+    assert!(clock.held && session.cursor.pending_interpretation);
+    let pending_step = session.cursor.next_step;
+    session.interactive_terminal = true;
+    pause_ordinary_terminal_entry(&mut session).unwrap();
+    let (shown, _) = clock.line(&mut session, "/pace slow").unwrap();
+    assert!(shown.contains("4000 毫秒") && shown.contains("仍在等你回应"));
+    assert!(clock.held && session.cursor.paused);
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    assert_eq!(preference::load(&root).unwrap(), Pace::Slow);
+    clock.line(&mut session, "/quit").unwrap();
+    drop(session);
+
+    let mut session = ProductSession::open(&root, None).unwrap();
+    session.interactive_terminal = true;
+    assert!(session.cursor.paused);
+    let opened = Instant::now() + Duration::from_secs(3600);
+    let (_, held) = session.return_opening(&session.banner()).unwrap();
+    assert!(held && session.cursor.pending_interpretation);
+    let mut clock = Clock::new(opened, held, preference::load(&root).unwrap());
+    assert_eq!(clock.next - opened, Duration::from_secs(4));
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    assert_eq!(session.cursor.next_step, pending_step);
+    // Resume preserves a protected response and starts a fresh timer, never
+    // spending the elapsed time before this process was opened.
+    let resumed_at = opened + Duration::from_secs(60);
+    clock.line(&mut session, "/resume").unwrap();
+    clock.rearm(resumed_at);
+    assert!(clock.held);
+    assert_eq!(clock.next - resumed_at, Duration::from_secs(4));
+    assert!(clock.tick(&mut session, clock.next).unwrap().is_none());
+    assert_eq!(session.cursor.next_step, pending_step);
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unreadable_or_failed_pace_settings_do_not_change_the_world_or_claim_success() {
+    let (root, mut session) = role_tests::life("liv");
+    session.interactive_terminal = true;
+    let path = root.join(preference::FILE);
+    fs::write(&path, r#"{"schema_version":"unknown","pace":"fast"}"#).unwrap();
+    assert!(preference::load(&root).is_err());
+    let mut clock = fixture(&mut session);
+    clock.held = true;
+    let before = session.runtime.projection().unwrap();
+    let (shown, _) = clock.line(&mut session, "/pace slow").unwrap();
+    assert!(shown.contains("4000 毫秒"));
+    let saved = fs::read(&path).unwrap();
+    let (hint, _) = clock.line(&mut session, "/pace impossible").unwrap();
+    assert!(hint.contains(HELP));
+    assert_eq!(fs::read(&path).unwrap(), saved);
+
+    // Make atomic replacement fail without permissions assumptions.
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let (warning, _) = clock.line(&mut session, "/pace fast").unwrap();
+    assert!(warning.contains("未能保存调速") && warning.contains("4000 毫秒"));
+    assert!(clock.held && path.is_dir());
+    assert_eq!(session.runtime.projection().unwrap(), before);
+    assert_eq!(session.cursor.next_step, 0);
+    drop(session);
     fs::remove_dir_all(root).unwrap();
 }

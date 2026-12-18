@@ -391,6 +391,7 @@ Available commands:
 | `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
 | `/step` | Take at most one NPC decision; a paused offline terminal reports that no step ran |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
+| `/pace [slow\|normal\|fast]` | Show or change automatic step interval; ordinary terminals remember a successful choice for this save, but still open paused |
 | `/pause` | Pause both research host and world writes |
 | `/resume` | Reopen writes (meaningful only when paused) |
 | `/status` | Print open sequence, research record sequence, epoch, used slots and pause state |

@@ -10,7 +10,9 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+mod preference;
 mod terminal;
+use preference::Pace;
 #[cfg(test)]
 mod tests;
 
@@ -27,38 +29,47 @@ impl ProductSession {
 }
 
 struct Clock {
-    interval: Duration,
+    pace: Pace,
     next: Instant,
     held: bool,
     editing: bool,
 }
 
 impl Clock {
-    fn new(now: Instant, held: bool) -> Self {
-        let interval = Duration::from_secs(2);
+    fn new(now: Instant, held: bool, pace: Pace) -> Self {
         Self {
-            interval,
-            next: now + interval,
+            pace,
+            next: now + pace.interval(),
             held,
             editing: false,
         }
     }
 
     fn rearm(&mut self, now: Instant) {
-        self.next = now + self.interval;
+        self.next = now + self.pace.interval();
     }
 
-    fn set_pace(&mut self, input: &str) -> String {
-        match input.split_whitespace().collect::<Vec<_>>().as_slice() {
-            ["/pace", "slow"] => self.interval = Duration::from_secs(4),
-            ["/pace", "normal"] => self.interval = Duration::from_secs(2),
-            ["/pace", "fast"] => self.interval = Duration::from_millis(500),
-            ["/pace"] => (),
+    fn set_pace(&mut self, session: &ProductSession, input: &str) -> String {
+        let chosen = match input.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["/pace", "slow"] => Some(Pace::Slow),
+            ["/pace", "normal"] => Some(Pace::Normal),
+            ["/pace", "fast"] => Some(Pace::Fast),
+            ["/pace"] => None,
             _ => return HELP.into(),
+        };
+        let mut notice = "";
+        if let Some(pace) = chosen {
+            if preference::supported(session)
+                && (session.control_fenced || preference::save(&session.root, pace).is_err())
+            {
+                notice = "未能保存调速，保持原速度。";
+            } else {
+                self.pace = pace;
+            }
         }
         format!(
-            "自动推进间隔：{} 毫秒。{}",
-            self.interval.as_millis(),
+            "{notice}自动推进间隔：{} 毫秒。{}",
+            self.pace.interval().as_millis(),
             if self.held {
                 "仍在等你回应。"
             } else {
@@ -76,7 +87,7 @@ impl Clock {
         let input = normalize_input_line(line);
         let command = input.split_whitespace().next().unwrap_or_default();
         if command == "/pace" {
-            let mut status = self.set_pace(input);
+            let mut status = self.set_pace(session, input);
             if session.cursor.paused {
                 status.push_str("已暂停。");
             }
@@ -322,15 +333,26 @@ fn play_console(mut session: ProductSession, events: bool, returning: bool) -> R
     } else {
         String::new()
     };
+    let (pace, pace_notice) = if preference::supported(&session) {
+        match preference::load(&session.root) {
+            Ok(pace) => (pace, ""),
+            Err(_) => (Pace::Normal, "\n未能读取保存的推进速度，本次暂用 normal。"),
+        }
+    } else {
+        (Pace::Normal, "")
+    };
     reader
-        .show(&format!("{opening}\n{HELP}\n{directed}{mode}"), false)
+        .show(
+            &format!("{opening}\n{HELP}{pace_notice}\n{directed}{mode}"),
+            false,
+        )
         .map_err(io_error)?;
     append_transcript(
         &session.root.join(TRANSCRIPT_FILE),
         "output",
         &banner.to_string(),
     )?;
-    let mut clock = Clock::new(Instant::now(), held);
+    let mut clock = Clock::new(Instant::now(), held, pace);
     loop {
         let timeout = clock.next.saturating_duration_since(Instant::now());
         match reader.read(timeout).map_err(io_error)? {
