@@ -393,18 +393,19 @@ fn revise_setup(entry: &mut Entry, setup: StartSetup) -> Result<()> {
                 .collect::<Result<Vec<_>>>()
         })
         .transpose()?;
-    let offered = ids
-        .as_ref()
-        .or(entry.playable_roles.as_ref())
-        .ok_or_else(invalid)?;
+    if ids.is_none() && entry.playable_roles.is_none() {
+        return Err(invalid());
+    }
+    // Starting placement belongs to the existing cast, not the subset
+    // offered to the player. Both edits still require edition-wide review.
     let mut seen = BTreeSet::new();
     let positions = setup
         .placements
         .into_iter()
         .map(|(index, place)| {
-            let actor = entry.actors.get(index).ok_or_else(invalid)?;
+            entry.actors.get(index).ok_or_else(invalid)?;
             let location = entry.locations.get(place).ok_or_else(invalid)?;
-            if !offered.contains(&actor.id) || !seen.insert(index) {
+            if !seen.insert(index) {
                 return Err(invalid());
             }
             Ok((index, location.id.clone()))

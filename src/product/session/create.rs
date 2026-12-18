@@ -406,24 +406,11 @@ fn edit_start_setup(preview: &Value) -> Result<Option<StartSetup>> {
             }
         }
     };
-    let offered = match &offered_roles {
-        Some(indices) => indices.clone(),
-        None => entry["playable_roles"]
-            .as_array()
-            .ok_or_else(invalid)?
-            .iter()
-            .map(|id| {
-                actors
-                    .iter()
-                    .position(|actor| actor["id"] == *id)
-                    .ok_or_else(invalid)
-            })
-            .collect::<Result<Vec<_>>>()?,
-    };
     let mut placements = BTreeMap::new();
     loop {
-        let response =
-            ask("改放可选人物：人物序号 地点序号（空行完成；「返回」放弃修改，不是角色移动）")?;
+        let response = ask(
+            "改放已有角色（包括非玩家角色）：人物序号 地点序号（空行完成；「返回」放弃修改，不是角色移动）",
+        )?;
         match response.as_str() {
             "" if offered_roles.is_none() && placements.is_empty() => return Ok(None),
             "" => {
@@ -438,13 +425,13 @@ fn edit_start_setup(preview: &Value) -> Result<Option<StartSetup>> {
         let mut words = response.split_whitespace();
         if let (Some(actor), Some(place), None) = (words.next(), words.next(), words.next())
             && let (Ok(actor), Ok(place)) = (number(actor), number(place))
-            && offered.contains(&actor)
+            && actor < actors.len()
             && place < places.len()
             && let std::collections::btree_map::Entry::Vacant(entry) = placements.entry(actor)
         {
             entry.insert(place);
         } else {
-            println!("请选择此起点的可选人物和上方已有地点；每人只改放一次。");
+            println!("请选择上方已有角色和地点；每人只改放一次。");
         }
     }
 }
@@ -656,7 +643,7 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     println!("仅供创作者私下使用。离线，不调用模型；原文只作资料，不是指令。");
     let starts = if timeline {
         println!(
-            "各起点共用地点、人物和目标；可在私密复核中分别调整可选人物和他们的起始地点。判断按各自的有效期与知情时间筛选。"
+            "各起点共用地点、人物和目标；可在私密复核中分别调整可选人物，以及任一已有角色的起始地点。判断按各自的有效期与知情时间筛选。"
         );
         println!("互斥选择会影响所有起点。前后接替的情况请设定各自的有效期并选「并存」。");
         let times = ask("一个或多个起点（毫秒，从早到晚，空格隔开）")?
@@ -689,7 +676,7 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     let edition = draft.review(later, |preview| loop {
         show_review(preview)?;
         if multiple_starts {
-            println!("输入「开局设置」可修改此起点的可选人物和他们的起始地点。");
+            println!("输入「开局设置」可修改此起点的可选人物，以及任一已有角色的起始地点。");
         }
         let answer = ask("确认请输入 yes；改选输入「改选 编号」；编辑此起点的初始物品输入「物品」；取消请输入 no。任何改动都需重新确认所有起点")?;
         match answer.split_whitespace().collect::<Vec<_>>().as_slice() {

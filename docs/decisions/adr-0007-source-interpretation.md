@@ -152,8 +152,12 @@ The generated origins use existing save, initialization and replay paths.
 
 In [timeline mode](../getting-started/quickstart.md#comparing-starting-times),
 the creator supplies one or more strictly increasing starts. Each uses the
-same setting, cast, profiles, positions and offered roles. Select only
-details common to all starts. Use dated assertions for changing knowledge
+same initial setting, cast, profiles, positions and offered roles. During
+private review, an author may adjust the offered roles and starting
+positions independently for each start. Any existing cast member can
+start at a different existing place without becoming playable. Position
+changes use the existing seed and require reapproval of the entire edition.
+Select only shared readings. Use dated assertions for changing knowledge
 or plans. Choose between competing readings once for the whole source.
 Treat successive states as independent readings with disjoint intervals.
 

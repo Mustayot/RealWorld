@@ -953,7 +953,7 @@ fn cancel_or_bad_start_setup_cannot_publish_partial_edits() {
         "yes\n开局设置\n2 2\n",
         "yes\n开局设置\n2\n9 2\n",
         "yes\n开局设置\n2\n2 9\n",
-        "yes\n开局设置\n2\n1 2\n",
+        "yes\n开局设置\n2\n1 2\n\n",
         "yes\n开局设置\n2\n2 2\n2 1\n",
         "yes\n开局设置\n2\n2 2\n返回\nno\n",
         "yes\n开局设置\n2\n2 2\n\nyes\n",
@@ -964,5 +964,61 @@ fn cancel_or_bad_start_setup_cannot_publish_partial_edits() {
             "{answers}"
         );
         assert!(!fixture.0.join("edition").exists());
+    }
+}
+
+#[test]
+fn an_existing_non_player_can_start_elsewhere_without_changing_the_offered_role() {
+    let author = Fixture::empty("ferry-existing-npc-placement");
+    // Keep Liv playable at the later start and put non-playable Noor upstairs.
+    let output = ferry_start_review(&author.0, "yes\n开局设置\n1\n2 2\n\nyes\nyes\n");
+    assert_success(&output);
+    let review = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(review.matches("创作者私密复核：开局 100 毫秒").count(), 2);
+    assert_eq!(review.matches("创作者私密复核：开局 101 毫秒").count(), 2);
+    assert!(review.contains("人物 Noor（2） | \"apprentice\" @ Bell Loft（2）"));
+    let early_origin: Value =
+        serde_json::from_slice(&edition_file(&author, "origin.json")).unwrap();
+    let late_origin: Value =
+        serde_json::from_slice(&edition_file(&author, "origin-2.json")).unwrap();
+    assert_eq!(late_origin["casting"]["playable"], json!(["person-1"]));
+    assert_eq!(early_origin["actors"][1]["location"], "place-1");
+    assert_eq!(late_origin["actors"][1]["location"], "place-2");
+    assert_eq!(
+        early_origin["actors"][1]["profile"],
+        late_origin["actors"][1]["profile"]
+    );
+    for field in ["routes", "locations", "material", "source_sha256"] {
+        assert_eq!(early_origin[field], late_origin[field], "{field}");
+    }
+
+    let edition = author.0.join("edition");
+    let early = Fixture::empty("ferry-npc-early");
+    let late = Fixture::empty("ferry-npc-late");
+    let words = "I will wait by the steps.";
+    for (start, life) in [(1, &early), (2, &late)] {
+        let opened = visit_life(&format!(
+            "1\n{}\n{}\n{start}\n1\n/resume\n/say {words}\n/quit\n",
+            edition.display(),
+            life.0.display()
+        ));
+        assert!(opened.contains("你是Liv") && opened.contains("你在 South Pier。"));
+        assert!(!opened.contains("apprentice\" @ Bell Loft"));
+        assert_eq!(opened.contains(words), start == 1, "{opened}");
+    }
+    let late_opening = visit_life(&format!(
+        "2\n{}\n/resume\ngo Bell Loft\n/say {words}\n/quit\n",
+        late.0.display()
+    ));
+    assert!(late_opening.contains("你到了 Bell Loft。") && late_opening.contains(words));
+    for (life, destination) in [(&early, "South Pier"), (&late, "Bell Loft")] {
+        let reopened = visit_life(&format!("2\n{}\n/look\n/quit\n", life.0.display()));
+        assert!(reopened.contains(&format!("你在 {destination}。")) && reopened.contains(words));
+        let replay = life.run("replay", "");
+        assert_success(&replay);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&replay.stdout).unwrap()["live_posts"],
+            0
+        );
     }
 }
