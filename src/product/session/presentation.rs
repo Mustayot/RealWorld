@@ -119,10 +119,9 @@ fn describe_fact(
     fact: &OpenFact,
     history: Option<(&Scene, u64)>,
 ) -> String {
-    // Use only the place label already witnessed by the time of this
+    // Use only the label already witnessed by the time of this
     // observation, never an arbitrary name from the current projection.
-    let witnessed_place =
-        |id: &str| history.and_then(|(scene, seq)| scene.historical_place(id, seq));
+    let witnessed_name = |id: &str| history.and_then(|(scene, seq)| scene.historical_name(id, seq));
     let subject = &fact.subject_ref;
     let object = &fact.object.value;
     let label = |id: &str| {
@@ -133,7 +132,7 @@ fn describe_fact(
             .actor_name(id)
             .or_else(|| names.location_name(id))
             .or_else(|| names.item_name(id))
-            .or_else(|| witnessed_place(id))
+            .or_else(|| witnessed_name(id))
         {
             return inline(name);
         }
@@ -149,7 +148,9 @@ fn describe_fact(
                 inline(
                     names
                         .location_name(object)
-                        .or_else(|| witnessed_place(object))
+                        .or_else(
+                            || history.and_then(|(scene, seq)| scene.historical_place(object, seq))
+                        )
                         .unwrap_or("尚未辨明的地方")
                 )
             )
