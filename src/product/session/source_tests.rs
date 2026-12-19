@@ -1052,7 +1052,14 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
             "matching discovery for fork={}: {landmark}",
             path == &returned,
         );
-        assert!(!landmark.contains(private), "{landmark}");
+        assert!(
+            landmark.starts_with("你在 Chart House。")
+                && landmark
+                    .lines()
+                    .any(|line| line == "从这里可通往 Salt Garden。")
+                && !landmark.contains(private),
+            "{landmark}"
+        );
         let unseen = cold.handle_line("/look find 你到了 Salt Garden。");
         assert!(unseen.contains("没有匹配的见闻。"), "{unseen}");
         assert_eq!(cold.runtime.replay_offline().unwrap(), head);
@@ -1215,6 +1222,15 @@ fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
                     .lines()
                     .any(|row| row.starts_with("从这里可通往") && row.contains(public)),
                 "{text}"
+            );
+        }
+        let record = format!("{public}：{description}");
+        for query in [format!("/look find {description}"), "/look all".into()] {
+            let lookup = cold.handle_line(&query);
+            assert_eq!(
+                lookup.lines().filter(|line| *line == record).count(),
+                usize::from(saw_landing),
+                "{query}: {lookup}"
             );
         }
         assert_eq!(cold.runtime.projection().unwrap(), before);

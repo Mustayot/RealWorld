@@ -424,7 +424,16 @@ impl ProductSession {
     }
 
     pub(super) fn scene(&self) -> Result<Scene> {
-        let mut scene = Scene::read(&self.runtime, &self.fixture, self.aside_receipts.as_ref())?;
+        self.scene_with_fork_discoveries(false)
+    }
+
+    fn scene_with_fork_discoveries(&self, include_fork_discoveries: bool) -> Result<Scene> {
+        let mut scene = Scene::read(
+            &self.runtime,
+            &self.fixture,
+            self.aside_receipts.as_ref(),
+            include_fork_discoveries,
+        )?;
         scene.pending |= self.cursor.pending_interpretation;
         Ok(scene)
     }
@@ -672,11 +681,14 @@ impl ProductSession {
                 frame.text
             }
             "/look" => {
-                let mut text = self.inspection_text(
-                    &self.scene()?,
-                    HistoryDisplay::for_look(input, self.ordinary_offline_console()),
-                    self.ordinary_archive_paper(),
-                );
+                let history = HistoryDisplay::for_look(input, self.ordinary_offline_console());
+                // Recovered discoveries belong in explicit historical inspection,
+                // not in the current opening, receipt cursor, or recent cues.
+                let scene = self.scene_with_fork_discoveries(matches!(
+                    history,
+                    HistoryDisplay::All | HistoryDisplay::Find(_)
+                ))?;
+                let mut text = self.inspection_text(&scene, history, self.ordinary_archive_paper());
                 if let Some(orientation) = self.pending_input_orientation() {
                     text.push('\n');
                     text.push_str(orientation);

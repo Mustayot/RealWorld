@@ -73,26 +73,20 @@ fn invalid() -> Error {
 // for a historical label. The catalog and live reachability are independent.
 fn witnessed_named_entities<'a>(
     projection: &'a OpenProjection,
-    rows: &'a [(ProductReceiptRef, Value)],
-) -> impl Iterator<Item = (u64, OpenEntity)> + 'a {
-    rows.iter().rev().flat_map(move |(receipt, payload)| {
-        let seq = receipt
-            .event_id
-            .strip_prefix("open-event-")
-            .and_then(|n| n.parse::<u64>().ok());
-        payload["claims"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok())
-            .filter(move |entity| {
-                matches!(entity.semantic_kind.as_str(), "location" | "artifact")
-                    && !entity.label.trim().is_empty()
-                    && projection.entities.get(&entity.entity_id) == Some(entity)
-                    && projection.witnesses_entity(&receipt.receipt_id, "player", &entity.entity_id)
-            })
-            .filter_map(move |entity| Some((seq?, entity)))
-    })
+    receipt: &'a ProductReceiptRef,
+    payload: &'a Value,
+) -> impl Iterator<Item = OpenEntity> + 'a {
+    payload["claims"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|claim| serde_json::from_str::<OpenEntity>(claim.as_str()?).ok())
+        .filter(move |entity| {
+            matches!(entity.semantic_kind.as_str(), "location" | "artifact")
+                && !entity.label.trim().is_empty()
+                && projection.entities.get(&entity.entity_id) == Some(entity)
+                && projection.witnesses_entity(&receipt.receipt_id, "player", &entity.entity_id)
+        })
 }
 
 fn witnessed_labels_and_place_cues(
@@ -103,7 +97,15 @@ fn witnessed_labels_and_place_cues(
     let mut labels = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut names = Vec::new();
-    for (seq, entity) in witnessed_named_entities(projection, rows) {
+    let discoveries = rows.iter().rev().flat_map(|(receipt, payload)| {
+        let seq = receipt
+            .event_id
+            .strip_prefix("open-event-")
+            .and_then(|n| n.parse::<u64>().ok());
+        witnessed_named_entities(projection, receipt, payload)
+            .filter_map(move |entity| Some((seq?, entity)))
+    });
+    for (seq, entity) in discoveries {
         let is_place = entity.semantic_kind == "location";
         // Remembered names are optional place cues only, never routes or inventory.
         if is_place
@@ -146,11 +148,21 @@ impl Scene {
         runtime: &OpenRuntime,
         fixture: &ProductWorldFixture,
         aside_receipts: Option<&BTreeSet<String>>,
+        include_fork_discoveries: bool,
     ) -> Result<Self> {
         let mut observations = Vec::new();
         let ((view, rows), events, projection) =
             player_history(runtime, fixture, super::History::Scene(&mut observations))?;
-        let has_inherited_authored = !observations.is_empty();
+        let inherited_rows: BTreeMap<_, _> = if include_fork_discoveries {
+            observations
+                .iter()
+                .enumerate()
+                .map(|(idx, row)| (row.receipt.receipt_id.clone(), idx))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        let mut has_inherited_history = !observations.is_empty();
         let location = view.location_id.as_deref();
         let (witnessed_labels, remembered_places) =
             witnessed_labels_and_place_cues(&projection, &rows, location);
@@ -271,6 +283,30 @@ impl Scene {
                         |item| matches!(item, Detail::Heard { channel, .. } if channel == "speech"),
                     ) && aside_receipts.is_some_and(|ids| ids.contains(&receipt.receipt_id)));
             }
+            if include_fork_discoveries && event.is_none() {
+                // The same exact receipt join supplies the historical name.
+                // Neither the discovery nor its description is a new arrival,
+                // a route, or something that requires a response.
+                let start = details.len();
+                details.extend(
+                    witnessed_named_entities(&projection, &receipt, &payload)
+                        .filter(|entity| entity.semantic_kind == "location")
+                        .map(|entity| Detail::Entity {
+                            label: entity.label,
+                            description: entity.profile_text,
+                        }),
+                );
+                if start != details.len() {
+                    has_inherited_history = true;
+                    if let Some(idx) = inherited_rows.get(&receipt.receipt_id) {
+                        let row = &mut scene.observations[*idx];
+                        row.details.extend(details);
+                        row.order_unknown = row.details.len() > 1;
+                        continue;
+                    }
+                    order_unknown |= details.len() > 1;
+                }
+            }
             if !details.is_empty() {
                 scene.observations.push(Observation {
                     receipt,
@@ -280,7 +316,7 @@ impl Scene {
                 });
             }
         }
-        if has_inherited_authored {
+        if has_inherited_history {
             scene.observations.sort_by_key(|row| row.seq);
         }
         scene.held = held.into_values().collect();
