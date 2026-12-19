@@ -490,7 +490,6 @@ fn select_material(
         }
         selected.insert(id.clone());
     }
-    let mut linked = Vec::new();
     if rows.len() > WINDOW && selected.len() < WINDOW {
         match recall {
             Some(Recall::Npc(listeners, mind)) => {
@@ -502,7 +501,22 @@ fn select_material(
                 } else {
                     &Value::Null
                 };
-                linked = recall::linked(view, rows, listeners, scoped);
+                // Keep all existing encounter/plan priorities ahead of named tools.
+                for id in recall::linked(view, rows, listeners, scoped) {
+                    if selected.len() == WINDOW {
+                        break;
+                    }
+                    selected.insert(id.clone());
+                }
+                if selected.len() < WINDOW {
+                    recall::prefer_conversation_artifacts(
+                        projection,
+                        view,
+                        rows,
+                        &mut selected,
+                        WINDOW,
+                    );
+                }
             }
             Some(Recall::Player(input)) => {
                 recall::prefer_named_entities(projection, rows, input, &mut selected, WINDOW);
@@ -510,7 +524,7 @@ fn select_material(
             None => {}
         }
     }
-    for id in linked.into_iter().chain(newest) {
+    for id in newest {
         if selected.len() == WINDOW {
             break;
         }
