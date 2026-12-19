@@ -503,8 +503,15 @@ fn a_cited_own_offer_can_inform_an_ordinary_cold_return() {
         let recent = s.npc_material("npc-a").unwrap().0.view.recent_actions;
         assert_eq!(recent.last().unwrap()["kind"], "WAIT");
         let mind = s.runtime.mind_state("npc-a").unwrap().unwrap();
-        let reference = mind["source_receipt_refs"][0].as_str().unwrap();
-        assert_eq!(reference == receipt, cited);
+        let content = parse_json_persisted(mind["content"].as_str().unwrap().as_bytes()).unwrap();
+        assert!(
+            mind["source_receipt_refs"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(receipt))
+        );
+        assert_eq!(content["source_receipt_refs"].as_array().unwrap().len(), 1);
+        assert_eq!(content["source_receipt_refs"][0] == receipt.as_str(), cited);
         for index in 0..20 {
             let (text, error, _) = s.handle_console_line(&format!("/say Docket number {index}."));
             assert!(error.is_none(), "{text}");
