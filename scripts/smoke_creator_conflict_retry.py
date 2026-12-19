@@ -55,10 +55,16 @@ def run_native(command, target):
         os.write(master, "改选 22\n".encode("utf-8"))
         expect(master, "请选择已解决互斥组中的选项序号")
         assert not target.exists()
+        os.write(master, "改选 3\n".encode("utf-8"))
+        expect(master, "请选择已解决互斥组中的选项序号")
+        assert not target.exists()
         os.write(master, "改选 2\n".encode("utf-8"))
         expect(master, "创作者私密复核：开局 499 毫秒")
         assert not target.exists()
-        os.write(master, b"yes\nyes\n")
+        os.write(master, b"yes\n")
+        expect(master, "创作者私密复核：开局 500 毫秒")
+        assert not target.exists()
+        os.write(master, b"yes\n")
         expect(master, "已生成私密复核文件")
         assert child.wait(timeout=5) == 0
     finally:
