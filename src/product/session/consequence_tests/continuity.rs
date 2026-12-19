@@ -2,6 +2,7 @@
 use super::*;
 
 mod departure;
+mod resident;
 mod spaced;
 
 type Policy = fn(&ModelRequest, Value) -> Result<Value>;
