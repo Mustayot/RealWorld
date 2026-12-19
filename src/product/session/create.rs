@@ -585,6 +585,59 @@ fn show_review(preview: &Value) -> Result<()> {
     Ok(())
 }
 
+// This menu only filters typos against the already rendered review. The
+// compiler still validates the final selection and rebinds every approval.
+fn is_resolved_conflict_row(preview: &Value, index: usize) -> bool {
+    let Some(rows) = preview["index"].as_array() else {
+        return false;
+    };
+    let Some(slot) = rows
+        .get(index)
+        .and_then(|row| row["claim"]["evidence"]["slot"].as_str())
+    else {
+        return false;
+    };
+    let mut winner = false;
+    let mut alternative = false;
+    for claim in rows
+        .iter()
+        .map(|row| &row["claim"])
+        .filter(|claim| claim["evidence"]["slot"] == slot)
+    {
+        if claim["statement"]["kind"] == "development" {
+            return false;
+        }
+        match claim["decision"].as_str() {
+            Some("keep") if !winner => winner = true,
+            Some("exclude") => alternative = true,
+            _ => return false,
+        }
+    }
+    winner && alternative
+}
+
+fn read_review_answer(
+    preview: &Value,
+    interactive: bool,
+    mut read: impl FnMut(bool) -> Result<String>,
+) -> Result<String> {
+    let mut repeated = false;
+    loop {
+        let answer = read(repeated)?;
+        if interactive
+            && let ["改选", text] = answer.split_whitespace().collect::<Vec<_>>().as_slice()
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && !number(text).is_ok_and(|index| is_resolved_conflict_row(preview, index))
+        {
+            repeated = true;
+            continue;
+        }
+        // Only numeric typo recovery belongs here. No approval, command,
+        // I/O error or end of input is reinterpreted.
+        return Ok(answer);
+    }
+}
+
 fn origin_name(i: usize) -> String {
     if i == 0 {
         "origin.json".into()
@@ -673,12 +726,18 @@ pub(super) fn run(options: &[String]) -> Result<()> {
     setting(&mut draft)?;
     readings(&mut draft, timeline)?;
     let multiple_starts = !later.is_empty();
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
     let edition = draft.review(later, |preview| loop {
         show_review(preview)?;
         if multiple_starts {
             println!("输入「开局设置」可修改此起点的可选人物，以及任一已有角色的起始地点。");
         }
-        let answer = ask("确认请输入 yes；改选输入「改选 编号」；编辑此起点的初始物品输入「物品」；取消请输入 no。任何改动都需重新确认所有起点")?;
+        let answer = read_review_answer(preview, interactive, |repeated| {
+            if repeated {
+                println!("请选择已解决互斥组中的选项序号。以前的复核内容仍保留。");
+            }
+            ask("确认请输入 yes；改选输入「改选 编号」；编辑此起点的初始物品输入「物品」；取消请输入 no。任何改动都需重新确认所有起点")
+        })?;
         match answer.split_whitespace().collect::<Vec<_>>().as_slice() {
             ["yes"] if preview["inventory_needs_review"] == true => {}
             ["yes"] => return Ok(ReviewChoice::Confirm),
@@ -723,6 +782,58 @@ pub(super) fn run(options: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_review_retries_only_decimal_selections_outside_a_resolved_conflict() {
+        let claim = |slot: &str, kind: &str, decision: &str| {
+            serde_json::json!({
+                "claim": {"evidence":{"slot":slot}, "statement":{"kind":kind}, "decision":decision}
+            })
+        };
+        let preview = serde_json::json!({"index":[
+            claim("rule", "law", "keep"),
+            claim("rule", "law", "exclude"),
+            claim("forecast", "development", "keep"),
+            claim("unresolved", "law", "keep"),
+            claim("unresolved", "law", "pending")
+        ]});
+        let mut answers = ["改选 22", "改选 3", "改选 5", "改选 2"]
+            .into_iter()
+            .enumerate();
+        let choice = read_review_answer(&preview, true, |retry| {
+            let (index, answer) = answers.next().unwrap();
+            assert_eq!(retry, index > 0);
+            Ok(answer.into())
+        })
+        .unwrap();
+        assert_eq!(choice, "改选 2");
+        for (interactive, first) in [
+            (false, "改选 22"),
+            (true, "改选 not-a-number"),
+            (true, "no"),
+        ] {
+            assert_eq!(
+                read_review_answer(&preview, interactive, |retry| {
+                    assert!(!retry);
+                    Ok(first.into())
+                })
+                .unwrap(),
+                first
+            );
+        }
+        let mut calls = 0;
+        let error = read_review_answer(&preview, true, |_| {
+            calls += 1;
+            if calls == 1 {
+                Ok("改选 22".into())
+            } else {
+                Err(invalid())
+            }
+        })
+        .unwrap_err();
+        assert_eq!(calls, 2);
+        assert_eq!(error.code(), "INVALID_SCHEMA");
+    }
 
     #[test]
     fn interactive_cast_retries_without_defaulting_or_reordering() {
