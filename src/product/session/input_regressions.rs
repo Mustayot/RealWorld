@@ -160,6 +160,44 @@ fn explicit_wait_durations_are_exact_or_clarified_without_mutation() {
 }
 
 #[test]
+fn an_interactive_exact_slash_wait_never_runs_a_coarse_round() {
+    let (root, mut session) = test_session("native-slash-duration");
+    session.interactive_terminal = true;
+    let before = session.runtime.projection().unwrap();
+    let status = session.status().unwrap();
+    for (mistyped, correct) in [("/wait 1ms", "wait 1ms"), ("/wait 2 秒", "wait 2 秒")] {
+        let (text, error, response) = session.handle_console_line(mistyped);
+        assert!(error.is_none(), "{text}");
+        assert!(text.contains(correct) && text.contains("未推进"), "{text}");
+        assert!(matches!(response, ResponseWindow::Unchanged));
+        assert_eq!(session.runtime.projection().unwrap(), before);
+        assert_eq!(session.status().unwrap(), status);
+        assert!(!session.cursor.pending_interpretation);
+    }
+    let timed = session.dispatch("wait 1ms").unwrap();
+    assert_eq!(timed["player_action"], "WAIT");
+    let current = session.runtime.projection().unwrap();
+    assert_eq!(current.seq, before.seq + 1);
+    assert_eq!(current.sim_time_ms, before.sim_time_ms + 1);
+    assert_eq!(
+        session.status().unwrap()["attempted_slots"],
+        status["attempted_slots"]
+    );
+    assert_eq!(session.dispatch("/wait").unwrap()["actors_stepped"], 5);
+    session.quit().unwrap();
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+
+    let (script_root, mut script) = test_session("piped-slash-duration-retains-round");
+    assert!(!script.interactive_terminal);
+    assert_eq!(script.dispatch("/wait 1ms").unwrap()["actors_stepped"], 5);
+    script.quit().unwrap();
+    drop(script);
+    fs::remove_dir_all(script_root).unwrap();
+}
+
+#[test]
 fn mandarin_imperative_wait_preserves_both_worlds_and_conditional_routing() {
     for world in [PRODUCT_WORLD_ID, SNOWBOUND_INN_WORLD_ID] {
         let (root, mut session) = super::tests::test_session_for_world("zh-wait", world);
