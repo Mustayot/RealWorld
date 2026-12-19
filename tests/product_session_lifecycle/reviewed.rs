@@ -934,3 +934,119 @@ fn a_cold_fork_cannot_guess_a_handoff_to_someone_left_behind() {
     );
     assert_eq!(replay(&parent), changed);
 }
+
+#[test]
+fn a_delayed_ferry_report_needs_a_listener_not_just_a_shared_destination() {
+    let life = Fixture::empty("away-at-loft");
+    let tell = Fixture::empty("relay-upstairs");
+    let withhold = Fixture::empty("ordinary-conversation-upstairs");
+    let origin = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let again = |save: &Fixture, commands: &str| {
+        let out = visit(&format!("2\n{}\n{commands}\n/quit\n", save.0.display()));
+        assert_success(&out);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let left = visit(&format!(
+        "1\n{}\n{}\n1\n/resume\ngo upstairs\n/quit\n",
+        origin.display(),
+        life.0.display()
+    ));
+    assert_success(&left);
+    let away = replay(&life);
+    assert_eq!(away["player_view"]["location_id"], "loft");
+    let report = "Noor told me the river may be closed; I have not checked.";
+    let ordinary = "I came up here to look at the boats through the skylight.";
+    let before_contact = again(&life, &format!("/recall\n/resume\n/whisper Kit | {report}"));
+    assert!(
+        before_contact.contains("Noor当时说：The river may be closed today."),
+        "{before_contact}"
+    );
+    assert!(
+        before_contact.contains("无法确认唯一在场的听者"),
+        "{before_contact}"
+    );
+    assert_eq!(replay(&life), away);
+
+    // The ordinary scheduler brings the other two residents upstairs.
+    // Neither moving there nor being present gives Kit the player's memory.
+    again(
+        &life,
+        &format!(
+            "/resume\n/wait\n/fork {}\n/fork {}",
+            tell.0.display(),
+            withhold.0.display()
+        ),
+    );
+    let parent = replay(&life);
+    for (save, words, absent) in [(&tell, report, ordinary), (&withhold, ordinary, report)] {
+        let spoken = again(save, &format!("/resume\n/whisper Kit | {words}"));
+        let line = format!("你对Kit低声说：「{words}」");
+        assert!(spoken.contains(&line), "{spoken}");
+        let at_rest = replay(save);
+        let remembered = again(save, "/look with Kit");
+        assert!(
+            remembered.contains("你在 Bell Loft。") && remembered.contains(&line),
+            "{remembered}"
+        );
+        assert!(!remembered.contains(absent), "{remembered}");
+        assert_eq!(replay(save), at_rest);
+
+        // Inspect the next cold scheduled decision, not a hand-built actor view.
+        let requests = |actor: &str| -> std::collections::BTreeSet<PathBuf> {
+            fs::read_dir(save.0.join("evidence"))
+                .unwrap()
+                .map(Result::unwrap)
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_str()
+                        .unwrap()
+                        .ends_with(&format!("-{actor}-ActorIntent.request.json"))
+                })
+                .map(|entry| entry.path())
+                .collect()
+        };
+        let prior = [requests("kit"), requests("noor")];
+        again(save, "/resume\n/wait");
+        for (actor, old) in ["kit", "noor"].into_iter().zip(prior) {
+            let current = requests(actor);
+            let added: Vec<_> = current.difference(&old).collect();
+            assert_eq!(added.len(), 1, "{actor}");
+            let wire: Value = serde_json::from_slice(&fs::read(added[0]).unwrap()).unwrap();
+            let dynamic = wire["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["role"] == "user")
+                .map(|m| serde_json::from_str::<Value>(m["content"].as_str().unwrap()).unwrap())
+                .find(|m| m["section"] == "dynamic_state")
+                .unwrap();
+            let field = |name: &str| {
+                &dynamic["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|f| f["name"] == name)
+                    .unwrap()["value"]
+            };
+            assert_eq!(field("actor_id"), actor);
+            let messages = field("received_messages").as_array().unwrap();
+            let actual: Vec<_> = messages.iter().filter(|m| m["text"] == words).collect();
+            assert_eq!(
+                actual.len(),
+                usize::from(actor == "kit"),
+                "{actor}: {messages:?}"
+            );
+            assert!(!wire.to_string().contains(absent));
+            if actor == "kit" {
+                assert_eq!(actual[0]["speaker_id"], "player");
+                assert_eq!(actual[0]["channel"], "whisper");
+                assert!(actual[0]["receipt"]["receipt_id"].is_string());
+            } else {
+                assert!(!wire.to_string().contains(words));
+            }
+        }
+        assert_eq!(replay(save)["player_view"]["location_id"], "loft");
+    }
+    assert_eq!(replay(&life), parent);
+}
