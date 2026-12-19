@@ -127,17 +127,17 @@ Files covered: 164
      19592  src/product/session/consequence_tests/recall.rs
      32357  src/product/session/create.rs
       3179  src/product/session/directed_speech.rs
-     18414  src/product/session/input_regressions.rs
+     20145  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    183887  src/product/session/mod.rs
+    184856  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
      17023  src/product/session/pacing.rs
       2310  src/product/session/pacing/preference.rs
      12741  src/product/session/pacing/terminal.rs
      27312  src/product/session/pacing/tests.rs
-     42091  src/product/session/player_input.rs
+     42368  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
      50979  src/product/session/presentation.rs
