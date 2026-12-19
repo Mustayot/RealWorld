@@ -79,11 +79,13 @@ focus-loss event requests the existing durable pause. Refocus is not
 consent. Backspace on an empty prompt does not change the editing hold;
 erasing the last character of an active draft still holds until submit
 or cancel. An empty or rejected multiline paste does not start an editing
-hold or alter an existing draft. Esc discards the terminal's current and
-parked draft without submitting it or releasing a durable pause or a
-protected response. The synchronous owner consumes queued input between steps;
-it cannot cancel a step already running or see an unreported focus
-change, uncommitted IME composition or a missing terminal event.
+hold or alter an existing draft. A delivered resize redraws the current
+preview without editing the draft or resetting the step deadline. Esc
+discards the terminal's current and parked draft without submitting it or
+releasing a durable pause or a protected response. The synchronous owner
+consumes queued input between steps; it cannot cancel a step already
+running or see an unreported focus change, uncommitted IME composition
+or a missing terminal event.
 
 The adapter is experimental. It requires an emulator that supports focus
 reporting. Use explicit pause on unsupported terminals. A Linux PTY can
