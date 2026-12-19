@@ -168,6 +168,12 @@ impl Terminal {
                     self.draft.park();
                     return Ok(Input::FocusLost);
                 }
+                Event::Resize(_, _) => {
+                    // Re-fit the current preview to the new width without
+                    // treating a display change as player input.
+                    self.repaint()?;
+                    continue;
+                }
                 Event::Paste(text) => {
                     if !self.draft.paste(&text) {
                         if !text.is_empty() {

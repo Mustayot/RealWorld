@@ -224,6 +224,10 @@ jobs:
           target/debug/realworld_demo rehearse-player-silent begin "$control"
           target/debug/realworld_demo rehearse-player-silent finish "$control"
           python scripts/check_g1_calibration.py "$control"
+      - name: Verify native terminal draft survives resize and focus loss
+        if: matrix.name == 'linux-default'
+        timeout-minutes: 2
+        run: python scripts/smoke_terminal_journey.py target/debug/realworld_demo
       - name: Run offline doctests
         if: matrix.primary
         timeout-minutes: 10

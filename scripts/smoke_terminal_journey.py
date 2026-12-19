@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -48,7 +49,16 @@ def play(demo, session):
         # mistyped glyph. Two Left keys put it behind the cursor.
         os.write(master, b"discard this draft\x1b")
         wait_for(master, "> ")
-        os.write(master, b"\x1b[200~" + "去阅书览室".encode("utf-8") + b"\x1b[201~\x1b[D\x1b[D")
+        os.write(master, b"\x1b[200~" + "去阅书览室".encode("utf-8") + b"\x1b[201~")
+        wait_for(master, "> 去阅书览室")
+        # The child has terminal file descriptors, but the PTY is not its
+        # controlling terminal. Deliver the real resize notification after
+        # setting the PTY width, and require redraw before any next key.
+        for columns, preview in [(8, "< 览室"), (80, "> 去阅书览室")]:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, columns, 0, 0))
+            child.send_signal(signal.SIGWINCH)
+            wait_for(master, preview)
+        os.write(master, b"\x1b[D\x1b[D")
         # Park the draft with the cursor in the middle, then restore it.
         os.write(master, b"\x1b[O")
         wait_for(master, "已失焦并暂停")
@@ -81,7 +91,7 @@ def main():
         assert "discard this draft" not in inputs, inputs
         assert replay["player_view"]["location_id"] == "loc-mirror", replay
         assert replay["live_posts"] == 0, replay
-        print("Corrected CJK route submitted once after focus/resume; arrival survived offline replay.")
+        print("Resize repainted the CJK draft; corrected route survived focus/resume and offline replay.")
 
 
 if __name__ == "__main__":
