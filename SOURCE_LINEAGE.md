@@ -125,7 +125,7 @@ Files covered: 164
       6648  src/product/session/consequence_tests/continuity/spaced.rs
       7914  src/product/session/consequence_tests/interrupted_plan.rs
      19592  src/product/session/consequence_tests/recall.rs
-     28563  src/product/session/create.rs
+     32357  src/product/session/create.rs
       3179  src/product/session/directed_speech.rs
      18414  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
@@ -133,20 +133,20 @@ Files covered: 164
     183887  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-     16958  src/product/session/pacing.rs
+     17023  src/product/session/pacing.rs
       2310  src/product/session/pacing/preference.rs
-      7650  src/product/session/pacing/terminal.rs
+     12741  src/product/session/pacing/terminal.rs
      27312  src/product/session/pacing/tests.rs
      42091  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     50445  src/product/session/presentation.rs
+     50979  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
      33168  src/product/session/role_tests.rs
       5534  src/product/session/role_tests/asides.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-     62707  src/product/session/source_tests.rs
+     64029  src/product/session/source_tests.rs
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
@@ -154,7 +154,7 @@ Files covered: 164
      52057  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       7300  src/product/view/recall.rs
-     15425  src/product/view/scene.rs
+     17018  src/product/view/scene.rs
      71205  src/product/wire.rs
       9059  src/product/world/archive.rs
       2069  src/product/world/edition.rs

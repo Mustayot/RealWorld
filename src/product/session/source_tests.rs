@@ -1003,12 +1003,14 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     s.fork(returned.to_str().unwrap()).unwrap();
     drop(s);
 
-    let s = ProductSession::open(&start, None).unwrap();
+    let mut s = ProductSession::open(&start, None).unwrap();
     let before = s.opening(&s.banner()).unwrap().0;
     assert!(
         !before.contains(label) && !before.contains(description),
         "{before}"
     );
+    let no_match = s.handle_line(&format!("/look find {description}"));
+    assert!(no_match.contains("没有匹配的见闻。"), "{no_match}");
     drop(s);
     let expected = format!("你在 {label}。{description}");
     {
@@ -1039,6 +1041,24 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
             !look
                 .lines()
                 .any(|line| line.starts_with("从这里可通往") && line.contains(label))
+        );
+        // After departure, the landmark is history, not the current scene.
+        // Query by its original details, not just the surviving place name.
+        let landmark = cold.handle_line(&format!("/look find {description}"));
+        let entry = format!("{label}：{description}");
+        assert_eq!(
+            landmark.lines().filter(|line| *line == entry).count(),
+            1,
+            "matching discovery for fork={}: {landmark}",
+            path == &returned,
+        );
+        assert!(
+            landmark.starts_with("你在 Chart House。")
+                && landmark
+                    .lines()
+                    .any(|line| line == "从这里可通往 Salt Garden。")
+                && !landmark.contains(private),
+            "{landmark}"
         );
         let unseen = cold.handle_line("/look find 你到了 Salt Garden。");
         assert!(unseen.contains("没有匹配的见闻。"), "{unseen}");
@@ -1202,6 +1222,15 @@ fn a_cold_visit_remembers_a_discovered_place_without_listing_it_as_an_exit() {
                     .lines()
                     .any(|row| row.starts_with("从这里可通往") && row.contains(public)),
                 "{text}"
+            );
+        }
+        let record = format!("{public}：{description}");
+        for query in [format!("/look find {description}"), "/look all".into()] {
+            let lookup = cold.handle_line(&query);
+            assert_eq!(
+                lookup.lines().filter(|line| *line == record).count(),
+                usize::from(saw_landing),
+                "{query}: {lookup}"
             );
         }
         assert_eq!(cold.runtime.projection().unwrap(), before);
