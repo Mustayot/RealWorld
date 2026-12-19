@@ -849,6 +849,9 @@ impl ProductSession {
             } else {
                 ResponseWindow::Unchanged
             };
+        if let Some(hint) = output["wait_duration_usage"].as_str() {
+            return (hint.into(), None, response_window);
+        }
         if !self.command_stream && error.is_none() {
             return match self.ordinary_line(input, &output) {
                 Ok(text) => (text, None, response_window),
@@ -908,6 +911,22 @@ impl ProductSession {
                 "look" => self.look(),
                 "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
+                "wait"
+                    if self.interactive_terminal
+                        && !self.command_stream
+                        && !self.player_silent_control
+                        && self.meta.matched_study.is_none()
+                        && matches!(self.mode, ProductRunMode::OfflineFixture)
+                        && player_input::is_exact_duration(argument) =>
+                {
+                    let duration = argument.split_whitespace().collect::<Vec<_>>().join(" ");
+                    Ok(json!({
+                        "status": "no_advance",
+                        "wait_duration_usage": format!(
+                            "未推进。/wait 让角色行动一轮；精确等待请输入 wait {duration}（不加斜杠）。"
+                        )
+                    }))
+                }
                 "wait" => self.wait_round(),
                 "step" | "silent"
                     if name == "step" || (!self.command_stream && argument.is_empty()) =>

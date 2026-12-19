@@ -459,6 +459,12 @@ fn duration_shaped(argument: &str) -> bool {
         && (duration_multiplier(unit).is_some() || unit.bytes().all(|c| c.is_ascii_alphabetic()))
 }
 
+// A slash command should not mistake an otherwise valid exact duration for
+// permission to advance an entire NPC round. Do not make it a new clock verb.
+pub(super) fn is_exact_duration(text: &str) -> bool {
+    !text.trim().is_empty() && parse_duration_ms(text).is_some()
+}
+
 fn parse_duration_ms(text: &str) -> Option<u64> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
