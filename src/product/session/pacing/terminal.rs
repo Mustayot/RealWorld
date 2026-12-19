@@ -2,6 +2,7 @@
 //! or a multi-line paste as a batch of commands. Restore modes on normal
 //! return, early error or unwind.
 use super::Input;
+use crossterm::cursor::MoveToColumn;
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
     Event, KeyCode, KeyEventKind, KeyModifiers,
@@ -10,6 +11,8 @@ use crossterm::execute;
 use crossterm::terminal::{Clear, ClearType, disable_raw_mode, enable_raw_mode};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Default)]
 pub(super) struct Terminal {
@@ -17,14 +20,77 @@ pub(super) struct Terminal {
 }
 
 #[derive(Default)]
+struct Line {
+    text: String,
+    cursor: usize,
+}
+
+impl Line {
+    fn seek(&mut self, cursor: usize) -> bool {
+        let changed = cursor != self.cursor;
+        self.cursor = cursor;
+        changed
+    }
+
+    fn previous(&self) -> usize {
+        self.text[..self.cursor]
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(0, |(index, _)| index)
+    }
+
+    fn next(&self) -> usize {
+        self.cursor
+            + self.text[self.cursor..]
+                .graphemes(true)
+                .next()
+                .map_or(0, str::len)
+    }
+
+    fn snap(&mut self, offset: usize) {
+        // Inserting or removing bytes may join the neighboring graphemes.
+        self.cursor = self
+            .text
+            .grapheme_indices(true)
+            .find_map(|(start, _)| (start >= offset).then_some(start))
+            .unwrap_or(self.text.len());
+    }
+
+    fn insert(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
+        self.snap(self.cursor + text.len());
+    }
+
+    fn backspace(&mut self) -> bool {
+        let start = self.previous();
+        if start == self.cursor {
+            return false;
+        }
+        self.text.replace_range(start..self.cursor, "");
+        self.snap(start);
+        true
+    }
+
+    fn delete(&mut self) -> bool {
+        let end = self.next();
+        if end == self.cursor {
+            return false;
+        }
+        self.text.replace_range(self.cursor..end, "");
+        self.snap(self.cursor);
+        true
+    }
+}
+
+#[derive(Default)]
 struct Draft {
-    current: String,
-    parked: Option<String>,
+    current: Line,
+    parked: Option<Line>,
 }
 
 impl Draft {
     fn park(&mut self) {
-        if self.parked.is_none() && !self.current.is_empty() {
+        if self.parked.is_none() && !self.current.text.is_empty() {
             self.parked = Some(std::mem::take(&mut self.current));
         }
     }
@@ -33,23 +99,18 @@ impl Draft {
         if let Some(parked) = self.parked.take() {
             self.current = parked;
         }
-        !self.current.is_empty()
-    }
-
-    fn backspace(&mut self) -> bool {
-        self.current.pop().is_some()
+        !self.current.text.is_empty()
     }
 
     fn discard(&mut self) {
-        self.current.clear();
-        self.parked = None;
+        *self = Self::default();
     }
 
     fn paste(&mut self, text: &str) -> bool {
         if text.is_empty() || text.chars().any(char::is_control) {
             return false;
         }
-        self.current.push_str(text);
+        self.current.insert(text);
         true
     }
 }
@@ -79,7 +140,9 @@ impl Terminal {
             .map(|(width, _)| usize::from(width))
             .filter(|w| *w != 0)
             .unwrap_or(40);
-        write!(out, "{}", display_strip(&self.draft.current, columns))
+        let (text, cursor) = display_strip(&self.draft.current, columns);
+        write!(out, "{text}")?;
+        execute!(out, MoveToColumn(cursor as u16))
     }
 
     pub(super) fn show(&self, out: &mut impl Write, text: &str, quit: bool) -> io::Result<()> {
@@ -124,24 +187,31 @@ impl Terminal {
                             _ => continue,
                         }
                     }
-                    match key.code {
-                        KeyCode::Char(c) if !c.is_control() => self.draft.current.push(c),
-                        KeyCode::Backspace => {
-                            // A blank prompt is not an editing event. Preserve
-                            // any existing hold and the current read deadline.
-                            if !self.draft.backspace() {
-                                continue;
-                            }
+                    let line = &mut self.draft.current;
+                    let changed = match key.code {
+                        KeyCode::Char(c) if !c.is_control() => {
+                            line.insert(c.encode_utf8(&mut [0; 4]));
+                            true
                         }
+                        KeyCode::Left => line.seek(line.previous()),
+                        KeyCode::Right => line.seek(line.next()),
+                        KeyCode::Home => line.seek(0),
+                        KeyCode::End => line.seek(line.text.len()),
+                        KeyCode::Backspace => line.backspace(),
+                        KeyCode::Delete => line.delete(),
                         KeyCode::Enter => {
-                            return Ok(Input::Line(std::mem::take(&mut self.draft.current)));
+                            return Ok(Input::Line(std::mem::take(line).text));
                         }
                         KeyCode::Esc => {
                             self.draft.discard();
                             self.repaint()?;
                             return Ok(Input::DraftDiscarded);
                         }
-                        _ => continue,
+                        _ => false,
+                    };
+                    // Ineffective editing keys do not hold or re-arm the clock.
+                    if !changed {
+                        continue;
                     }
                 }
                 _ => continue,
@@ -153,54 +223,108 @@ impl Terminal {
     }
 }
 
-// Leave the last cell free to avoid auto-wrap. Reserve two cells for
-// every non-ASCII scalar, even if a terminal renders it more narrowly.
-// Only the preview is clipped; Enter submits the original UTF-8 string.
-fn display_strip(draft: &str, columns: usize) -> String {
-    if columns < 4 {
-        return "> ".chars().take(columns.saturating_sub(1)).collect();
+// Keep one cell clear to avoid wrapping, and never clip a grapheme.
+// Only the visible viewport is shortened; Enter submits the exact line.
+fn display_strip(line: &Line, columns: usize) -> (String, usize) {
+    let usable = columns.saturating_sub(1);
+    if usable < 3 {
+        let prefix: String = "> ".chars().take(usable).collect();
+        let cursor = prefix.len();
+        return (prefix, cursor);
     }
-    let mut available = columns - 3;
-    let mut start = draft.len();
-    for (index, ch) in draft.char_indices().rev() {
-        let width = if ch.is_ascii() { 1 } else { 2 };
-        if width > available {
+    let mut remaining = usable - 2;
+    let mut start = line.cursor;
+    for (index, glyph) in line.text[..line.cursor].grapheme_indices(true).rev() {
+        let width = glyph.width();
+        if width > remaining {
             break;
         }
-        available -= width;
+        remaining -= width;
         start = index;
     }
+    let cursor = usable - remaining;
+    let mut end = line.cursor;
+    for glyph in line.text[line.cursor..].graphemes(true) {
+        let width = glyph.width();
+        if width > remaining {
+            break;
+        }
+        remaining -= width;
+        end += glyph.len();
+    }
     let prefix = if start == 0 { "> " } else { "< " };
-    format!("{prefix}{}", &draft[start..])
+    (format!("{prefix}{}", &line.text[start..end]), cursor)
 }
 
 #[test]
-fn preview_keeps_wide_text_on_one_row_without_splitting_utf8() {
-    let words = "Hello渡口🛶";
-    assert_eq!(display_strip(words, 9), "< 渡口🛶");
-    assert_eq!(display_strip(words, 6), "< 🛶");
-    assert_eq!(display_strip(words, 14), "> Hello渡口🛶");
-    assert_eq!(display_strip(words, 1), "");
+fn preview_keeps_wide_text_on_one_row_without_splitting_unicode_clusters() {
+    let mut line = Line::default();
+    line.insert("Hello渡口🛶");
+    assert_eq!(display_strip(&line, 9), ("< 渡口🛶".into(), 8));
+    assert_eq!(display_strip(&line, 6), ("< 🛶".into(), 4));
+    assert_eq!(display_strip(&line, 14), ("> Hello渡口🛶".into(), 13));
+    assert_eq!(display_strip(&line, 1), (String::new(), 0));
+    line.seek(5);
+    assert_eq!(display_strip(&line, 10), ("> Hello渡".into(), 7));
+
+    let mut line = Line::default();
+    line.insert("e\u{0301}👩‍👩‍👧");
+    line.seek(line.previous());
+    assert_eq!(display_strip(&line, 6), ("> e\u{0301}👩‍👩‍👧".into(), 3));
+    assert!(line.delete());
+    assert!(line.backspace());
+    assert!(line.text.is_empty());
+}
+
+#[test]
+fn editing_a_parked_middle_keeps_the_rest_of_the_journey_and_its_cursor() {
+    let mut draft = Draft::default();
+    assert!(draft.paste("去阅书览室"));
+    let line = &mut draft.current;
+    line.seek(line.previous());
+    line.seek(line.previous());
+    let cursor = line.cursor;
+    draft.park();
+    assert!(draft.current.text.is_empty());
+    assert!(draft.restore());
+    assert_eq!(draft.current.cursor, cursor);
+    assert!(draft.current.backspace());
+    assert_eq!(draft.current.text, "去阅览室");
+    draft.current.seek(0);
+    assert!(draft.paste("明天"));
+    assert_eq!(draft.current.text, "明天去阅览室");
+}
+
+#[test]
+fn inserting_a_joiner_does_not_leave_the_cursor_inside_a_cluster() {
+    let mut line = Line::default();
+    line.insert("👩👧家");
+    line.seek("👩".len());
+    line.insert("\u{200d}");
+    assert_eq!(line.cursor, "👩‍👧".len());
+    assert!(line.backspace());
+    assert_eq!(line.text, "家");
+    assert_eq!(line.cursor, 0);
 }
 
 #[test]
 fn backspace_only_edits_current_nonempty_input() {
     let mut draft = Draft::default();
-    assert!(!draft.backspace());
+    assert!(!draft.current.backspace());
 
     assert!(draft.paste("parked"));
     draft.park();
-    assert!(!draft.backspace());
+    assert!(!draft.current.backspace());
     assert!(draft.restore());
-    assert_eq!(draft.current, "parked");
+    assert_eq!(draft.current.text, "parked");
 
     draft.discard();
     assert!(draft.paste("雪灯"));
-    assert!(draft.backspace());
-    assert_eq!(draft.current, "雪");
-    assert!(draft.backspace());
-    assert!(draft.current.is_empty());
-    assert!(!draft.backspace());
+    assert!(draft.current.backspace());
+    assert_eq!(draft.current.text, "雪");
+    assert!(draft.current.backspace());
+    assert!(draft.current.text.is_empty());
+    assert!(!draft.current.backspace());
 }
 
 #[test]
@@ -208,10 +332,10 @@ fn discard_clears_parked_and_current_unsubmitted_input() {
     let mut draft = Draft::default();
     assert!(draft.paste("wait near the door"));
     draft.park();
-    assert!(draft.current.is_empty());
+    assert!(draft.current.text.is_empty());
     assert!(draft.paste("unsubmitted replacement"));
     draft.discard();
-    assert!(draft.current.is_empty());
+    assert!(draft.current.text.is_empty());
     assert!(!draft.restore());
     assert!(draft.parked.is_none());
 }
@@ -227,7 +351,7 @@ fn rejected_paste_preserves_idle_current_and_parked_input() {
     draft.park();
     assert!(draft.paste("unfinished"));
     assert!(!draft.paste("replace\nthis"));
-    assert_eq!(draft.current, "unfinished");
+    assert_eq!(draft.current.text, "unfinished");
     assert!(draft.restore());
-    assert_eq!(draft.current, "ask about the garden");
+    assert_eq!(draft.current.text, "ask about the garden");
 }

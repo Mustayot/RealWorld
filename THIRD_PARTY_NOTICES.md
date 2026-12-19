@@ -14,6 +14,8 @@ offline registry). The distribution and direct dependency table are in
 | Crate | Version | License expression |
 |---|---|---|
 | `crossterm` | 0.29.0 | MIT |
+| `unicode-segmentation` | 1.12.0 | MIT OR Apache-2.0 |
+| `unicode-width` | 0.2.2 | MIT OR Apache-2.0 |
 | `rusqlite` | 0.41.1 (`bundled`) | MIT |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.151 | MIT OR Apache-2.0 |

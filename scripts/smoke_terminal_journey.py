@@ -1,50 +1,88 @@
-"""Run on Linux with a built realworld_demo binary. No model service is used."""
+"""On Linux: python3 scripts/smoke_terminal_journey.py path/to/realworld_demo."""
 
-import fcntl, json, os, pathlib, pty, select, struct, subprocess, sys, tempfile, termios, time
-demo = str(pathlib.Path(sys.argv[1]).resolve(strict=True))
-with tempfile.TemporaryDirectory(prefix="rw-pty-journey-") as temp:
-    root=pathlib.Path(temp)/"life"
-    subprocess.run([demo,"init","--session",str(root)],check=True,stdout=subprocess.DEVNULL)
-    master,slave=pty.openpty()
-    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",26,80,0,0))
-    child=subprocess.Popen([demo,"visit","--terminal","xterm"],stdin=slave,stdout=slave,stderr=slave,env=dict(os.environ,TERM="xterm"))
-    os.close(slave)
-    def recv(text):
-        needle=text.encode()
-        data=b""
-        until=time.monotonic()+10
-        while needle not in data:
-            remain=until-time.monotonic()
-            if remain<=0 or not select.select([master],[],[],remain)[0]:
-                raise AssertionError((text,data.decode(errors="replace")))
-            data+=os.read(master,65536)
-        return data
-    def send(text): os.write(master,text if isinstance(text,bytes) else text.encode())
+import fcntl
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+
+def wait_for(master, text):
+    needle = text.encode("utf-8")
+    output = bytearray()
+    deadline = time.monotonic() + 10
+    while needle not in output:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+            raise AssertionError(f"Missing {text!r} in {output.decode('utf-8', 'replace')!r}")
+        output.extend(os.read(master, 65536))
+
+
+def play(demo, session):
+    master, slave = pty.openpty()
+    flags = termios.tcgetattr(slave)
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 80, 0, 0))
+    child = subprocess.Popen(
+        [demo, "visit", "--terminal", "xterm"],
+        stdin=slave, stdout=slave, stderr=slave, env=dict(os.environ, TERM="xterm"),
+    )
     try:
-        recv("继续存档或分支")
-        send("2\n")
-        recv("已有存档或分支的目录")
-        send(str(root)+"\n")
-        recv("按键时停止自动推进")
-        send("/pace slow\r")
-        recv("4000 毫秒")
-        send("/resume\r")
-        recv("已恢复")
-        send(b"\x1b[200~"+"去阅书览室".encode()+b"\x1b[201~"+b"\x1b[D\x1b[D\x7f\r")
-        recv("你到了 阅览室。")
-        send("/quit\r")
-        recv("已保存并退出")
-        assert child.wait(timeout=5)==0
+        wait_for(master, "继续存档或分支")
+        os.write(master, b"2\n")
+        wait_for(master, "已有存档或分支的目录")
+        os.write(master, f"{session}\n".encode("utf-8"))
+        wait_for(master, "按键时停止自动推进")
+        os.write(master, b"/pace slow\r")
+        wait_for(master, "4000 毫秒")
+        os.write(master, b"/resume\r")
+        wait_for(master, "已恢复")
+
+        # Esc discards a draft; the next input contains one deliberately
+        # mistyped glyph. Two Left keys put it behind the cursor.
+        os.write(master, b"discard this draft\x1b")
+        wait_for(master, "> ")
+        os.write(master, b"\x1b[200~" + "去阅书览室".encode("utf-8") + b"\x1b[201~\x1b[D\x1b[D")
+        # Park the draft with the cursor in the middle, then restore it.
+        os.write(master, b"\x1b[O")
+        wait_for(master, "已失焦并暂停")
+        os.write(master, b"/resume\r")
+        wait_for(master, "已恢复")
+        os.write(master, b"\x7f\r")
+        wait_for(master, "你到了 阅览室。")
+        os.write(master, b"\x03")
+        assert child.wait(timeout=5) == 0
+        assert termios.tcgetattr(slave) == flags, "Ctrl-C did not restore the terminal mode"
     finally:
         if child.poll() is None:
             child.kill()
             child.wait()
+        os.close(slave)
         os.close(master)
-    replay=json.loads(subprocess.check_output([demo,"replay","--session",str(root)]))
-    transcript = root.joinpath("transcript.jsonl").read_text(encoding="utf-8")
-    inputs = [row["text"] for line in transcript.splitlines()
-              if (row := json.loads(line))["kind"] == "input"]
-    assert inputs.count("去阅览室") == 1 and "去阅书览" not in inputs, inputs
-    assert replay["player_view"]["location_id"] == "loc-mirror", replay
-    assert replay["live_posts"] == 0, replay
-    print("Corrected CJK route submitted once and arrival survived offline replay.")
+
+
+def main():
+    demo = str(Path(sys.argv[1]).resolve(strict=True))
+    with tempfile.TemporaryDirectory(prefix="realworld-terminal-journey-") as temporary:
+        session = Path(temporary) / "life"
+        subprocess.run([demo, "init", "--session", str(session)], check=True, stdout=subprocess.DEVNULL)
+        play(demo, session)
+        replay = json.loads(subprocess.check_output([demo, "replay", "--session", str(session)]))
+        transcript = session.joinpath("transcript.jsonl").read_text(encoding="utf-8")
+        inputs = [row["text"] for line in transcript.splitlines()
+                  if (row := json.loads(line))["kind"] == "input"]
+        assert inputs.count("去阅览室") == 1 and "去阅书览" not in inputs, inputs
+        assert "discard this draft" not in inputs, inputs
+        assert replay["player_view"]["location_id"] == "loc-mirror", replay
+        assert replay["live_posts"] == 0, replay
+        print("Corrected CJK route submitted once after focus/resume; arrival survived offline replay.")
+
+
+if __name__ == "__main__":
+    main()

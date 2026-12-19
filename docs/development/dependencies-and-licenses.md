@@ -116,6 +116,12 @@ even for the line-mode build. The lockfile adds the terminal stack without
 updating existing pins. This does not revise historical inventories or
 constitute a new redistribution audit.
 
+The single-line draft editor uses `unicode-segmentation` 1.12.0 for extended
+grapheme boundaries and `unicode-width` 0.2.2 for terminal cell widths. Their
+published manifests both declare MIT OR Apache-2.0. These are two locked
+direct dependencies with no new transitive dependencies; input parsing and
+world execution do not use either crate.
+
 ## Recalculation
 
 ```powershell

@@ -323,7 +323,7 @@ fn play_console(mut session: ProductSession, events: bool, returning: bool) -> R
     };
     let mut reader = Reader::open(events).map_err(|_| Error::new("UNSUPPORTED"))?;
     let mode = if events {
-        "按键时停止自动推进，Esc 放弃草稿。收到失焦信号后须 /resume。"
+        "按键时停止自动推进。←/→、Home/End 可移动光标，Delete 删除后一个字，Esc 放弃草稿。收到失焦信号后须 /resume。"
     } else {
         "只读取整行；输入前或离开前请 /pause。支持的终端可用 --terminal xterm。"
     };
