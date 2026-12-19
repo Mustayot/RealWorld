@@ -408,6 +408,149 @@ fn check_return(repetition: Option<&str>) {
     fs::remove_dir_all(root).unwrap();
 }
 
+const OWN_OFFER: &str = "I can stay after closing to review the docket.";
+const OWN_FOLLOWUP: &str = "You can still take me up on my offer.";
+
+thread_local! {
+    static OWN_STAGE: Cell<u8> = const { Cell::new(0) };
+    static CITE_OWN: Cell<bool> = const { Cell::new(false) };
+}
+
+fn own_offer_receipt(body: &Value, fields: &serde_json::Map<String, Value>) -> Option<String> {
+    let action = fields["recent_action_results"]
+        .as_array()?
+        .iter()
+        .find(|a| a["kind"] == "COMMUNICATE" && a["result"]["text"] == OWN_OFFER)?;
+    history(body).find_map(|source| {
+        let p = &source["payload"];
+        if p["owner"] == "npc-a" && p["source_event_id"] == action["event_id"] {
+            p["source_receipt_refs"][0].as_str().map(str::to_owned)
+        } else {
+            None
+        }
+    })
+}
+
+fn own_offer_policy(request: &ModelRequest, mut normal: Value) -> Result<Value> {
+    let body = parse_json_persisted(&request.body)?;
+    let (fields, task) = offline::ordered_input(&body)?;
+    if fields["actor_id"] != "npc-a" {
+        return Ok(if request.role == ResearchRole::ActorIntent {
+            json!({"kind":"idle"})
+        } else {
+            normal
+        });
+    }
+    let stage = OWN_STAGE.get();
+    let receipt = own_offer_receipt(&body, &fields);
+    if request.role == ResearchRole::ActorIntent {
+        return Ok(match stage {
+            0 => json!({"kind":"speak","text":OWN_OFFER}),
+            1 => json!({"kind":"act","action":{"kind":"WAIT","duration_ms":30000}}),
+            _ if receipt.is_some() => json!({"kind":"speak","text":OWN_FOLLOWUP}),
+            _ => json!({"kind":"idle"}),
+        });
+    }
+    if stage < 2 {
+        let offered = receipt.expect("accepted own speech is available before message pressure");
+        let refs = task["source_receipt_refs"].as_array().unwrap();
+        assert!(refs.contains(&json!(offered)));
+        let citation = if CITE_OWN.get() {
+            json!(offered)
+        } else {
+            refs.iter()
+                .find(|id| id.as_str() != Some(offered.as_str()))
+                .unwrap()
+                .clone()
+        };
+        normal["unresolved_questions"] = json!(["Is the arrangement still needed?"]);
+        normal["source_receipt_refs"] = json!([citation]);
+    }
+    Ok(normal)
+}
+
+#[test]
+fn a_cited_own_offer_can_inform_an_ordinary_cold_return() {
+    for cited in [false, true] {
+        CITE_OWN.set(cited);
+        OWN_STAGE.set(0);
+        super::continuity::POLICY.set(Some(own_offer_policy));
+        let (root, mut s) = tests::test_session("own-offer-continuity");
+        let (opening_offer, error, _) = s.handle_console_line("/step");
+        assert!(error.is_none() && opening_offer.contains(OWN_OFFER));
+        let offered = s
+            .runtime
+            .events()
+            .unwrap()
+            .into_iter()
+            .find(|event| {
+                event.actor_ref_or_none.as_deref() == Some("npc-a")
+                    && event
+                        .normalized_changes
+                        .iter()
+                        .any(|change| change.data["exact_text"] == OWN_OFFER)
+            })
+            .unwrap();
+        let (receipt, _) = offered
+            .visibility_receipt_observers
+            .iter()
+            .find(|(_, actor)| actor.as_str() == "npc-a")
+            .unwrap();
+        OWN_STAGE.set(1);
+        for _ in 0..5 {
+            assert_eq!(s.advance(1).unwrap().stop, StepStop::QuietBound);
+        }
+        let recent = s.npc_material("npc-a").unwrap().0.view.recent_actions;
+        assert_eq!(recent.last().unwrap()["kind"], "WAIT");
+        let mind = s.runtime.mind_state("npc-a").unwrap().unwrap();
+        let reference = mind["source_receipt_refs"][0].as_str().unwrap();
+        assert_eq!(reference == receipt, cited);
+        for index in 0..20 {
+            let (text, error, _) = s.handle_console_line(&format!("/say Docket number {index}."));
+            assert!(error.is_none(), "{text}");
+        }
+        s.dispatch("/pause").unwrap();
+        s.dispatch("/quit").unwrap();
+        let before = s.runtime.projection().unwrap();
+        drop(s);
+
+        OWN_STAGE.set(2);
+        let mut s = ProductSession::open(&root, None).unwrap();
+        assert_eq!(s.advance(1).unwrap().stop, StepStop::Paused);
+        assert_eq!(s.runtime.projection().unwrap(), before);
+        s.dispatch("/resume").unwrap();
+        let step = s.cursor.next_step;
+        let (text, error, _) = s.handle_console_line("/step");
+        super::continuity::POLICY.set(None);
+        assert!(error.is_none());
+        assert_eq!(text.contains(OWN_FOLLOWUP), cited, "{text}");
+        let request = role_tests::wire(&root, step, "npc-a");
+        let (fields, _) = offline::ordered_input(&request).unwrap();
+        assert_eq!(fields["actor_id"], "npc-a");
+        let ids = fields["historical_receipt_ids"].as_array().unwrap();
+        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.contains(&json!(receipt)), cited);
+        assert_eq!(
+            own_offer_receipt(&request, &fields).as_ref(),
+            cited.then_some(receipt)
+        );
+        assert_eq!(
+            s.runtime
+                .projection()
+                .unwrap()
+                .utterances
+                .values()
+                .filter(|u| u.speaker_ref == "npc-a" && u.exact_text == OWN_FOLLOWUP)
+                .count(),
+            usize::from(cited)
+        );
+        s.dispatch("/quit").unwrap();
+        drop(s);
+        assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
 fn give_key(s: &mut ProductSession) {
     let intent = ActionIntent::with_id(
         "custody",
