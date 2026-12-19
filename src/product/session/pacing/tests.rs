@@ -56,6 +56,44 @@ fn clock_controls_reject_arguments_without_settling_a_transition() {
 }
 
 #[test]
+fn ordinary_terminal_step_rejects_arguments_without_advancing() {
+    let (root, mut session) = test_session("clock-step-arguments");
+    session.interactive_terminal = true;
+    let mut clock = fixture(&mut session);
+    clock.held = true;
+    let status = session.status().unwrap();
+    let projection = session.runtime.projection().unwrap();
+    let next_step = session.cursor.next_step;
+    let pending = session.cursor.pending_interpretation;
+    for input in ["/step 0", "/step tomorrow"] {
+        let (output, quit) = clock.line(&mut session, input).unwrap();
+        assert_eq!(output, "未推进。/step 不接受参数；请输入 /step。");
+        assert!(!quit && clock.held);
+        assert_eq!(session.status().unwrap(), status);
+        assert_eq!(session.runtime.projection().unwrap(), projection);
+        assert_eq!(session.cursor.pending_interpretation, pending);
+    }
+
+    let (output, quit) = clock.line(&mut session, " /step  \r\n").unwrap();
+    assert!(!quit && !output.contains("不接受参数"), "{output}");
+    assert_eq!(session.cursor.next_step, next_step + 1);
+    assert!(clock.line(&mut session, "/quit").unwrap().1);
+    drop(session);
+    assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+    fs::remove_dir_all(root).unwrap();
+
+    let (root, mut piped) = test_session("piped-step-arguments");
+    let mut clock = fixture(&mut piped);
+    let next_step = piped.cursor.next_step;
+    let (output, quit) = clock.line(&mut piped, "/step 0").unwrap();
+    assert!(!quit && !output.contains("不接受参数"), "{output}");
+    assert_eq!(piped.cursor.next_step, next_step + 1);
+    assert!(clock.line(&mut piped, "/quit").unwrap().1);
+    drop(piped);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn paused_step_is_reported_without_repeating_old_observations() {
     let (root, mut session) = test_session("clock-paused-step");
     let old_arrival = "你到了 阅览室";

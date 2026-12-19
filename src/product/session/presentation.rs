@@ -408,7 +408,7 @@ fn context(
 }
 
 impl ProductSession {
-    fn ordinary_offline_terminal(&self) -> bool {
+    pub(super) fn ordinary_offline_terminal(&self) -> bool {
         self.interactive_terminal && self.ordinary_offline_console()
     }
 

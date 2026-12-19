@@ -849,7 +849,10 @@ impl ProductSession {
             } else {
                 ResponseWindow::Unchanged
             };
-        if let Some(hint) = output["wait_duration_usage"].as_str() {
+        if let Some(hint) = output["command_usage"]
+            .as_str()
+            .or_else(|| output["wait_duration_usage"].as_str())
+        {
             return (hint.into(), None, response_window);
         }
         if !self.command_stream && error.is_none() {
@@ -928,6 +931,10 @@ impl ProductSession {
                     }))
                 }
                 "wait" => self.wait_round(),
+                "step" if self.ordinary_offline_terminal() && !argument.is_empty() => Ok(json!({
+                    "status": "no_advance",
+                    "command_usage": "未推进。/step 不接受参数；请输入 /step。",
+                })),
                 "step" | "silent"
                     if name == "step" || (!self.command_stream && argument.is_empty()) =>
                 {

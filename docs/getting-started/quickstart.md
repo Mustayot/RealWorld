@@ -390,7 +390,7 @@ Available commands:
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
 | `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
-| `/step` | Take at most one NPC decision; a paused offline terminal reports that no step ran |
+| `/step` | Take at most one NPC decision. An ordinary offline terminal reports no advance when paused or given an argument. |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
 | `/pace [slow\|normal\|fast]` | Show or change automatic step interval; ordinary terminals remember a successful choice for this save, but still open paused |
 | `/pause` | Pause both research host and world writes |
