@@ -233,10 +233,19 @@ fn display_strip(line: &Line, columns: usize) -> (String, usize) {
         return (prefix, cursor);
     }
     let mut remaining = usable - 2;
+    let mut right = line.text[line.cursor..].graphemes(true).peekable();
+    // Keep the next complete glyph under the edit cursor if it fits.
+    // Otherwise (or at end of line) keep the original left-only budget.
+    let under_cursor = right.peek().map_or(0, |glyph| glyph.width());
+    let reserved = if under_cursor <= remaining {
+        under_cursor
+    } else {
+        0
+    };
     let mut start = line.cursor;
     for (index, glyph) in line.text[..line.cursor].grapheme_indices(true).rev() {
         let width = glyph.width();
-        if width > remaining {
+        if width > remaining - reserved {
             break;
         }
         remaining -= width;
@@ -244,7 +253,7 @@ fn display_strip(line: &Line, columns: usize) -> (String, usize) {
     }
     let cursor = usable - remaining;
     let mut end = line.cursor;
-    for glyph in line.text[line.cursor..].graphemes(true) {
+    for glyph in right {
         let width = glyph.width();
         if width > remaining {
             break;
@@ -274,6 +283,28 @@ fn preview_keeps_wide_text_on_one_row_without_splitting_unicode_clusters() {
     assert!(line.delete());
     assert!(line.backspace());
     assert!(line.text.is_empty());
+}
+
+#[test]
+fn a_clipped_middle_keeps_the_entire_delete_target_visible() {
+    for (text, offset, before, after, column) in [
+        ("abcdefghij", 7, "< defgh", "< defgi", 6),
+        ("abcdefgh👩‍👧雪k", 8, "< fgh👩‍👧", "< fgh雪", 5),
+    ] {
+        let mut line = Line::default();
+        line.insert(text);
+        line.seek(offset);
+        assert_eq!(display_strip(&line, 8), (before.to_owned(), column));
+        assert!(line.delete());
+        assert_eq!(display_strip(&line, 8), (after.to_owned(), column));
+    }
+
+    // At this width the next double-width glyph cannot fit next to the
+    // prompt and the no-wrap cell. Do not show half a glyph.
+    let mut line = Line::default();
+    line.insert("abcdefgh雪");
+    line.seek(8);
+    assert_eq!(display_strip(&line, 4), ("< h".into(), 3));
 }
 
 #[test]
