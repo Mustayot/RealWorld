@@ -811,6 +811,8 @@ fn build_view(
     }
     let mut recent_action_receipts = Vec::new();
     let mut recent_actions = Vec::new();
+    // Standard comparison readers retain their existing scoped material.
+    let player_entity_history = actor_id == "player" && !matches!(history, History::Standard);
     inherited.sort_by_key(|(seq, _, _, _)| *seq);
     for (source_seq, receipt_id, event_id, observation) in inherited {
         let anchor = fork_anchor.ok_or_else(|| Error::new("UNAUTHORIZED_SOURCE"))?;
@@ -982,13 +984,17 @@ fn build_view(
             || retain_action
             || retain_handoff
             || witnessed_position.is_some()
-            // A place may have been created before the current position
-            // event. Verify the full entity claim, not just its event ID.
+            // A pure discovery need not also contain a position or fact.
+            // Keep the original witness, not an entry from the entity catalog.
             || claims.iter().any(|claim| {
                 claim.as_str()
                     .and_then(|text| serde_json::from_str::<crate::OpenEntity>(text).ok())
-                    .is_some_and(|entity| entity.semantic_kind == "location"
-                        && anchor.witnesses_entity(&receipt.receipt_id, actor_id, &entity.entity_id))
+                    .is_some_and(|entity| {
+                        (entity.semantic_kind == "location"
+                            || (player_entity_history && entity.semantic_kind == "artifact"
+                                && !entity.label.trim().is_empty()))
+                            && anchor.witnesses_entity(&receipt.receipt_id, actor_id, &entity.entity_id)
+                    })
             })
             || projection
                 .current_facts

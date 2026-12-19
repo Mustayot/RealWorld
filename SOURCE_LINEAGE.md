@@ -146,12 +146,12 @@ Files covered: 164
       5534  src/product/session/role_tests/asides.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
-     61576  src/product/session/source_tests.rs
+     62707  src/product/session/source_tests.rs
       5385  src/product/session/stepping.rs
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
      22417  src/product/session/visit.rs
-     51668  src/product/view.rs
+     52057  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       7300  src/product/view/recall.rs
      15425  src/product/view/scene.rs
