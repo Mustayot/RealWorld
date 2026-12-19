@@ -116,6 +116,37 @@ pub(super) fn linked<'a>(
     result
 }
 
+// Only a just-heard observation cues a tool. Do not keep ranking a stale
+// conversation after other activity, or choose between words in the same event.
+pub(super) fn prefer_conversation_artifacts(
+    projection: &OpenProjection,
+    view: &ProductAuthorizedView,
+    rows: &[(ProductReceiptRef, Value)],
+    selected: &mut BTreeSet<String>,
+    window: usize,
+) {
+    let Some((latest, _)) = rows.last() else {
+        return;
+    };
+    let mut heard = view
+        .received_messages
+        .iter()
+        .rev()
+        .take_while(|message| message.receipt.receipt_id == latest.receipt_id)
+        .peekable();
+    if heard.peek().is_some() {
+        prefer_kind(
+            projection,
+            rows,
+            selected,
+            window,
+            &view.actor_id,
+            "artifact",
+            |label| heard.clone().any(|message| message.text.contains(label)),
+        );
+    }
+}
+
 // Preserve the place policy before considering artifacts. These are only
 // ranking cues among eligible observations, never a route or resolved target.
 pub(super) fn prefer_named_entities(
@@ -125,19 +156,25 @@ pub(super) fn prefer_named_entities(
     selected: &mut BTreeSet<String>,
     window: usize,
 ) {
-    if prefer_kind(projection, rows, input, selected, window, "location") && selected.len() < window
+    let mentioned = |label: &str| input.contains(label);
+    if prefer_kind(
+        projection, rows, selected, window, "player", "location", mentioned,
+    ) && selected.len() < window
     {
-        prefer_kind(projection, rows, input, selected, window, "artifact");
+        prefer_kind(
+            projection, rows, selected, window, "player", "artifact", mentioned,
+        );
     }
 }
 
 fn prefer_kind(
     projection: &OpenProjection,
     rows: &[(ProductReceiptRef, Value)],
-    input: &str,
     selected: &mut BTreeSet<String>,
     window: usize,
+    actor: &str,
     kind: &str,
+    mentioned: impl Fn(&str) -> bool,
 ) -> bool {
     let mut candidates = selected.clone();
     if let Some((latest, _)) = rows.last() {
@@ -155,9 +192,9 @@ fn prefer_kind(
             .any(|entity| {
                 entity.semantic_kind == kind
                     && !entity.label.trim().is_empty()
-                    && input.contains(&entity.label)
+                    && mentioned(&entity.label)
                     && projection.entities.get(&entity.entity_id) == Some(&entity)
-                    && projection.witnesses_entity(&receipt.receipt_id, "player", &entity.entity_id)
+                    && projection.witnesses_entity(&receipt.receipt_id, actor, &entity.entity_id)
             });
         if matches {
             candidates.insert(receipt.receipt_id.clone());
