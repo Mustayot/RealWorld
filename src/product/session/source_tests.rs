@@ -1003,12 +1003,14 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
     s.fork(returned.to_str().unwrap()).unwrap();
     drop(s);
 
-    let s = ProductSession::open(&start, None).unwrap();
+    let mut s = ProductSession::open(&start, None).unwrap();
     let before = s.opening(&s.banner()).unwrap().0;
     assert!(
         !before.contains(label) && !before.contains(description),
         "{before}"
     );
+    let no_match = s.handle_line(&format!("/look find {description}"));
+    assert!(no_match.contains("没有匹配的见闻。"), "{no_match}");
     drop(s);
     let expected = format!("你在 {label}。{description}");
     {
@@ -1040,6 +1042,17 @@ fn a_witnessed_place_keeps_its_description_in_the_current_scene() {
                 .lines()
                 .any(|line| line.starts_with("从这里可通往") && line.contains(label))
         );
+        // After departure, the landmark is history, not the current scene.
+        // Query by its original details, not just the surviving place name.
+        let landmark = cold.handle_line(&format!("/look find {description}"));
+        let entry = format!("{label}：{description}");
+        assert_eq!(
+            landmark.lines().filter(|line| *line == entry).count(),
+            1,
+            "matching discovery for fork={}: {landmark}",
+            path == &returned,
+        );
+        assert!(!landmark.contains(private), "{landmark}");
         let unseen = cold.handle_line("/look find 你到了 Salt Garden。");
         assert!(unseen.contains("没有匹配的见闻。"), "{unseen}");
         assert_eq!(cold.runtime.replay_offline().unwrap(), head);
