@@ -946,6 +946,26 @@ fn a_delayed_ferry_report_needs_a_listener_not_just_a_shared_destination() {
         assert_success(&out);
         String::from_utf8(out.stdout).unwrap()
     };
+    // /look shows the player's current location, not a list of occupants.
+    // Use committed current position facts to check the test's participants.
+    let positions = |state: &Value| {
+        let projection: realworld::OpenProjection =
+            serde_json::from_str(state["world_projection"].as_str().unwrap()).unwrap();
+        ["player", "kit", "noor"].map(|actor| {
+            let active: Vec<_> = projection
+                .current_facts
+                .values()
+                .filter(|fact| {
+                    !fact.retired
+                        && fact.subject_ref == actor
+                        && matches!(fact.predicate.as_str(), "position" | "position_changed")
+                })
+                .collect();
+            assert_eq!(active.len(), 1, "{actor}: {active:?}");
+            assert_eq!(active[0].object.kind, realworld::OpenObjectKind::Ref);
+            active[0].object.value.clone()
+        })
+    };
     let left = visit(&format!(
         "1\n{}\n{}\n1\n/resume\ngo upstairs\n/quit\n",
         origin.display(),
@@ -954,6 +974,7 @@ fn a_delayed_ferry_report_needs_a_listener_not_just_a_shared_destination() {
     assert_success(&left);
     let away = replay(&life);
     assert_eq!(away["player_view"]["location_id"], "loft");
+    assert_eq!(positions(&snapshot(&life.0)), ["loft", "pier", "pier"]);
     let report = "Noor told me the river may be closed; I have not checked.";
     let ordinary = "I came up here to look at the boats through the skylight.";
     let before_contact = again(&life, &format!("/recall\n/resume\n/whisper Kit | {report}"));
@@ -969,16 +990,22 @@ fn a_delayed_ferry_report_needs_a_listener_not_just_a_shared_destination() {
 
     // The ordinary scheduler brings the other two residents upstairs.
     // Neither moving there nor being present gives Kit the player's memory.
+    again(&life, "/resume\n/wait");
+    let gathered = snapshot(&life.0);
+    assert_eq!(positions(&gathered), ["loft", "loft", "loft"]);
+    let look = again(&life, "/look");
+    assert!(look.contains("你在 Bell Loft。"), "{look}");
+    let after_look = snapshot(&life.0);
+    for key in ["world_projection", "events", "research_calls", "slots"] {
+        assert_eq!(after_look[key], gathered[key], "{key}");
+    }
     again(
         &life,
-        &format!(
-            "/resume\n/wait\n/fork {}\n/fork {}",
-            tell.0.display(),
-            withhold.0.display()
-        ),
+        &format!("/fork {}\n/fork {}", tell.0.display(), withhold.0.display()),
     );
     let parent = replay(&life);
     for (save, words, absent) in [(&tell, report, ordinary), (&withhold, ordinary, report)] {
+        assert_eq!(positions(&snapshot(&save.0)), ["loft", "loft", "loft"]);
         let spoken = again(save, &format!("/resume\n/whisper Kit | {words}"));
         let line = format!("你对Kit低声说：「{words}」");
         assert!(spoken.contains(&line), "{spoken}");
