@@ -285,16 +285,16 @@ impl Scene {
             }
             if include_fork_discoveries && event.is_none() {
                 // The same exact receipt join supplies the historical name.
-                // Neither the discovery nor its description is a new arrival,
-                // a route, or something that requires a response.
+                // Remembering a place or artifact does not grant a route or
+                // custody, nor does the description require a response.
                 let start = details.len();
                 details.extend(
-                    witnessed_named_entities(&projection, &receipt, &payload)
-                        .filter(|entity| entity.semantic_kind == "location")
-                        .map(|entity| Detail::Entity {
+                    witnessed_named_entities(&projection, &receipt, &payload).map(|entity| {
+                        Detail::Entity {
                             label: entity.label,
                             description: entity.profile_text,
-                        }),
+                        }
+                    }),
                 );
                 if start != details.len() {
                     has_inherited_history = true;

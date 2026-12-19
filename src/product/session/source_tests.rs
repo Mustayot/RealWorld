@@ -1416,6 +1416,24 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
         assert_eq!(cold.runtime.projection().unwrap(), prefix);
         cold.handle_line("/resume");
 
+        // Explicit history should show the same individually witnessed discoveries
+        // before use on either side of a post-discovery fork, never a namesake
+        // someone else found. Finding the object did not transfer it to us.
+        for query in ["/look all", "/look find slate gauge"] {
+            let history = cold.handle_line(query);
+            for description in [USABLE, CRACKED] {
+                let entry = format!("{LABEL}：{description}");
+                assert_eq!(
+                    history.lines().filter(|line| *line == entry).count(),
+                    usize::from(witnessed),
+                    "{query}, post-discovery fork={}, {history}",
+                    path == &child,
+                );
+            }
+            assert!(!history.contains(UNSEEN), "{history}");
+        }
+        assert_eq!(cold.runtime.projection().unwrap(), prefix);
+
         let attempted = "I align the coastal charts using the straight-edged slate gauge.";
         let probe = |s: &mut ProductSession, input| {
             let index = s.cursor.next_step;
