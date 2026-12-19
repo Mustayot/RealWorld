@@ -1365,12 +1365,15 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
                 .any(|entity| { entity.label == LABEL && entity.profile_text == description })
         );
     }
+    // Fork after the pure discoveries, but before either history uses the tool.
+    let child = root.join("after-find");
+    session.fork(child.to_str().unwrap()).unwrap();
     session.quit().unwrap();
     drop(session);
 
     // Exact waits fill the same bounded ordinary window as unrelated play.
     // Neither they nor a cold reopen tell the model where to find the gauge.
-    for (path, witnessed) in [(&root, true), (&sibling, false)] {
+    for (path, witnessed) in [(&root, true), (&sibling, false), (&child, true)] {
         let mut s = ProductSession::open(path, None).unwrap();
         s.handle_line("/resume");
         for _ in 0..18 {
