@@ -1365,12 +1365,16 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
                 .any(|entity| { entity.label == LABEL && entity.profile_text == description })
         );
     }
+    // Fork after the pure discoveries, but before either history uses the tool.
+    let discovered = session.runtime.projection().unwrap();
+    let child = root.join("after-find");
+    session.fork(child.to_str().unwrap()).unwrap();
     session.quit().unwrap();
     drop(session);
 
     // Exact waits fill the same bounded ordinary window as unrelated play.
     // Neither they nor a cold reopen tell the model where to find the gauge.
-    for (path, witnessed) in [(&root, true), (&sibling, false)] {
+    for (path, witnessed) in [(&root, true), (&sibling, false), (&child, true)] {
         let mut s = ProductSession::open(path, None).unwrap();
         s.handle_line("/resume");
         for _ in 0..18 {
@@ -1409,7 +1413,8 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
                 .collect()
         };
         assert!(records(&probe(&mut cold, "I look at the survey charts.")).is_empty());
-        let matches = records(&probe(&mut cold, attempted));
+        let wire = probe(&mut cold, attempted);
+        let matches = records(&wire);
         assert_eq!(
             matches.len(),
             if witnessed { 2 } else { 0 },
@@ -1435,6 +1440,21 @@ fn a_cold_player_can_use_a_previously_witnessed_named_artifact() {
                 .iter()
                 .any(|(_, entity)| entity.profile_text == UNSEEN)
         );
+        if path == &child {
+            let original = &discovered.knowledge_receipts[receipt];
+            assert_eq!(original.observer_id, "player");
+            let permitted: Value = serde_json::from_str(&original.permitted_payload).unwrap();
+            assert_eq!(permitted["claims"].as_array().unwrap().len(), 1);
+            let fork_origin = cold.runtime.branch_origin().unwrap().unwrap();
+            assert!(consequence_tests::recall::history(&wire).any(|row| {
+                let p = &row["payload"];
+                p["schema"] == "g2.scoped.fork-retrieval/1"
+                    && p["source_receipt_refs"] == json!([receipt])
+                    && p["source_event_id"] == original.source_event_ref
+                    && p["permitted_payload"] == permitted
+                    && p["fork_origin"] == fork_origin
+            }));
+        }
         consequence_tests::next_player(json!({"kind":"open_proposal", "open_proposal":{
             "disposition":"propose", "reasoning_summary":"The straight edge aligns two charts.",
             "evidence_refs":[receipt], "unknowns":[], "changes":[{
