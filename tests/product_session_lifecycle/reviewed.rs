@@ -1001,7 +1001,11 @@ fn a_delayed_ferry_report_needs_a_listener_not_just_a_shared_destination() {
     }
     again(
         &life,
-        &format!("/fork {}\n/fork {}", tell.0.display(), withhold.0.display()),
+        &format!(
+            "/resume\n/fork {}\n/fork {}",
+            tell.0.display(),
+            withhold.0.display()
+        ),
     );
     let parent = replay(&life);
     for (save, words, absent) in [(&tell, report, ordinary), (&withhold, ordinary, report)] {
