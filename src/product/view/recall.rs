@@ -50,9 +50,8 @@ pub(super) fn linked<'a>(
         && cited.len() <= 4
         && let Some(allowed) = mind["source_receipt_refs"].as_array()
     {
-        let accepted = |id: &String| {
-            cited.iter().any(|r| r == id) && allowed.iter().any(|r| r == id)
-        };
+        let accepted =
+            |id: &String| cited.iter().any(|r| r == id) && allowed.iter().any(|r| r == id);
         for msg in messages {
             let id = &msg.receipt.receipt_id;
             if accepted(id) {

@@ -153,7 +153,7 @@ Files covered: 164
      22417  src/product/session/visit.rs
      52057  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-      7883  src/product/view/recall.rs
+      7871  src/product/view/recall.rs
      16968  src/product/view/scene.rs
      71205  src/product/wire.rs
       9059  src/product/world/archive.rs
