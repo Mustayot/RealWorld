@@ -915,11 +915,7 @@ impl ProductSession {
                 "evidence" if argument.is_empty() => self.scene_evidence(),
                 "recall" if argument.is_empty() => self.fixture.recall(),
                 "wait"
-                    if self.interactive_terminal
-                        && !self.command_stream
-                        && !self.player_silent_control
-                        && self.meta.matched_study.is_none()
-                        && matches!(self.mode, ProductRunMode::OfflineFixture)
+                    if self.ordinary_offline_terminal()
                         && player_input::is_exact_duration(argument) =>
                 {
                     let duration = argument.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -930,6 +926,10 @@ impl ProductSession {
                         )
                     }))
                 }
+                "wait" if self.ordinary_offline_terminal() && !argument.is_empty() => Ok(json!({
+                    "status": "no_advance",
+                    "command_usage": "未推进。/wait 不接受参数；要让角色行动一轮，请只输入 /wait。",
+                })),
                 "wait" => self.wait_round(),
                 "step" if self.ordinary_offline_terminal() && !argument.is_empty() => Ok(json!({
                     "status": "no_advance",
