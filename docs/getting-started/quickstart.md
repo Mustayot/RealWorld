@@ -389,6 +389,7 @@ Available commands:
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
+| `/reply "quotation" \| <reply>` | In ordinary offline play or visit, privately reply to the unique, still-local speaker of exact words you personally heard in this branch |
 | `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
 | `/step` | Take at most one NPC decision. An ordinary offline terminal reports no advance when paused or given an argument. |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
@@ -414,6 +415,13 @@ spoke to Kit, including group audiences, in their original order. A
 mention of Kit in a whisper to Noor does not count. For namesakes, copy
 the full label from the current `/look all` display. This reads past
 speech, not who is nearby now. Delivery does not imply agreement or a reply.
+If two people share a name, you can reply to a witnessed line instead:
+`/reply "Wait by the bell." | I will bring the chart.` Copy just the full
+displayed words, not the speaker label. The first argument is a JSON string
+(double quotes; escape an embedded quote as `\"`). Only the reply is spoken.
+Repeated words from the same speaker still identify that person; different
+speakers, an absent speaker, or history only inherited from a parent do not.
+A cold reopen of the same branch keeps its witnessed lines.
 
 Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,

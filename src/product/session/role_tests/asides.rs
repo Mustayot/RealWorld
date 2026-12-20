@@ -140,3 +140,110 @@ fn a_partial_or_ambiguous_audience_never_sends() {
     drop(s);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_cold_reply_to_a_heard_line_picks_one_local_namesake_or_nobody() {
+    let (root, mut s) = crossing("Noor");
+    let branch = root.join("sibling");
+    let heard = |s: &mut ProductSession, speaker: &str, listener: &str, words: &str| {
+        act_as(
+            s,
+            speaker,
+            Action::Communicate {
+                recipient_ids: vec![listener.into()],
+                channel: "whisper".into(),
+                speech_text: words.into(),
+            },
+        );
+    };
+    let quote = r#"Take the "upper" | road."#;
+    let command = r#"/reply "Take the \"upper\" | road." | Thanks | I'll wait."#;
+    heard(&mut s, "rider", "player", quote);
+    s.dispatch(&format!("/fork {}", branch.display())).unwrap();
+    heard(&mut s, "rider", "player", quote);
+    heard(&mut s, "noor", "player", "Only after the fork.");
+    heard(&mut s, "noor", "player", "Good morning.");
+    heard(&mut s, "rider", "player", "Good morning.");
+    heard(&mut s, "noor", "kit", "Out of earshot.");
+    s.quit().unwrap();
+    drop(s);
+
+    let mut s = ProductSession::open(&root, None).unwrap();
+    assert!(s.handle_line("/look all").contains(quote));
+    s.resume().unwrap();
+    let before = s.runtime.projection().unwrap();
+    for line in [
+        r#"/reply "Good morning." | Ambiguous"#,
+        r#"/reply "Out of earshot." | Unknown"#,
+        r#"/reply "upper" | Partial"#,
+    ] {
+        assert_eq!(
+            s.dispatch(line).unwrap_err().code(),
+            "INVALID_PRODUCT_AUDIENCE"
+        );
+    }
+    for invalid in [
+        r#"/reply Wait | No"#,
+        r#"/reply "Wait" | "#,
+        r#"/reply "Wait" trailing | No"#,
+    ] {
+        assert_eq!(s.dispatch(invalid).unwrap_err().code(), "INVALID_SCHEMA");
+    }
+    s.command_stream = true;
+    assert_eq!(s.dispatch(command).unwrap_err().code(), "UNSUPPORTED");
+    s.command_stream = false;
+    s.player_silent_control = true;
+    assert_eq!(s.dispatch(command).unwrap_err().code(), "UNSUPPORTED");
+    s.player_silent_control = false;
+    assert_eq!(s.runtime.projection().unwrap(), before);
+    let (shown, error, _) = s.handle_console_line(command);
+    assert!(error.is_none(), "{shown}");
+    assert!(shown.contains("低声说：「Thanks | I'll wait.」"), "{shown}");
+    let after = s.runtime.projection().unwrap();
+    assert_eq!(after.seq, before.seq + 1);
+    let sent = after
+        .utterances
+        .values()
+        .find(|u| u.exact_text == "Thanks | I'll wait.")
+        .unwrap();
+    assert_eq!(sent.listener_refs, ["rider"]);
+    assert_eq!(sent.channel, "whisper");
+    for id in ["rider", "noor", "kit"] {
+        let view = read_product_actor(&s.runtime, &s.fixture, id).unwrap();
+        assert_eq!(
+            view.received_messages
+                .iter()
+                .any(|m| m.text == sent.exact_text),
+            id == "rider"
+        );
+    }
+    s.dispatch("go Bell Loft").unwrap();
+    let moved = s.runtime.projection().unwrap();
+    assert_eq!(
+        s.dispatch(command).unwrap_err().code(),
+        "INVALID_PRODUCT_AUDIENCE"
+    );
+    assert_eq!(s.runtime.projection().unwrap(), moved);
+    drop(s);
+    let mut sibling = ProductSession::open(&branch, None).unwrap();
+    assert!(sibling.handle_line("/look all").contains(quote));
+    sibling.resume().unwrap();
+    let sibling_head = sibling.runtime.projection().unwrap();
+    assert_eq!(
+        sibling.dispatch(command).unwrap_err().code(),
+        "INVALID_PRODUCT_AUDIENCE"
+    );
+    assert_eq!(
+        sibling
+            .dispatch(r#"/reply "Only after the fork." | No"#)
+            .unwrap_err()
+            .code(),
+        "INVALID_PRODUCT_AUDIENCE"
+    );
+    assert_eq!(sibling.runtime.projection().unwrap(), sibling_head);
+    drop(sibling);
+    for path in [&root, &branch] {
+        assert_eq!(replay_session(path).unwrap()["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

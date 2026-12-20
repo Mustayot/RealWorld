@@ -126,14 +126,14 @@ Files covered: 164
       7914  src/product/session/consequence_tests/interrupted_plan.rs
      19592  src/product/session/consequence_tests/recall.rs
      32357  src/product/session/create.rs
-      3179  src/product/session/directed_speech.rs
+      5593  src/product/session/directed_speech.rs
      20145  src/product/session/input_regressions.rs
      20176  src/product/session/matched_study.rs
       9516  src/product/session/matched_study/evidence.rs
-    185192  src/product/session/mod.rs
+    185288  src/product/session/mod.rs
       4397  src/product/session/offline.rs
       9539  src/product/session/offline_regressions.rs
-     17023  src/product/session/pacing.rs
+     17288  src/product/session/pacing.rs
       2310  src/product/session/pacing/preference.rs
      13008  src/product/session/pacing/terminal.rs
      29062  src/product/session/pacing/tests.rs
@@ -143,7 +143,7 @@ Files covered: 164
      50990  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
      33168  src/product/session/role_tests.rs
-      5534  src/product/session/role_tests/asides.rs
+      9431  src/product/session/role_tests/asides.rs
       3100  src/product/session/semantic_display.rs
      44752  src/product/session/session_lifecycle.rs
      64917  src/product/session/source_tests.rs

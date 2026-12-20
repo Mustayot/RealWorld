@@ -947,6 +947,7 @@ impl ProductSession {
                 }
                 "say" => self.player_speech(argument),
                 "whisper" if self.allows_directed_speech() => self.player_whisper(input, argument),
+                "reply" if self.allows_directed_speech() => self.player_reply(input, argument),
                 "aside" if self.allows_directed_speech() => self.player_aside(input, argument),
                 "pause" => self.pause(),
                 "resume" => {

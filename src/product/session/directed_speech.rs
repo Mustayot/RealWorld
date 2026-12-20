@@ -1,10 +1,13 @@
 //! The player, not an interpreter, names the entire local whisper audience.
-use super::{ProductRunMode, ProductSession};
+use super::{ProductRunMode, ProductSession, presentation::inline, read_product_player};
 use crate::{Error, Result};
 use serde_json::Value;
 
-pub(super) const USAGE: &str =
-    "离线低语：/whisper 角色全名 | 你要说的话\n多人低语：/aside \"全名一\" \"全名二\" | 你要说的话";
+pub(super) const USAGE: &str = concat!(
+    "离线低语：/whisper 角色全名 | 你要说的话\n",
+    "多人低语：/aside \"全名一\" \"全名二\" | 你要说的话\n",
+    "引用听过的整句，私下回复在场的原说话人：/reply \"原话\" | 回复",
+);
 
 /// Quoting each name keeps spaces and punctuation literal. Never split the
 /// words after the separator or treat any of them as additional listeners.
@@ -45,6 +48,53 @@ impl ProductSession {
         self.ensure_running()?;
         let (names, words) = parse_aside(arguments).ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
         self.whisper_to(command, &names, words)
+    }
+
+    pub(super) fn player_reply(&mut self, command: &str, arguments: &str) -> Result<Value> {
+        self.ensure_running()?;
+        if command.len() > 20_000 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+        // A quoted string has a definite end even when the quotation
+        // contains a pipe or an escaped quote. Reply words stay literal.
+        let mut quoted = serde_json::Deserializer::from_str(arguments).into_iter::<String>();
+        let quote = quoted.next().and_then(std::result::Result::ok);
+        let words = arguments[quoted.byte_offset()..]
+            .trim_start()
+            .strip_prefix('|');
+        let (quote, words) = quote
+            .zip(words.map(str::trim))
+            .filter(|(quote, words)| !quote.trim().is_empty() && !words.is_empty())
+            .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
+        if words.len() > 1024 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+
+        // Match the same displayed words the player can read. Check all
+        // witnessed speakers before checking locality: a departure cannot
+        // turn an ambiguous quotation into an address for someone else.
+        let view = read_product_player(&self.runtime, &self.fixture)?;
+        let mut speaker = None;
+        let mut heard_here = false;
+        for message in &view.received_messages {
+            if message.receipt.seed_not_live || inline(&message.text) != quote {
+                continue;
+            }
+            if speaker.is_some_and(|id| id != message.speaker_id) {
+                return Err(Error::new("INVALID_PRODUCT_AUDIENCE"));
+            }
+            speaker = Some(message.speaker_id.as_str());
+            heard_here |= !message.receipt.event_digest.starts_with("fork-origin:");
+        }
+        let target = speaker
+            .filter(|_| heard_here)
+            .ok_or_else(|| Error::new("INVALID_PRODUCT_AUDIENCE"))?;
+        let local =
+            crate::product_view::listeners(&self.runtime.projection()?, &self.fixture, &view)?;
+        if !local.iter().any(|id| id == target) {
+            return Err(Error::new("INVALID_PRODUCT_AUDIENCE"));
+        }
+        self.submit_player_speech(command, words, "whisper", vec![target.to_owned()])
     }
 
     fn whisper_to(&mut self, command: &str, names: &[&str], words: &str) -> Result<Value> {
