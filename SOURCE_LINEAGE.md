@@ -121,7 +121,7 @@ Files covered: 164
      39160  src/product/session/consequence_tests.rs
      13630  src/product/session/consequence_tests/continuity.rs
       8839  src/product/session/consequence_tests/continuity/departure.rs
-      4619  src/product/session/consequence_tests/continuity/resident.rs
+      8250  src/product/session/consequence_tests/continuity/resident.rs
       6648  src/product/session/consequence_tests/continuity/spaced.rs
       7914  src/product/session/consequence_tests/interrupted_plan.rs
      25501  src/product/session/consequence_tests/recall.rs
@@ -151,9 +151,9 @@ Files covered: 164
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
      23189  src/product/session/visit.rs
-     52057  src/product/view.rs
+     52062  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-      7871  src/product/view/recall.rs
+      8043  src/product/view/recall.rs
      16968  src/product/view/scene.rs
      71205  src/product/wire.rs
       9059  src/product/world/archive.rs

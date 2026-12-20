@@ -185,3 +185,10 @@ actor to act; that choice belongs to the scripted control alone.
 Real behavior, sustained mundane contact, mistaken recollection versus
 concealment and personal returns remain open in #137 and #142. This does
 not change the player opening or assess the live experience.
+
+A just-received utterance can also cue an existing resident’s own old
+observation of a named place. Previously prioritized encounters and named
+tools take precedence within the same sixteen receipts. The recalled
+observation supplies the witnessed profile, not a route, new witness, or
+requirement to speak. The cold-return control uses a scripted decision to
+distinguish access to that evidence from natural recall or willingness.
