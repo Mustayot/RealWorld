@@ -174,6 +174,20 @@ fn an_interactive_exact_slash_wait_never_runs_a_coarse_round() {
         assert_eq!(session.status().unwrap(), status);
         assert!(!session.cursor.pending_interpretation);
     }
+    // Even unrecognized arguments must not silently schedule a full round.
+    for mistyped in [
+        "/wait 0",
+        "/wait -5s",
+        "/wait until morning",
+        "/wait 到明天",
+    ] {
+        let (text, error, response) = session.handle_console_line(mistyped);
+        assert!(error.is_none(), "{text}");
+        assert!(text.contains("未推进") && text.contains("/wait"), "{text}");
+        assert!(matches!(response, ResponseWindow::Unchanged));
+        assert_eq!(session.runtime.projection().unwrap(), before);
+        assert_eq!(session.status().unwrap(), status);
+    }
     let timed = session.dispatch("wait 1ms").unwrap();
     assert_eq!(timed["player_action"], "WAIT");
     let current = session.runtime.projection().unwrap();

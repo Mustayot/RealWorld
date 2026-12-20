@@ -490,7 +490,9 @@ approval or storage IDs in the player menu.
   fresh interval without answering a question. Pace resets on cold start.
 - `/silent` makes one explicit NPC step without a player action. Like
   `/step`, it does not waive a protected response. `/wait` still asks for
-  a whole fixed round. When the only result is a quiet notice, the console
+  a whole fixed round. In the ordinary offline terminal, use it without
+  arguments: `/wait until morning` advances nothing. For a fixed duration,
+  enter e.g. `wait 2s` without a slash. When the only result is a quiet notice, the console
   names the request you made. This is not a clock or confirmation that
   time advanced. Inspection, speed changes, pause and reopen do not
   answer; only a settled player action releases a pending opportunity.
