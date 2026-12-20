@@ -45,6 +45,10 @@ def play(demo, session):
         os.write(master, b"/resume\r")
         wait_for(master, "已恢复")
 
+        # A qualified slash wait is not consent to an entire NPC round.
+        os.write(master, b"/wait until morning\r")
+        wait_for(master, "未推进。/wait 不接受参数")
+
         # Esc discards a draft; the next input contains one deliberately
         # mistyped glyph. Two Left keys put it behind the cursor.
         os.write(master, b"discard this draft\x1b")

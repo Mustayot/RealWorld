@@ -304,6 +304,7 @@ enum HistoryDisplay<'a> {
     Recent,
     All,
     Find(&'a str),
+    Page(&'a str),
     With(&'a str),
 }
 
@@ -314,6 +315,7 @@ impl<'a> HistoryDisplay<'a> {
         match mode {
             "all" if query.is_empty() => Self::All,
             "find" => Self::Find(query.trim()),
+            "page" if ordinary_offline => Self::Page(query.trim()),
             "with" if ordinary_offline => Self::With(query.trim()),
             _ => Self::Recent,
         }
@@ -348,6 +350,44 @@ fn context(
     // Format with the same full set of witnessed names as /look all.
     // Only the resulting player-visible text may participate in a match.
     let labels = conversation_labels(scene, names);
+    if let HistoryDisplay::Page(query) = history {
+        let count = scene.observations.len();
+        let pages = count.div_ceil(RECENT_OBSERVATIONS).max(1);
+        let page = if query.is_empty() {
+            Some(pages)
+        } else if query.bytes().all(|b| b.is_ascii_digit()) {
+            query.parse::<usize>().ok()
+        } else {
+            None
+        };
+        match page.filter(|page| (1..=pages).contains(page)) {
+            None => lines.push(format!(
+                "用法：/look page 页码（1 至 {pages}）；省略页码查看最新一页。"
+            )),
+            Some(_) if count == 0 => lines.push("目前还没有可回顾的见闻。".into()),
+            Some(page) => {
+                lines.push(format!(
+                    "过往见闻，第 {page}/{pages} 页（按发生顺序，不代表现状）："
+                ));
+                let start = (page - 1) * RECENT_OBSERVATIONS;
+                lines.extend(
+                    scene.observations[start..]
+                        .iter()
+                        .take(RECENT_OBSERVATIONS)
+                        .map(|row| {
+                            describe(scene, names, &labels, row, readable_archive_paper, None)
+                        }),
+                );
+                if page > 1 {
+                    lines.push(format!("更早：/look page {}", page - 1));
+                }
+                if page < pages {
+                    lines.push(format!("更晚：/look page {}", page + 1));
+                }
+            }
+        }
+        return lines.join("\n");
+    }
     if let HistoryDisplay::With(label) = history {
         if label.is_empty() {
             lines.push("用法：/look with 对话中显示的完整称呼".into());
@@ -686,7 +726,7 @@ impl ProductSession {
                 // not in the current opening, receipt cursor, or recent cues.
                 let scene = self.scene_with_fork_discoveries(matches!(
                     history,
-                    HistoryDisplay::All | HistoryDisplay::Find(_)
+                    HistoryDisplay::All | HistoryDisplay::Find(_) | HistoryDisplay::Page(_)
                 ))?;
                 let mut text = self.inspection_text(&scene, history, self.ordinary_archive_paper());
                 if let Some(orientation) = self.pending_input_orientation() {
@@ -716,7 +756,7 @@ impl ProductSession {
             "/fork" => "已从这里另存一条分支。".into(),
             "/help" => format!(
                 "用自己的话描述行动。/say 只说话；/look 查看眼前和最近见闻；/look all 查看完整见闻；/look find 关键词 查找见闻原文；{}/recall 回想过往；/step 推进一步；/wait 推进一轮；运行时 /fork 新目录 另存分支，当前仍在原存档；/quit 退出。{} 诊断：/status /evidence。",
-                if self.ordinary_offline_console() { "/look with 完整称呼 回看最近对话；" } else { "" },
+                if self.ordinary_offline_console() { "/look page [页码] 分页回顾见闻；/look with 完整称呼 回看最近对话；" } else { "" },
                 super::pacing::HELP
             ),
             _ => self.ordinary_action_text(out)?,
@@ -823,6 +863,86 @@ mod tests {
     };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn cold_player_can_page_witnessed_history_without_changing_the_world() {
+        let (root, mut s) = life("liv");
+        for n in 1..=12 {
+            let spoken = format!("Chart log entry {n:02}.");
+            assert!(s.handle_line(&format!("/say {spoken}")).contains(&spoken));
+        }
+        s.quit().unwrap();
+        drop(s);
+
+        let mut cold = ProductSession::open(&root, None).unwrap();
+        let before = cold.status().unwrap();
+        let head = cold.runtime.projection().unwrap();
+        let all = cold.handle_line("/look all");
+        let observed: Vec<_> = all
+            .split_once("此前的见闻：\n")
+            .unwrap()
+            .1
+            .lines()
+            .collect();
+        let pages = observed.len().div_ceil(RECENT_OBSERVATIONS);
+        assert!(pages >= 3, "{all}");
+        let read = |s: &mut ProductSession, query: &str| {
+            let (text, error, window) = s.handle_console_line(query);
+            assert!(
+                error.is_none() && matches!(window, ResponseWindow::Unchanged),
+                "{text}"
+            );
+            text
+        };
+        for (i, expected) in observed.chunks(RECENT_OBSERVATIONS).enumerate() {
+            let page = i + 1;
+            let text = read(&mut cold, &format!("/look page {page}"));
+            let heading = format!("过往见闻，第 {page}/{pages} 页（按发生顺序，不代表现状）：\n");
+            let history = text
+                .split_once(&heading)
+                .unwrap_or_else(|| panic!("{text}"))
+                .1;
+            let rows: Vec<_> = history
+                .lines()
+                .take_while(|row| !row.starts_with("更早：") && !row.starts_with("更晚："))
+                .collect();
+            assert_eq!(rows, expected);
+            assert_eq!(text.contains("更早："), i > 0);
+            assert_eq!(text.contains("更晚："), page < pages);
+            if page == pages {
+                assert_eq!(read(&mut cold, "/look page"), text);
+            }
+        }
+        for bad in ["0", "99999", "-1", "1 2", "x", "18446744073709551616"] {
+            let response = read(&mut cold, &format!("/look page {bad}"));
+            assert!(response.contains("用法：/look page"), "{response}");
+            assert!(!response.contains("Chart log entry"), "{response}");
+        }
+        assert_eq!(cold.status().unwrap(), before);
+        assert_eq!(cold.runtime.replay_offline().unwrap(), head);
+        assert!(matches!(
+            HistoryDisplay::for_look("/look page 1", false),
+            HistoryDisplay::Recent
+        ));
+        let first = read(&mut cold, "/look page 1");
+        cold.handle_line("/resume");
+        cold.handle_line("/say One last entry.");
+        assert!(read(&mut cold, "/look page").contains("One last entry."));
+        let first_rows = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter(|row| row.contains("Chart log entry"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(
+            first_rows(&read(&mut cold, "/look page 1")),
+            first_rows(&first)
+        );
+        cold.quit().unwrap();
+        drop(cold);
+        assert_eq!(replay_session(&root).unwrap()["live_posts"], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn direct_and_guided_terminal_returns_cue_the_same_displaced_speech() {
