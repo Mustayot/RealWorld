@@ -210,15 +210,24 @@ fn leave_origin_preview(choice: EditionChoice, exit: &mut VisitPath) -> EditionC
     choice
 }
 
-fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
-    let source = prompt_path(
-        "选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）",
-        navigable,
-        "未找到开局。请改填开局文件或创作输出目录。",
-        entry_exists,
-    )?;
-    let VisitPath::Selected(path) = source else {
-        return Ok(source);
+enum NewOrigin {
+    ReviewedPath(PathBuf),
+    IncludedFerry,
+}
+
+fn new_life(config: Option<&Path>, navigable: bool, included_ferry: bool) -> Result<VisitPath> {
+    let source = if included_ferry {
+        NewOrigin::IncludedFerry
+    } else {
+        match prompt_path(
+            "选择世界与起点：输入经过审核的开局文件或创作输出目录（不是原稿）",
+            navigable,
+            "未找到开局。请改填开局文件或创作输出目录。",
+            entry_exists,
+        )? {
+            VisitPath::Selected(path) => NewOrigin::ReviewedPath(path),
+            exit => return Ok(exit),
+        }
     };
     let output_prompt = "新存档目录（请用空目录，路径不用引号）";
     let destination = prompt_path(output_prompt, navigable, "请输入存档路径。", |_| {
@@ -227,46 +236,45 @@ fn new_life(config: Option<&Path>, navigable: bool) -> Result<VisitPath> {
     let VisitPath::Selected(mut root) = destination else {
         return Ok(destination);
     };
-    let path = path.as_path();
     let mut exit = VisitPath::Cancel;
     let mut first_choice = |prompt: &str, count| {
         edition_choice(prompt, count, navigable, "返回首页")
             .map(|choice| leave_origin_preview(choice, &mut exit))
     };
-    let fixture = if path
-        .symlink_metadata()
-        .is_ok_and(|metadata| metadata.is_dir())
-    {
-        ProductWorldFixture::choose_edition(
-            path,
-            navigable,
-            |starts| {
-                println!("选择开局（这里是作者设定的起始时间）：");
-                for (ordinal, start) in starts.iter().enumerate() {
-                    let choices = start
-                        .offered_roles
-                        .iter()
-                        .map(|(name, occupation)| role_label(name, occupation))
-                        .collect::<Vec<_>>();
-                    let preview = if choices.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" · 可选角色：{}", choices.join("、"))
-                    };
-                    println!("  {}. 开局 {} 毫秒{preview}", ordinal + 1, start.origin_ms);
-                }
-                first_choice("输入起点序号", starts.len())
-            },
-            |world, entry, roles| {
-                show_roles(world, entry, roles);
-                edition_choice("输入角色序号", roles.len(), navigable, "返回起点")
-            },
-        )?
-    } else {
-        ProductWorldFixture::choose_entry(path, |world, entry, choices| {
-            show_roles(world, entry, choices);
-            first_choice("输入角色序号", choices.len())
-        })?
+    let single_role = |world: &str, entry: &str, choices: &[RoleOption<'_>]| {
+        show_roles(world, entry, choices);
+        first_choice("输入角色序号", choices.len())
+    };
+    let fixture = match source {
+        NewOrigin::IncludedFerry => ProductWorldFixture::choose_included_ferry(single_role)?,
+        NewOrigin::ReviewedPath(ref path) if path.symlink_metadata().is_ok_and(|m| m.is_dir()) => {
+            ProductWorldFixture::choose_edition(
+                path,
+                navigable,
+                |starts| {
+                    println!("选择开局（这里是作者设定的起始时间）：");
+                    for (ordinal, start) in starts.iter().enumerate() {
+                        let choices = start
+                            .offered_roles
+                            .iter()
+                            .map(|(name, occupation)| role_label(name, occupation))
+                            .collect::<Vec<_>>();
+                        let preview = if choices.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · 可选角色：{}", choices.join("、"))
+                        };
+                        println!("  {}. 开局 {} 毫秒{preview}", ordinal + 1, start.origin_ms);
+                    }
+                    first_choice("输入起点序号", starts.len())
+                },
+                |world, entry, roles| {
+                    show_roles(world, entry, roles);
+                    edition_choice("输入角色序号", roles.len(), navigable, "返回起点")
+                },
+            )?
+        }
+        NewOrigin::ReviewedPath(path) => ProductWorldFixture::choose_entry(&path, single_role)?,
     };
     let Some(fixture) = fixture else {
         return Ok(exit);
@@ -292,17 +300,24 @@ fn check_save_entry(path: &Path) -> io::Result<bool> {
 
 fn select_life(config: Option<&Path>, navigable: bool) -> Result<Option<(PathBuf, bool)>> {
     loop {
-        let prompt = if navigable {
-            "1 新生活　2 继续存档或分支（q 取消）"
+        let options = if config.is_none() {
+            "1 新生活　2 继续存档或分支　3 体验内置渡口（离线）"
         } else {
             "1 新生活　2 继续存档或分支"
         };
-        let returning = match read_answer(prompt)?.as_str() {
+        let prompt = if navigable {
+            format!("{options}（q 取消）")
+        } else {
+            options.into()
+        };
+        let choice = read_answer(&prompt)?;
+        let returning = match choice.as_str() {
             "1" => false,
             "2" => true,
+            "3" if config.is_none() => false,
             "q" if navigable => return Ok(None),
             _ if navigable => {
-                println!("请输入 1 或 2，或选 q 取消。");
+                println!("请输入菜单中的序号，或选 q 取消。");
                 continue;
             }
             _ => return Err(Error::new("INVALID_SCHEMA")),
@@ -315,7 +330,7 @@ fn select_life(config: Option<&Path>, navigable: bool) -> Result<Option<(PathBuf
                 check_save_entry,
             )?
         } else {
-            new_life(config, navigable)?
+            new_life(config, navigable, choice == "3")?
         };
         match choice {
             VisitPath::Selected(root) => return Ok(Some((root, returning))),

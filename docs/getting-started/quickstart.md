@@ -32,6 +32,15 @@ Without features, the measured closeout result was zero errors from
 the live path: without `live-model`, `play --config` with live configuration
 fails closed with `LIVE_MODEL_UNAVAILABLE`; the offline path is unaffected.
 
+## Try the included ferry
+
+Run `realworld_demo visit` and choose **3** for the included offline Dawn
+Ferry. Enter a new save directory and choose a role; no separate world
+file or repository checkout is needed. You start paused. Read the opening,
+then use `/resume` to act. Use `/quit` to save and **2** on a later visit to
+return. Choose **1** for a different, separately reviewed opening or edition.
+The included example is not a live-model visit.
+
 ## 2. Create a session
 
 ```powershell
