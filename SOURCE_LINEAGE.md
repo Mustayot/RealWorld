@@ -86,7 +86,7 @@ Files covered: 164
      16138  src/model/single_send.rs
       6690  src/open/context.rs
      29847  src/open/context_envelope.rs
-     11567  src/open/domain.rs
+     11883  src/open/domain.rs
      13265  src/open/execution.rs
       3946  src/open/execution_mock.rs
       2093  src/open/execution_prompt.rs
@@ -106,7 +106,7 @@ Files covered: 164
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
-    114755  src/open/storage/action_evaluation.rs
+    114579  src/open/storage/action_evaluation.rs
       5102  src/open/storage/action_evaluation/grounding.rs
      15555  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
@@ -121,7 +121,7 @@ Files covered: 164
      39160  src/product/session/consequence_tests.rs
      13630  src/product/session/consequence_tests/continuity.rs
       8839  src/product/session/consequence_tests/continuity/departure.rs
-     12469  src/product/session/consequence_tests/continuity/resident.rs
+     12800  src/product/session/consequence_tests/continuity/resident.rs
       6648  src/product/session/consequence_tests/continuity/spaced.rs
       7914  src/product/session/consequence_tests/interrupted_plan.rs
      25501  src/product/session/consequence_tests/recall.rs
@@ -151,9 +151,9 @@ Files covered: 164
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
      23189  src/product/session/visit.rs
-     52062  src/product/view.rs
+     52558  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
-      9122  src/product/view/recall.rs
+      9357  src/product/view/recall.rs
      16968  src/product/view/scene.rs
      71205  src/product/wire.rs
       9059  src/product/world/archive.rs

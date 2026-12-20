@@ -10,6 +10,7 @@ pub(super) fn linked<'a>(
     rows: &'a [(ProductReceiptRef, Value)],
     listeners: &[String],
     mind: &Value,
+    partner_position_seq: Option<u64>,
 ) -> Vec<&'a String> {
     let messages = &view.received_messages;
     let mut result = Vec::new();
@@ -117,8 +118,8 @@ pub(super) fn linked<'a>(
             }
         }
     }
-    // Allow a silent reunion to cue a prior exchange once, on arrival.
-    // Co-presence alone, an old move, or a crowd is not the same cue.
+    // Require the sole listener's current position to predate the arrival.
+    // A later silent move by the partner need not appear in this actor's rows.
     if let [partner] = listeners
         && let Some((latest, _)) = rows.last()
         && view
@@ -128,6 +129,9 @@ pub(super) fn linked<'a>(
         && view.recent_actions.last().is_some_and(|action| {
             action["kind"] == "MOVE"
                 && action["event_id"] == latest.event_id
+                && partner_position_seq
+                    .zip(action["event_seq"].as_u64())
+                    .is_some_and(|(partner, arrival)| 0 < partner && partner < arrival)
                 && action["result"]["destination_id"]
                     .as_str()
                     .is_some_and(|id| view.location_id.as_deref() == Some(id))

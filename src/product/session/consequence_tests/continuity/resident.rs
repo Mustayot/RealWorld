@@ -249,24 +249,23 @@ fn a_resident_can_recall_a_quiet_reunion_without_a_greeting() {
             .player_speech(&format!("Ferry timetable revision {n}."))
             .unwrap();
     }
-    for (name, together, later) in [
-        ("alone", false, false),
-        ("reunion", true, false),
-        ("later", true, true),
+    for (name, arrivals, later, expected) in [
+        ("alone", &["kit"][..], false, false),
+        ("reunion", &["noor", "kit"][..], false, true),
+        ("reverse", &["kit", "noor"][..], false, false),
+        ("later", &["noor", "kit"][..], true, false),
     ] {
         let path = root.join(name);
         parent.fork(path.to_str().unwrap()).unwrap();
         let mut s = ProductSession::open(&path, None).unwrap();
-        for id in ["noor", "kit"] {
-            if id == "kit" || together {
-                role_tests::act_as(
-                    &mut s,
-                    id,
-                    Action::Move {
-                        destination_id: "loft".into(),
-                    },
-                );
-            }
+        for id in arrivals {
+            role_tests::act_as(
+                &mut s,
+                id,
+                Action::Move {
+                    destination_id: "loft".into(),
+                },
+            );
         }
         if later {
             role_tests::act_as(&mut s, "kit", Action::wait(1));
@@ -277,6 +276,15 @@ fn a_resident_can_recall_a_quiet_reunion_without_a_greeting() {
         cold.handle_line("/resume");
         let step = cold.cursor.next_step;
         let uncued = product_actor_sources(&cold.runtime, &cold.fixture, "kit").unwrap();
+        assert_eq!(uncued.view.location_id.as_deref(), Some("loft"));
+        assert_eq!(
+            uncued.view.recent_actions.last().unwrap()["kind"],
+            if later { "WAIT" } else { "MOVE" }
+        );
+        assert_eq!(
+            uncued.listeners.join(","),
+            if name == "alone" { "" } else { "noor" }
+        );
         assert!(
             uncued
                 .view
@@ -287,7 +295,6 @@ fn a_resident_can_recall_a_quiet_reunion_without_a_greeting() {
         POLICY.set(Some(answer_quiet_reunion));
         let outcome = cold.run_decisions(Some("kit")).unwrap();
         POLICY.set(None);
-        let expected = together && !later;
         let request = role_tests::wire(&path, step, "kit");
         let (state, _) = offline::ordered_input(&request).unwrap();
         assert_eq!(

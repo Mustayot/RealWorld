@@ -53,6 +53,14 @@ pub struct OpenFact {
 }
 
 impl OpenFact {
+    /// The reducer assigns this accepted-event sequence when asserting a fact.
+    pub(crate) fn assertion_sequence(&self) -> Option<u64> {
+        self.fact_id
+            .strip_prefix("fact-")
+            .and_then(|rest| rest.split_once('-'))
+            .and_then(|(sequence, _)| sequence.parse().ok())
+    }
+
     pub(crate) fn has_last_writer_subject(&self) -> bool {
         matches!(
             self.predicate.as_str(),
