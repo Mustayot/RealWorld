@@ -192,3 +192,13 @@ tools take precedence within the same sixteen receipts. The recalled
 observation supplies the witnessed profile, not a route, new witness, or
 requirement to speak. The cold-return control uses a scripted decision to
 distinguish access to that evidence from natural recall or willingness.
+
+A resident’s latest scoped observation can cue a quiet reunion when it is
+their own accepted arrival and there is one current listener whose effective
+position at that destination was established before the arrival. A silent
+arrival by that listener afterward is not the same cue, even if the move
+gave the resident no receipt. The cue can retain up to two distinct earlier
+statements the resident heard from that listener. It yields to existing
+encounter, interpretation and delivery priorities, expires at the next
+scoped observation, and adds no relationship, route, obligation or receipt.
+The ordinary actor still decides whether to say or do anything.
