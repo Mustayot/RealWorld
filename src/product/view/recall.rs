@@ -89,17 +89,8 @@ pub(super) fn linked<'a>(
                     .is_some_and(|gap| gap >= ENCOUNTER)
         });
     if let Some((start, speaker)) = returning {
-        // Prefer the newest occurrence of each (channel, text) pair.
-        // Repeating a revision must not crowd out the original account.
-        let mut distinct = BTreeSet::new();
-        for m in messages[..start]
-            .iter()
-            .rev()
-            .filter(|m| m.speaker_id == speaker.speaker_id)
-            .filter(|m| distinct.insert((&m.channel, &m.text)))
-            .take(2)
-        {
-            include(&m.receipt.receipt_id);
+        for id in prior_speech(&messages[..start], &speaker.speaker_id) {
+            include(id);
         }
     }
 
@@ -126,7 +117,46 @@ pub(super) fn linked<'a>(
             }
         }
     }
+    // Allow a silent reunion to cue a prior exchange once, on arrival.
+    // Co-presence alone, an old move, or a crowd is not the same cue.
+    if let [partner] = listeners
+        && let Some((latest, _)) = rows.last()
+        && view
+            .location_receipt
+            .as_ref()
+            .is_some_and(|r| r.receipt_id == latest.receipt_id)
+        && view.recent_actions.last().is_some_and(|action| {
+            action["kind"] == "MOVE"
+                && action["event_id"] == latest.event_id
+                && action["result"]["destination_id"]
+                    .as_str()
+                    .is_some_and(|id| view.location_id.as_deref() == Some(id))
+        })
+        && !messages
+            .iter()
+            .rev()
+            .take(ENCOUNTER)
+            .any(|m| &m.speaker_id == partner)
+    {
+        for id in prior_speech(messages, partner) {
+            include(id);
+        }
+    }
     result
+}
+
+// Prefer the newest occurrence of each (channel, text) pair, so a repeated
+// revision does not crowd out the original. Neither account is promoted to fact.
+fn prior_speech<'a>(messages: &'a [super::ProductMessage], speaker: &str) -> Vec<&'a String> {
+    let mut distinct = BTreeSet::new();
+    messages
+        .iter()
+        .rev()
+        .filter(|m| m.speaker_id == speaker)
+        .filter(|m| distinct.insert((&m.channel, &m.text)))
+        .take(2)
+        .map(|m| &m.receipt.receipt_id)
+        .collect()
 }
 
 // Only a just-heard observation can cue a resident's own discovery. Keep

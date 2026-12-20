@@ -203,3 +203,119 @@ fn a_resident_can_answer_about_a_witnessed_place_on_cold_return() {
     drop(again);
     fs::remove_dir_all(root).unwrap();
 }
+
+const SHELF: [&str; 2] = [
+    "I put the spare ledger on the east shelf.",
+    "Correction: I put the spare ledger on the west shelf.",
+];
+const REPLY: &str = "I remember both shelves. Which did you mean?";
+
+fn answer_quiet_reunion(request: &ModelRequest, normal: Value) -> Result<Value> {
+    if request.role != ResearchRole::ActorIntent {
+        return Ok(normal);
+    }
+    let wire = parse_json_persisted(&request.body)?;
+    let (state, _) = offline::ordered_input(&wire)?;
+    let messages = state["received_messages"].as_array().unwrap();
+    let heard = SHELF.iter().all(|words| {
+        messages.iter().any(|m| {
+            m["speaker_id"] == "noor"
+                && m["channel"] == "whisper"
+                && m["text"] == *words
+                && recall::history(&wire).any(|row| {
+                    let p = &row["payload"];
+                    p["owner"] == "kit"
+                        && p["source_receipt_refs"] == json!([m["receipt"]["receipt_id"]])
+                        && p["source_event_id"] == m["receipt"]["event_id"]
+                        && p["permitted_payload"]["claims"] == json!([words])
+                })
+        })
+    });
+    Ok(if heard {
+        json!({"kind":"speak","text":REPLY})
+    } else {
+        json!({"kind":"idle"})
+    })
+}
+
+#[test]
+fn a_resident_can_recall_a_quiet_reunion_without_a_greeting() {
+    let (root, mut parent) = role_tests::life("liv");
+    for line in SHELF {
+        tell(&mut parent, "kit", line);
+    }
+    for n in 0..20 {
+        parent
+            .player_speech(&format!("Ferry timetable revision {n}."))
+            .unwrap();
+    }
+    for (name, together, later) in [
+        ("alone", false, false),
+        ("reunion", true, false),
+        ("later", true, true),
+    ] {
+        let path = root.join(name);
+        parent.fork(path.to_str().unwrap()).unwrap();
+        let mut s = ProductSession::open(&path, None).unwrap();
+        for id in ["noor", "kit"] {
+            if id == "kit" || together {
+                role_tests::act_as(
+                    &mut s,
+                    id,
+                    Action::Move {
+                        destination_id: "loft".into(),
+                    },
+                );
+            }
+        }
+        if later {
+            role_tests::act_as(&mut s, "kit", Action::wait(1));
+        }
+        s.quit().unwrap();
+        drop(s);
+        let mut cold = ProductSession::open(&path, None).unwrap();
+        cold.handle_line("/resume");
+        let step = cold.cursor.next_step;
+        let uncued = product_actor_sources(&cold.runtime, &cold.fixture, "kit").unwrap();
+        assert!(
+            uncued
+                .view
+                .received_messages
+                .iter()
+                .all(|m| !SHELF.contains(&m.text.as_str()))
+        );
+        POLICY.set(Some(answer_quiet_reunion));
+        let outcome = cold.run_decisions(Some("kit")).unwrap();
+        POLICY.set(None);
+        let expected = together && !later;
+        let request = role_tests::wire(&path, step, "kit");
+        let (state, _) = offline::ordered_input(&request).unwrap();
+        assert_eq!(
+            state["historical_receipt_ids"].as_array().unwrap().len(),
+            16
+        );
+        for line in SHELF {
+            assert_eq!(
+                state["received_messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["text"] == line),
+                expected,
+                "{name}: {line}"
+            );
+        }
+        let kind = &outcome["actor_outcomes"][0]["decision"]["kind"];
+        assert_eq!(kind.as_str(), Some(if expected { "speak" } else { "idle" }));
+        let player = cold.handle_line("/look");
+        assert!(!player.contains(REPLY) && SHELF.iter().all(|line| !player.contains(*line)));
+        let projection = cold.runtime.projection().unwrap();
+        cold.quit().unwrap();
+        drop(cold);
+        assert_eq!(replay_session(&path).unwrap()["live_posts"], 0);
+        let reopened = ProductSession::open(&path, None).unwrap();
+        assert_eq!(reopened.runtime.projection().unwrap(), projection);
+    }
+    drop(parent);
+    fs::remove_dir_all(root).unwrap();
+}
