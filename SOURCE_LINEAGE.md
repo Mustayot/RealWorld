@@ -140,7 +140,7 @@ Files covered: 164
      42368  src/product/session/player_input.rs
       8638  src/product/session/player_silent.rs
       5639  src/product/session/player_silent/policy.rs
-     50990  src/product/session/presentation.rs
+     56078  src/product/session/presentation.rs
       3624  src/product/session/received_handoff_tests.rs
      33168  src/product/session/role_tests.rs
       5534  src/product/session/role_tests/asides.rs
