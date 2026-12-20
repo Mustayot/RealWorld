@@ -238,11 +238,18 @@ pub(crate) fn actor_sources(
     let (projection, _events, (mut view, mut observations)) =
         read_npc(runtime, fixture, actor_id, history)?;
     let listeners = listeners(&projection, fixture, &view)?;
+    // Use the same effective position that establishes present co-presence.
+    // Its accepted sequence is a retrieval check, not decision material.
+    let partner_position_seq = match listeners.as_slice() {
+        [partner] if recall_from.is_some() => current_position_fact(&projection, fixture, partner)?
+            .and_then(OpenFact::assertion_sequence),
+        _ => None,
+    };
     select_material(
         &projection,
         &mut view,
         &mut observations,
-        recall_from.map(|mind| Recall::Npc(&listeners, mind)),
+        recall_from.map(|mind| Recall::Npc(&listeners, mind, partner_position_seq)),
     )?;
     if !view.blocked.is_empty() || view.location_receipt.is_none() {
         return Err(Error::new("OPEN_BLOCKED"));
@@ -422,7 +429,7 @@ pub(crate) fn listeners(
 }
 
 enum Recall<'a> {
-    Npc(&'a [String], &'a Value),
+    Npc(&'a [String], &'a Value, Option<u64>),
     Player(&'a str),
 }
 
@@ -492,7 +499,7 @@ fn select_material(
     }
     if rows.len() > WINDOW && selected.len() < WINDOW {
         match recall {
-            Some(Recall::Npc(listeners, mind)) => {
+            Some(Recall::Npc(listeners, mind, partner_position_seq)) => {
                 let scoped = if mind["world_id"] == projection.world_id
                     && mind["branch_id"] == projection.branch_id
                     && mind["actor_id"] == view.actor_id
@@ -502,7 +509,7 @@ fn select_material(
                     &Value::Null
                 };
                 // Keep all existing encounter/plan priorities ahead of named discoveries.
-                for id in recall::linked(view, rows, listeners, scoped) {
+                for id in recall::linked(view, rows, listeners, scoped, partner_position_seq) {
                     if selected.len() == WINDOW {
                         break;
                     }
