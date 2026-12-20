@@ -1,10 +1,10 @@
 //! The player, not an interpreter, names the entire local whisper audience.
 use super::{ProductRunMode, ProductSession};
+use crate::product_view::scene::Detail;
 use crate::{Error, Result};
 use serde_json::Value;
 
-pub(super) const USAGE: &str =
-    "离线低语：/whisper 角色全名 | 你要说的话\n多人低语：/aside \"全名一\" \"全名二\" | 你要说的话";
+pub(super) const USAGE: &str = "离线低语：/whisper 角色全名 | 你要说的话\n多人低语：/aside \"全名一\" \"全名二\" | 你要说的话\n私下回应：/reply 听到的完整原话 | 回应";
 
 /// Quoting each name keeps spaces and punctuation literal. Never split the
 /// words after the separator or treat any of them as additional listeners.
@@ -39,6 +39,41 @@ impl ProductSession {
             .filter(|(name, words)| !name.is_empty() && !words.is_empty())
             .ok_or_else(|| Error::new("INVALID_SCHEMA"))?;
         self.whisper_to(command, &[name], words)
+    }
+
+    pub(super) fn player_reply(&mut self, command: &str, arguments: &str) -> Result<Value> {
+        self.ensure_running()?;
+        // Do not guess a different split when the quotation or reply itself
+        // contains the delimiter. No part of the quotation is spoken for you.
+        let mut parts = arguments.split(" | ");
+        let quote = parts.next().unwrap_or_default();
+        let words = parts.next().unwrap_or_default();
+        if quote.trim().is_empty() || words.trim().is_empty() || parts.next().is_some() {
+            return Err(Error::new("INVALID_SCHEMA"));
+        }
+        if words.len() > 1024 {
+            return Err(Error::new("LIMIT_REACHED"));
+        }
+
+        // Resolve across the player's entire witnessed dialogue *before*
+        // checking locality. A departure must not turn ambiguous words into
+        // a private reply to whichever namesake happens to remain nearby.
+        let scene = self.scene()?;
+        let heard = scene.observations.iter().flat_map(|row| &row.details);
+        let mut speakers = heard.filter_map(|detail| match detail {
+            Detail::Heard { speaker, text, .. } if super::presentation::inline(text) == quote => {
+                Some(speaker)
+            }
+            _ => None,
+        });
+        let unavailable = || Error::new("INVALID_PRODUCT_AUDIENCE");
+        let speaker = speakers.next().ok_or_else(unavailable)?;
+        if speakers.any(|other| other != speaker)
+            || !self.player_local_listeners()?.contains(speaker)
+        {
+            return Err(unavailable());
+        }
+        self.submit_player_speech(command, words, "whisper", vec![speaker.clone()])
     }
 
     pub(super) fn player_aside(&mut self, command: &str, arguments: &str) -> Result<Value> {

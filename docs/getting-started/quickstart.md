@@ -398,6 +398,7 @@ Available commands:
 | `/evidence` | Inspect the corresponding event, receipt and fact references without acting |
 | `/say <text>` | Speak to actors at the same location; length-limited, recipient reachability validated before delivery |
 | `/whisper <full name> \| <text>` | In ordinary offline play or visit, speak to one exact, unambiguous local listener; a missing or ambiguous name never falls back to a broadcast |
+| `/reply <exact heard words> \| <reply>` | Privately answer a witnessed speaker who is still local, even among namesakes. |
 | `/aside "name" "name" \| <text>` | In ordinary offline play or visit, whisper once to an explicit group of local listeners |
 | `/step` | Take at most one NPC decision. An ordinary offline terminal reports no advance when paused or given an argument. |
 | `/wait` | Advance NPC decisions in order; submit mind updates when experience receipts and quota remain |
@@ -423,6 +424,14 @@ spoke to Kit, including group audiences, in their original order. A
 mention of Kit in a whisper to Noor does not count. For namesakes, copy
 the full label from the current `/look all` display. This reads past
 speech, not who is nearby now. Delivery does not imply agreement or a reply.
+
+If two speakers have the same name, use the words you personally heard:
+`/reply The ferry is late. | Meet me upstairs.` finds the exact full line
+on this branch and whispers only your reply to its speaker. The same speaker
+may have repeated it. If more than one speaker said it, or that speaker is
+now elsewhere, nothing is sent. Quoting what you said or what someone told
+a third party does not select a recipient. Use a single space–pipe–space
+separator; it cannot occur inside either part.
 
 Describe an attempt in your own words. A precise duration such as
 `wait 5s` controls the clock. Otherwise, recognized phrases supply hints,
