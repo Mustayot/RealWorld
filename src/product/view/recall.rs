@@ -38,7 +38,7 @@ pub(super) fn linked<'a>(
 
     // The previous interpretation can point back to a small group of
     // sources for unfinished business. Intersect both its explicit citations
-    // and the host manifest with current, authorized testimony. Never search
+    // and the host manifest with current, authorized speech. Never search
     // by summary text or let a copied receipt ID grant visibility.
     if let Some(content) = mind["content"].as_str()
         && let Ok(state) = crate::wire::parse_json_persisted(content.as_bytes())
@@ -50,10 +50,24 @@ pub(super) fn linked<'a>(
         && cited.len() <= 4
         && let Some(allowed) = mind["source_receipt_refs"].as_array()
     {
+        let accepted = |id: &String| {
+            cited.iter().any(|r| r == id) && allowed.iter().any(|r| r == id)
+        };
         for msg in messages {
             let id = &msg.receipt.receipt_id;
-            if cited.iter().any(|r| r == id) && allowed.iter().any(|r| r == id) {
+            if accepted(id) {
                 include(id);
+            }
+        }
+        // Keep received speech ahead of any own statement. Do not recover
+        // older actions from the ledger or infer a commitment from the words.
+        for receipt in &view.recent_action_receipts {
+            if accepted(&receipt.receipt_id)
+                && view.recent_actions.iter().any(|action| {
+                    action["kind"] == "COMMUNICATE" && action["event_id"] == receipt.event_id
+                })
+            {
+                include(&receipt.receipt_id);
             }
         }
     }
