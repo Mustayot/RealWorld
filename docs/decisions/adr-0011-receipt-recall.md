@@ -22,7 +22,10 @@ player-silent controls keep their previous selector.
 
 - An open question can carry a focused set of at most four citations. Use
   the intersection of the actor's own interpretation, its host manifest
-  and authorized messages. Question text cannot create evidence.
+  and authorized received messages first. A remaining slot may retain a
+  cited statement from that same actor's existing eight-action view,
+  matched to its exact event receipt. No older action becomes eligible.
+  Neither a question nor a remembered offer creates an obligation.
 - When a present speaker returns after at least eight other messages,
   consider their two most recent distinct statements before that return
   by stable identity, not name. Look for the newest such return in the
