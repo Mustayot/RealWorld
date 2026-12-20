@@ -206,6 +206,17 @@ impl ProductWorldFixture {
         Self::choose_world(ReviewedWorld::read(path)?, choose)
     }
 
+    /// The public synthetic example ships inside the executable; use the same
+    /// cast validation and role binding as a reviewed document opened by path.
+    pub(crate) fn choose_included_ferry(
+        choose: impl FnOnce(&str, &str, &[RoleOption<'_>]) -> Result<EditionChoice>,
+    ) -> Result<Option<Self>> {
+        let world =
+            serde_json::from_slice(include_bytes!("../../../../docs/examples/ferry-dawn.json"))
+                .map_err(|_| invalid())?;
+        Self::choose_world(world, choose)
+    }
+
     /// Read only the fixed filenames emitted by the private creator. The
     /// picker can show authored start times and offered public role labels,
     /// never an unoffered actor, source material, or a running clock.

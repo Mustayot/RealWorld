@@ -238,6 +238,68 @@ fn a_scripted_cold_return_does_not_search_for_another_save() {
 }
 
 #[test]
+fn included_ferry_plays_and_reopens_without_a_world_file() {
+    let work = Fixture::empty("standalone-visit");
+    fs::create_dir(&work.0).unwrap();
+    let visit = |args: &[&str], input: &str| {
+        Command::new(env!("CARGO_BIN_EXE_realworld_demo"))
+            .current_dir(&work.0)
+            .arg("visit")
+            .args(args)
+            .output_with_input(input.as_bytes())
+            .unwrap()
+    };
+    let invalid = visit(&[], "3\nnot-created\n9\n");
+    assert!(!invalid.status.success());
+    assert!(!work.0.join("not-created").exists());
+
+    let reserved = work.0.join("occupied");
+    fs::create_dir(&reserved).unwrap();
+    fs::write(reserved.join("keep"), "original").unwrap();
+    let occupied = visit(&[], "3\noccupied\n1\n");
+    assert!(!occupied.status.success());
+    assert_eq!(
+        fs::read_to_string(reserved.join("keep")).unwrap(),
+        "original"
+    );
+    assert!(!reserved.join("session.json").exists());
+
+    let life = Fixture(work.0.join("my ferry"));
+    let first = visit(&[], "3\nmy ferry\n1\n/resume\ngo upstairs\n/quit\n");
+    assert_success(&first);
+    let first = String::from_utf8(first.stdout).unwrap();
+    assert!(
+        first.contains("你是Liv") && first.contains("Bell Loft"),
+        "{first}"
+    );
+    let other = Fixture(work.0.join("other"));
+    assert_success(&visit(&[], "3\nother\n2\n/quit\n"));
+    let origin = |f: &Fixture| fs::read(f.0.join("reviewed-world.json")).unwrap();
+    let official = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
+    let explicit = Fixture(work.0.join("by path"));
+    assert_success(&visit(
+        &[],
+        &format!("1\n{}\nby path\n1\n/quit\n", official.display()),
+    ));
+    assert_eq!(origin(&life), origin(&explicit));
+    assert_ne!(origin(&life), origin(&other));
+
+    let before = life.run("replay", "");
+    assert_success(&before);
+    let state: Value = serde_json::from_slice(&before.stdout).unwrap();
+    assert_eq!(state["player_view"]["location_id"], "loft");
+    assert_eq!(state["live_posts"], 0);
+    let cold = visit(&[], "2\nmy ferry\n/look\n/quit\n");
+    assert_success(&cold);
+    assert!(
+        String::from_utf8(cold.stdout)
+            .unwrap()
+            .contains("Bell Loft")
+    );
+    assert_eq!(life.run("replay", "").stdout, before.stdout);
+}
+
+#[test]
 fn paused_ferry_console_explains_how_to_resume_after_a_refused_action() {
     let life = Fixture::empty("paused-ferry");
     let opening = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/examples/ferry-dawn.json");
