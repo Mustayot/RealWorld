@@ -686,7 +686,10 @@ pub(super) fn product_effects(
 }
 
 fn fact_event_order(fact: &OpenFact) -> (u64, &str) {
-    (fact.assertion_sequence().unwrap_or(0), fact.fact_id.as_str())
+    (
+        fact.assertion_sequence().unwrap_or(0),
+        fact.fact_id.as_str(),
+    )
 }
 
 impl ActionSemanticState {

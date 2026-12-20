@@ -106,7 +106,7 @@ Files covered: 164
      14895  src/open/runtime/product_occurrence_tests.rs
       6774  src/open/runtime/semantic_material.rs
      13416  src/open/semantics.rs
-    114579  src/open/storage/action_evaluation.rs
+    114602  src/open/storage/action_evaluation.rs
       5102  src/open/storage/action_evaluation/grounding.rs
      15555  src/open/storage/event_append.rs
      86080  src/open/storage/execution.rs
@@ -151,7 +151,7 @@ Files covered: 164
       3413  src/product/session/stepping/calendar.rs
      13851  src/product/session/stepping/calendar/tests.rs
      23189  src/product/session/visit.rs
-     52558  src/product/view.rs
+     52531  src/product/view.rs
       7357  src/product/view/fork_observation_tests.rs
       9357  src/product/view/recall.rs
      16968  src/product/view/scene.rs

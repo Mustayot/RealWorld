@@ -241,10 +241,8 @@ pub(crate) fn actor_sources(
     // Use the same effective position that establishes present co-presence.
     // Its accepted sequence is a retrieval check, not decision material.
     let partner_position_seq = match listeners.as_slice() {
-        [partner] if recall_from.is_some() => {
-            current_position_fact(&projection, fixture, partner)?
-                .and_then(OpenFact::assertion_sequence)
-        }
+        [partner] if recall_from.is_some() => current_position_fact(&projection, fixture, partner)?
+            .and_then(OpenFact::assertion_sequence),
         _ => None,
     };
     select_material(
