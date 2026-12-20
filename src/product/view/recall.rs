@@ -129,9 +129,9 @@ pub(super) fn linked<'a>(
     result
 }
 
-// Only a just-heard observation cues a tool. Do not keep ranking a stale
-// conversation after other activity, or choose between words in the same event.
-pub(super) fn prefer_conversation_artifacts(
+// Only a just-heard observation can cue a resident's own discovery. Keep
+// the established tool priority; a remembered place is not a route.
+pub(super) fn prefer_conversation_entities(
     projection: &OpenProjection,
     view: &ProductAuthorizedView,
     rows: &[(ProductReceiptRef, Value)],
@@ -147,16 +147,25 @@ pub(super) fn prefer_conversation_artifacts(
         .rev()
         .take_while(|message| message.receipt.receipt_id == latest.receipt_id)
         .peekable();
-    if heard.peek().is_some() {
-        prefer_kind(
+    if heard.peek().is_none() {
+        return;
+    }
+    for kind in ["artifact", "location"] {
+        if selected.len() == window {
+            break;
+        }
+        let fits = prefer_kind(
             projection,
             rows,
             selected,
             window,
             &view.actor_id,
-            "artifact",
+            kind,
             |label| heard.clone().any(|message| message.text.contains(label)),
         );
+        if !fits {
+            break;
+        }
     }
 }
 

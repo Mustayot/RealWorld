@@ -501,7 +501,7 @@ fn select_material(
                 } else {
                     &Value::Null
                 };
-                // Keep all existing encounter/plan priorities ahead of named tools.
+                // Keep all existing encounter/plan priorities ahead of named discoveries.
                 for id in recall::linked(view, rows, listeners, scoped) {
                     if selected.len() == WINDOW {
                         break;
@@ -509,7 +509,7 @@ fn select_material(
                     selected.insert(id.clone());
                 }
                 if selected.len() < WINDOW {
-                    recall::prefer_conversation_artifacts(
+                    recall::prefer_conversation_entities(
                         projection,
                         view,
                         rows,
