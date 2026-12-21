@@ -51,8 +51,12 @@ def play(demo, session):
 
         # Esc discards a draft; the next input contains one deliberately
         # mistyped glyph. Two Left keys put it behind the cursor.
-        os.write(master, b"discard this draft\x1b")
-        wait_for(master, "> ")
+        # A partial draft also starts with "> ". Do not race its standalone
+        # Escape against the opening Escape of the bracketed paste.
+        os.write(master, b"discard this draft")
+        wait_for(master, "> discard this draft")
+        os.write(master, b"\x1b")
+        wait_for(master, "> \x1b[3G")  # Empty prompt, cursor in column 3.
         os.write(master, b"\x1b[200~" + "去阅书览室".encode("utf-8") + b"\x1b[201~")
         wait_for(master, "> 去阅书览室")
         # The child has terminal file descriptors, but the PTY is not its
