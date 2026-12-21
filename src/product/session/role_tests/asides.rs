@@ -140,3 +140,97 @@ fn a_partial_or_ambiguous_audience_never_sends() {
     drop(s);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_private_reply_follows_the_heard_speaker_not_a_namesake_after_departure() {
+    let (root, mut s) = crossing("Noor");
+    let other = root.join("left-the-pier");
+    let tell = |session: &mut ProductSession, who: &str, listener: &str, words: &str| {
+        act_as(
+            session,
+            who,
+            Action::Communicate {
+                recipient_ids: vec![listener.into()],
+                channel: "whisper".into(),
+                speech_text: words.into(),
+            },
+        );
+    };
+    tell(&mut s, "noor", "player", "The rope is wet.");
+    tell(&mut s, "noor", "player", "The rope is wet.");
+    tell(&mut s, "rider", "player", "Watch the tide.");
+    tell(&mut s, "noor", "player", "Stay here.");
+    tell(&mut s, "rider", "player", "Stay here.");
+    tell(&mut s, "rider", "kit", "Between us.");
+    s.dispatch("/say My own words.").unwrap();
+    s.fork(other.to_str().unwrap()).unwrap();
+    s.quit().unwrap();
+    drop(s);
+
+    let mut away = ProductSession::open(&other, None).unwrap();
+    away.dispatch("go Bell Loft").unwrap();
+    act_as(
+        &mut away,
+        "rider",
+        Action::Move {
+            destination_id: "loft".into(),
+        },
+    );
+    let before = away.runtime.projection().unwrap();
+    // Only rider is here, but proximity must never break a tie in who
+    // actually spoke, nor redirect a reply meant for Noor back at the pier.
+    for words in [
+        "Stay here.",
+        "The rope is wet.",
+        "Between us.",
+        "My own words.",
+        "Watch the",
+    ] {
+        assert_eq!(
+            away.dispatch(&format!("/reply {words} | Later."))
+                .unwrap_err()
+                .code(),
+            "INVALID_PRODUCT_AUDIENCE"
+        );
+    }
+    assert_eq!(away.runtime.projection().unwrap(), before);
+    assert_eq!(
+        away.dispatch("/reply Watch the tide. | At the loft.")
+            .unwrap()["recipients"],
+        json!(["rider"])
+    );
+    away.quit().unwrap();
+    drop(away);
+
+    let mut stay = ProductSession::open(&root, None).unwrap();
+    stay.resume().unwrap();
+    assert_eq!(
+        stay.dispatch("/whisper Noor | Not by name.")
+            .unwrap_err()
+            .code(),
+        "INVALID_PRODUCT_AUDIENCE"
+    );
+    assert_eq!(
+        stay.dispatch("/reply The rope is wet. | Bring it inside.")
+            .unwrap()["recipients"],
+        json!(["noor"])
+    );
+    stay.quit().unwrap();
+    drop(stay);
+    for (save, expected, reply) in [
+        (&root, "noor", "Bring it inside."),
+        (&other, "rider", "At the loft."),
+    ] {
+        let cold = ProductSession::open(save, None).unwrap();
+        for actor in ["noor", "rider", "kit"] {
+            let view = read_product_actor(&cold.runtime, &cold.fixture, actor).unwrap();
+            let heard = view
+                .received_messages
+                .iter()
+                .any(|m| m.speaker_id == "player" && m.channel == "whisper" && m.text == reply);
+            assert_eq!(heard, actor == expected, "{actor}: {reply}");
+        }
+        assert_eq!(replay_session(save).unwrap()["live_posts"], 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
