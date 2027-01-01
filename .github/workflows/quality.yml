@@ -159,7 +159,7 @@ jobs:
           cache-bin: 'false'
           cache-on-failure: 'false'
           save-if: ${{ matrix.primary && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-nextest@0.9.152
       - name: Fetch locked dependencies
@@ -382,7 +382,7 @@ jobs:
           persist-credentials: false
       - name: Install Rust with LLVM coverage tools
         run: rustup toolchain install 1.100.1 --profile minimal --component llvm-tools-preview
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-nextest@0.9.152,cargo-llvm-cov@0.9.3
       - name: Fetch locked dependencies
